@@ -44,6 +44,16 @@ describe('development theme folders', () => {
   });
 });
 
+describe('named starter projects', () => {
+  it.each(['business-v1', 'studio-v1', 'journal-v1', 'media-v1', 'locked-v1', 'menu-v1', 'custom-v1', 'blank-v1'])(
+    'accepts the named project %s without opting into any other starter',
+    (fixture) => {
+      expect(parseStartArgs({ fixture }).fixture).toBe(fixture);
+      expect(() => parseStartArgs({ fixture, project: { theme: 'foundation', starter: 'blank' } })).toThrow(DriverError);
+    }
+  );
+});
+
 describe('session.start with a project', () => {
   it('takes a theme, a starter, and optionally a variation and sample pictures', () => {
     expect(parseStartArgs({ project: { theme: 'harbour', starter: 'business', variation: 'night', sampleImages: true } })).toEqual({

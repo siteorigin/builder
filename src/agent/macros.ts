@@ -165,8 +165,9 @@ export const UPSERT_ARGS = z
   .strict();
 export type UpsertArgs = z.infer<typeof UPSERT_ARGS>;
 
-const UPSERT_HEAD =
-  'Create or update a whole page in one call, top to bottom; addToHeaderNav / addToFooterNav ask for its menu links. No page IDs or revisions needed. From copy or notes the user supplies, put every block of it, in reading order, in the section that fits it, keeping its wording, figures, lists, quotes and links, add nothing the copy does not call for, and set or clear each sample text the section shows so only the supplied copy remains. On an existing page, a section with the same componentId is updated in place (props you omit keep their value; a list you send sets its items and their order, and an item keeps the fields you omit when it has its id from read_page, or no id and the same name or title as exactly one existing item); other existing sections stay unless removeOtherSections is true. Pass it when a draft of the whole page replaces a title-only introduction or starter sample sections, or when the user asks to replace the page; never to add to a page, and keep sections the author wrote otherwise.';
+const PUBLIC_PAGE_LINKS =
+  'Link new public pages from existing content or with addToHeaderNav / addToFooterNav unless intentionally unlisted.';
+const UPSERT_HEAD = `Create or update a whole page in one call. ${PUBLIC_PAGE_LINKS} No page IDs or revisions needed. From copy or notes the user supplies, put every block of it, in reading order, in the section that fits it, keeping its wording, figures, lists, quotes and links, add nothing the copy does not call for, and set or clear each sample text the section shows so only the supplied copy remains. On an existing page, a section with the same componentId is updated in place (props you omit keep their value; a list you send sets its items and their order, and an item keeps the fields you omit when it has its id from read_page, or no id and the same name or title as exactly one existing item); other existing sections stay unless removeOtherSections is true. Pass it when a draft of the whole page replaces a title-only introduction or starter sample sections, or when the user asks to replace the page; never to add to a page, and keep sections the author wrote otherwise.`;
 const UPSERT_TAIL =
   'Internal links may use the route of a page you have not built yet; they connect when that page is created. placements sets sections\' anchors (#id), entrances and forms\' WebMCP tools by index; "" clears. If a section is invalid, nothing is applied and the error names the section and field: call again with repair: true and only that section, with its index. News, announcements and blog posts are entries of the "posts" collection, never pages.';
 /** How a call places blocks in a section's slots: told only to a run whose tool offers them (see upsertToolSchema). */
@@ -176,8 +177,7 @@ const UPSERT_BLOCKS =
 export const UPSERT_DESCRIPTION = `${UPSERT_HEAD} ${UPSERT_TAIL}`;
 export const UPSERT_BLOCKS_DESCRIPTION = `${UPSERT_HEAD} ${UPSERT_BLOCKS} ${UPSERT_TAIL}`;
 
-const UPSERT_BRIEF_HEAD =
-  "Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author's own unless asked.";
+const UPSERT_BRIEF_HEAD = `Create or update a whole page without IDs or revisions. ${PUBLIC_PAGE_LINKS} Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author's own unless asked.`;
 const UPSERT_BRIEF_TAIL =
   'Links may use routes of pages not built yet. A contact form\'s formName names it in Netlify Forms and in the site\'s analytics: give each form on a site its own. placements: a section\'s anchor, appear, webmcp fields by index. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave. samplePrices names each price you made up, by place ("sections[2].props.plans[0].price"). News and blog posts are entries of the "posts" collection, never pages.';
 export const UPSERT_BRIEF = `${UPSERT_BRIEF_HEAD} ${UPSERT_BRIEF_TAIL}`;
@@ -258,7 +258,11 @@ export function shareChoiceLists(issues: FieldIssue[]): FieldIssue[] {
 /** A call refused for problems in its fields, each named by its path (in details.fields) and in the message. */
 export function fieldError(issues: FieldIssue[], note: string): ToolOutcome {
   const shared = shareChoiceLists(issues);
-  return toolError('VALIDATION_FAILED', `${shared.map((i) => `${i.field}: ${i.message}`).join('; ')}. ${note}`, {
+  const problem = shared
+    .map((i) => `${i.field}: ${i.message}`)
+    .join('; ')
+    .trimEnd();
+  return toolError('VALIDATION_FAILED', `${problem}${/[.!?]$/.test(problem) ? '' : '.'} ${note}`, {
     details: { fields: shared }
   });
 }
@@ -1551,6 +1555,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     return out;
   };
 
+  const refusedPlacements: number[] = [];
   const compiled = sections.map((s, i) => {
     const at = `sections[${i}]`;
     const r = resolved[i];
@@ -1577,6 +1582,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     // Its anchor, entrance and form tool, set on the placement it updates or on the one it places, by the ID place chose.
     const holder =
       section.node && Object.hasOwn(scratch.components, section.node.definitionId) ? scratch.components[section.node.definitionId] : r.def;
+    const beforePlacement = issues.length;
     const content = placementOps(
       owner,
       section.nodeId,
@@ -1585,13 +1591,23 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       placementAt(i),
       issues
     );
+    if (issues.length > beforePlacement) refusedPlacements.push(i);
     return { ...section, content, slots: placeSlots(s, section, at) };
   });
   const repairNote =
     'Nothing was applied. Call again with repair: true and only the named sections, each with its index; the other sections are kept.';
   if (issues.length) {
     keepDraft();
-    return fieldError(issues, repairNote);
+    // The row number in placements need not be the section index a repair must use.
+    const which = refusedPlacements.length === 1 ? 'index' : 'indexes';
+    const withdraw = refusedPlacements.length
+      ? ' For section ' +
+        which +
+        ' ' +
+        refusedPlacements.join(', ') +
+        ', send "" to withdraw a placement field. Omitted fields stay in the draft.'
+      : '';
+    return fieldError(issues, repairNote + withdraw);
   }
   const good = compiled as Array<NonNullable<(typeof compiled)[number]>>;
 
@@ -1839,6 +1855,24 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       for (const op of ownContent(c)) push(op, contentAt(op, slot.section));
       fillSlots(c, slot.section);
     });
+    // In a repair, index addresses a rejected section. Otherwise, a partial upsert keeps
+    // unmentioned sections in place. Do not claim a successful insertion at a different position.
+    if (!rawArgs.repair) {
+      const misplaced: FieldIssue[] = [];
+      rawArgs.sections?.forEach(({ index }, i) => {
+        if (index === undefined) return;
+        const actual = order.indexOf(good[i].nodeId);
+        if (actual !== index)
+          misplaced.push({
+            field: 'sections[' + i + '].index',
+            message:
+              'index identifies a section in a repair. With the other sections kept, this would land at position ' +
+              actual +
+              '. To insert at a specific position, use node.insert with index and parentId: null. Request the structure group first if needed.'
+          });
+      });
+      if (misplaced.length) return fieldError(misplaced, 'Nothing was applied.');
+    }
   }
   // Written above already when `at` is null.
   for (const { op, at } of settling) if (at) push(op, at);

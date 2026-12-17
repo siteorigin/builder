@@ -160,10 +160,18 @@ export type ApiPath = {
       : never;
 }[keyof Api & string];
 
-/** The method at a path. */
-export type ApiMethod<P extends ApiPath> = P extends `${infer N extends keyof Api & string}.${infer M}`
+/** The method at a path as exposed to the renderer. */
+type RendererMethod<P extends ApiPath> = P extends `${infer N extends keyof Api & string}.${infer M}`
   ? Api[N][M & keyof Api[N]]
   : Api[P & keyof Api];
+
+/** A dropped File crosses this channel only as the path obtained from Electron by the preload. */
+type FilePath<T> = T extends File ? string : T;
+export type ApiMethod<P extends ApiPath> = P extends 'ai.choosePageFolder'
+  ? RendererMethod<P> extends (...args: infer A) => infer R
+    ? (...args: { [K in keyof A]: FilePath<A[K]> }) => R
+    : never
+  : RendererMethod<P>;
 
 /** One channel: the method it answers, and its arguments' checks, in order. */
 export interface Channel<P extends ApiPath = ApiPath, A extends Args = Args> {
@@ -1101,6 +1109,7 @@ export const IPC = {
   'ai:tryVariations': ch('ai.tryVariations', str, chatContext, oneOf(2, 3), opt(str), opt(recipient)),
   'ai:branchDirections': ch('ai.branchDirections', str, str, str, strings, opt(recipient)),
   'ai:chooseTextFiles': ch('ai.chooseTextFiles'),
+  'ai:choosePageFolder': ch('ai.choosePageFolder', opt(str)),
   // The request's own checks are the handler's: readCaptureRequest reads the rectangles in full.
   'ai:captureScreenshot': ch('ai.captureScreenshot', anything, str),
   'ai:screenshot': ch('ai.screenshot', anything, str),
@@ -1112,7 +1121,7 @@ export const IPC = {
   'ai:answer': ch('ai.answer', str, str, either(str, shape({ assetId: str }))),
   'ai:steer': ch('ai.steer', str, str),
   'ai:undoTurn': ch('ai.undoTurn', str),
-  'ai:fixCode': ch('ai.fixCode', str, opt(str)),
+  'ai:fixCode': ch('ai.fixCode', str, opt(obj)),
   'ai:cancelFix': ch('ai.cancelFix'),
   'ai:describeImage': ch(
     'ai.describeImage',

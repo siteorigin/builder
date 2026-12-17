@@ -3,9 +3,11 @@
  * conversation it belongs to. The orchestrator and the code fixer only describe the steps; where and how they are kept
  * is the recorder's.
  */
+import type { FrontierLevel } from './frontier-consult';
 import type { AdapterNote, AgentModelAdapter, CanonicalModelRequest, ModelEvent, ToolCall } from './types';
 import type { TeacherNote, TeacherTarget } from './teacher';
 import type { ProviderId } from '@shared/api';
+import type { TeacherEndpointId } from '@shared/teacher-endpoints';
 
 /** One step. `type` names it; the rest is the step's own data, kept whole. */
 export type ChatRecord = { type: string } & Record<string, unknown>;
@@ -20,6 +22,13 @@ export interface ChatRecorder {
   readonly teacher?: TeacherTarget | null;
   /** Teacher mode: a note for the teacher alone, added to its system message (teacher.ts withTeacherNote). */
   readonly teacherNote?: string | null;
+  /** Opt in to the fixed private workflow guide on hosted batch sessions. */
+  readonly teacherRunbook?: boolean;
+  /**
+   * Teacher mode: runs are recorded with frontier access at this level (frontier-consult.ts), with an adviser available through
+   * consult_frontier. Null or absent means no access.
+   */
+  readonly frontierLevel?: FrontierLevel | null;
 }
 
 /** Where one conversation's steps go. */
@@ -27,15 +36,23 @@ export type LearnSink = (record: ChatRecord) => void;
 
 /**
  * Which model call a request is. `call`: `turn` for a run's own turns, `fixer` for the code fixer's, `frontier_code`
- * for the frontier model writing a component's code a hosted run handed it (#4923, code-writer.ts). `requestIndex`:
+ * for the frontier model writing a component's code a hosted run handed it (#4923, code-writer.ts), `frontier_consult`
+ * for a question a hosted run asked the frontier model (frontier-consult.ts), recorded as
+ * context for the teacher and student. `requestIndex`:
  * the run's requests counted from 1, one for each sent, the frontier model's among them. `step`: the run's turn it was
  * asked for (a turn asked again after the provider found it too long keeps its step); `attempt`: from 0, each retry of
- * that request after a provider error. A `frontier_code` request names the hosted request whose tool call asked for it
+ * that request after a provider error. A `frontier_code` or `frontier_consult` request names the hosted request whose tool call asked for it
  * (`parentRequestIndex`) and that call (`toolCallId`), whose `tool_result` follows it.
  */
 export interface CallContext {
-  call: 'turn' | 'fixer' | 'frontier_code';
+  call: 'turn' | 'fixer' | 'frontier_code' | 'frontier_consult';
   provider: ProviderId;
+  /** A `frontier_consult` request in a teacher run: the open model that stood in for the frontier model, and its host. */
+  standIn?: TeacherEndpointId;
+  /** A separate adviser request or reply. It can only appear as a tool result in the student's input. */
+  contextOnly?: true;
+  /** The advisory prompt experiment, attached to both halves of a consultation. */
+  consultRole?: 'adviser';
   requestIndex?: number;
   step?: number;
   attempt?: number;
@@ -57,7 +74,24 @@ export async function* recordedStream(
   teacher?: TeacherNote | null
 ): AsyncIterable<ModelEvent> {
   learn({ type: 'request', ...ctx, model: request.model, request, ...(teacher ?? {}) });
-  const stream = open((n) => learn({ type: 'resend', ...ctx, ...n }));
+  let generation = 0;
+  const stream = open((n) => {
+    if (n.kind === 'reasoning') {
+      if (teacher && ctx.call === 'turn' && ctx.provider === 'local') {
+        learn({
+          type: 'teacher_reasoning',
+          ...ctx,
+          model: request.model,
+          generation: ++generation,
+          rawOnly: true,
+          trace: n.trace,
+          finish: n.finish
+        });
+      }
+      return;
+    }
+    learn({ type: 'resend', ...ctx, ...n });
+  });
   let answered = false;
   let text = '';
   const toolCalls: ToolCall[] = [];

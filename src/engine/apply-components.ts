@@ -345,7 +345,7 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
       const name = propName(n.rich ? 'body' : isHeading ? 'heading' : 'text');
       properties[name] = n.rich
         ? { type: 'richtext', label: titleCase(name), default: clone(n.text as RichText) }
-        : { type: 'string', label: titleCase(name), default: String(n.text), multiline: !isHeading };
+        : { type: 'string', label: titleCase(name), default: String(n.text), multiline: !isHeading || /[\r\n]/.test(String(n.text)) };
       n.text = { $prop: name };
       part(name);
     } else if (n.kind === 'image' && !isBinding(n.image)) {

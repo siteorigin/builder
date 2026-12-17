@@ -16,6 +16,7 @@ import type { BundledModel } from './bundled-model';
 
 /** A provider's adapter as the editor's chat opens it (`orchestratorDeps.adapter` in src/main/app/providers.ts). */
 export type OpenedProvider = {
+  teacher?: import('@shared/teacher-endpoints').TeacherEndpointId;
   adapter: AgentModelAdapter;
   model: string;
   provider: ProviderId;

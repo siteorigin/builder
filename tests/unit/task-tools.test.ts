@@ -769,6 +769,8 @@ describe('ticking off after a refused change, and reading the list from a narrow
     const read = env.adapter.requests[0].tools.find((t) => t.name === 'read_project');
     expect(read).toBeDefined();
     expect(JSON.stringify(read!.parameters)).not.toContain('tokens');
+    expect(JSON.stringify(read!.parameters)).not.toMatch(/pageLayouts|styleVariations|patterns/);
+    expect(JSON.stringify(read!.parameters)).toContain('nextOffset');
     expect(taskTool(env.adapter.requests[0])).toBeUndefined();
     expect(JSON.stringify(resultOf(env.adapter, 'c1'))).toContain(DONE.title);
     // Offered for the list alone, it reads nothing else.

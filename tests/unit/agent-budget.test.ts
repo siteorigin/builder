@@ -826,6 +826,34 @@ describe('tool definitions', () => {
     }
   });
 
+  it('redirects invented page roots to real section IDs, including field reads', async () => {
+    const env = await setup([
+      () => {
+        const owner = { kind: 'page', id: env.session.state.site.homePageId };
+        return [
+          calls(
+            ['a', 'read_page', { pageId: owner.id, nodeId: 'body' }],
+            ['b', 'inspect_element', { owner, nodeId: 'page' }],
+            ['c', 'inspect_element', { owner, nodeId: 'root', prop: 'heading' }]
+          )
+        ];
+      },
+      () => finish('Read it.')
+    ]);
+    await env.run('Check the page background');
+    const first = env.session.state.pages[env.session.state.site.homePageId].rootIds[0];
+    const results = env.adapter.requests[1].items.filter((i) => i.kind === 'tool_result');
+    expect(results).toHaveLength(3);
+    for (const result of results) {
+      expect(result.isError).toBe(true);
+      const { error } = JSON.parse(result.content);
+      expect(error.code).toBe('INVALID_ARGUMENT');
+      expect(error.message).toMatch(/no editable page or body node/i);
+      expect(error.message).toContain(first);
+      expect(error.message).toContain('read_page');
+    }
+  });
+
   it('finds a page by its route as well as its ID', async () => {
     const env = await setup([
       () => [

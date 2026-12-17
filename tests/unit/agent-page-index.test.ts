@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { compactProjectSummary, projectSummary } from '@agent/context';
+import { compactProjectSummary, projectSummary, tokensSummary } from '@agent/context';
 import { executeTool, serializeResult, type ToolHost } from '@agent/tools';
 import { createStarterState } from '@catalogue/starters';
+import { siteTheme } from '@catalogue/index';
 import type { ProjectState } from '@shared/types';
 import { call, finish, setup, useTempDirs } from './helpers/agent-harness';
 
@@ -29,6 +30,66 @@ function read(state: ProjectState, args: unknown) {
   const host = { state: () => state, revision: () => 8 } as unknown as ToolHost;
   return executeTool('read_project', JSON.stringify(args), host, 'read');
 }
+
+describe('Theme choices available to a compact assistant', () => {
+  it('reads the full token palette across multiple responses without losing IDs or dark values', async () => {
+    const s = createStarterState('business', 'Tokens', false);
+    s.tokens.colorSchemeMode = 'toggle';
+    s.tokens.darkOverrides = { 'color.brand': '#abcdef' };
+    for (let i = 0; i < 220; i++)
+      s.tokens.custom.push({ id: 'color.custom-' + i, group: 'color', label: 'Custom accent ' + i, value: '#222222' });
+    const expected = tokensSummary(s);
+    const actual: unknown[] = [];
+    let offset = 0;
+    for (let i = 0; i < 10; i++) {
+      const reply = await read(s, { sections: ['tokens'], ...(offset ? { offset } : {}) });
+      const data = JSON.parse(serializeResult(reply.content, 'read_project'));
+      expect(data.truncated).toBeUndefined();
+      expect(data).toMatchObject({ ok: true, offset, colorSchemeMode: 'toggle' });
+      expect(data).not.toHaveProperty('styleProperties');
+      actual.push(...data.tokens);
+      if (data.nextOffset === undefined) break;
+      expect(data.nextOffset).toBeGreaterThan(offset);
+      offset = data.nextOffset;
+    }
+    expect(offset).toBeGreaterThan(0);
+    expect(actual).toEqual(expected);
+    expect(actual).toContainEqual(expect.objectContaining({ id: 'color.brand', darkValue: '#abcdef', darkOverridden: true }));
+    expect((await read(s, { sections: ['tokens', 'components'], offset: 1 })).ok).toBe(false);
+  });
+  it.each(['pageLayouts', 'patterns', 'styleVariations'] as const)(
+    'can discover actual %s IDs without sending design source',
+    async (kind) => {
+      const state = createStarterState('business', 'Venues', false);
+      const designs = siteTheme(state)[kind]!;
+      const ids: string[] = [];
+      let offset = 0;
+      do {
+        const result = await read(state, { sections: [kind], offset });
+        expect(result.ok).toBe(true);
+        const page = (result.content as Record<string, { items: Array<{ id: string }>; nextOffset?: number }>)[kind];
+        expect(page).toMatchObject({ offset, total: designs.length });
+        expect(page.items.length).toBeGreaterThan(0);
+        for (const item of page.items) {
+          const def = designs[ids.length];
+          expect(item).toMatchObject({ id: def.id, name: def.name, description: def.description });
+          expect(item).not.toHaveProperty('tree');
+          expect(item).not.toHaveProperty('tokens');
+          ids.push(item.id);
+        }
+        if (page.nextOffset === undefined) break;
+        expect(page.nextOffset).toBe(ids.length);
+        offset = page.nextOffset;
+      } while (offset < designs.length);
+      expect(ids).toEqual(designs.map((x) => x.id));
+      const second = (await read(state, { sections: [kind], offset: 1 })).content as Record<string, { items: Array<{ id: string }> }>;
+      expect(second[kind].items[0].id).toBe(designs[1].id);
+      for (const args of [{ sections: [kind, 'tokens'] }, { sections: [kind], language: 'fr' }, { sections: [kind], pageQuery: 'home' }]) {
+        expect((await read(state, args)).ok).toBe(false);
+      }
+    }
+  );
+});
 
 describe('Navigating large projects without exhausting the first turn', () => {
   it('bounds both summaries, retains the open late page and home, and makes the omission explicit', () => {

@@ -101,10 +101,11 @@ export async function streamStep(
         failed = { type: 'error', code: 'network', message: OFFLINE_RUN };
         break;
       }
+      attempt.turnRequest = ++attempt.requests;
       const learnCall: CallContext = {
         call: 'turn',
         provider: ad.provider,
-        requestIndex: ++attempt.requests,
+        requestIndex: attempt.turnRequest,
         step: attempt.turns,
         attempt: tries
       };
@@ -145,7 +146,10 @@ export async function streamStep(
       // so it is waited out in full when the run has the time, and the run ends when it hasn't.
       const asked = ad.provider === 'siteorigin' ? err.retryAfterMs : undefined;
       const fits = asked === undefined || asked <= RETRY_WAIT_CAP_MS || asked < remaining();
-      if (['rate_limit', 'overloaded', 'network'].includes(err.code) && tries < LIMITS.providerRetries && fits) {
+      const hostLimited = teacher && err.code === 'rate_limit';
+      // One retry for a teacher timeout. A stalled request can consume minutes and still be billed.
+      const retries = teacher && err.stalled ? 1 : LIMITS.providerRetries;
+      if (!hostLimited && ['rate_limit', 'overloaded', 'network'].includes(err.code) && tries < retries && fits) {
         const wait = asked ?? Math.min(err.retryAfterMs ?? 1000 * 3 ** tries, RETRY_WAIT_CAP_MS);
         const a = addActivity(
           attempt,
@@ -323,14 +327,19 @@ export function judgeFailure(attempt: RunAttempt, step: SentStep, failed: ModelF
 export function takeReply(attempt: RunAttempt, done: ModelReply): Leave | null {
   const { msg, ask, items } = attempt;
   attempt.usage = addUsage(attempt.usage, done.usage);
-  if (done.stopReason === 'max_tokens' && !done.toolCalls.length) {
+  // A truncated stream disqualifies the entire recording, even after a successful retry.
+  // Preserve the usage and stop billing a guided batch for an unrecoverable attempt.
+  const guidedBatch = attempt.teacher === 'siteorigin' && attempt.run.teacherRunbook;
+  if (done.stopReason === 'max_tokens' && (guidedBatch || !done.toolCalls.length)) {
     // A cut-off turn is dropped from the history (an empty assistant message is invalid for some
     // providers) and the model is asked to redo it in smaller steps.
-    if (++attempt.truncations > LIMITS.truncationRetries) {
+    if (guidedBatch || ++attempt.truncations > LIMITS.truncationRetries) {
       return revertAndFinish(
         attempt,
         'failed',
-        'The model response was cut off before it finished, even in smaller steps.',
+        guidedBatch
+          ? 'The teacher response was cut off before it finished.'
+          : 'The model response was cut off before it finished, even in smaller steps.',
         'truncated',
         undefined,
         [],
@@ -346,7 +355,9 @@ export function takeReply(attempt: RunAttempt, done: ModelReply): Leave | null {
     });
     return 'again';
   }
-  attempt.truncations = 0;
+  // A paid teacher can repeatedly exhaust its entire reply budget, alternating with short reads.
+  // Bound retries across that attempt. Other chats reset the counter after a complete response.
+  if (!attempt.teacher) attempt.truncations = 0;
   // Once the model has answered what the author added, an answer kept from before it no longer fits what they
   // asked for, as after an answered question.
   if (attempt.steeredSince) {

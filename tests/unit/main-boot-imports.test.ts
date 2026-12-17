@@ -61,6 +61,11 @@ describe('what the main process evaluates before its window', () => {
     expect(resources.filter((f) => heavy.includes(f))).toEqual([]);
   });
 
+  it('loads the retry helper for a Welcome teacher only when the teacher runs', () => {
+    const teacher = atLaunch('src/main/startup-teacher.ts');
+    expect(teacher.files).not.toContain('src/agent/orchestrator-shared.ts');
+  });
+
   it('leaves the compilers, transfer clients, Git and hosting link readers until first use', () => {
     const { files, packages } = atLaunch('src/main/index.ts');
     expect(files).not.toContain('src/main/packs/manifest-schema.ts');

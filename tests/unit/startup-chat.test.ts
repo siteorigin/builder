@@ -6,14 +6,25 @@
  * project opening or AI features turning off ends a run at once, and nothing of it is heard after. Every model here is
  * a fake: nothing is sent anywhere.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { LearningRecorder } from '../../src/main/learning';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
+import { exportTeacher } from '@agent/learning-export';
+import { DEEPSEEK_FLASH_FIREWORKS } from '@shared/teacher-endpoints';
+import type { StartupTeaching } from '../../src/main/startup-teacher';
 import { getTheme } from '@catalogue/index';
 import { designInventory } from '@catalogue/design-inventory';
 import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { estimateRequestTokens, imageTokens } from '@agent/budget';
-import { STARTUP_DESIGN_TOOLS, STARTUP_SYSTEM_PROMPT, startupDesignToolDefinitions } from '@agent/startup-design-tools';
+import {
+  THEME_FINDER_PROMPT,
+  STARTUP_DESIGN_TOOLS,
+  STARTUP_SYSTEM_PROMPT,
+  startupDesignToolDefinitions
+} from '@agent/startup-design-tools';
 import { toolError } from '@agent/result';
 import { withoutDescriptions } from '@agent/wire-schema';
 import type { RouteOptions } from '@agent/routing';
@@ -138,6 +149,7 @@ interface HarnessOptions {
   offline?: boolean;
   aiOn?: () => boolean | Promise<boolean>;
   projectOpen?: () => boolean;
+  teaching?: () => StartupTeaching | string | null;
   tools?: StartupChatTool[];
   open?: StartupModelDeps['open'];
   localServer?: StartupModelDeps['localServer'];
@@ -158,6 +170,7 @@ function harness(o: HarnessOptions = {}) {
     bundled,
     aiOn: o.aiOn ?? (() => true),
     projectOpen: o.projectOpen ?? (() => false),
+    teaching: o.teaching,
     routing: async () => settings.routing,
     defaultRecipient: async () => (o.recipient !== undefined ? o.recipient : { provider: 'openai', model: settings.model }),
     routes: async () => o.routes ?? { local: null, hosted: { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id }, frontier: null },
@@ -708,6 +721,198 @@ describe('a startup chat run', () => {
     expect(() => h.chat.register(tool)).not.toThrow();
   });
 
+  it('leaves room for a comparison, a checked recommendation and its repair before the final answer', async () => {
+    const adapter = new FakeAdapter([
+      ...Array.from({ length: 5 }, () => calls('', ['search_designs', { query: 'business' }])),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER, brief: 'A site' }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER, brief: { purpose: 'A site' } }]),
+      said('These would suit.')
+    ]);
+    const h = harness({ configured: adapter });
+    const last = await h.ended(await started(h.chat, 'A small business'));
+    expect(last).toMatchObject({ type: 'answer', message: { recommendations: [{ kitId: 'business' }] } });
+    expect(adapter.requests[5].system.slice(STARTUP_SYSTEM_PROMPT.length)).toContain('recommend_designs');
+    expect(adapter.requests[6].tools.map((t) => t.name)).toContain('recommend_designs');
+    expect(adapter.requests.at(-1)?.tools).toEqual([]);
+  });
+  it('reserves the final tool-enabled turn for cards even when multiple calls remain', async () => {
+    const search: [string, unknown] = ['search_designs', { query: 'business' }];
+    const adapter = new FakeAdapter([
+      ...Array.from({ length: 4 }, () => calls('', search, search)),
+      calls('', search),
+      calls('', search),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    const answer = await h.ended(await started(h.chat, 'A business site'));
+    expect(answer).toMatchObject({ type: 'answer', message: { recommendations: [{ kitId: 'business' }] } });
+    expect(adapter.requests[5].tools.map((t) => t.name)).toContain('read_design');
+    const closing = adapter.requests[5].system.slice(STARTUP_SYSTEM_PROMPT.length);
+    expect(closing).toContain('last turn to inspect designs');
+    expect(closing).toContain('2 more calls before recommend_designs');
+    expect(closing).toContain('remaining finalists together');
+    expect(adapter.requests[4].system).not.toContain('last turn to inspect designs');
+    expect(adapter.requests[6].system).not.toContain('last turn to inspect designs');
+    expect(adapter.requests[6].tools.map((t) => t.name)).toEqual(['recommend_designs']);
+    expect(adapter.requests[6].system.slice(STARTUP_SYSTEM_PROMPT.length)).not.toContain('more call');
+    expect(adapter.requests[7].tools).toEqual([]);
+  });
+
+  it('reserves a recommendation call as the tool budget runs low after parallel searches', async () => {
+    const search = () =>
+      calls('', ['search_designs', {}], ['search_designs', {}], ['search_designs', {}], ['search_designs', {}], ['search_designs', {}]);
+    const adapter = new FakeAdapter([
+      search(),
+      search(),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    await h.ended(await started(h.chat, 'A business site'));
+    expect(adapter.requests[2].system.slice(STARTUP_SYSTEM_PROMPT.length)).toContain('recommend_designs');
+    expect(adapter.requests[2].stableSystem).toBe(STARTUP_SYSTEM_PROMPT.length);
+  });
+
+  it('budgets reads after the first few searches and leaves a call for the cards', async () => {
+    const search: [string, unknown] = ['search_designs', { query: 'business' }];
+    const adapter = new FakeAdapter([
+      calls('', search, search, search),
+      calls('', ['read_design', { themeId: BUSINESS.themeId, kitId: BUSINESS.kitId }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    await h.ended(await started(h.chat, 'A business site'));
+    expect(adapter.requests[1].system.slice(STARTUP_SYSTEM_PROMPT.length)).toContain('8 more calls');
+    expect(adapter.requests[1].system).toContain('read_design');
+    expect(adapter.requests[1].stableSystem).toBe(STARTUP_SYSTEM_PROMPT.length);
+    expect(adapter.requests[1].tools.map((t) => t.name)).toContain('search_designs');
+    expect(adapter.requests[3].system).toBe(STARTUP_SYSTEM_PROMPT);
+  });
+
+  it('counts the calls still available for details in the comparison, excluding the final card call', async () => {
+    const search: [string, unknown] = ['search_designs', { query: 'business' }];
+    const adapter = new FakeAdapter([
+      calls('', ...Array.from({ length: MAX_TOOL_CALLS - 5 }, () => search)),
+      calls('', ['read_design', { themeId: BUSINESS.themeId, kitId: BUSINESS.kitId }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    await h.ended(await started(h.chat, 'A business site'));
+    expect(adapter.requests[1].system.slice(STARTUP_SYSTEM_PROMPT.length)).toContain('4 more calls');
+    expect(adapter.requests[2].system.slice(STARTUP_SYSTEM_PROMPT.length)).toContain('3 more calls');
+    expect(adapter.requests[1].stableSystem).toBe(STARTUP_SYSTEM_PROMPT.length);
+  });
+
+  it.each([1, 3])('keeps the exact pre-card budget of %i when the comparison reminder appears', async (left) => {
+    const search: [string, unknown] = ['search_designs', { query: 'business' }];
+    const adapter = new FakeAdapter([
+      calls('', search),
+      calls('', search),
+      calls('', ...Array.from({ length: MAX_TOOL_CALLS - left - 3 }, () => search)),
+      calls('', ['read_design', { themeId: BUSINESS.themeId, kitId: BUSINESS.kitId }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    await h.ended(await started(h.chat, 'A business site'));
+    const request = adapter.requests[3];
+    const reminder = request.system.slice(STARTUP_SYSTEM_PROMPT.length);
+    expect(reminder).toContain('Finish the comparison');
+    expect(reminder).toContain(`${left} more call${left === 1 ? '' : 's'} before recommend_designs`);
+    expect(reminder).toContain('parallel');
+    expect(reminder).toContain('read_design');
+    expect(request.stableSystem).toBe(STARTUP_SYSTEM_PROMPT.length);
+    expect(adapter.requests[4].tools.map((t) => t.name)).toEqual(['recommend_designs']);
+    expect(adapter.requests[4].system).not.toContain('more call');
+  });
+
+  it('keeps the last slot for cards after parallel reads, without raising the tool budget', async () => {
+    const read: [string, unknown] = ['read_design', { themeId: BUSINESS.themeId, kitId: BUSINESS.kitId }];
+    const adapter = new FakeAdapter([
+      calls('', ['search_designs', {}]),
+      calls('', ...Array.from({ length: MAX_TOOL_CALLS - 1 }, () => read)),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    const last = await h.ended(await started(h.chat, 'A business site'));
+    expect(adapter.requests[2].tools.map((t) => t.name)).toEqual(['recommend_designs']);
+    expect(adapter.requests[2].system).toContain('Finish the comparison');
+    expect(adapter.requests[3].tools).toEqual([]);
+    const results = adapter.requests[3].items.filter((i) => i.kind === 'tool_result');
+    expect(results.filter((r) => !r.isError)).toHaveLength(MAX_TOOL_CALLS);
+    expect(results.filter((r) => r.isError)).toHaveLength(1);
+    expect(last).toMatchObject({ type: 'answer', message: { recommendations: [{ kitId: 'business' }] } });
+  });
+  it('still reserves a card call for a design search mixed with Studio Help', async () => {
+    const help: StartupChatTool[] = ['search_builder_help', 'read_builder_help'].map((name) => ({
+      definition: { name, description: 'Studio Help.', parameters: { type: 'object' } },
+      run: () => ({ ok: true, content: { sections: [] } })
+    }));
+    const read: [string, unknown] = ['read_design', { themeId: BUSINESS.themeId, kitId: BUSINESS.kitId }];
+    const adapter = new FakeAdapter([
+      calls('', ['search_builder_help', {}], ['search_designs', {}]),
+      calls('', ['read_builder_help', {}], ...Array.from({ length: MAX_TOOL_CALLS - 3 }, () => read)),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter, tools: help });
+    const answer = await h.ended(await started(h.chat, 'Which site should I start with and how do I import posts?'));
+    expect(adapter.requests[2].tools.map((t) => t.name)).toEqual(['recommend_designs']);
+    expect(adapter.requests[3].tools).toEqual([]);
+    const results = adapter.requests[3].items.filter((r) => r.kind === 'tool_result');
+    expect(results.filter((r) => !r.isError)).toHaveLength(MAX_TOOL_CALLS);
+    expect(results.filter((r) => r.isError).map((r) => r.name)).toEqual(['read_design']);
+    expect(answer).toMatchObject({ type: 'answer', message: { recommendations: [{ kitId: 'business' }] } });
+  });
+
+  it('protects the last call if a parallel reply starts with the first matching search', async () => {
+    const search: [string, unknown] = ['search_designs', { query: 'business' }];
+    const adapter = new FakeAdapter([
+      calls('', ...Array.from({ length: MAX_TOOL_CALLS }, () => search)),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    const answer = await h.ended(await started(h.chat, 'A business site'));
+    expect(adapter.requests[1].tools.map((t) => t.name)).toEqual(['recommend_designs']);
+    expect(answer).toMatchObject({ type: 'answer', message: { recommendations: [{ kitId: 'business' }] } });
+  });
+
+  it('leaves the last call available for Help without a design match', async () => {
+    const help: StartupChatTool = {
+      definition: { name: 'read_builder_help', description: 'Studio Help.', parameters: { type: 'object' } },
+      run: () => ({ ok: true, content: { sections: [] } })
+    };
+    const read: [string, unknown] = ['read_builder_help', {}];
+    const adapter = new FakeAdapter([
+      calls('', ['search_designs', { query: 'qzxqzxqqzx' }], ...Array.from({ length: MAX_TOOL_CALLS - 2 }, () => read)),
+      calls('', read),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter, tools: [help] });
+    await h.ended(await started(h.chat, 'Find a qzxqzxqqzx design and tell me how to import posts.'));
+    expect(adapter.requests[1].tools.map((t) => t.name)).toContain('read_builder_help');
+    expect(adapter.requests[2].items.at(-1)).toMatchObject({ kind: 'tool_result', name: 'read_builder_help' });
+    expect(adapter.requests[2].items.at(-1)).not.toHaveProperty('isError');
+  });
+
+  it('stops browsing when comparison evidence is in and the last few calls are needed for cards', async () => {
+    const read: [string, unknown] = ['read_design', { themeId: BUSINESS.themeId, kitId: BUSINESS.kitId }];
+    const adapter = new FakeAdapter([
+      calls('', ['search_designs', {}]),
+      calls('', ...Array.from({ length: MAX_TOOL_CALLS - 4 }, () => read)),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    await h.ended(await started(h.chat, 'A business site'));
+    expect(adapter.requests[2].tools.map((t) => t.name)).toEqual(['recommend_designs']);
+  });
+
   it('is bounded: refused tool calls past the limit, a last request told to answer, then a limit failure', async () => {
     const search = () =>
       calls('', ['search_designs', { query: 'cafe' }], ['search_designs', { query: 'coffee' }], ['search_designs', { query: 'bar' }]);
@@ -783,6 +988,7 @@ describe('a startup chat run', () => {
     expect(last.type).toBe('answer');
     expect(last.type === 'answer' && last.message.recommendations.map((d) => d.kitId)).toEqual(['business']);
     expect(last.type === 'answer' && last.message.text).toContain('Still looking.');
+    expect(last).toMatchObject({ incomplete: true });
     expect(h.chat.state().messages).toHaveLength(2);
 
     // A last reply that names one call ID twice is no answer, whatever was recommended before it.
@@ -932,6 +1138,36 @@ describe('the model a startup chat run goes to', () => {
     const last = await h.ended(await started(h.chat, 'A blog'));
     expect(h.opened).toEqual([{ provider: 'anthropic', model: 'claude-sonnet-5-5' }]);
     expect(last.type === 'answer' && last.message.model).toMatchObject({ source: 'anthropic', id: 'claude-sonnet-5-5' });
+  });
+
+  it('exposes only themes and recent projects on hosted Welcome and blocks other registered tools', async () => {
+    let accesses = 0;
+    const tool: StartupChatTool = {
+      definition: { name: 'find_projects', description: 'Projects', parameters: { type: 'object', properties: {} } },
+      run: async () => {
+        accesses++;
+        return { ok: true, content: {} };
+      }
+    };
+    const adapter = new FakeAdapter([calls('', ['find_projects', {}], ['other_tool', {}]), said('Test response')]);
+    const other = vi.fn(tool.run);
+    const h = harness({
+      routing: 'automatic',
+      configured: adapter,
+      tools: [tool, { ...tool, definition: { ...tool.definition, name: 'other_tool' }, run: other }]
+    });
+    await h.ended(await started(h.chat, 'Test fixture'));
+    expect(accesses).toBe(1);
+    expect(other).not.toHaveBeenCalled();
+    expect(adapter.requests.length).toBeGreaterThan(0);
+    for (const request of adapter.requests) {
+      expect(request.tools.map((t) => t.name)).toEqual([...STARTUP_DESIGN_TOOLS, 'find_projects']);
+      expect(request.system.startsWith(THEME_FINDER_PROMPT)).toBe(true);
+      expect(request.themeFinder).toBe(true);
+      expect(request.system).toContain('find_projects');
+      expect(request.system).not.toMatch(/search_builder_help|other_tool/);
+      expect(request.stableSystem).toBe(THEME_FINDER_PROMPT.length);
+    }
   });
 
   it('is the tier automatic routing gives a question, when Settings route automatically', async () => {
@@ -1272,6 +1508,261 @@ describe('the model a startup chat run goes to', () => {
 });
 
 describe('a startup chat request', () => {
+  function recording(replies: Reply[], recorder?: LearningRecorder) {
+    const adapter = new FakeAdapter(replies);
+    const endpoint = { host: 'fireworks' as const, model: DEEPSEEK_FLASH_FIREWORKS };
+    const lines: string[] = [];
+    const h = harness({
+      teaching: () => ({
+        endpoint,
+        recorder: recorder ?? {
+          teacher: 'siteorigin',
+          record: (conversationId, record) => lines.push(JSON.stringify({ ...record, conversationId }))
+        }
+      }),
+      open: async (want) => ({ adapter, provider: 'local', model: endpoint.model, localServer: want.localServer!, teacher: endpoint })
+    });
+    return { ...h, adapter, lines };
+  }
+
+  it('never dispatches a teaching call to the personal list or records a fixture directory', async () => {
+    for (const seeded of [false, true]) {
+      const endpoint = { host: 'fireworks' as const, model: DEEPSEEK_FLASH_FIREWORKS };
+      const personal = vi.fn(async () => ({ ok: true as const, content: {} }));
+      const adapter = new FakeAdapter([calls('', ['find_projects', { query: 'Example', open: true }]), said('Test response')]);
+      const lines: string[] = [];
+      const h = harness({
+        tools: [{ definition: { name: 'find_projects', description: 'Personal', parameters: {} }, run: personal }],
+        teaching: () => ({
+          endpoint,
+          recorder: { teacher: 'siteorigin', record: (_, record) => lines.push(JSON.stringify(record)) },
+          ...(seeded ? { projects: async () => [{ name: 'Example', dir: '/private/demo', openedAt: '2026-12-15T12:00:00.000Z' }] } : {})
+        }),
+        open: async (want) => ({ adapter, provider: 'local', model: endpoint.model, localServer: want.localServer!, teacher: endpoint })
+      });
+      const end = await h.ended(await started(h.chat, 'Test fixture'));
+      expect(personal).not.toHaveBeenCalled();
+      expect(end.type).toBe('answer');
+      expect(end.type === 'answer' && end.open?.name).toEqual(seeded ? 'Example' : undefined);
+      expect(lines.join('')).not.toContain('/private/demo');
+      expect(JSON.stringify(adapter.requests)).not.toContain('/private/demo');
+    }
+  });
+  it('round-trips a real labelled Welcome recording without prompting the teacher with the expected task', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'welcome-review-'));
+    try {
+      const situation = 'welcome-help';
+      const recorder = new LearningRecorder({
+        dir,
+        automated: true,
+        teacher: 'siteorigin',
+        labels: { fixture: 'welcome', situation },
+        app: { name: 'Studio', version: '0.1.0', commit: 'a1b2c3d4e5' },
+        warn: () => {}
+      });
+      expect(recorder.teachesWelcome).toBe(true);
+      const h = recording([said('Test response')], recorder);
+      expect((await h.ended(await started(h.chat, 'Test fixture'))).type).toBe('answer');
+      await recorder.flush();
+      const file = readdirSync(dir).find((name) => name.endsWith('.jsonl'))!;
+      const data = exportTeacher([{ file, jsonl: readFileSync(join(dir, file), 'utf8') }]);
+      expect(data.routerExamples).toHaveLength(0);
+      expect(data.examples).toHaveLength(1);
+      expect(data.trajectories).toHaveLength(1);
+      expect(h.adapter.requests).toHaveLength(1);
+      expect(JSON.stringify(h.adapter.requests)).not.toContain(situation);
+      for (const row of [data.examples[0], data.trajectories[0]]) {
+        expect(row.meta).toMatchObject({ trainingTask: situation, toolMode: 'welcome' });
+        expect(JSON.stringify(row.messages)).not.toContain(situation);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('exports a plain Welcome answer with task metadata outside all student and teacher messages', async () => {
+    const h = recording([said('Test response')]);
+    expect(await h.ended(await started(h.chat, 'Test fixture'))).toMatchObject({ type: 'answer', message: { recommendations: [] } });
+    const records = h.lines.map((s) => JSON.parse(s));
+    const user = records.find((v) => v.type === 'user');
+    for (const label of [
+      'welcome-off-topic',
+      'welcome-editor',
+      'welcome-help',
+      'theme-clarify',
+      'theme-mixed',
+      'theme-discovery',
+      'unlisted-training-category'
+    ]) {
+      const jsonl = records.map((v) => JSON.stringify(v === user ? { ...v, trainingTask: label } : v));
+      const data = exportTeacher([{ file: 'welcome.jsonl', jsonl }]);
+      expect(data.routerExamples).toHaveLength(0);
+      expect(data.examples).toHaveLength(1);
+      expect(data.trajectories).toHaveLength(1);
+      for (const row of [data.examples[0], data.trajectories[0]]) {
+        expect(row.meta.trainingTask).toBe(label === 'unlisted-training-category' ? undefined : label);
+        expect(row.meta.toolMode).toBe('welcome');
+        expect(JSON.stringify(row.messages)).not.toContain(label);
+      }
+      expect(data.trajectories[0].turns[0].lossWeight).toBe(1);
+      expect(JSON.stringify(h.adapter.requests)).not.toContain(label);
+    }
+  });
+
+  it('retries only the interrupted teacher turn and records a fresh request without replaying the search', async () => {
+    const h = recording([
+      calls('', ['search_designs', { query: 'business' }]),
+      [{ type: 'error', code: 'network', message: 'Lost connection', retryAfterMs: 0 }],
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    expect(await h.ended(await started(h.chat, 'A business site'))).toMatchObject({
+      type: 'answer',
+      message: { recommendations: [{ kitId: 'business' }] }
+    });
+    expect(h.adapter.requests[1]).toEqual(h.adapter.requests[2]);
+    const records = h.lines.map((v) => JSON.parse(v));
+    for (const type of ['request', 'response']) {
+      expect(records.filter((v) => v.type === type).map((v) => [v.requestIndex, v.step, v.attempt])).toEqual([
+        [1, 0, 0],
+        [2, 1, 0],
+        [3, 1, 1],
+        [4, 2, 0]
+      ]);
+    }
+    expect(records.filter((v) => v.type === 'tool_result').map((v) => v.call.name)).toEqual(['search_designs', 'recommend_designs']);
+    const data = exportTeacher([{ file: 'welcome.jsonl', jsonl: h.lines }]);
+    expect(data.examples.map((e) => e.meta.requestIndex)).toEqual([1, 3, 4]);
+    expect(data.examples[1].meta.repairReasons).toContain('retry');
+    expect(data.trajectories).toHaveLength(1);
+  });
+
+  it('bounds teacher retries and never retries a rate limit, exhausted credit, or a partial answer', async () => {
+    const unavailable: ModelEvent = { type: 'error', code: 'overloaded', message: 'Overloaded', retryAfterMs: 0 };
+    for (const [events, expected] of [
+      [[unavailable], 4],
+      [[{ ...unavailable, code: 'network', stalled: true }], 2],
+      [[{ ...unavailable, code: 'auth' }], 1],
+      [[{ ...unavailable, code: 'rate_limit' }], 1],
+      [[{ ...unavailable, code: 'quota_exhausted', billing: true }], 1],
+      [[{ type: 'text', delta: 'Here' }, unavailable], 1]
+    ] as [ModelEvent[], number][]) {
+      const h = recording(Array.from({ length: 5 }, () => events));
+      expect(await h.ended(await started(h.chat, 'A business site'))).toMatchObject({ type: 'failed' });
+      expect(h.adapter.requests).toHaveLength(expected);
+    }
+  });
+
+  it('can stop a Welcome teacher during the wait without sending or recording another request', async () => {
+    const h = recording([[{ type: 'error', code: 'network', message: 'Lost connection', retryAfterMs: 5000 }], said('Too late.')]);
+    const id = await started(h.chat, 'A business site');
+    await vi.waitFor(() => expect(h.lines.map((v) => JSON.parse(v).type)).toContain('response'));
+    expect(h.chat.stop(id)).toBe(true);
+    expect(await h.ended(id)).toMatchObject({ type: 'stopped' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(h.adapter.requests).toHaveLength(1);
+    expect(h.lines.map((v) => JSON.parse(v)).filter((v) => v.type === 'request')).toHaveLength(1);
+    expect(JSON.parse(h.lines.at(-1)!)).toMatchObject({ type: 'outcome', status: 'cancelled' });
+  });
+
+  it('records the Welcome teacher with the hosted search results, grounded picks and no note in the student', async () => {
+    const fallback = new FakeAdapter([]);
+    const adapter = new FakeAdapter([
+      calls('', ['search_designs', { query: 'business' }]),
+      calls('', ['read_design', { themeId: BUSINESS.themeId, kitId: BUSINESS.kitId }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Business has a services page.')
+    ]);
+    const lines: string[] = [];
+    const endpoint = { host: 'fireworks' as const, model: DEEPSEEK_FLASH_FIREWORKS };
+    const h = harness({
+      bundled: { adapter: fallback, state: 'ready' },
+      teaching: () => ({
+        endpoint,
+        recorder: {
+          teacher: 'siteorigin',
+          teacherNote: 'Private retry note',
+          teacherRunbook: true,
+          record: (conversationId, record) => lines.push(JSON.stringify({ ...record, conversationId }))
+        }
+      }),
+      open: async (want) => ({ adapter, provider: 'local', model: endpoint.model, localServer: want.localServer!, teacher: endpoint })
+    });
+    const id = await started(h.chat, 'Find a website for a plumbing company', 'bundled');
+    expect(await h.ended(id)).toMatchObject({ type: 'answer', message: { recommendations: [{ kitId: 'business' }] } });
+    expect(fallback.requests).toHaveLength(0);
+    expect(adapter.requests).toHaveLength(4);
+    expect(adapter.requests[0].system).toContain('Private retry note');
+    for (const request of adapter.requests) {
+      expect(request.system).toContain('<teacher_runbook>');
+      expect(request.system).toContain('hasShop indicates sample storefront data');
+      expect(request.system.startsWith(THEME_FINDER_PROMPT)).toBe(true);
+      expect(request.stableSystem).toBe(THEME_FINDER_PROMPT.length);
+      expect(request.tools.map((tool) => tool.name)).toEqual([...STARTUP_DESIGN_TOOLS, 'find_projects']);
+      expect(JSON.stringify(request.items)).not.toContain('<teacher_runbook>');
+    }
+    expect(adapter.requests[1].items).toContainEqual(
+      expect.objectContaining({ kind: 'tool_result', name: 'search_designs', content: expect.stringContaining('business') })
+    );
+    const exported = exportTeacher([{ file: 'welcome.jsonl', jsonl: lines }]);
+    expect(exported.report.findings).toEqual([]);
+    expect(exported.examples).toHaveLength(4);
+    expect(exported.trajectories[0].meta).toMatchObject({
+      toolMode: 'welcome',
+      teacherMode: 'fast',
+      frontierAccess: false,
+      frontierLevel: null
+    });
+    expect(exported.routerExamples).toHaveLength(0);
+    expect(JSON.stringify(exported)).not.toContain('Private retry note');
+    expect(JSON.stringify(exported)).not.toMatch(/<teacher_runbook>|hasShop indicates sample storefront data/);
+    expect(exported.trajectories[0].messages[0].content).toBe(THEME_FINDER_PROMPT);
+    expect(exported.trajectories[0].tools.map((t) => t.function.name).sort()).toEqual([...STARTUP_DESIGN_TOOLS, 'find_projects'].sort());
+    const detail = adapter.requests[2].items.find((item) => item.kind === 'tool_result' && item.name === 'read_design');
+    if (detail?.kind !== 'tool_result') throw new Error('Missing design read');
+    const { kit, theme } = JSON.parse(detail.content).design;
+    expect(kit.topLevelComponents.home).toContain('media.gallery');
+    expect(theme.defaultStyle.swatches).toContain('brand #1f5a4c');
+    expect(exported.trajectories[0].messages).toContainEqual(expect.objectContaining({ role: 'tool', content: detail.content }));
+    expect(lines.map((l) => JSON.parse(l)).filter((a) => a.type === 'tool_result')).toHaveLength(3);
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({
+      type: 'outcome',
+      status: 'no-changes',
+      result: { recommendations: [{ themeId: 'foundation', kitId: 'business' }] }
+    });
+  });
+
+  it('will not substitute an unmarked adapter for a Welcome teacher', async () => {
+    const adapter = new FakeAdapter([said('Fallback')]);
+    const h = harness({
+      configured: adapter,
+      teaching: () => ({
+        endpoint: { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS },
+        recorder: { teacher: 'siteorigin', record: () => {} }
+      })
+    });
+    expect(await h.ended(await started(h.chat, 'Find a design'))).toMatchObject({ type: 'failed', error: { code: 'unavailable' } });
+    expect(adapter.requests).toHaveLength(0);
+  });
+
+  it('refuses a teacher launch before opening any model, including the bundled model', async () => {
+    const model = new FakeAdapter([]);
+    const h = harness({
+      bundled: { adapter: model, state: 'ready' },
+      configured: model,
+      teaching: () => 'Only the editor records teacher runs.'
+    });
+    for (const choice of [undefined, 'bundled', { provider: 'local', model: 'test' }]) {
+      expect(await h.chat.send({ text: 'A blog', model: choice })).toMatchObject({
+        ok: false,
+        error: { code: 'unavailable', message: 'Only the editor records teacher runs.' }
+      });
+    }
+    expect(h.events).toEqual([]);
+    expect(h.opened).toEqual([]);
+    expect(model.requests).toEqual([]);
+  });
+
   it('is refused while AI features are off, a project is open, or a run is under way, sending nothing', async () => {
     const adapter = new FakeAdapter([]);
     const off = harness({ configured: adapter, aiOn: async () => false });

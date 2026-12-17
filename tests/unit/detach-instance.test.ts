@@ -1080,6 +1080,14 @@ describe('flattenStyles', () => {
     });
   });
 
+  it('requires valid display values on write and resolves the last usable one in the cascade', () => {
+    const customCss = 'display: none; display: frobnicate; display: inline grid; display: elsewhere';
+    expect(parseCustomCss(customCss).error).toMatch(/display/);
+    expect(flattenStyles([{ styles: { base: { customCss } }, strength: 1 }])).toEqual({
+      base: { customCss: 'display: inline grid' }
+    });
+  });
+
   it('refuses custom CSS that one element cannot hold, rather than dropping some of it', () => {
     const many = (prefix: string) => Array.from({ length: 13 }, (_, i) => `${prefix}: ${i + 1}px`).join('; ');
     const layers: StyleLayer[] = [

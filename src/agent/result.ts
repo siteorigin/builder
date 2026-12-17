@@ -205,6 +205,10 @@ export function serializeResult(result: ToolResult | UnrevisedResult, tool = '',
     how = applied
       ? 'The change was applied: only this report of it was cut. Do not send the call again; read what it changed to see the rest.'
       : (MORE[tool] ?? 'Ask for less (one item or a narrower range) to see the rest.');
+    if (!applied && tool === 'read_project' && 'catalogue' in fields)
+      how = Array.isArray(fields.pages)
+        ? 'Read sections ["catalogue"] on its own for the theme index. Read the other sections separately.'
+        : 'Use search_components with specific keywords, then read_component with the matching ID. The ["catalogue"] section has no offset.';
   } else {
     const { details, ...error } = result.error;
     // What went wrong comes first, so a message too long to sit beside anything else keeps its start.

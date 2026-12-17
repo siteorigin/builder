@@ -362,6 +362,11 @@ export function locateField(
   const destination = (
     target.kind === 'pageSeo' ? { ...target, pageId: pageIdFor(state, target.pageId) ?? target.pageId } : target
   ) as LocatedDestination;
+  if (target.kind === 'prop' && target.owner.kind === 'shell' && target.owner.id !== 'header' && target.owner.id !== 'footer')
+    return toolError(
+      'INVALID_ARGUMENT',
+      'For a shared field use owner {"kind":"shell","id":"header"} or {"kind":"shell","id":"footer"}. Give its placement nodeId separately.'
+    );
   const found = locate(state, destination);
   if (!found.ok) return toolError('INVALID_ARGUMENT', [found.message, found.hint].filter(Boolean).join(' '));
   const path = found.path.join(' → ');

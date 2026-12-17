@@ -80,6 +80,37 @@ export function themeReferenceRead(
   return { definitionId: def.id, note: 'Its contract is long: read_component without structure shows it.', structure };
 }
 
+/** The catalogue also supplies a definitionId for a component which is not installed yet.
+ * Reading that design does not create a file, or make it a project definition for a nested instance. */
+function referenceContext(def: ComponentDefinition, installed: boolean, owner: OwnerRef | undefined, host: ToolHost, pack?: ThemePack) {
+  if (!installed)
+    return {
+      catalogueOnly:
+        'Use componentId "' +
+        def.componentId +
+        '"' +
+        (pack ? ' with packId "' + pack.id + '" in node.insert' : ' for a new instance') +
+        '. Its definitionId is not installed. It has no project file.'
+    };
+  if (!host.consultFrontier) return {};
+  const referenceFiles = ['siteorigin/tokens.json'];
+  if (owner?.kind === 'page') referenceFiles.push('siteorigin/pages/' + owner.id + '.json');
+  if (owner?.kind === 'shell') referenceFiles.push('siteorigin/site.json');
+  if (owner?.kind === 'archive' || owner?.kind === 'template')
+    referenceFiles.push('siteorigin/collections/' + owner.id + '/collection.json');
+  if (owner?.kind === 'component') referenceFiles.push('siteorigin/components/' + owner.id + '/component.json');
+  referenceFiles.push('siteorigin/components/' + def.id + '/component.json');
+  // Give the reminder when a real placement and its files are in hand, before the first build.
+  // The caller still decides whether the request needs design help.
+  if (owner && host.firstConsultAvailable?.())
+    return {
+      referenceFiles,
+      designAdvice:
+        'For a new reusable component whose look is open, call consult_frontier with the relevant referenceFiles before you build. A visual cue can still leave the design open. Skip for edits and specified designs.'
+    };
+  return { referenceFiles };
+}
+
 /**
  * read_component's answer: a component's contract, and with structure how its design is built. `pack` is another
  * installed theme the read names (#3800), whose component is read from that theme, or from the project's copy once it
@@ -112,9 +143,19 @@ function readComponent(
       ? state.components[a.definitionId]
       : undefined
     : (installed ?? themed);
-  if (!def) return toolError('INVALID_ARGUMENT', 'Component not found. Use search_components.');
-  if ((a.section !== undefined || a.placement !== undefined) && !a.structure)
-    return toolError('INVALID_ARGUMENT', 'section and placement go with structure: true.');
+  if (!def) {
+    if (a.componentId && !a.definitionId && Object.hasOwn(state.components, a.componentId))
+      return toolError(
+        'INVALID_ARGUMENT',
+        'Read this project design with definitionId "' + a.componentId.slice(0, 120) + '". Leave componentId out.'
+      );
+    return toolError('INVALID_ARGUMENT', 'Component not found. Use search_components.');
+  }
+  if ((a.section !== undefined || a.offset !== undefined || a.placement !== undefined) && !a.structure)
+    return toolError(
+      'INVALID_ARGUMENT',
+      'section, offset and placement go with structure: true. Send placement without section or offset.'
+    );
   // A placement named with the design, by its node ID: one of this component, wherever the run may read.
   let placed: { node: InstanceNode; owner: OwnerRef } | undefined;
   if (a.placement !== undefined) {
@@ -135,11 +176,22 @@ function readComponent(
         `No placement "${named}"${layout ? ` in ${layout.label}` : ''}: name a placed component's node ID.`
       );
     const own = found.filter((f) => f.node.definitionId === def.id);
-    if (!own.length)
-      return toolError(
-        'INVALID_ARGUMENT',
-        `"${named}" places ${state.components[found[0].node.definitionId]?.name ?? found[0].node.definitionId}, not ${def.name}.`
-      );
+    if (!own.length) {
+      const actual = found[0].node.definitionId;
+      const display = state.components[actual]?.name ?? actual;
+      if (found.length === 1 && display === def.name)
+        return toolError(
+          'INVALID_ARGUMENT',
+          '"' +
+            named +
+            '" places ' +
+            display +
+            ' with definitionId "' +
+            actual +
+            '". Read that definitionId with this placement, or omit placement for the other design.'
+        );
+      return toolError('INVALID_ARGUMENT', '"' + named + '" places ' + display + ', not ' + def.name + '.');
+    }
     // Node IDs are unique within a tree, not across them: one that two trees use names neither for certain.
     if (own.length > 1)
       return toolError(
@@ -167,7 +219,8 @@ function readComponent(
     };
   // A design read part by part: the contract came with the first part.
   if (a.structure && a.offset) return { ok: true, content: { definitionId: def.id, structure: componentStructure(state, def, a.offset) } };
-  if (released) return { ok: true, content: themeReferenceRead(state, def, released, { placement: placed, scale }) };
+  const reference = a.structure ? referenceContext(def, Object.hasOwn(state.components, def.id), placed?.owner, host, pack) : {};
+  if (released) return { ok: true, content: { ...reference, ...themeReferenceRead(state, def, released, { placement: placed, scale }) } };
   const update = themeUpdateNote(state, Object.hasOwn(state.components, def.id) && state.components[def.id] === def ? def : undefined);
   const updateNote = update ? { themeUpdate: update } : {};
   if (a.structure && def.kind === 'code') {
@@ -179,6 +232,7 @@ function readComponent(
     return {
       ok: true,
       content: {
+        ...reference,
         ...componentDetail(def),
         ...updateNote,
         structure: { ...own, ...(placed ? { placement: placementChoices(state, def, placed.node, placed.owner) } : {}) }
@@ -190,13 +244,14 @@ function readComponent(
     // lose the next part's offset), the design is read alone and the contract is left to a read without structure.
     // A named placement's choices come with the first part, in room of their own.
     const placement = placed ? { placement: placementChoices(state, def, placed.node, placed.owner) } : {};
-    const contract = { ...componentDetail(def), ...updateNote };
+    const contract = { ...reference, ...componentDetail(def), ...updateNote };
     const room = MAX_RESULT_CHARS - 1000 - JSON.stringify(placement).length;
     const both = { ...contract, structure: { ...componentStructure(state, def, 0, room - JSON.stringify(contract).length), ...placement } };
     if (JSON.stringify(both).length <= MAX_RESULT_CHARS - 200) return { ok: true, content: both };
     return {
       ok: true,
       content: {
+        ...reference,
         definitionId: def.id,
         note: 'Its contract is long: read_component without structure shows it.',
         structure: { ...componentStructure(state, def, 0, room), ...placement }
@@ -325,6 +380,38 @@ function otherThemes(state: ProjectState): ThemePack[] {
   return listThemes().filter((t) => t.id !== state.site.themeId && !t.devOnly);
 }
 
+/** Prefer a live example to the stock design. A definition on a shelf (including its children)
+ * is not a placement. Only offer a node ID that read_component can resolve unambiguously. */
+function referencePlacements(state: ProjectState, host: ToolHost) {
+  const layout = host.layoutLimit?.();
+  const page = host.pageLimit?.()?.pageId ?? (host.onlyShownPage?.() ? host.shownPageId?.() : undefined);
+  const best = new Map<string, { placement: string; usedOn: OwnerRef; label: string; styled: boolean; variants: boolean }>();
+  if (host.entryLimit?.()) return best;
+  const trees = allTrees(state).filter(({ owner }) => !layout || (owner.kind === layout.owner.kind && owner.id === layout.owner.id));
+  const seen = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const { tree } of trees) {
+    for (const n of Object.values(tree.nodes)) {
+      if (n.kind !== 'instance') continue;
+      const key = JSON.stringify([n.definitionId, n.id]);
+      if (seen.has(key)) ambiguous.add(key);
+      seen.add(key);
+    }
+  }
+  for (const { tree, owner, label } of trees) {
+    if (owner.kind === 'component' || (page && (owner.kind !== 'page' || owner.id !== page))) continue;
+    for (const n of Object.values(tree.nodes)) {
+      if (n.kind !== 'instance' || ambiguous.has(JSON.stringify([n.definitionId, n.id]))) continue;
+      const styled = !!(Object.keys(n.overrides ?? {}).length || Object.keys(n.itemOverrides ?? {}).length);
+      const variants = !!Object.keys(n.variants ?? {}).length;
+      const prior = best.get(n.definitionId);
+      if (!prior || (styled && !prior.styled) || (styled === prior.styled && variants && !prior.variants))
+        best.set(n.definitionId, { placement: n.id, usedOn: owner, label: label.slice(0, 80), styled, variants });
+    }
+  }
+  return best;
+}
+
 /** search_components: the site theme’s components, other installed themes’, the project’s own and the author’s saved ones, as one list. */
 export async function searchComponents(
   a: z.infer<(typeof TOOL_ARGS)['search_components']>,
@@ -332,28 +419,59 @@ export async function searchComponents(
   host: ToolHost
 ): Promise<ToolOutcome | ResultOutcome> {
   const limit = a.limit ?? 8;
+  const references = referencePlacements(state, host);
+  const ranked = <T extends object>(id: string | undefined, score: number, hit: T) => {
+    if (!id) return { score, hit };
+    const ref = references.get(id);
+    if (!ref) return { score, hit };
+    // A placed custom design can beat one extra tag, never another whole name match.
+    const project = state.components[id]?.owner === 'project';
+    const bonus = project ? 1.75 : ref.styled ? 1.5 : ref.variants ? 1.25 : 0.5;
+    return {
+      score: score + (a.query.trim() ? bonus : 0),
+      hit: {
+        ...hit,
+        placement: ref.placement,
+        usedOn: ref.usedOn,
+        usedOnName: ref.label,
+        ...(ref.styled ? { styled: true } : {}),
+        ...(ref.variants ? { variantSelected: true } : {})
+      }
+    };
+  };
   const hit = (e: CatalogueEntry) => ({
     score: searchScore(a.query, e.name, `${e.description} ${e.tags.join(' ')} ${e.category} ${e.componentId}`),
     hit: { componentId: e.componentId, name: e.name, description: e.description, variants: e.axes, ...(e.block ? { block: true } : {}) }
   });
-  const themed = searchCatalogue(state, a.query, limit).map(hit);
+  // Limit only after comparing placements. Otherwise an earlier unused hit can hide the best reference.
+  const all = Number.MAX_SAFE_INTEGER;
+  const themed = searchCatalogue(state, a.query, all).map((e) => {
+    const r = hit(e);
+    return ranked(catalogueComponent(state, e.componentId)?.id, r.score, r.hit);
+  });
   // Every other installed theme's components too (#3800), as Insert offers them: each names its theme, since two
   // themes can each ship their own design under one component ID, and a bare ID always means the site theme's.
   // Its theme's name counts as words about it too, so "Kowhai pricing" finds that theme's pricing, and "Kowhai" its
   // components: the theme's catalogue is searched for the other words, or listed when there are none.
   const others = ((host.findsOtherThemes?.() ?? true) ? otherThemes(state) : []).flatMap((t) =>
-    searchCatalogue(t.id, withoutWords(a.query, t.name), limit).map((e) => {
+    searchCatalogue(t.id, withoutWords(a.query, t.name), all).map((e) => {
       const r = hit(e);
-      return {
-        score: searchScore(a.query, e.name, `${e.description} ${e.tags.join(' ')} ${e.category} ${e.componentId} ${t.name}`),
-        hit: { ...r.hit, packId: t.id, theme: t.name }
-      };
+      return ranked(
+        t.components.find((c) => c.componentId === e.componentId)?.id,
+        searchScore(a.query, e.name, `${e.description} ${e.tags.join(' ')} ${e.category} ${e.componentId} ${t.name}`),
+        { ...r.hit, packId: t.id, theme: t.name }
+      );
     })
   );
-  const project = searchProjectComponents(state, a.query, limit).map((d) => ({
-    score: searchScore(a.query, d.name, `${d.description ?? ''} ${(d.tags ?? []).join(' ')}`),
-    hit: { definitionId: d.id, name: d.name, description: d.description, kind: d.kind, projectComponent: true }
-  }));
+  const project = searchProjectComponents(state, a.query, all).map((d) =>
+    ranked(d.id, searchScore(a.query, d.name, `${d.description ?? ''} ${(d.tags ?? []).join(' ')}`), {
+      definitionId: d.id,
+      name: d.name,
+      description: d.description,
+      kind: d.kind,
+      projectComponent: true
+    })
+  );
   // The author's personal library, kept on this computer for every project (#1970): not in this project until inserted.
   // A library that cannot be read lists nothing of it, and the search still answers.
   let unread = false;
@@ -376,8 +494,7 @@ export async function searchComponents(
       savedComponent: true
     }
   }));
-  // One list, best first within the limit; where they match as well the site theme's component comes first, then
-  // the project's, then another theme's.
+  // For equal relevance and usage keep the catalogue's original order.
   const results = [...themed, ...project, ...others, ...saved]
     .map((r, i) => ({ ...r, i }))
     .sort((x, y) => y.score - x.score || x.i - y.i)

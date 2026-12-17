@@ -5,7 +5,13 @@
  * the cases. Planning and digesting are pure, so they are tested without a preview; the project is never changed.
  */
 import { declaredVariables } from '@shared/part-variables';
-import type { ComponentPreviewResult, ComponentPreviewSpec, ComponentPreviewStep } from '@shared/component-preview';
+import {
+  PREVIEW_NODE_ID,
+  previewCtx,
+  type ComponentPreviewResult,
+  type ComponentPreviewSpec,
+  type ComponentPreviewStep
+} from '@shared/component-preview';
 import type { ComponentDefinition, Condition, GraphNode, ListItem, OwnerRef, ProjectState, ScalarPropSchema } from '@shared/types';
 import { conditionRef, isBinding, isBindingRef, isComparison, parseStyleScopeKey } from '@shared/types';
 import { axesOf } from '@shared/variants';
@@ -629,6 +635,8 @@ export function digestComponentInspection(
   const gaps = new Map<string, { gaps: Gap[]; incomplete: boolean } | null>();
   /** The widths each case was measured at without failing. */
   const widthsMeasured = new Map<string, Set<Viewport>>();
+  const grids = new Map<string, { nodeId: string; columns: number; seen: Map<string, Set<Viewport>> }>();
+  const context = `${previewCtx(def.id)}|${PREVIEW_NODE_ID}`;
 
   const record = (f: Omit<ComponentFinding, 'in'>, label: string, v: Viewport, key: string) => {
     let g = groups.get(key);
@@ -645,6 +653,8 @@ export function digestComponentInspection(
     const report = r.report as
       | {
           issues?: unknown;
+          gridColumns?: unknown;
+          viewportWidth?: unknown;
           checks?: Record<string, { checked?: number; failed?: number; unverified?: number; incomplete?: boolean }>;
           runtimeErrors?: unknown;
           error?: unknown;
@@ -667,6 +677,18 @@ export function digestComponentInspection(
     }
     measured++;
     note(widthsMeasured, c.label, v);
+    // Only the component's own nodes, at the actual width measured. A nested placement's
+    // internal grid cannot stand in for its parent. Missing samples imply no column count.
+    if (def.tree && r.width === INSPECT_WIDTHS[v] && report?.viewportWidth === r.width && Array.isArray(report.gridColumns)) {
+      for (const g of report.gridColumns.slice(0, 24)) {
+        if (!isRecord(g) || g.ctx !== context || typeof g.node !== 'string' || !Object.hasOwn(def.tree.nodes, g.node)) continue;
+        if (typeof g.columns !== 'number' || !Number.isInteger(g.columns) || g.columns < 1 || g.columns > 24) continue;
+        const key = `${g.node}\u0000${g.columns}`;
+        if (!grids.has(key) && grids.size < 16) grids.set(key, { nodeId: g.node, columns: g.columns, seen: new Map() });
+        const grid = grids.get(key);
+        if (grid) note(grid.seen, c.label, v);
+      }
+    }
     gaps.set(`${c.label}\u0000${v}`, gapsOf(r));
     for (const check of Object.values(report!.checks ?? {})) {
       totals.unverified += Number(check?.unverified) || 0;
@@ -801,6 +823,9 @@ export function digestComponentInspection(
     ...(window.offset ? { offset: window.offset } : {}),
     cases: done,
     summary: parts.join(' '),
+    ...(grids.size
+      ? { measuredGridColumns: [...grids.values()].map(({ nodeId, columns, seen }) => ({ nodeId, columns, in: where(seen) })) }
+      : {}),
     // The layout values its parts take like a style (style_selected_element, by the "var:" key), with their bounds.
     ...(variables ? { variables } : {}),
     ...(findings.length ? { findings } : {}),

@@ -3,11 +3,93 @@ import { checkSvelteSource, declaredPackages, importedPackages, packagesUsed, ty
 import { MAX_COMPONENT_SOURCE, missingPackageOf } from '@shared/code-workspace';
 import { listThemes } from '@catalogue/index';
 import { fixComponentSource } from '@agent/fixer';
+import { codeContractNames } from '../../src/main/codecheck';
+import { sourceContract } from '../../src/main/source-contract';
 import type { AgentModelAdapter, ModelEvent } from '@agent/types';
 
 const GOOD = `<script>\n\tlet { heading = 'Hi' } = $props();\n\tlet n = $state(0);\n</script>\n\n<h2>{heading}</h2>\n<button type="button" onclick={() => n++}>{n}</button>\n`;
 
 describe('code safety checks', () => {
+  it('checks literal declarations in component styles, constant expressions and mixed HTML attributes', async () => {
+    for (const src of [
+      '<p>Hello</p><style>p { border: border.default }</style>',
+      '<p style="font-size: space.md">Hello</p>',
+      '<p style="font-size: space.2xl">Hello</p>',
+      '<p style:border="border.default">Hello</p>',
+      '<p style:object-position="start">Hello</p>',
+      '<p style="padding-block:-1px">Hello</p>',
+      '<p style="padding:12">Hello</p>',
+      '<p style="display:grdi">Hello</p>',
+      "<p style={'color red'}>Hello</p>",
+      '<p style="color red; padding:{1}px">Hello</p>',
+      '<script>let {size}=$props()</script><p style="padding:{size}px; color red">Hello</p>',
+      '<svelte:element this={\'p\'} style="color red">Hello</svelte:element>'
+    ]) {
+      expect(await checkSvelteSource(src), src).toContainEqual(
+        expect.objectContaining({ severity: 'error', message: expect.stringMatching(/CSS/) })
+      );
+    }
+    for (const src of [
+      '<script>let {size}=$props()</script><p style="width:{size}px; color:red">Hello</p>',
+      '<script>let {styles}=$props()</script><p style="{styles}; color:red">Hello</p>',
+      '<script>let {foo}=$props()</script><p style="--msg:\'hello;{foo}\';width:1px">Hello</p>',
+      '<p style="padding: 0 1rem; display: inline flow-root">Hello</p>',
+      '<p style="padding: calc(5vw + 1px) 10%; display: var(--layout, grid)">Hello</p>',
+      '<p>Hello</p><style>p::before { content: "space.md" }</style>',
+      '<Card style="color red"/>'
+    ])
+      expect(
+        (await checkSvelteSource(src)).filter((p) => p.message.includes('CSS:')),
+        src
+      ).toEqual([]);
+  });
+  it('checks CSS Svelte accepts, at the positions in the full component', async () => {
+    for (const bad of ['color red', 'color:red background:blue', 'gap:calc(1rem + 2px']) {
+      const src = '<p>Hi</p>\n<style>\n p {\n   ' + bad + ';\n }\n</style>';
+      expect(await checkSvelteSource(src, { strict: true }), bad).toContainEqual(
+        expect.objectContaining({ severity: 'error', message: expect.stringMatching(/CSS/), line: 4 })
+      );
+    }
+    const inline = '<p>Hi</p><style>p{color red}</style>';
+    expect(await checkSvelteSource(inline)).toContainEqual(
+      expect.objectContaining({ line: 1, column: inline.indexOf('color'), message: expect.stringMatching(/colon/) })
+    );
+    const scoped =
+      '<p>Hi</p><style>p :global(strong) { --label: "a:b"; color: var(--label, red) } @media (width > 40rem) { p { gap: 1em } }</style>';
+    expect((await checkSvelteSource(scoped, { strict: true })).filter((p) => p.severity === 'error')).toEqual([]);
+    for (const attr of ['color red', 'object-position: start', 'gap: /* missing */ !important']) {
+      expect(await checkSvelteSource('<p style="' + attr + '">Hi</p>'), attr).toContainEqual(
+        expect.objectContaining({ severity: 'error', line: 1, message: expect.stringMatching(/CSS/) })
+      );
+    }
+    expect(
+      (await checkSvelteSource('<script>let {Card} = $props();</script><Card style="plain"/>', { strict: true })).filter(
+        (p) => p.severity === 'error'
+      )
+    ).toEqual([]);
+  });
+  it('catches bad HTML nesting, an empty draft and undeclared component tags without forbidding components passed as props', async () => {
+    const errors = async (src: string) => (await checkSvelteSource(src, { strict: true })).filter((p) => p.severity === 'error');
+    for (const bad of ['<p><div>Nested</div></p>', '\n  ', '<MissingCard />', '<Icons.Missing />']) {
+      expect((await errors(bad)).length, bad).toBeGreaterThan(0);
+    }
+    expect(await errors('<script>let { Icons, cards } = $props();</script><Icons.Photo/>{#each cards as Card}<Card/>{/each}')).toEqual([]);
+    const loop = '<script>let { cards } = $props();</script>{#each cards as Card}<Card/>';
+    expect(await errors(loop + '{:else}<Card/>{/each}')).toContainEqual(
+      expect.objectContaining({ message: expect.stringContaining('Card') })
+    );
+    expect(await errors(loop + '{/each}<Card/>')).toContainEqual(expect.objectContaining({ message: expect.stringContaining('Card') }));
+    expect(await errors('```svelte\n<p>Hi</p>\n```')).toContainEqual(expect.objectContaining({ message: expect.stringMatching(/fence/) }));
+  });
+  it('keeps an actionable Svelte reactivity warning even behind a page of advisory warnings', async () => {
+    const src =
+      '<script>\nlet total = 0;\n</script>\n' + '<img src="/logo.png">\n'.repeat(12) + '<button onclick={() => total++}>{total}</button>';
+    const problems = await checkSvelteSource(src, { strict: true });
+    expect(problems).toContainEqual(
+      expect.objectContaining({ severity: 'warning', code: 'SVELTE_NON_REACTIVE', line: 2, message: expect.stringContaining('$state') })
+    );
+    expect(problems.filter((p) => p.severity === 'error')).toEqual([]);
+  });
   it('accepts a normal runes component', async () => {
     expect((await checkSvelteSource(GOOD)).filter((p) => p.severity === 'error')).toEqual([]);
   });
@@ -70,6 +152,54 @@ class ScriptedFixer implements AgentModelAdapter {
 }
 
 describe('code-fixing agent', () => {
+  it('checks every proposed component against fresh slots and the same draft fields as the editor', async () => {
+    const draft = sourceContract(undefined, { properties: { title: { type: 'string', label: 'Title', default: 'Start' } } });
+    const check = async (src: string) => checkSvelteSource(src, { strict: true, ...draft.check(await codeContractNames(src)) });
+    const unguarded = '<script>let {title, slot_content}=$props();</script><h1>{title}</h1>{@render slot_content()}';
+    const good = '<script>let {title}=$props();</script><h1>{title}</h1>';
+    const first = await check(unguarded);
+    expect(first).toContainEqual(expect.objectContaining({ severity: 'error', message: expect.stringMatching(/slot/i) }));
+    expect(await check('<h1>Static</h1>')).toContainEqual(
+      expect.objectContaining({ severity: 'error', message: expect.stringMatching(/Title/) })
+    );
+    const adapter = new ScriptedFixer([unguarded, good].map((body) => '```svelte\n' + body + '\n```'));
+    expect(await fixComponentSource(adapter, 'fake', '<div>{', check, new AbortController().signal)).toMatchObject({
+      ok: true,
+      source: good + '\n',
+      attempts: 2
+    });
+  });
+  it('requests another repair when a counter would not update', async () => {
+    const inert = '<script>let count=0;</script><button onclick={()=>count++}>{count}</button>';
+    const adapter = new ScriptedFixer(['```svelte\n' + inert + '\n```', '```svelte\n' + GOOD + '```']);
+    expect(
+      await fixComponentSource(adapter, 'fake', '<p>{oops</p>', (s) => checkSvelteSource(s, { strict: true }), new AbortController().signal)
+    ).toMatchObject({ ok: true, source: GOOD, attempts: 2 });
+  });
+  it('keeps the original draft until a single nonempty replacement passes CSS validation', async () => {
+    const draft = '<p>Note</p>\n<style>p{color red}</style>';
+    const code = (body: string) => 'Fixed.\n```svelte\n' + body + '\n```';
+    const good = draft.replace('color red', 'color: red');
+    for (const first of [
+      code('   '),
+      code('<p>Incomplete</p>') + '\n' + code(good),
+      code(good) + '\n```html\n<p>Other</p>\n```',
+      code(draft)
+    ]) {
+      const adapter = new ScriptedFixer([first, code(good)]);
+      const r = await fixComponentSource(adapter, 'fake', draft, checkSvelteSource, new AbortController().signal);
+      expect(r, first).toMatchObject({ ok: true, source: good + '\n', attempts: 2 });
+    }
+    const failed = await fixComponentSource(
+      new ScriptedFixer([code(' '), code('')]),
+      'fake',
+      draft,
+      checkSvelteSource,
+      new AbortController().signal
+    );
+    expect(failed).toMatchObject({ ok: false, attempts: 2 });
+    expect(failed.source).toBeUndefined();
+  });
   it('returns a fixed component only when it passes the checks', async () => {
     const adapter = new ScriptedFixer(['Closed the expression.\n```svelte\n' + GOOD + '```']);
     const r = await fixComponentSource(adapter, 'fake', '<p>{oops</p>', checkSvelteSource, new AbortController().signal);

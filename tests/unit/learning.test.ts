@@ -8,6 +8,9 @@ import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import type { AdapterNote, AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { recordedAdapter, recordedStream, type ChatRecord } from '@agent/learning';
 import { fixComponentSource } from '@agent/fixer';
+import { openReasoning, reportedThinkingTokens, hitReplyLimit } from '@agent/open-reasoning';
+import { teacherNote } from '@agent/teacher';
+import { DEEPSEEK_FLASH_FIREWORKS } from '@shared/teacher-endpoints';
 import { ProjectSession } from '../../src/main/project/session';
 import {
   LearningRecorder,
@@ -229,6 +232,8 @@ describe('learning mode recording a chat (#1566)', () => {
       item: { kind: 'tool_result', callId: 'c1', name: 'read_project' }
     });
     expect(second.request.items.at(-1)).toEqual(result.item);
+    // Even with unshared tool schemas, the full menu must leave room to answer after reading the project.
+    expect(second.request.maxOutputTokens).toBeGreaterThanOrEqual(1024);
     expect(secondReply.reply).toMatchObject({ stopReason: 'end', text: 'Read it.', usage: { inputTokens: 10, outputTokens: 2 } });
     expect(outcome).toMatchObject({
       status: 'no-changes',
@@ -325,6 +330,80 @@ describe('learning mode recording a chat (#1566)', () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('Learning mode could not write');
     expect(readFileSync(join(root, 'blocked'), 'utf8')).toBe('not a folder');
+  });
+
+  it('recognises Welcome tasks only for isolated hosted fixtures and labels the record outside the message', async () => {
+    const dir = scratch('so-welcome');
+    const opts = {
+      dir,
+      app: APP,
+      labels: { fixture: 'welcome', situation: 'welcome-editor' },
+      teacher: 'siteorigin' as const,
+      automated: true,
+      warn: () => {}
+    };
+    for (const situation of ['theme-discovery', 'theme-mixed', 'theme-clarify', 'welcome-off-topic', 'welcome-editor', 'welcome-help'])
+      expect(new LearningRecorder({ ...opts, labels: { ...opts.labels, situation } }).teachesWelcome).toBe(true);
+    for (const change of [
+      { automated: false },
+      { teacher: 'local-2b' as const },
+      { teacherFrontierLevel: 'high' as const },
+      { labels: { fixture: 'welcome', situation: 'unknown' } },
+      { labels: { fixture: 'business-v1', situation: 'welcome-editor' } }
+    ])
+      expect(new LearningRecorder({ ...opts, ...change }).teachesWelcome).toBe(false);
+    const recorder = new LearningRecorder(opts);
+    const message = { text: 'Test fixture' };
+    recorder.record('c_welcome', { type: 'user', message, runId: 'r_welcome' });
+    await recorder.flush();
+    const log = lines(join(dir, files(dir)[0]));
+    const user = log.find((x) => x.type === 'user');
+    if (!user) throw new Error('No recorded request');
+    expect(user.trainingTask).toBe('welcome-editor');
+    expect(user.message).toEqual({ text: 'Test fixture' });
+  });
+
+  it('preserves ordinary route words ending in sk while masking credentials in the same recording', async () => {
+    const dir = scratch('so-learning');
+    const teacher = 'fw-test-teacher-key';
+    const adviser = 'sk-ordinary-secret-words';
+    const learning = new LearningRecorder({
+      dir,
+      app: APP,
+      labels: {},
+      teacher: 'siteorigin',
+      warn: (message) => {
+        throw new Error(message);
+      },
+      teacherEndpoint: { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS, baseURL: 'https://example.org', key: teacher },
+      teacherConsultant: { host: 'openai', model: 'gpt-6.3-astra', key: adviser }
+    });
+    const slug = 'ask-about-an-estimate';
+    const route = '/news/questions-to-ask-before-you-start/';
+    const args = JSON.stringify({ slug, route, other: '/task-planning-guide/' });
+    learning.record('c_routes', { type: 'response', args });
+    learning.record('c_routes', { type: 'tool_result', content: args });
+    learning.record('c_routes', {
+      type: 'user',
+      text: [
+        route,
+        teacher,
+        'a' + adviser,
+        'sk-standalone-test',
+        'prefixsk-proj-example-secret',
+        'ask-ABCD0123456',
+        'ask-about-sk-standalone-secret'
+      ].join(' ')
+    });
+    await learning.flush();
+    const file = join(dir, files(dir)[0]);
+    const raw = readFileSync(file, 'utf8');
+    const rows = lines(file);
+    expect(rows.find((r) => r.type === 'response')).toMatchObject({ args });
+    expect(rows.find((r) => r.type === 'tool_result')).toMatchObject({ content: args });
+    expect(rows.find((r) => r.type === 'user')).toMatchObject({ text: expect.stringContaining(route) });
+    for (const hidden of [teacher, adviser, 'standalone-test', 'example-secret', 'ABCD0123456', 'standalone-secret'])
+      expect(raw).not.toContain(hidden);
   });
 
   it('never writes an API key into a file', async () => {
@@ -607,6 +686,39 @@ describe('learning mode recording model calls outside a chat turn (#1566)', () =
     expect(got[1]).toMatchObject({ type: 'response', error: { code: 'network' }, partial: { text: 'Before' } });
   });
 
+  it('links raw teacher reasoning to its request without replaying it, or labeling it as a resend', async () => {
+    const request: CanonicalModelRequest = { model: 'm', system: 'S', items: [], tools: [], maxOutputTokens: 100 };
+    async function* open(note: (n: AdapterNote) => void): AsyncIterable<ModelEvent> {
+      note({ kind: 'reasoning', trace: { text: 'raw only', source: 'reasoning_content' }, finish: 'stop' });
+      yield { type: 'done', stopReason: 'end', text: 'Answer', toolCalls: [] };
+    }
+    const note = teacherNote(
+      'siteorigin',
+      { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS },
+      false,
+      { text: 'S', stable: 1, tools: [] },
+      { mode: 'site', focused: false },
+      [],
+      { wordsOpenedGroups: [], branchGroups: [], viewGroups: [], requestedGroups: [], initialMenu: [], initialGroupTools: {} },
+      []
+    );
+    for (const teaching of [true, false]) {
+      const got: ChatRecord[] = [];
+      for await (const ev of recordedStream(
+        (r) => got.push(r),
+        { call: 'turn', provider: 'local', requestIndex: 9, attempt: 2, step: 3 },
+        request,
+        open,
+        teaching ? note : null
+      ))
+        expect(JSON.stringify(ev)).not.toContain('raw only');
+      expect(got.map((r) => r.type)).toEqual(teaching ? ['request', 'teacher_reasoning', 'response'] : ['request', 'response']);
+      if (teaching)
+        expect(got[1]).toMatchObject({ requestIndex: 9, attempt: 2, step: 3, model: 'm', trace: { text: 'raw only' }, rawOnly: true });
+      else expect(JSON.stringify(got)).not.toContain('raw only');
+    }
+  });
+
   it('records each time an adapter sends a request again, changed, with the reply it could not use', async () => {
     const got: ChatRecord[] = [];
     const request: CanonicalModelRequest = {
@@ -667,5 +779,26 @@ describe('learning mode reading a change of History (#1566)', () => {
       { type: 'redo', runId: 'run_a' },
       { type: 'undo', runId: 'run_b' }
     ]);
+  });
+});
+
+describe('private open model reasoning', () => {
+  it('recognizes a capped writer or judge even if it returned usable-looking JSON or no finish reason', () => {
+    expect(hitReplyLimit({ choices: [{ finish_reason: 'length' }] }, 16000)).toBe(true);
+    expect(hitReplyLimit({ choices: [{ finish_reason: 'max_tokens' }] }, 16000)).toBe(true);
+    expect(hitReplyLimit({ usage: { completion_tokens: 16000 } }, 16000)).toBe(true);
+    expect(hitReplyLimit({ choices: [{ finish_reason: 'stop' }], usage: { completion_tokens: 16000 } }, 16000)).toBe(false);
+    expect(hitReplyLimit({ usage: { completion_tokens: 15999 } }, 16000)).toBe(false);
+    expect(hitReplyLimit(null, 16000)).toBe(false);
+  });
+
+  it('keeps explicit text and reported counts without inferring either from visible output', () => {
+    expect(openReasoning({ content: 'Ordinary answer' }, undefined)).toEqual({ text: '', source: null });
+    expect(openReasoning({ content: '<think>raw</think>Answer' }, undefined)).toEqual({ text: 'raw', source: 'think' });
+    expect(openReasoning({ reasoning_content: '', reasoning: 'Only this' }, undefined)).toEqual({ text: 'Only this', source: 'reasoning' });
+    expect(openReasoning({ reasoning_content: 'abc sk-123456789xyz' }, undefined).text).not.toContain('123456789');
+    expect(reportedThinkingTokens({ completion_tokens: 12 })).toBeUndefined();
+    expect(reportedThinkingTokens({ completion_tokens_details: { reasoning_tokens: -1 } })).toBeUndefined();
+    expect(reportedThinkingTokens({ completion_tokens_details: { reasoning_tokens: 0 } })).toBe(0);
   });
 });

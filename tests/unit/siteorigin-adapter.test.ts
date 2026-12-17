@@ -126,6 +126,20 @@ describe('the SiteOrigin AI tier’s contract (#3865)', () => {
 });
 
 describe('a streamed turn', () => {
+  it('marks only hosted theme choices for the finder adapter, including tool-free final replies', async () => {
+    const requests: RequestInit[] = [];
+    const fetch = vi.fn(async (_: unknown, init?: RequestInit) => {
+      requests.push(init!);
+      return sse([delta({ content: 'Done' }, 'stop'), 'data: [DONE]\n\n']);
+    });
+    const adapter = new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch });
+    await run(adapter, request({ themeFinder: true, tools: [] }));
+    await run(adapter, request({ tools: [] }));
+    expect(new Headers(requests[0].headers).get('x-siteorigin-task')).toBe('theme-finder');
+    expect(new Headers(requests[1].headers).has('x-siteorigin-task')).toBe(false);
+    expect(requests[0].body).toBe(requests[1].body);
+  });
+
   it('streams text, split across chunks and inside a character, and ends with the reply and its usage', async () => {
     const bytes = enc.encode(delta({ content: 'Héllo' }));
     const cut = bytes.indexOf(0xc3) + 1;

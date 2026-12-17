@@ -76,6 +76,8 @@ export type CanonicalItem =
   | { kind: 'tool_result'; callId: string; name: string; content: string; isError?: boolean; image?: ToolImage };
 
 export interface CanonicalModelRequest {
+  /** Request the hosted Welcome adapter. Never part of the prompt, including on the final tool-free turn. */
+  themeFinder?: true;
   model: string;
   system: string;
   items: CanonicalItem[];
@@ -157,11 +159,13 @@ export type ModelEvent =
  * again, changed (a correction after a reply it could not use, a fallback the server needed, a smaller reply budget).
  * `reason` names it; the rest says what changed, and a correction keeps the reply that could not be used.
  */
-export type AdapterNote = { kind: 'resend'; reason: string } & Record<string, unknown>;
+export type AdapterNote =
+  | ({ kind: 'resend'; reason: string } & Record<string, unknown>)
+  | { kind: 'reasoning'; trace: import('./open-reasoning').OpenReasoning; finish: string | null };
 
 export interface AgentModelAdapter {
   capabilities(): ModelCapabilities;
-  /** `note`: told of each resend within the request (AdapterNote), for learning mode; adapters that never resend ignore it. */
+  /** `note`: told of resends and of open teacher reasoning for the recorder alone. */
   streamTurn(request: CanonicalModelRequest, signal: AbortSignal, note?: (n: AdapterNote) => void): AsyncIterable<ModelEvent>;
   /** How the author gives the model a context of at least `tokens` tokens, when the adapter knows its server. */
   contextHelp?(tokens: number): string;
@@ -180,7 +184,20 @@ const noCredit = () => ({ code: 'invalid_request' as const, message: NO_CREDIT, 
 /** OpenAI says it with a code; Anthropic with an ordinary `invalid_request_error` that only its words tell apart. */
 const NO_CREDIT_CODES = /insufficient_quota|billing|credit_balance|spend_limit/i;
 const NO_CREDIT_WORDS = /credit balance is too low|specified (workspace )?API usage limits/i;
-export const redact = (s: string) => s.replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-…');
+const KEY_LIKE = /sk-[A-Za-z0-9_-]{8,}/g;
+export const redact = (s: string) => s.replace(KEY_LIKE, 'sk-…');
+
+/** The recorder has already removed both configured keys. Preserve a word ending in
+ * "sk" inside a lower-case slug like "ask-before-you-start". Still mask standalone
+ * tokens, provider prefixes and opaque values, even alongside a slug in the same line. */
+export function redactRecording(s: string) {
+  return s.replace(KEY_LIKE, (token, index: number) => {
+    const withinWord = index > 0 && /[a-z]/.test(s[index - 1]);
+    const slug = /^sk-(?:[a-z]{1,16}-)+[a-z]{1,16}$/.test(token);
+    const provider = /^sk-(?:proj|svcacct|admin|ant|or|live|test)-/.test(token);
+    return withinWord && slug && !provider && !token.includes('sk-', 3) ? token : 'sk-…';
+  });
+}
 
 /**
  * Build something with these environment variables out of sight, then put them back exactly as they were. The

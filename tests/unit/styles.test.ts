@@ -709,6 +709,50 @@ describe('style registry', () => {
     expect(styleToCss('color', { token: 1 } as never)).toEqual([]);
   });
 
+  it('requires a token reference or a real border shorthand, even on one side', () => {
+    for (const prop of ['border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd']) {
+      for (const good of [
+        'none',
+        '0',
+        'solid',
+        'currentColor dashed thin',
+        'revert-layer',
+        'red',
+        '4px solid #123',
+        '1px double var(--so-color-brand)',
+        'var(--so-border-default)',
+        'min(0.875rem, 1.1vw) solid oklch(45% .16 210)',
+        'rgb(36 21 61 / 0.4) groove 2px',
+        '2px solid color-mix(in srgb, var(--so-color-text) 20%, transparent)'
+      ]) {
+        expect(validateStyleValue(prop, good), good).toBeNull();
+        expect(styleToCss(prop, good)).toHaveLength(1);
+      }
+      expect(validateStyleValue(prop, { token: 'border.default' })).toBeNull();
+      expect(styleToCss(prop, { token: 'border.default' })[0]).toContain('var(--so-border-default)');
+      expect(validateStyleValue(prop, 'border.default')).toContain('"token"');
+      for (const bad of [
+        'border.default',
+        'probe',
+        '1px solid notacolor',
+        '1px 3px solid',
+        '-1px dotted',
+        '1% solid red',
+        'solid dashed black',
+        '1px solid red blue'
+      ]) {
+        expect(validateStyleValue(prop, bad), bad).not.toBeNull();
+        expect(styleToCss(prop, bad), bad).toEqual([]);
+      }
+    }
+    for (const [prop, v] of [
+      ['shadow', 'shadow.lg'],
+      ['fontFamily', 'font.body']
+    ]) {
+      expect(validateStyleValue(prop, v)).toContain('"token"');
+      expect(validateStyleValue(prop, { token: v })).toBeNull();
+    }
+  });
   it('refuses a value with an unclosed square bracket, which would swallow the rules after it', () => {
     expect(validateStyleValue('border', '1px solid [')).toMatch(/Invalid/);
     expect(validateStyleValue('shadow', '] 0 0 red')).toMatch(/Invalid/);
@@ -777,6 +821,20 @@ describe('style registry', () => {
 });
 
 describe('scoped custom CSS', () => {
+  it('allows a background reset and paragraph direction from text without accepting remote images or direction overrides', () => {
+    expect(parseCustomCss('background-image: none; unicode-bidi: plaintext')).toEqual({
+      decls: ['background-image: none', 'unicode-bidi: plaintext'],
+      error: null
+    });
+    for (const bad of [
+      'background-image: none, url(logo.png)',
+      'background-image: var(--so-brand)',
+      'unicode-bidi: bidi-override',
+      'unicode-bidi: var(--so-direction)'
+    ]) {
+      expect(parseCustomCss(bad).error, bad).toBeTruthy();
+    }
+  });
   it('keeps plain declarations', () => {
     expect(parseCustomCss('filter: blur(2px); TRANSFORM: rotate(-2deg);')).toEqual({
       decls: ['filter: blur(2px)', 'transform: rotate(-2deg)'],

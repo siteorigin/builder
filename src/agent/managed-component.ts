@@ -11,6 +11,7 @@
 import { isVariableStyleKey, partVariable, variableValueProblem } from '@shared/part-variables';
 import { DATA_ATTRIBUTE_MAX, dataAttributesFromList, type DataAttributePair } from '@shared/data-attributes';
 import { z } from 'zod';
+import { componentWarnings, introducedReusability } from './reusability';
 import { fixedJsonSchema } from './schema-cache';
 import { shareRepeats } from './wire-schema';
 import { STATE_ENTER_DESCRIPTION, type EditOperation, type Op } from '@shared/ops';
@@ -86,7 +87,11 @@ const NODE_ID = z.string().min(1).max(64);
 const NAME = z.string().min(1).max(40);
 const SCALAR = z.union([z.string(), z.number(), z.boolean()]);
 const IMAGE = z
-  .object({ assetId: z.string().nullable().describe('An ID from search_assets, or null.'), alt: z.string().max(300) })
+  .object({
+    assetId: z.string().nullable().describe('An ID from search_assets, or null.'),
+    alt: z.string().max(300),
+    decorative: z.boolean().optional().describe('True only for a purely decorative picture. Use an empty alt for it.')
+  })
   .strict();
 const LINK = z.string().max(500).describe('A route such as /contact/, an https:// URL, mailto:, tel: or #anchor; "" for none.');
 const BINDING = [z.object({ $prop: z.string(), field: z.string().optional() }).strict(), z.object({ $item: z.string() }).strict()] as const;
@@ -154,10 +159,25 @@ const STATE = z.discriminatedUnion('type', [
     })
     .strict()
 ]);
-const SCOPE_HELP = `Screen size; "base" (the default) is every size. ${CONTAINER_SCOPE_HELP}`;
+const SCREEN_SCOPE =
+  'Screen size. "base" (default) usually covers every size. Base gridTemplate and gridTemplateAreas apply from tablet up.';
+const SCOPE_HELP = `${SCREEN_SCOPE} ${CONTAINER_SCOPE_HELP}`;
 /** The scopes in the words a focused run's prompt gives style_selected_element: a small window has no room for the rest. */
 const FOCUSED_SCOPE_HELP =
-  'Screen size; "base" (the default) is every size. "cq-narrow", "cq-medium" or "cq-wide": the width of the column it sits in (a box with containerType "inline-size" around it).';
+  SCREEN_SCOPE +
+  ' "cq-narrow", "cq-medium" or "cq-wide": the width of the column it sits in (a box with containerType "inline-size" around it).';
+// Keep native style IDs in the operation. CSS names should be corrected in a repair, never silently translated.
+const STYLE_HINTS = new Map([
+  ['alignItems', 'align'],
+  ['justifyContent', 'justify'],
+  ['gridTemplateColumns', 'gridTemplate'],
+  ['borderRadius', 'radius'],
+  ['backgroundColor', 'background']
+]);
+function styleHint(property: string): string {
+  const suggestion = STYLE_HINTS.get(property.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()));
+  return suggestion ? ` Use "${suggestion}" for ${property}.` : '';
+}
 const STYLE_FIELDS = {
   property: z.string().describe('A style property such as layout, gap, columns, paddingBlock, background, color, textStyle, radius.'),
   value: z.union([
@@ -189,11 +209,11 @@ const DATA_ATTRIBUTES = z
   .max(DATA_ATTRIBUTE_MAX)
   .optional()
   .describe('data-* attributes as name and value pairs ("" renders bare). Send them again on a rebuild to keep them.');
-const NODE_HEAD = {
+const NODE_IDENTITY = {
   id: NODE_ID.describe('Its ID in the design, such as "title" or "card".'),
-  name: z.string().max(60).optional(),
-  anchor: z.string().max(62).optional()
+  name: z.string().max(60).optional()
 };
+const NODE_HEAD = { ...NODE_IDENTITY, anchor: z.string().max(62).optional() };
 /** A placed component's property value: text (a link, an icon or a token ID too), a number, yes/no, or an image. */
 const PROP_VALUE = z.union([z.string(), z.number(), z.boolean(), IMAGE]);
 const APPEAR = z
@@ -341,7 +361,7 @@ const DESIGN_NODES = [
   z
     .object({
       kind: z.literal('repeat'),
-      ...NODE_HEAD,
+      ...NODE_IDENTITY,
       list: z.string().describe('The list property shown once per item; nodes inside show item fields with {"$item": field}.'),
       children: CHILDREN,
       appearStagger: z.boolean().optional(),
@@ -356,7 +376,7 @@ const DESIGN_NODES = [
   z
     .object({
       kind: z.literal('slot'),
-      ...NODE_HEAD,
+      ...NODE_IDENTITY,
       slot: z.string().describe('The declared slot whose content shows here.'),
       children: CHILDREN.describe('Fallback: nodes shown here instead while a placement leaves the slot empty, such as a default badge.'),
       ...CONDITIONS
@@ -368,8 +388,7 @@ const PLACED_HELP = 'A component the site already has, placed here: its definiti
 const INSTANCE_NODE = z
   .object({
     kind: z.literal('instance'),
-    id: NODE_HEAD.id,
-    name: NODE_HEAD.name,
+    ...NODE_IDENTITY,
     definitionId: PLACED_ID.optional().describe(PLACED_HELP),
     componentId: PLACED_ID.optional().describe("Or the site theme's componentId (search_components)."),
     props: z
@@ -682,13 +701,17 @@ export function managedComponentSchema(focused = false): JsonSchema {
 export const TABLE_BLOCK_NOTE =
   'A table property is shown by the theme\'s Table block: an instance with componentId "block.table" and props [{"name": "table", "value": {"$prop": its name}}]; never build a table from divs.';
 const THEME_BLOCKS = ' A theme block goes in by componentId, installed with it; a style row may name one of its parts.';
-export const MANAGED_COMPONENT_DESCRIPTION = `Create a reusable managed component, or rebuild one (definitionId), in one call: its properties (what authors fill in on each placement), its design as a flat list of nodes that name their children by ID, the parts authors can style, slots, variant options and UI state. Bind a node to a property with {"$prop": name} ({"$prop": name, "field": f} for one field of an object property); inside a repeat of a list property, bind to each item's field with {"$item": field}. Style with site tokens such as {"token": "space.lg"} and add phone/tablet/desktop rules with scope. Interactive parts work in the published site with no code: declare UI state (a choice such as "plan" with options, or a yes/no "open"), give buttons a stateAction and link "", and show content only for one value with when. Tabs: a div holding nothing but one button per option (stateAction {"op": "set", "state": "plan", "value": option}), and one div panel per option with when {"ref": {"$state": "plan"}, "eq": option}. A toggle: a button with stateAction {"op": "toggle", "state": "open"} and content with when {"$state": "open"}; add overlay "dialog" or "drawer-end" to that div to show it over the page. Steps whose button shows their own text and picture from one list: an item state {"type": "item", "name": "active", "list": "steps"}; in a repeat of steps, a button with stateAction {"op": "select", "state": "active"} and a div with when {"$state": "active"}; a second repeat of steps (the picture side) whose div also has when {"$state": "active"}. Reuse a component the site already has with an instance node: {"kind": "instance", "id": "badge", "definitionId": its ID, "props": [{"name": "label", "value": {"$prop": "badgeText"}}]}; changes to that component then show wherever it is placed.${THEME_BLOCKS} ${TABLE_BLOCK_NOTE} A rebuild replaces the whole design and its UI state; placements keep the values the new properties still take, and an instance sent again by id and definitionId keeps the values it leaves out. placeOnPage places it on a page in the same step. If anything is invalid nothing is applied and the error names each field by its path: call again with repair: true and only the corrected nodes (by id) and properties (by name).`;
+const DESIGN_CHECK =
+  'First inspect similar components and tokens. Prefer customized placements. Adapt literal colors and spacing to site tokens. Use read_component with structure:true and placement. Give every required field a nonempty default, even in lists. Use labeled placeholders for missing personal or business facts. Parts target rendered elements, never repeats or slots. Use align, justify and columns or gridTemplate. Base gridTemplate applies from tablet up. Check phone and desktop, fix issues and check again.';
+export const MANAGED_COMPONENT_DESCRIPTION = `Create a reusable component or rebuild one by definitionId. Declare editable properties, a flat node list (children by ID), styleable parts, slots, variants and UI state. Bind {"$prop": name}, adding "field" for object fields, or {"$item": field} inside a list repeat. Style with {"token": "space.lg"} and scope for phone/tablet/desktop. For interactions use buttons with stateAction and link "". Tabs: one div of buttons, one per choice, setting {"op": "set", "state": "plan", "value": option}. Show each panel with when {"ref": {"$state": "plan"}, "eq": option}. Toggle a boolean via {"op": "toggle", "state": "open"} and when {"$state": "open"} on content (optional overlay "dialog" or "drawer-end"). Sync text and images across repeats via {"type": "item", "name": "active", "list": "steps"} and a button with {"op": "select", "state": "active"} in one repeat. Use when {"$state": "active"} in both. Reuse installed components via {"kind": "instance", "id": "badge", "definitionId": its ID, "props": [{"name": "label", "value": {"$prop": "badgeText"}}]}.${THEME_BLOCKS} ${TABLE_BLOCK_NOTE} ${DESIGN_CHECK} Rebuilds replace design and UI state, retaining compatible placement values and omitted instance values for matching id and definitionId. placeOnPage adds a placement. Invalid calls change nothing. Retry with repair: true and only corrected nodes (by id) and properties (by name).`;
 /** A focused model's description: its placements are components the site has (FOCUSED_NODE). */
 export const MANAGED_COMPONENT_FOCUSED_DESCRIPTION = MANAGED_COMPONENT_DESCRIPTION.replace(THEME_BLOCKS, '');
 
 export const MANAGED_COMPONENT_BRIEF =
   'A whole reusable component in one call: properties authors fill in, nodes (a flat list; children name node IDs; one root element), parts, slots, variant options and UI state; definitionId rebuilds one whole. Bind with {"$prop": name}, or {"$item": field} inside a repeat of a list. Tabs: declare an enum state; a div holding only one button per option (stateAction set to the option, link ""); one div panel per option with when {"ref":{"$state":name},"eq":option}; style the chosen tab with state "selected". A toggle: a toggle button and when {"$state":name}; overlay makes that div a dialog or drawer. Steps from one list: an item state (type "item", list); in each repeat of that list, a select button and divs with when {"$state":name}. Reuse a component the site has: {"kind":"instance","id":"badge","definitionId":id,"props":[{"name":"label","value":{"$prop":"badgeText"}}]}. Style with tokens such as {"token":"space.lg"}; scope adds phone/tablet/desktop rules. placeOnPage also places it. On an error nothing is applied: call again with repair: true and only the corrected nodes (by id) and properties (by name). ' +
-  TABLE_BLOCK_NOTE;
+  TABLE_BLOCK_NOTE +
+  ' ' +
+  DESIGN_CHECK;
 
 // ---------------------------------------------------------------------------
 // Running the tool
@@ -971,6 +994,7 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
   }
 
   const label = `${op.definitionId ? 'Rebuild' : 'Build'} ${op.name}`;
+  const before = host.diagnostics();
   const res = await host.apply(ops, host.revision(), label, callId);
   if (!res.ok) return applyFailure(res, NOTHING_APPLIED);
   drafts.delete(draftKey(held));
@@ -980,6 +1004,12 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
   if (pin && op.definitionId === undefined && definitionId) pin.made = definitionId;
   const after = host.state();
   const unshown = unshownTables(after, definitionId);
+  // Surface the same findings as apply_operations while the caller still has the design and its node IDs.
+  const reuse = definitionId ? componentWarnings(introducedReusability(before, host.diagnostics(), new Set([definitionId]))) : {};
+  const placementHint =
+    !pin && !place && !op.definitionId && op.insertAs === 'section' && definitionId
+      ? ' To place it on a requested page, use node.insert with its definitionId, the page owner, parentId: null and index. Request the structure group first if needed.'
+      : '';
   return {
     ok: true,
     mutated: true,
@@ -990,8 +1020,9 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
       revision: res.revision,
       definitionId,
       rootNodeId: made.rootNodeId,
+      ...reuse,
       ...(placed && place ? { placed: { pageId: place.owner.id, nodeId: placed.nodeId ?? place.newNodeId } } : {}),
-      note: `Change it again with this tool and definitionId "${definitionId}", which replaces the whole design.`,
+      note: `Change it again with this tool and definitionId "${definitionId}", which replaces the whole design.` + placementHint,
       ...(unshown.length ? { repairHint: tableRepairHint(unshown, !!catalogueComponent(after, 'block.table')) } : {})
     }
   };
@@ -1340,11 +1371,18 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
     const at = `parts[${i}]`;
     if (reservedKey(p.id, `${at}.id`, issues)) return;
     if (Object.hasOwn(parts, p.id)) return issues.push({ field: `${at}.id`, message: `"${p.id}" is listed twice` });
-    if (!byId.has(p.nodeId)) issues.push({ field: `${at}.nodeId`, message: `"${p.nodeId}" is not the id of any node` });
+    const index = byId.get(p.nodeId);
+    if (index === undefined) issues.push({ field: `${at}.nodeId`, message: `"${p.nodeId}" is not the id of any node` });
     else if (p.id === 'root' && roots.length === 1 && p.nodeId !== roots[0].id)
       issues.push({ field: `${at}.nodeId`, message: `the root part is always the root node, "${roots[0].id}"` });
+    else if (nodes[index].kind === 'repeat' || nodes[index].kind === 'slot')
+      issues.push({
+        field: `${at}.nodeId`,
+        message: `"${p.nodeId}" is a ${nodes[index].kind} with no element of its own. Use its wrapper or a child element`
+      });
     const bad = (p.styleControls ?? []).filter((s) => !Object.hasOwn(STYLE_PROP_MAP, s));
-    if (bad.length) issues.push({ field: `${at}.styleControls`, message: `unknown style properties: ${bad.join(', ')}` });
+    if (bad.length)
+      issues.push({ field: `${at}.styleControls`, message: `unknown style properties: ${bad.join(', ')}.${bad.map(styleHint).join('')}` });
     parts[p.id] = { nodeId: p.nodeId, label: p.label, ...(p.styleControls ? { styleControls: p.styleControls } : {}) };
   });
   const slots: Record<string, unknown> = {};
@@ -1514,6 +1552,11 @@ function placedComponent(
         message: `"${def.name}" has no property "${r.name}". Properties: ${Object.keys(def.properties).join(', ') || 'none'}`
       });
     if (isBindingValue(r.value)) checkBinding(r.value, `${rat}.value`);
+    else if (schema?.type === 'list' && typeof r.value === 'string')
+      issues.push({
+        field: `${rat}.value`,
+        message: `"${r.name}" is a list. Omit this prop to use its default on a new placement or keep its current value on a matching rebuild. JSON text cannot supply list items.`
+      });
     // A token property names its token as { token } in the operation; a text a read shortened is the whole text it
     // stands for, while the placement is the same component's.
     const stored = prev?.kind === 'instance' && prev.definitionId === id && isRecord(prev.props) ? prev.props[r.name] : undefined;
@@ -1745,7 +1788,7 @@ function styleRules(
       const problem = variableValueProblem(spec, r.value);
       if (problem) return issues.push({ field: `${row}.value`, message: problem });
     } else if (!Object.hasOwn(STYLE_PROP_MAP, r.property))
-      return issues.push({ field: `${row}.property`, message: `"${r.property}" is not a style property` });
+      return issues.push({ field: `${row}.property`, message: `"${r.property}" is not a style property.${styleHint(r.property)}` });
     const key = `${r.scope ?? 'base'}${r.state ? `:${r.state}` : ''}`;
     const rules = (out[key] ??= {});
     if (Object.hasOwn(rules, r.property)) return issues.push({ field: row, message: `${r.property} is already set for ${key}` });

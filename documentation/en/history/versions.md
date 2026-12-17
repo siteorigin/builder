@@ -19,6 +19,14 @@ Three controls sound alike and do different things. **New** starts a conversatio
 
 **Branch**, under a finished AI reply, makes a separate copy of the chat and the design up to that reply, so you can try something without touching the original. Branch from the latest reply to include recent manual edits. Click the parent's name after **From** to go back.
 
+## Stop an AI request or undo changes {#undo}
+
+While the assistant is editing, **Stop and undo** in chat or above the canvas stops the request and takes back its edits. Check the result for anything that stayed, such as a restored version or a file changed outside Studio. A read-only question has **Stop**. **Stop capture** ends a client review recording and keeps the edits.
+
+After a request finishes, choose **Undo all** on its result card to take back the whole edit. To undo just one change, choose **Undo** beside it. If later changes depend on that one, History explains what would be affected. On an earlier result, **Review in history** opens its changes. The **Undo** button in the toolbar takes back the latest change.
+
+In a live session, a guest with editing access can undo their own edits. Ask the host to recover the host’s changes or restore a saved version.
+
 ## Saved versions {#saved-versions}
 
 <!-- destination: history.versions -->
@@ -30,3 +38,9 @@ A saved version is a named point of the project that you can restore later. Rest
 3. To return, choose **Version history…**, review a saved version, then restore it.
 
 Saved versions live in the project folder. Keep a separate backup as well.
+
+## Restore one page, entry or file from a saved version {#one-item}
+
+Open the project menu and choose **Version history…**. Find the saved version and choose **View** to inspect it. Open the comparison with **Restore…** or **Review…**. Under **Restore one at a time**, choose **Restore** beside the page, entry or media file if it is available. **Restore this version** applies to the whole design.
+
+When a file would be replaced, check its name before choosing **Replace file**. Studio saves the current version first. **Undo** cannot bring back a replaced file.

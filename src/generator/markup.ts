@@ -1653,7 +1653,10 @@ export function emitNode(ctx: EmitCtx, id: string): string {
     out = `${filterBar(ctx, filter, off.length ? off.join(', ') : null)}\n${out}`;
   }
   // A collapsing element stays while any child is in the page: a hidden panel inside keeps it, hidden too (offClasses).
-  const children = node.kind === 'element' && node.collapseEmpty && ctx.def ? childrenCondition(ctx, node, new Set(), true) : null;
+  // Detail templates have already been materialized. Archive cards still need
+  // the current row in scope, so evaluate the child expressions here.
+  const children =
+    node.kind === 'element' && node.collapseEmpty && (ctx.def || !ctx.rctx.entry) ? childrenCondition(ctx, node, new Set(), true) : null;
   if (children) {
     useImport(ctx, '{ has }', `${RUNTIME_DIR}/util.js`);
     // An empty list of images (a Gallery's, a Carousel's) shows the author where they will go, only while editing.
@@ -1696,7 +1699,7 @@ type Presence = boolean | 'print';
 
 /**
  * The condition under which a node renders, from its own `when`/`unless`, a repeat's list and a collapsing
- * element's children; null when it always renders. Definitions only, in the scope the node is emitted in. With
+ * element's children; null when it always renders. Evaluated in the scope the node is emitted in. With
  * `present`, whether it is in the page at all: a panel kept there while its state hides it always is.
  */
 function renderCondition(ctx: EmitCtx, node: GraphNode, seen: Set<string>, present: Presence = false): string | null {

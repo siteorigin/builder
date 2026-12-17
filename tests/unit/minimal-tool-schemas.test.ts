@@ -102,6 +102,15 @@ function sample(schema: unknown, root: Json, depth = 0): unknown {
 }
 
 describe('a minimal-profile tool schema (#5499)', () => {
+  it('keeps paging and layout instructions usable with no parameter descriptions, within the compact page budget', () => {
+    const tools = siteTools().map(minimalTool);
+    const read = tools.find((t) => t.name === 'read_project')!.description;
+    const layout = tools.find((t) => t.name === 'inspect_layout')!.description;
+    for (const word of ['pageIndex', 'pageQuery', 'nextOffset', 'catalogue', 'alone']) expect(read).toContain(word);
+    for (const word of ['address', 'archive', 'width', 'refs', 'report.targets']) expect(layout).toContain(word);
+    expect(read.length + layout.length).toBeLessThan(500);
+  });
+
   it('leaves out every schema description, at any depth and in definitions, and nothing a value is checked against', () => {
     const schema = {
       type: 'object',

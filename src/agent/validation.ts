@@ -5,15 +5,15 @@ import type { OwnerRef, ProjectState } from '@shared/types';
 import type { Diagnostic } from '@pipeline/validate';
 import { isReusabilityWarning } from '@engine/reusability';
 import { isSampleFinding } from '@pipeline/sample-content';
-import { allTrees, instancesOf, subtreeIds } from '@engine/tree';
+import { allTrees, instancesOf, subtreeIds, templateTrees } from '@engine/tree';
 import { routeOwners, siteEntries, isDraftEntry } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { componentWarnings, REUSABILITY_FEEDBACK_LIMIT } from './reusability';
-import { pageIdFor } from './context';
+import { pageIdFor, previewTargetFor } from './context';
 import { showsPart } from '@shared/page-shell';
 import type { InspectLayoutOptions } from '@shared/api';
 import { toolError, type ToolOutcome } from './result';
-import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
+import { collectionIndexAt, indexRoute, publishedEntryAt, sampleEntry } from '@shared/inspect-target';
 
 const ids = (what?: string) => {
   const s = z.array(z.string()).max(20).optional();
@@ -34,10 +34,10 @@ export const VALIDATE_ARGS = z
 export type ValidateArgs = z.infer<typeof VALIDATE_ARGS>;
 
 export const VALIDATE_DESCRIPTION =
-  'Validate the current revision. Profiles: "schema" (default) checks types, IDs, references, nesting, token cycles and routes; "component" also compiles every Svelte component; "preview" measures pages in the live preview at phone width (390px): whether it shows the current revision, runtime errors and geometry (overflow, overlaps, cut-off text, small tap targets), for the pages named in pageIds (or showing nodeIds or componentIds), or else the pages that show this request’s changes, 3 a call; "project" does everything "component" does, plus image files missing from the project folder, site and page images the library does not have, and the route inventory. pageIds, nodeIds and componentIds (any mix) narrow the result to the problems owned by or located in them (compile results: only the named components); outsideNarrowing then counts the rest, so a narrowed clean result never means a clean project. A capped list says how many it left out and how to see them (more): call again with the list and offset nextOffset names, or narrow by ID.';
+  'Validate the current revision. Profiles: "schema" (default) checks types, IDs, references, nesting, token cycles and routes; "component" also compiles every Svelte component; "preview" measures pages in the live preview at phone width (390px): whether it shows the current revision, runtime errors and geometry (overflow, overlaps, cut-off text, small tap targets, use inspect_layout for contrast), for the pages named in pageIds (or showing nodeIds or componentIds), or else the pages that show this request’s changes, 3 a call; "project" does everything "component" does, plus image files missing from the project folder, site and page images the library does not have, and the route inventory. pageIds, nodeIds and componentIds (any mix) narrow the result to the problems owned by or located in them (compile results: only the named components); outsideNarrowing then counts the rest, so a narrowed clean result never means a clean project. A capped list says how many it left out and how to see them (more): call again with the list and offset nextOffset names, or narrow by ID.';
 
 export const VALIDATE_BRIEF =
-  '"schema" (default) structure and references; "component" compiles; "preview" phone check of named or changed pages; "project" adds missing images and routes. pageIds, nodeIds, componentIds narrow it; outsideNarrowing counts the rest. More: list and offset from nextOffset.';
+  '"schema" (default) structure and references; "component" compiles; "preview" phone runtime and geometry of named or changed pages (inspect_layout for contrast); "project" adds missing images and routes. pageIds, nodeIds, componentIds narrow it; outsideNarrowing counts the rest. More: list and offset from nextOffset.';
 
 /** What a small model reads of it, as description and brief: it is offered the schema and component profiles alone. */
 export const VALIDATE_FOCUSED_BRIEF = '"schema" checks references, routes and structure; "component" also compiles every component.';
@@ -78,12 +78,15 @@ const shown = (d: Diagnostic) => ({
   code: d.code,
   message: d.message.length > 400 ? `${d.message.slice(0, 399)}…` : d.message,
   ...(d.owner ? { owner: { kind: d.owner.kind, id: d.owner.id } } : {}),
-  ...(d.nodeId ? { nodeId: d.nodeId } : {})
+  ...(d.nodeId ? { nodeId: d.nodeId } : {}),
+  ...(d.entryId ? { entryId: d.entryId } : {})
 });
 
 /** The narrowing the arguments ask for, resolved against the project. */
 interface Narrowing {
   pageIds: string[];
+  /** Owners of the collection routes named or measured by the preview profile. */
+  layouts: Array<OwnerRef & { entryId?: string }>;
   nodeIds: string[];
   componentIds: string[];
   /** Each named node's subtree, by the owner whose tree it is in. */
@@ -92,10 +95,18 @@ interface Narrowing {
 
 function resolveNarrowing(state: ProjectState, a: ValidateArgs): Narrowing | { error: string } {
   const pageIds: string[] = [];
+  const layouts: Narrowing['layouts'] = [];
   for (const ref of a.pageIds ?? []) {
-    const id = pageIdFor(state, ref);
-    if (!id) return { error: `No page has the ID or route "${ref}".` };
-    if (!pageIds.includes(id)) pageIds.push(id);
+    const target = previewTargetFor(state, ref);
+    if (!target) return { error: `No page has the ID or route "${ref}".` };
+    if (a.profile !== 'preview' && target.owner.kind !== 'page')
+      return {
+        error: `"${ref}" is a collection route. To measure it use the preview profile. Other profiles take ordinary pages in pageIds.`
+      };
+    const id = target.pageId;
+    if (pageIds.includes(id)) continue;
+    pageIds.push(id);
+    if (target.owner.kind !== 'page') layouts.push({ ...target.owner, entryId: target.entryId });
   }
   const nodes: Narrowing['nodes'] = [];
   const nodeIds = [...new Set(a.nodeIds ?? [])];
@@ -112,7 +123,7 @@ function resolveNarrowing(state: ProjectState, a: ValidateArgs): Narrowing | { e
   for (const id of componentIds)
     if (!Object.hasOwn(state.components, id))
       return { error: `No component in the project has the definitionId "${id}". Use the definitionIds read_project lists.` };
-  return { pageIds, nodeIds, componentIds, nodes };
+  return { pageIds, layouts, nodeIds, componentIds, nodes };
 }
 
 const isNarrowed = (n: Narrowing) => n.pageIds.length + n.nodeIds.length + n.componentIds.length > 0;
@@ -126,11 +137,19 @@ function inNarrowing(state: ProjectState, n: Narrowing, d: Diagnostic): boolean 
   const o = d.owner;
   if (o?.kind === 'component' && n.componentIds.includes(o.id)) return true;
   if (d.code === 'COMPILE') return false;
-  if (o?.kind === 'page' && n.pageIds.includes(o.id)) return true;
+  // A template diagnostic can name one example entry even when it affects the shared layout.
+  // A finding on the entry itself belongs only to that entry.
+  const named = (owner: NonNullable<Diagnostic['owner']>) => {
+    if (owner.kind === 'page') return n.pageIds.includes(owner.id);
+    if (owner.kind === 'entry') return n.layouts.some((layout) => layout.entryId === owner.id);
+    const kind = owner.kind === 'collection' ? 'archive' : owner.kind;
+    return n.layouts.some((layout) => layout.kind === kind && layout.id === owner.id);
+  };
+  if (o ? named(o) : d.entryId && n.layouts.some((layout) => layout.entryId === d.entryId)) return true;
   if (!d.nodeId) return false;
   if (!o && n.pageIds.length) {
     const holders = allTrees(state).filter((t) => Object.hasOwn(t.tree.nodes, d.nodeId!));
-    if (holders.length === 1 && holders[0].owner.kind === 'page' && n.pageIds.includes(holders[0].owner.id)) return true;
+    if (holders.length === 1 && named(holders[0].owner)) return true;
   }
   return n.nodes.some((x) => x.ids.has(d.nodeId!) && (!o || (o.kind === x.owner.kind && o.id === x.owner.id)));
 }
@@ -183,6 +202,12 @@ function routeInventory(state: ProjectState) {
   return out;
 }
 
+/** The same published sample the editor measures for a shared collection layout. */
+function addLayoutPage(state: ProjectState, pages: Set<string>, owner: OwnerRef): void {
+  const route = owner.kind === 'archive' ? indexRoute(state, owner.id) : sampleEntry(state, owner.id)?.route;
+  if (route) pages.add(route);
+}
+
 /** The pages a preview validation measures: those named or showing named elements or components, else those that show the run's changes. */
 function previewPages(state: ProjectState, n: Narrowing, host: ValidationHost): string[] | { error: string } {
   if (isNarrowed(n)) {
@@ -191,6 +216,7 @@ function previewPages(state: ProjectState, n: Narrowing, host: ValidationHost): 
     for (const x of n.nodes) {
       if (x.owner.kind === 'page') pages.add(x.owner.id);
       else if (x.owner.kind === 'component') designs.add(x.owner.id);
+      else if (x.owner.kind === 'archive' || x.owner.kind === 'template') addLayoutPage(state, pages, x.owner);
       // The header and footer show on every page that keeps them: the first such page stands for them.
       else if (x.owner.kind === 'shell') {
         const part = x.owner.id === 'footer' ? 'footer' : 'header';
@@ -248,7 +274,8 @@ function pagesShowingDesigns(state: ProjectState, designs: Set<string>): string[
     const shows = state.site.pageOrder.find((id) => Object.hasOwn(state.pages, id) && showsPart(state.pages[id], part));
     if (shows) out.add(shows);
   }
-  return state.site.pageOrder.filter((id) => out.has(id));
+  for (const { tree, owner } of templateTrees(state)) if (places(tree)) addLayoutPage(state, out, owner);
+  return [...out];
 }
 
 /** The elements a focused measurement keeps findings on: a superset the preview can filter by before it caps its list. */
@@ -467,7 +494,13 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
     const found = previewPages(state, n, host);
     if ('error' in found) return invalid(found.error);
     pages = found;
-    if (!isNarrowed(n)) scope = { ...n, pageIds: pages };
+    if (!isNarrowed(n)) {
+      const layouts = pages.flatMap((id) => {
+        const target = id.startsWith('/') ? previewTargetFor(state, id) : null;
+        return target && target.owner.kind !== 'page' ? [{ ...target.owner, entryId: target.entryId }] : [];
+      });
+      scope = { ...n, pageIds: pages, layouts };
+    }
   }
   const pageWindow = windowOf(pages, 'pages', a, LIST_LIMITS.pages);
   if (profile === 'preview' && !pageWindow.shown.length)
@@ -591,6 +624,8 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
         ? {
             preview: {
               viewport: 'phone',
+              coverage:
+                'Errors and warnings above are current schema diagnostics. outsideNarrowing counts those elsewhere. Phone measurements cover runtime errors and geometry only. Use inspect_layout for contrast on each page after the final edit.',
               width: PREVIEW_WIDTH,
               pages: pagesShown,
               ...(pageWindow.omitted ? { unmeasuredPages: pageWindow.omitted } : {})
@@ -603,6 +638,14 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
   };
   let content = build(1);
   for (let scale = 0.5; JSON.stringify(content).length > RESULT_ROOM && scale >= 1 / 64; scale /= 2) content = build(scale);
+  if (content.omittedWarnings) {
+    // A sample of 20 warnings cannot establish what the remaining ones are. Count this scope's
+    // warnings before paging. Keep component warnings separate and never displace the actual findings.
+    const counts = new Map<string, number>();
+    for (const { code } of warningList) counts.set(code, (counts.get(code) ?? 0) + 1);
+    const withCounts = { ...content, warningCountsByCode: Object.fromEntries(counts) };
+    if (JSON.stringify(withCounts).length <= RESULT_ROOM) content = withCounts;
+  }
   if (previewFailed) {
     // What was found is still given, as the failure's details: each page's own error says why it could not be measured.
     const { revision, ...found } = content;

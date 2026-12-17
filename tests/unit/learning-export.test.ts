@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   exportTeacher,
+  streamTeacher,
   fewestGroups,
   formatExportReport,
   type ExportResult,
@@ -13,7 +14,8 @@ import {
   type TrajectoryTurn
 } from '@agent/learning-export';
 import { wireMessages, wireTools } from '@agent/student-wire';
-import { TEACHER_RECORD_VERSION, teacherTools, toolsDigest } from '@agent/teacher';
+import { TEACHER_RECORD_VERSION, teacherTools, toolsDigest, withTeacherNote } from '@agent/teacher';
+import { teacherRunbook } from '@agent/teacher-runbook';
 import { KIMI_FIREWORKS } from '@shared/teacher-endpoints';
 
 /** The open model the launch taught with. */
@@ -100,6 +102,8 @@ class Run {
     resend?: boolean;
     results?: Array<{ id: string; ok: boolean; content: unknown; error?: Record<string, unknown> }>;
     teacher?: boolean;
+    guide?: boolean;
+    note?: string;
     /** The student's system message, when the step's differs. */
     system?: string;
     /** The model that taught: the launch's open model, unless given. */
@@ -110,7 +114,8 @@ class Run {
     const tools = opts.tools ?? BASE_TOOLS;
     const sent = teacherTools(tools, opts.full ?? tools);
     const initialMenu = (this.initialMenu ??= offeredGroups(tools.find((t) => t.name === 'request_tools')));
-    const request = { model: endpoint.model, system: TEACHER_SYSTEM, items: opts.items, tools: sent, maxOutputTokens: 4096 };
+    const system = withTeacherNote({ text: TEACHER_SYSTEM }, opts.note, opts.guide ? { mode: 'edit', tools: sent } : undefined).text;
+    const request = { model: endpoint.model, system, items: opts.items, tools: sent, maxOutputTokens: 4096 };
     const teacher =
       opts.teacher === false
         ? {}
@@ -118,11 +123,14 @@ class Run {
             student: { system: opts.system ?? STUDENT_SYSTEM, stableSystem: 10, tools, toolsDigest: toolsDigest(tools) },
             teacher: {
               v: TEACHER_RECORD_VERSION,
+              ...(opts.note ? { noted: true } : {}),
               target: 'siteorigin',
               endpoint,
               studentModel: SITEORIGIN_AI_MODEL.id,
               toolMode: 'site',
               focused: true,
+              frontierAccess: false,
+              frontierLevel: null,
               groups: opts.groups ?? [],
               toolsDigest: toolsDigest(sent),
               wordsOpenedGroups: [],
@@ -312,7 +320,21 @@ describe('hosted teacher export (#4922)', () => {
   it("exports each step with the student system message, that step's exact tools and its history", () => {
     const rec = new Recording('c_groups');
     const { items2, items3 } = requestToolsRun(rec);
-    const { examples, report } = exportTeacher([{ file: 'groups.jsonl', jsonl: rec.jsonl }]);
+    rec.lines.splice(
+      3,
+      0,
+      JSON.stringify({
+        type: 'teacher_reasoning',
+        rawOnly: true,
+        conversationId: rec.conversationId,
+        runId: 'run_groups',
+        requestIndex: 1,
+        trace: { text: 'reasoning only in the raw log' }
+      })
+    );
+    const exported = exportTeacher([{ file: 'groups.jsonl', jsonl: rec.jsonl }]);
+    expect(JSON.stringify(exported)).not.toContain('reasoning only in the raw log');
+    const { examples, report } = exported;
     expect(report.totals).toMatchObject({ teacherRequests: 3, exported: 3, firstPass: 3, repaired: 0, rejected: 0 });
     const [one, two, three] = examples;
     for (const ex of examples) {
@@ -438,6 +460,14 @@ describe('hosted teacher export (#4922)', () => {
     expect(changed((r) => ({ ...r, teacher: { ...r.teacher, v: 1 } }))).toEqual(['unsupported_teacher_record']);
     // Nor one of the second, whose student tools kept their parameters' descriptions (#5499).
     expect(changed((r) => ({ ...r, teacher: { ...r.teacher, v: 2 } }))).toEqual(['unsupported_teacher_record']);
+    // Nor one of the fourth, which never said whether the run could consult a frontier model.
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, v: 4, frontierAccess: undefined } }))).toEqual(['unsupported_teacher_record']);
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, frontierAccess: 'no' } }))).toEqual(['unsupported_teacher_record']);
+    // A level its system message doesn't carry, and a run of two budgets.
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, frontierLevel: 'high' } }))).toEqual([
+      'unapproved_teacher',
+      'unsupported_teacher_record'
+    ]);
     for (const k of ['wordsOpenedGroups', 'branchGroups', 'viewGroups', 'requestedGroups'])
       expect(
         changed((r) => ({ ...r, teacher: { ...r.teacher, [k]: undefined } })),
@@ -556,6 +586,63 @@ describe('hosted teacher export (#4922)', () => {
     // A router example labels every tool the run used: not one with a step it does not train.
     expect(r.routerExamples).toHaveLength(0);
     expect(r.report.routerSkippedBy).toEqual({ masked_turns: 1 });
+  });
+
+  it('keeps private guidance out of replies, JSON arguments, earlier history and the student system', () => {
+    const note = 'Check the saved "About" title on the page before reporting that it has changed.';
+    const guide = teacherRunbook({ mode: 'edit', tools: BASE_TOOLS }).split('\n')[2];
+    const user: CanonicalItem = { kind: 'user', text: 'Check the title.' };
+    for (const source of ['clean', 'private transport', 'reply', 'history', 'call', 'system', 'tag', 'note', 'tool data']) {
+      const rec = new Recording('c_private');
+      const run = rec.run('r_private', 'Check the title.');
+      const first = run.turn({
+        step: 1,
+        items: [user],
+        note,
+        guide: true,
+        reply: { calls: [{ id: 'my_call', name: 'read_page', args: { pageId: source === 'call' ? note : 'pg_about' } }] },
+        results: [
+          { id: 'my_call', ok: true, content: source === 'tool data' ? { ok: true, providerData: { reasoning: note } } : { ok: true } }
+        ]
+      });
+      const previous = assistant(source === 'history' ? guide : '', first.calls);
+      if (previous.kind === 'assistant' && source !== 'clean')
+        previous.providerData = { reasoning: note + '\n' + guide + '<teacher_note>' };
+      run.turn({
+        step: 2,
+        guide: true,
+        note,
+        items: [user, previous, result('my_call', 'read_page', { ok: true })],
+        system: source === 'system' ? STUDENT_SYSTEM + '\n' + guide : STUDENT_SYSTEM,
+        reply: {
+          text:
+            source === 'reply'
+              ? guide
+              : source === 'tag'
+                ? '<teacher_note>Keep this in mind</teacher_note>'
+                : source === 'note'
+                  ? note
+                  : 'The title is About.'
+        }
+      });
+      run.end();
+      const r = exportTeacher([{ file: 'private.jsonl', jsonl: rec.jsonl }]);
+      if (source === 'clean' || source === 'private transport') {
+        const training = JSON.stringify([r.examples, r.trajectories, r.routerExamples]);
+        expect(training).not.toContain('providerData');
+        expect(training).not.toContain('<teacher_note>');
+        expect(training).not.toContain(guide);
+        expect(training).not.toContain(JSON.stringify(note).slice(1, -1));
+        expect(r.examples).toHaveLength(2);
+        expect(r.trajectories).toHaveLength(1);
+        continue;
+      }
+      expect(findings(r, 'r_private')).toContainEqual(expect.objectContaining({ code: 'private_guidance', scope: 'run' }));
+      expect(r.examples).toEqual([]);
+      expect(r.trajectories).toEqual([]);
+      expect(r.routerExamples).toEqual([]);
+      expect(JSON.stringify(r.report)).not.toContain(note);
+    }
   });
 
   it('keeps no run that any model but one open teacher answered', () => {
@@ -902,6 +989,7 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     rec.lines[rec.lines.length - 1] = JSON.stringify({ ...JSON.parse(rec.lines.at(-1)!), mutated: true, ops: [{ type: 'task.update' }] });
     run.end('no-changes');
     expect(exported(rec).report.rejectedBy).toEqual({});
+    expect(exported(rec).trajectories[0].turns[0].changedSite).toBeFalsy();
 
     // An edit recorded with no ops of its own (an external source synced) did land: taken back, the run goes.
     const sync = new Recording('c_sync');
@@ -947,6 +1035,7 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     const keptSync = exported(kept);
     expect(keptSync.report.rejectedBy).toEqual({});
     expect(keptSync.examples).toHaveLength(1);
+    expect(keptSync.trajectories[0].turns[0].changedSite).toBe(true);
 
     // Ended completed, an edit of the site's own that left no change was put back: the run goes.
     const back = new Recording('c_back');
@@ -1199,6 +1288,57 @@ describe('learning:export files', () => {
     expect(parseExportArgs(['--force', '--out', 'x', 'a'])).toHaveProperty('error');
     // A missing folder never takes the next option as its name.
     expect(parseExportArgs(['--out', '--force', 'a'])).toHaveProperty('error');
+  });
+
+  it('streams files without losing cross-file vetoes, finding order, or valid examples elsewhere', async () => {
+    const one = new Recording('c_across');
+    one.run('run_across', 'Hi.').turn({ step: 1, items: [{ kind: 'user', text: 'Hi.' }], reply: { text: 'Hello.' } });
+    const two = new Recording('c_across');
+    new Run(two, 'run_across').end();
+    const middle = new Recording('c_middle');
+    requestToolsRun(middle);
+    const inputs = [
+      { file: 'one', jsonl: one.jsonl },
+      { file: 'two', jsonl: middle.jsonl },
+      { file: 'three', jsonl: two.jsonl + '\n{' }
+    ];
+    const expected = exportTeacher(inputs);
+    expect(expected.report.rejectedBy.ambiguous_run).toBe(1);
+    const groups: Omit<ExportResult, 'report'>[] = [];
+    const order: string[] = [];
+    const report = await streamTeacher(
+      inputs.map((f) => f.file),
+      'siteorigin',
+      async (file) => {
+        order.push(file);
+        const jsonl = inputs.find((f) => f.file === file)!.jsonl;
+        return { jsonl, digest: file };
+      },
+      async (rows) => {
+        order.push('write');
+        groups.push(rows);
+      }
+    );
+    expect(order).toEqual(['one', 'two', 'three', 'one', 'write', 'two', 'write', 'three', 'write']);
+    expect(report).toEqual(expected.report);
+    for (const key of ['examples', 'trajectories', 'routerExamples'] as const)
+      expect(groups.map((g) => g[key]).flat()).toEqual(expected[key]);
+  });
+
+  it('does not export an input changed since the check for runs split across files', async () => {
+    let n = 0;
+    const emitted: unknown[] = [];
+    await expect(
+      streamTeacher(
+        ['a'],
+        'siteorigin',
+        async () => ({ jsonl: '', digest: String(++n) }),
+        async (part) => {
+          emitted.push(part);
+        }
+      )
+    ).rejects.toThrow(/changed during export/);
+    expect(emitted).toEqual([]);
   });
 
   it('exports a folder of recordings to a new folder and never changes the recordings', async () => {

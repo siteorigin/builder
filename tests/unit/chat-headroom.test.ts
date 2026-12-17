@@ -118,6 +118,8 @@ describe('composer headroom for a local model', () => {
       const widened = { toolCalling: 'native' as const, contextWindowTokens: FOCUSED_WINDOW_TOKENS, prompt: 'minimal' as const };
       const reserve = MINIMAL_OVERHEAD_TOKENS[kind === 'page' ? 'widePage' : 'wideSite'];
       const wide = Math.max(...(await Promise.all(routes.map((route) => overhead(widened, route)))));
+      const charged = requestOverhead(FOCUSED_WINDOW_TOKENS, 'native', true, kind === 'page', kind === 'site', false, 'minimal');
+      expect(charged, `composer on a wide ${kind} request`).toBeGreaterThanOrEqual(wide);
       expect(wide, `wide ${kind}`).toBeLessThanOrEqual(reserve);
       expect(reserve - wide, `wide ${kind}`).toBeLessThan(2048);
     }
@@ -164,6 +166,18 @@ describe('composer headroom for a local model', () => {
     const page = await overhead({ toolCalling: 'native', contextWindowTokens: 16_385 }, '/');
     expect(page).toBeLessThanOrEqual(LOCAL_OVERHEAD_TOKENS.compactPage);
     expect(LOCAL_OVERHEAD_TOKENS.compactPage - page).toBeLessThan(1536);
+  });
+
+  it('reserves the whole-site schemas at the wide-window cutoff before promising draft space', () => {
+    const window = FOCUSED_WINDOW_TOKENS;
+    const room = window - SITE_OVERHEAD_TOKENS - 1024;
+    expect(room).toBeGreaterThan(0);
+    expect(messageRoom(window, 'native', true, false, false, true)).toBe(room);
+    expect(warn(a(room + 1), { contextWindow: window, site: true, toolMode: 'native' })).toMatchObject({ kind: 'draft', roomTokens: room });
+    // The smaller menus still leave half the window free.
+    expect(messageRoom(window, 'native', true, false, false, true, 'minimal')).toBe(window / 2);
+    expect(messageRoom(window, 'native', true, false, false, true, 'full', 'progressive')).toBe(window / 2);
+    expect(messageRoom(200_000, 'native', true, false, false, true)).toBe(100_000);
   });
 
   it('gives the messages half the window, or less where the instructions leave less', () => {

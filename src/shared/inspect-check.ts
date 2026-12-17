@@ -88,14 +88,14 @@ export function elsewhere(state: ProjectState | undefined, pageId: string, repor
 }
 
 /**
- * Whether the measured load of a collection's index showed no index at all (the preview's not-found page, at the
- * index's own address, before the server has the new index): the bridge says whether the page has an index's heading.
- * Its sections cannot tell, since an index of ready-made cards has none of its own.
+ * The bridge recognizes an index by its generated heading. Check both directions. A collection index
+ * can share an address with a draft page, and an empty draft and a ready-made index both lack sections.
  */
-export function notIndex(state: ProjectState | undefined, key: string, report: unknown): boolean {
+export function indexMismatch(state: ProjectState | undefined, key: string, report: unknown): boolean {
   const r = report as Report | null;
   if (!r || r.error || typeof r !== 'object') return false;
-  return !!measuredTree(state, key)?.ctx.startsWith('archive:') && r.archive !== true;
+  const shown = measuredTree(state, key);
+  return !!shown && shown.ctx.startsWith('archive:') !== (r.archive === true);
 }
 
 /** Top-level sections of the page that the measured load did not render. */

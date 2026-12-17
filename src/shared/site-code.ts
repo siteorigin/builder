@@ -9,6 +9,7 @@
  * it to. That is why both need Developer mode (pipeline/developer-mode.ts).
  */
 import type { SiteDoc } from './types';
+import { cssLiteralProblem } from './css-literals';
 
 /** The most head markup a site keeps, in UTF-16 code units. */
 export const HEAD_CODE_MAX = 32 * 1024;
@@ -585,6 +586,15 @@ export function globalCssProblem(text: string): CodeProblem | null {
   });
 }
 
+/**
+ * Svelte can compile malformed declarations which the build or the browser silently drops.
+ * Use the same grammar for scoped styles and for literal style attributes. Size, imports and
+ * asset addresses have their own policy in the component checker.
+ */
+export function componentCssProblem(text: string, inline = false): CodeProblem | null {
+  return checked(text, () => new CssReader(text, 'component').items(inline ? 'declarations' : 'rules', -1));
+}
+
 // Read where the reader is (sticky), never from a copy of the rest of the text.
 const AT_NAME = /@(-?[a-zA-Z_][-a-zA-Z0-9_]*)/y;
 const CUSTOM_NAME = /--[-a-zA-Z0-9_\u00a0-\uffff]*/y;
@@ -592,7 +602,10 @@ const PROPERTY_NAME = /-?(?:[a-zA-Z_\u00a0-\uffff]|\\.)(?:[-a-zA-Z0-9_\u00a0-\uf
 
 class CssReader {
   i = 0;
-  constructor(readonly src: string) {}
+  constructor(
+    readonly src: string,
+    readonly context: 'site' | 'component' = 'site'
+  ) {}
 
   fail(message: string, at = this.i): never {
     throw new Refusal(message, at);
@@ -780,7 +793,7 @@ class CssReader {
     const name = AT_NAME.exec(s)?.[1]?.toLowerCase();
     if (!name) this.fail('An at-rule needs a name after its @.');
     if (s[at + name.length + 1] === '\\') this.fail('An at-rule’s name cannot hold an escape.');
-    if (name === 'import')
+    if (name === 'import' && this.context === 'site')
       this.fail('@import is not supported here: add the stylesheet to the head code as <link rel="stylesheet" href="…">.');
     if (kind === 'keyframes') this.fail('Keyframes hold only from, to and percentages.');
     this.i = at + name.length + 1;
@@ -824,7 +837,7 @@ class CssReader {
     if (s[stop] === '{') this.fail(`A value cannot hold “{”: is a “;” or “}” missing before it?`, stop);
     // A colon in a value is where a semicolon went missing ("color: red background: blue"), which stops the build's
     // PostCSS; a custom property's value may hold anything.
-    checkValue(this, s.slice(valueAt, stop), valueAt, custom);
+    checkValue(this, s.slice(valueAt, stop), valueAt, custom, name);
     this.i = stop;
     if (s[stop] === ';') this.i++;
     // The block's closing brace (or the end of the text) is the block's to read.
@@ -907,9 +920,13 @@ function scanValue(value: string): ScannedValue {
 }
 
 /** A value's own tokens: a colon outside parentheses (PostCSS reads one in a [line] name as a missing semicolon too), a "!" other than an !important at its end, and each address. */
-function checkValue(r: CssReader, value: string, at: number, custom: boolean): void {
+function checkValue(r: CssReader, value: string, at: number, custom: boolean, name: string): void {
   const { masked, addresses } = scanValue(value);
   if (!custom) {
+    const bare = masked.split('!', 1)[0].trim();
+    if (r.context === 'component' && !bare) r.fail(`“${name}” needs a value after its colon.`, at);
+    const literalProblem = cssLiteralProblem(name, bare);
+    if (literalProblem) r.fail(literalProblem, at);
     let depth = 0;
     for (let j = 0; j < masked.length; j++) {
       const c = masked[j];
@@ -926,6 +943,7 @@ function checkValue(r: CssReader, value: string, at: number, custom: boolean): v
 
 /** Each address points somewhere every page can load it from. */
 function checkAddresses(r: CssReader, addresses: ScannedValue['addresses'], at: number): void {
+  if (r.context === 'component') return;
   for (const a of addresses)
     if (a.escaped) r.fail('A function’s name cannot hold an escape.', at + a.at);
     else if (!usableUrl(a.target))

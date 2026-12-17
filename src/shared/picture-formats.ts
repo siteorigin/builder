@@ -47,6 +47,10 @@ export const HEIC_EXTENSIONS = ['heic', 'heif'];
  */
 export const CONVERTED_PICTURE_EXTENSIONS = [...HEIC_EXTENSIONS, ...TIFF_EXTENSIONS];
 
+/** The same picture choices in Assets and a page folder attached to Chat. */
+export const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'svg'];
+export const IMPORT_IMAGE_EXTENSIONS = [...IMAGE_EXTENSIONS, ...CONVERTED_PICTURE_EXTENSIONS];
+
 /** Whether a file, by its name or its extension (".heic" or "heic"), is a picture the library converts. */
 export const isConvertedPicture = (name: string): boolean =>
   CONVERTED_PICTURE_EXTENSIONS.includes(/(?:^|\.)([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '');

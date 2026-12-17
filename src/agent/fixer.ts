@@ -6,6 +6,7 @@
  */
 import type { AgentModelAdapter, CanonicalItem } from './types';
 import { estimateRequestTokens, estimateTokens } from './budget';
+import { readCodeReply } from './code-reply';
 
 export interface FixResult {
   ok: boolean;
@@ -31,16 +32,20 @@ export async function fixComponentSource(
   adapter: AgentModelAdapter,
   model: string,
   source: string,
-  check: (src: string) => Promise<Array<{ severity: string; message: string; line?: number }>>,
+  check: (src: string) => Promise<Array<{ severity: string; message: string; line?: number; code?: string }>>,
   signal: AbortSignal,
   maxAttempts = 2
 ): Promise<FixResult> {
   let current = source;
   let problems = await check(current);
   let explanation = '';
+  let formatError = '';
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     if (signal.aborted) return { ok: false, cancelled: true, message: 'Canceled', attempts: attempt - 1 };
-    const list = problems.map((p) => `- ${p.severity}${p.line ? ` (line ${p.line})` : ''}: ${p.message}`).join('\n');
+    const list = problems
+      .map((p) => `- ${p.severity}${p.line ? ` (line ${p.line})` : ''}: ${p.message}`)
+      .concat(formatError ? [formatError] : [])
+      .join('\n');
     let text = '';
     let failed: string | null = null;
     let cancelled = false;
@@ -84,14 +89,20 @@ export async function fixComponentSource(
     }
     if (signal.aborted || cancelled) return { ok: false, cancelled: true, message: 'Canceled', attempts: attempt };
     if (failed) return { ok: false, message: failed, attempts: attempt };
-    const code = text.match(/```(?:svelte|html)?\s*\n([\s\S]*?)```/)?.[1];
-    if (!code) return { ok: false, message: 'The fixer did not return a component.', attempts: attempt };
-    explanation = text.slice(0, text.indexOf('```')).trim().split('\n')[0];
-    current = code.replace(/\s+$/, '\n');
+    const reply = readCodeReply(text, true);
+    if ('error' in reply) {
+      // A malformed answer is no new draft. Repeat the diagnostics with the last complete source.
+      formatError = `- Previous reply: ${reply.error}`;
+      if (attempt === maxAttempts) return { ok: false, message: reply.error, attempts: attempt };
+      continue;
+    }
+    formatError = '';
+    explanation = reply.note;
+    current = reply.source;
     problems = await check(current);
     // Closing the editor while the result is being checked still cancels it.
     if (signal.aborted) return { ok: false, cancelled: true, message: 'Canceled', attempts: attempt };
-    if (!problems.some((p) => p.severity === 'error') && !problems.some((p) => p.message.startsWith('Browser-only'))) {
+    if (!problems.some((p) => p.severity === 'error' || p.code === 'SVELTE_NON_REACTIVE' || p.message.startsWith('Browser-only'))) {
       return { ok: true, source: current, explanation: explanation || 'Fixed the problems.', attempts: attempt };
     }
   }

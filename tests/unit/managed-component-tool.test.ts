@@ -19,7 +19,12 @@ import { renderedContent } from '@generator/checks';
 import { tableOccurrences } from '@generator/table-content';
 import { executeTool, FOCUSED_WINDOW_TOKENS, toolsForRun, type ToolHost } from '@agent/tools';
 import { newMacroMemory } from '@agent/macros';
-import { managedComponentSchema, MANAGED_COMPONENT_ARGS, MANAGED_COMPONENT_FOCUSED_DESCRIPTION } from '@agent/managed-component';
+import {
+  managedComponentSchema,
+  MANAGED_COMPONENT_ARGS,
+  MANAGED_COMPONENT_FOCUSED_DESCRIPTION,
+  MANAGED_COMPONENT_BRIEF
+} from '@agent/managed-component';
 import { COMPONENT_BLUEPRINTS, blueprintSection, retrieveBlueprints } from '@agent/examples';
 import { findForbiddenShapes, OPEN_VALUE_KEY, toStrictSchema } from '@agent/strict-schema';
 import { envelopeInstructions, envelopeSchema } from '@agent/constrained';
@@ -271,6 +276,30 @@ function accepts(schema: Record<string, any>, v: unknown): boolean {
 }
 
 describe('upsert_managed_component: its schema (#359)', () => {
+  it('only offers anchors on nodes that render an element', () => {
+    const strict = toStrictSchema(managedComponentSchema());
+    for (const node of pricing().nodes) {
+      const args = { name: 'Test', nodes: [{ ...node, anchor: 'pricing' }] };
+      const rendered = node.kind !== 'slot' && node.kind !== 'repeat';
+      expect(accepts(strict, args), node.kind).toBe(rendered);
+      expect(MANAGED_COMPONENT_ARGS.safeParse(args).success, node.kind).toBe(rendered);
+    }
+  });
+
+  it('warns that each required list field needs its own default even when parameters omit descriptions', () => {
+    expect(MANAGED_COMPONENT_FOCUSED_DESCRIPTION).toMatch(/required.*field.*default/i);
+  });
+
+  it('explains the base grid exception with and without parameter descriptions', () => {
+    for (const focused of [true, false]) {
+      const schema = JSON.stringify(managedComponentSchema(focused));
+      expect(schema).toContain('Base gridTemplate and gridTemplateAreas apply from tablet up');
+      expect(schema).not.toContain('(the default) is every size');
+    }
+    for (const text of [MANAGED_COMPONENT_FOCUSED_DESCRIPTION, MANAGED_COMPONENT_BRIEF])
+      expect(text).toContain('Base gridTemplate applies from tablet up');
+  });
+
   it('compiles to the strict subset with no forbidden shape and no value carried as encoded JSON', () => {
     const schema = managedComponentSchema();
     const strict = toStrictSchema(schema);
@@ -458,6 +487,80 @@ describe('upsert_managed_component: the role Insert gives it (#670)', () => {
 });
 
 describe('upsert_managed_component: building in one call (#359)', () => {
+  it('immediately reports new reusability warnings with their node, just as apply_operations does', async () => {
+    const { call } = await session();
+    const { nodes } = pricing();
+    const literal = [{ ...nodes[0], styles: [{ property: 'paddingBlock', value: '3.25rem' }] }, ...nodes.slice(1)];
+    const built = await call(pricing({ nodes: literal }));
+    expect(built.ok).toBe(true);
+    const { definitionId } = built.content;
+    expect(built.content.componentWarnings).toContainEqual(
+      expect.objectContaining({
+        code: 'COMPONENT_LITERAL_STYLE',
+        definitionId,
+        nodeId: 'root',
+        message: expect.stringContaining('3.25rem')
+      })
+    );
+    const rebuilt = await call(pricing({ definitionId, nodes: literal, description: 'Updated plans' }));
+    expect(rebuilt.ok).toBe(true);
+    expect(rebuilt.content.componentWarnings).toBeUndefined();
+    const fixed = await call(pricing({ definitionId }));
+    expect(fixed.ok).toBe(true);
+    expect(fixed.content.componentWarnings).toBeUndefined();
+  });
+
+  it('gives the next placement operation for a new section only when it has not been placed', async () => {
+    const { call, home } = await session();
+    const built = await call(pricing({ insertAs: 'section' }));
+    expect(built.content.note).toMatch(/node\.insert.*definitionId.*structure/);
+    expect(built.content.note).toContain(built.content.definitionId);
+    const placed = await call(pricing({ name: 'Full grid', insertAs: 'section', placeOnPage: { pageId: home } }));
+    expect(placed.ok).toBe(true);
+    expect(placed.content.note).not.toContain('node.insert');
+  });
+
+  it('reports every part targeting a repeat or a slot at its nodeId, before calling the engine', async () => {
+    const { call, applies } = await session();
+    const bad = pricing();
+    bad.parts[0].nodeId = 'plans';
+    bad.parts[1].nodeId = 'notes';
+    const out = await call(bad);
+    expect(out.ok).toBe(false);
+    expect(fields(out.content)).toEqual(['parts[0].nodeId', 'parts[1].nodeId']);
+    expect(applies()).toBe(0);
+  });
+
+  it('preserves an explicit decorative choice on editable and fixed pictures', async () => {
+    const { s, call } = await session();
+    const image = { assetId: null, alt: '', decorative: true };
+    const design = {
+      name: 'Pattern band',
+      properties: [{ name: 'texture', type: 'image', label: 'Texture', default: image }],
+      nodes: [
+        { id: 'root', kind: 'element', children: ['pattern', 'edge'] },
+        { id: 'pattern', kind: 'image', image: { $prop: 'texture' } },
+        { id: 'edge', kind: 'image', image }
+      ]
+    };
+    for (const focused of [true, false]) expect(accepts(toStrictSchema(managedComponentSchema(focused)), design)).toBe(true);
+    const out = await call(design);
+    expect(out.ok, JSON.stringify(out.content)).toBe(true);
+    const saved = s.state.components[out.content.definitionId];
+    expect(saved.properties.texture.default).toEqual(image);
+    expect(saved.tree!.nodes.edge).toMatchObject({ image });
+    expect(errors(s.state)).toEqual([]);
+    expect(
+      (
+        await call({
+          ...design,
+          name: 'Invalid texture',
+          properties: [{ ...design.properties[0], default: { ...image, decorative: 'yes' } }]
+        })
+      ).ok
+    ).toBe(false);
+  });
+
   it('creates a component with a list, bindings, conditions, parts, a slot and two variant axes, places it, and undoes both in one step', async () => {
     const { s, call, home } = await session();
     const entries = s.historyInfo().entries.length;
@@ -692,6 +795,29 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     const last = await call(pricing({ placeOnPage: { pageId: home, index: count } }));
     expect(last.ok).toBe(true);
     expect(s.state.pages[home].rootIds.at(-1)).toBe(last.content.placed.nodeId);
+  });
+
+  it('guides CSS-style names to the managed property on both a node and a public part without accepting either mistake', async () => {
+    const { call, applies } = await session();
+    for (const text of [MANAGED_COMPONENT_FOCUSED_DESCRIPTION, MANAGED_COMPONENT_BRIEF])
+      expect(text).toMatch(/align.*justify.*gridTemplate/);
+    const first = await call({
+      name: 'Studio stats strip',
+      nodes: [{ kind: 'element', id: 'root', styles: [{ property: 'alignItems', value: 'center' }] }],
+      parts: [{ id: 'root', nodeId: 'root', label: 'Stats', styleControls: ['alignItems', 'justifyContent'] }]
+    });
+    expect(first.ok).toBe(false);
+    expect(fields(first.content).sort()).toEqual(['nodes[0].styles[0].property', 'parts[0].styleControls']);
+    expect(first.content.error.message).toMatch(/alignItems.*"align".*justifyContent.*"justify"/);
+    expect(applies()).toBe(0);
+    const fixed = await call({
+      name: 'Studio stats strip',
+      repair: true,
+      nodes: [{ kind: 'element', id: 'root', styles: [{ property: 'align', value: 'center' }] }],
+      parts: [{ id: 'root', nodeId: 'root', label: 'Stats', styleControls: ['align', 'justify'] }]
+    });
+    expect(fixed.ok).toBe(true);
+    expect(applies()).toBe(1);
   });
 
   it('repairs a rejected call from only the corrected node, and refuses a repair with nothing to repair', async () => {
@@ -1717,6 +1843,30 @@ describe('upsert_managed_component: reusing components the site already has (#11
     expect(fields(shell.content)).toContain('nodes[1].definitionId');
     expect(applies()).toBe(before);
     expect(Object.keys(s.state.components[badgeId].tree!.nodes)).toEqual(['pill', 'label']);
+  });
+
+  it('locates JSON text sent for a nested list and lets a repair use the form defaults', async () => {
+    const { s, call, applies } = await session('business');
+    const form = { kind: 'instance', id: 'form', componentId: 'block.signup' };
+    const name = 'Sign up panel';
+    const first = await call({
+      name,
+      nodes: [
+        { id: 'root', kind: 'element', tag: 'section', children: ['form'] },
+        { ...form, props: [{ name: 'fields', value: '[{"type":"email","name":"email"}]' }] }
+      ]
+    });
+    expect(first.ok).toBe(false);
+    expect(applies()).toBe(0);
+    expect(fields(first.content)).toEqual(['nodes[1].props[0].value']);
+    expect(first.content.error.details.fields[0].message).toMatch(/fields.*list.*omit.*default/i);
+    const corrected = await call({ name, repair: true, nodes: [form] });
+    expect(corrected.ok, JSON.stringify(corrected.content)).toBe(true);
+    expect(errors(s.state)).toEqual([]);
+    expect(s.state.components[corrected.content.definitionId].tree!.nodes.form).toMatchObject({
+      kind: 'instance',
+      definitionId: 'foundation.block.signup'
+    });
   });
 
   it('names a property, an option or a binding the placed component cannot take by its row', async () => {

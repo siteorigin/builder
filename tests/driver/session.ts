@@ -91,7 +91,16 @@ import type { AppProbe, Checkpoint, Condition, ExportBrief, LocateSample, Verdic
 import { keepAtFullSpeed } from './full-speed.ts';
 import { killTree, killTreeSync, ownedEntries, processTable } from './processes.ts';
 import type { ProcessEntry } from './processes.ts';
-import { DriverError, PROTOCOL_VERSION, errorInfo, failure, frameIdentity, parseRequest, success } from './protocol.ts';
+import {
+  DriverError,
+  PROJECT_FIXTURES as FIXTURES,
+  PROTOCOL_VERSION,
+  errorInfo,
+  failure,
+  frameIdentity,
+  parseRequest,
+  success
+} from './protocol.ts';
 import type {
   Capability,
   CloseArgs,
@@ -109,6 +118,8 @@ import type {
   StartProject,
   WindowRef
 } from './protocol.ts';
+import { isWelcomeTask } from '../../src/shared/welcome-tasks.ts';
+import { checkSamplePictures, customizeServices, fillHeaderMenu, lockHomeSections, type PrepareFixture } from './custom-fixture.ts';
 import { DEFAULT_STARTUP_MS, OPERATIONS, capabilities } from './operations.ts';
 import type { OpSpec } from './operations.ts';
 import { RefRegistry, scrubDeep, scrubber } from './snapshot.ts';
@@ -154,10 +165,6 @@ export function printableKey(key: unknown): boolean {
 /** How long a replay record's observation (and its screenshots) may take. */
 const RECORD_OBSERVATION_MS = 8000;
 
-const FIXTURES: Record<Exclude<FixtureName, 'welcome'>, { name: string; starter: 'business' | 'blank'; sampleImages: boolean }> = {
-  'business-v1': { name: 'Fixture Business', starter: 'business', sampleImages: false }
-};
-
 export type StartPhase =
   | 'build'
   | 'root'
@@ -199,6 +206,10 @@ export interface SessionOptions {
    * driver's own environment sets.
    */
   teacher?: TeacherCapture;
+  /** In-process only. Make a signed catalogue in this isolated Welcome session, never one named by the shell. */
+  welcomeCatalogue?: (folder: string) => Promise<void>;
+  /** Enable lookup only in a fresh driver's own workspace. No path from a task or the parent environment. */
+  welcomeProjects?: boolean;
 }
 
 /** Where, and with what labels, a teacher session's recordings go (SessionOptions.teacher). */
@@ -218,10 +229,17 @@ export interface TeacherCapture {
    */
   note?: string;
   /**
-   * How it teaches (@shared/teacher-endpoints TeacherMode): `strong` (Kimi K3.1 Pro, the default) for a complex task,
-   * `fast` (DeepSeek V4.1 Flash) for a simple one. The script that drives the session chooses, task by task.
+   * Teacher mode defaults to `fast` (DeepSeek V4.1 Flash 1214 on Fireworks) for all situations.
+   * `strong` identifies Kimi K3.1 Pro.
    */
   mode?: TeacherMode;
+  /**
+   * Record the hosted model with frontier access at this budget (@agent/frontier-consult): consult_frontier is offered,
+   * answered by GPT-6.3 Astra with its separate OPENAI_API_KEY. The run is told to
+   * ask only for a few kinds of work (`low`) or for more (`high`). Only for the `siteorigin` target; most recordings go
+   * without it, so the student learns to work alone. Never one the driver's shell exports.
+   */
+  frontier?: 'low' | 'high';
 }
 
 /**
@@ -274,12 +292,17 @@ export function parseTeacher(teacher: TeacherCapture): TeacherCapture {
   const note = teacher.note?.trim();
   if (teacher.mode !== undefined && !TEACHER_MODES.includes(teacher.mode))
     throw new DriverError('BAD_REQUEST', `Choose teacher.mode from ${TEACHER_MODES.join(', ')}.`);
+  if (teacher.frontier !== undefined && teacher.frontier !== 'low' && teacher.frontier !== 'high')
+    throw new DriverError('BAD_REQUEST', 'teacher.frontier is the frontier budget: low or high.');
+  if (teacher.frontier && (teacher.target ?? TEACHER_TARGET) !== 'siteorigin')
+    throw new DriverError('BAD_REQUEST', 'Only the hosted model (teacher.target "siteorigin") is recorded with frontier access.');
   return {
     dir: resolved,
     labels,
     ...(teacher.target ? { target: teacher.target } : {}),
     ...(note ? { note } : {}),
-    ...(teacher.mode ? { mode: teacher.mode } : {})
+    ...(teacher.mode ? { mode: teacher.mode } : {}),
+    ...(teacher.frontier ? { frontier: teacher.frontier } : {})
   };
 }
 
@@ -370,8 +393,17 @@ export function sessionLaunch(
       if (TEACHER_KEYS.includes(name)) keys.push(value);
     }
   if (teacher.note) env.SITEORIGIN_TEACHER_NOTE = teacher.note;
-  // The session's own mode wins over the driver's; with neither, the app's default (strong).
+  // The session's own mode wins over the driver's; with neither, the app's default (fast).
   if (teacher.mode) env.SITEORIGIN_TEACHER_MODE = teacher.mode;
+  // Frontier access is the session's alone, set only by its own options (TEACHER_ENV_PASSED never carries it).
+  if (teacher.frontier) {
+    env.SITEORIGIN_TEACHER_FRONTIER = teacher.frontier;
+    const key = base[LIVE_OPT_IN] === '1' && base.OPENAI_API_KEY?.trim();
+    if (key) {
+      env.SITEORIGIN_FRONTIER_API_KEY = key;
+      keys.push(key);
+    }
+  }
   Object.assign(env, {
     SITEORIGIN_LEARNING: '1',
     SITEORIGIN_LEARNING_DIR: teacher.dir,
@@ -2404,7 +2436,11 @@ export class Session {
       throw new DriverError('OP_FAILED', "The open project is not in the session's folders, so it is not read.", {
         details: { reason: 'outside' }
       });
-    const docs = await readProjectDocs(dir, { ...(a.find !== undefined ? { find: a.find as string } : {}), signal });
+    const docs = await readProjectDocs(dir, {
+      ...(a.find !== undefined ? { find: a.find as string } : {}),
+      sections: !!this.teacher,
+      signal
+    });
     return this.present({ ...app, project: { path: at, ...docs } });
   }
 
@@ -2897,6 +2933,14 @@ export class Session {
       teacher: this.teacher,
       labels: this.teacherLabels()
     });
+    if (this.options.welcomeCatalogue) {
+      if (this.args.fixture !== 'welcome' || !this.teacher || !isWelcomeTask(this.teacher.labels?.situation) || this.args.project)
+        throw new DriverError('BAD_REQUEST', 'A discovery catalogue requires a Welcome teacher session.');
+      const dir = join(this.paths.root, 'welcome-catalogue');
+      await this.options.welcomeCatalogue(dir);
+      env.SITEORIGIN_CATALOGUE_FIXTURE = dir;
+      if (this.options.welcomeProjects) env.SITEORIGIN_WELCOME_PROJECTS = this.paths.projects;
+    }
     // A teacher's key is a credential the session knows, as a live provider's is: kept out of every reply and picture.
     for (const k of keys) this.secrets.add(k);
     const keyed = !!this.live || keys.length > 0;
@@ -3093,6 +3137,31 @@ export class Session {
     const made = (await readdir(parentDir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => join(parentDir, e.name));
     this.fixtureProject = made.length === 1 ? made[0] : null;
     await page.waitForSelector('.editor', { timeout: left() });
+    const setup = {
+      'custom-v1': { prepare: customizeServices, label: 'Customize services' },
+      'locked-v1': { prepare: lockHomeSections, label: 'Lock Home sections' },
+      'menu-v1': { prepare: fillHeaderMenu, label: 'Fill header menu' },
+      'media-v1': {
+        prepare: async (read) => checkSamplePictures(await read()),
+        label: 'Check library pictures'
+      }
+    } satisfies Partial<Record<FixtureName, { prepare: PrepareFixture; label: string }>>;
+    if (Object.hasOwn(setup, name)) {
+      const { prepare, label } = setup[name as keyof typeof setup];
+      await prepare(
+        () => page.evaluate(async () => (await (globalThis as any).builder.project.snapshot()).state),
+        async (operations) => {
+          const applied = await page.evaluate(
+            ({ ops, label }) => (globalThis as any).builder.project.apply({ operations: ops }, { label }),
+            { ops: operations, label }
+          );
+          if (!applied.ok)
+            throw new DriverError('LAUNCH_FAILED', label + ' failed. ' + (applied.error?.message ?? 'no reason given'), {
+              details: { phase: 'fixture.created' }
+            });
+        }
+      );
+    }
     await reach('fixture.created');
     const frame = page.frameLocator('.frame-box iframe');
     await frame

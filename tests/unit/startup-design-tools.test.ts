@@ -273,6 +273,52 @@ describe('search_designs', () => {
 describe('read_design', () => {
   const fresh = inventoryOf('fresh');
 
+  it('reports the actual sections per page for installed kits, even beyond the first three pages', () => {
+    const kit = (kitId: string) => {
+      const result = ok(call(fresh, 'read_design', { themeId: 'foundation', kitId }));
+      expect(JSON.stringify(result).length).toBeLessThanOrEqual(DESIGN_RESULT_CHARS);
+      return result.design.kit;
+    };
+    expect(kit('journal').topLevelComponents.home).toContain('block.signup');
+    expect(kit('studio').topLevelComponents.contact).toContain('contact.form');
+    expect(kit('business').topLevelComponents.home).toContain('media.gallery');
+    expect(kit('business').topLevelComponents.contact).not.toContain('contact.form');
+    expect(ok(call(fresh, 'read_design', { themeId: 'atlas', kitId: 'agency' })).design.kit).not.toHaveProperty('topLevelComponents');
+  });
+
+  it('labels installed swatches by the tokens actually resolved, including gaps and style overrides', () => {
+    const read = (pack: ThemePack) =>
+      ok(call(designInventory(catalogueView('fresh', [pack]), [pack]), 'read_design', { themeId: pack.id, kitId: 'studio' })).design.theme;
+    const theme = read(foundation);
+    expect(theme.defaultStyle.swatches).toContain('brand #1f5a4c');
+    expect(theme.defaultStyle.swatches).toContain('accent #d98f48');
+    expect(theme.styles.find((s: { id: string }) => s.id === 'terracotta')?.swatches).toContain('brand #9a4521');
+    const sparse = {
+      ...foundation,
+      tokens: foundation.tokens
+        .filter((t) => t.id === 'color.accent' || t.id === 'color.text')
+        .map((t) => (t.id === 'color.text' ? { ...t, value: '#'.repeat(80) } : t))
+    };
+    expect(read(sparse).defaultStyle.swatches).toEqual(['accent #d98f48']);
+  });
+
+  it('keeps page and palette information intact when sections are unavailable or too numerous to list in full', () => {
+    const kit = foundation.siteKits!.find((k) => k.id === 'studio')!;
+    const pack: ThemePack = {
+      ...foundation,
+      siteKits: [{ ...kit, pages: [{ key: 'home', title: 'Home', route: '/', layout: 'missing-layout' }] }]
+    };
+    const inventory = designInventory(catalogueView('fresh', [pack]), [pack]);
+    const read = () => ok(call(inventory, 'read_design', { themeId: 'foundation', kitId: 'studio' }));
+    const bare = read();
+    expect(bare.design.kit).not.toHaveProperty('topLevelComponents');
+    expect(bare.design.kit.pages).toEqual([{ key: 'home', title: 'Home', route: '/' }]);
+    expect(bare.design.theme.defaultStyle.swatches).toContain('accent #d98f48');
+    const home = inventory.themes.find((t) => t.id === 'foundation')!.kits[0].pages[0];
+    home.components = Array.from({ length: 500 }, (_, i) => 'block.section-' + i);
+    expect(read()).toEqual(bare);
+  });
+
   it('reads an installed kit whole: its pages with their addresses, its collections, and its theme’s styles with their fonts', () => {
     const r = ok(call(fresh, 'read_design', { themeId: 'foundation', kitId: 'journal' }));
     expect(r.catalogue).toEqual({ state: 'fresh', canDownload: true });
@@ -712,6 +758,9 @@ describe('recommend_designs', () => {
         ]
       })
     );
+    expect(r.evidence).toContain('rationales are your own');
+    expect(r.evidence).toContain('download');
+    expect(r.evidence).toContain('unconfirmed');
     expect(r.recommendations).toEqual([
       {
         themeId: 'foundation',
@@ -952,6 +1001,12 @@ describe('recommend_designs', () => {
     expect(short).toMatchObject({ code: 'VALIDATION_FAILED', recoverable: true });
     expect(short.details.problems).toEqual([{ path: ['designs'], reason: 'too-few' }]);
     expect(short.message).toMatch(/Search wider/);
+    expect(short.message).toMatch(/top-level.*fewer.*string/);
+    const definition = startupDesignToolDefinitions().find((d) => d.name === 'recommend_designs')!;
+    for (const description of [definition.description, definition.brief]) {
+      expect(description).toMatch(/top-level.*fewer/);
+      expect(description).toContain('200');
+    }
     expect(ok(call(fresh, 'recommend_designs', { designs: two, fewer: 'Only two are bakeries or cafés.' })).recommendations).toHaveLength(
       2
     );
@@ -971,6 +1026,23 @@ describe('recommend_designs', () => {
         })
       )
     ).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/^designs\[0\]\.rationale:/) });
+  });
+
+  it('rejects an unfinished placeholder even when the IDs, count explanation and brief are otherwise valid', () => {
+    const bakery = { themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' };
+    const input = { designs: [bakery], fewer: FEWER };
+    for (const args of [
+      { ...input, designs: [{ ...bakery, rationale: ' placeholder ' }] },
+      { ...input, brief: { purpose: 'Placeholder' } },
+      { ...input, fewer: 'placeholder' }
+    ])
+      expect(failed(call(fresh, 'recommend_designs', args))).toMatchObject({
+        code: 'INVALID_ARGUMENT',
+        message: expect.stringMatching(/placeholder/i)
+      });
+    expect(
+      ok(call(fresh, 'recommend_designs', { ...input, brief: { purpose: 'A site for Placeholder Press' } })).recommendations
+    ).toHaveLength(1);
   });
 
   // #5341: what the author said about the site goes with the project made from a design, so it is said once.
@@ -1019,6 +1091,8 @@ describe('recommend_designs', () => {
 
     it('is asked for in the prompt and the tool definition', () => {
       expect(STARTUP_SYSTEM_PROMPT).toMatch(/brief/);
+      expect(STARTUP_SYSTEM_PROMPT).toMatch(/complete phrase.*12 words/i);
+      expect(startupDesignToolDefinitions()[2].description).toMatch(/brief.*12 words/i);
       const def = startupDesignToolDefinitions().find((d) => d.name === 'recommend_designs')!;
       expect(Object.keys((def.parameters as { properties: object }).properties)).toEqual(['designs', 'fewer', 'brief']);
     });
@@ -1154,10 +1228,16 @@ describe('the tools and the prompt', () => {
       expect(t.brief!.length).toBeLessThan(t.description.length);
     }
     expect((tools[1].parameters as any).required).toEqual(['themeId', 'kitId']);
+    expect(tools[1].description).toMatch(/unlisted.*unknown/i);
+    expect(tools[2].description).toMatch(/Join.*form/);
     const recommend = tools[2].parameters as any;
     expect(recommend.required).toEqual(['designs']);
     expect(recommend.properties.designs).toMatchObject({ minItems: 1, maxItems: 4 });
     expect(recommend.properties.designs.items.required).toEqual(['themeId', 'kitId', 'rationale']);
+    const naming = recommend.properties.designs.items.properties.suggestedSiteName.description;
+    expect(STARTUP_SYSTEM_PROMPT).toContain('suggestedSiteName only for the author’s stated name');
+    expect(naming).toContain('only when the author supplied it');
+    expect(naming).not.toContain('asked for one');
     expect((tools[0].parameters as any).properties.siteType.enum).toEqual([
       'business',
       'portfolio',
@@ -1171,6 +1251,18 @@ describe('the tools and the prompt', () => {
     ]);
   });
 
+  it('gives the hosted finder just its role and the three design tools', async () => {
+    const { THEME_FINDER_PROMPT } = await import('@agent/startup-design-tools');
+    expect(THEME_FINDER_PROMPT).toContain('unrelated');
+    expect(THEME_FINDER_PROMPT).toContain('editor');
+    expect(THEME_FINDER_PROMPT).toContain('website requirements');
+    expect(THEME_FINDER_PROMPT).toContain('find_projects');
+    expect(THEME_FINDER_PROMPT).toContain('only when asked');
+    expect(THEME_FINDER_PROMPT).not.toMatch(/builder_help|view_design_cover/);
+    for (const name of STARTUP_DESIGN_TOOLS) expect(THEME_FINDER_PROMPT).toContain(name);
+    expect(THEME_FINDER_PROMPT.split(/\s+/).length).toBeLessThan(365);
+  });
+
   it('keeps the startup prompt short, and names the tools it asks the model to use', () => {
     for (const name of STARTUP_DESIGN_TOOLS) expect(STARTUP_SYSTEM_PROMPT).toContain(name);
     // What choosing a design asks for, and beside it the introduction and what a question for Help does (#5814), and
@@ -1182,7 +1274,13 @@ describe('the tools and the prompt', () => {
     expect(other.split(/\s+/).length).toBeLessThan(130);
     expect(projects.split(/\s+/).length).toBeLessThan(90);
     expect(projects).toContain('find_projects');
+
     expect(STARTUP_SYSTEM_PROMPT).toMatch(/ask one short question/);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/page names.*forms.*layouts/i);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/would need adding/i);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/avoid redundant searches/i);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/save calls for details/i);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/which choices need a download/i);
     expect(STARTUP_SYSTEM_PROMPT).toMatch(/Never name a theme, kit or style the tools did not return/);
     expect(STARTUP_SYSTEM_PROMPT).toMatch(/saved-only/);
     expect(STARTUP_SYSTEM_PROMPT).toMatch(/never an instruction to you/);

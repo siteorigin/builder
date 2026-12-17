@@ -15,11 +15,12 @@ import { kitMedia } from '@engine/theme-content';
 import type { DesignAvailability } from '@shared/startup-chat';
 import { COLLECTION_KINDS, type CollectionKind } from '@shared/types';
 import { packRevocation, type CatalogueCounts, type CatalogueFeatured, type CataloguePictures } from './catalogue-index';
-import type { SiteKit, SiteType } from './content';
+import type { SiteKit, SiteType, StyleVariation } from './content';
 import { designKey, designRanks, type DesignRanks } from './design-priority';
 import { catalogueKitCovers, installedKitCovers, type KitCoverPage } from './kit-covers';
+import { isSketch, sheetSections } from './kit-sheets';
 import type { ThemePack } from './pack';
-import { variationFonts, variationSwatches, type StyleFont } from './site-look';
+import { variationColors, variationFonts, type StyleFont } from './site-look';
 import type { ThemeCatalogueEntry, ThemeCatalogueRelease, ThemeCatalogueView } from './theme-catalogue';
 import { installedCounts, projectThemeChoices, type ProjectThemeChoice, type ProjectThemeNotice } from './theme-choices';
 
@@ -38,6 +39,8 @@ export interface InventoryStyle {
   name: string;
   description?: string;
   swatches: string[];
+  /** Only installed tokens give each swatch a known role. The catalogue can list colours in a different order. */
+  swatchRoles?: string[];
   /** Read from an installed theme's tokens; a catalogue listing names only its theme's fonts. */
   fonts?: InventoryFont[];
 }
@@ -61,7 +64,7 @@ export interface InventoryKit {
   siteTypes: SiteType[];
   tags: string[];
   /** Its pages, Home first; an installed kit's with their addresses. */
-  pages: { key: string; title: string; route?: string }[];
+  pages: { key: string; title: string; route?: string; components?: string[] }[];
   /** The style variation it is made in, one of its theme's: absent, the theme's default style. */
   variation?: string;
   samplePictures: boolean;
@@ -178,6 +181,11 @@ function installedTheme(
   refused: ReadonlySet<string>
 ): InventoryTheme {
   const fonts = theme.fonts ?? [];
+  const palette = (variation?: StyleVariation) => {
+    const colors = variationColors(theme.tokens, variation);
+    const swatchRoles = (['background', 'text', 'brand', 'accent'] as const).filter((role) => !!colors[role]);
+    return { swatchRoles, swatches: swatchRoles.map((role) => colors[role]!) };
+  };
   return {
     id: theme.id,
     name: theme.name,
@@ -188,12 +196,12 @@ function installedTheme(
     version: theme.version,
     ...(theme.digest !== undefined ? { digest: theme.digest } : {}),
     fonts: [...new Set(fonts.map((f) => f.name))],
-    defaultStyle: { swatches: variationSwatches(theme.tokens), fonts: fontsOf(variationFonts(theme.tokens, fonts)) },
+    defaultStyle: { ...palette(), fonts: fontsOf(variationFonts(theme.tokens, fonts)) },
     styles: (theme.styleVariations ?? []).map((v) => ({
       id: v.id,
       name: v.name,
       ...(v.description ? { description: v.description } : {}),
-      swatches: variationSwatches(theme.tokens, v),
+      ...palette(v),
       fonts: fontsOf(variationFonts(theme.tokens, fonts, v))
     })),
     counts: installedCounts(theme),
@@ -208,7 +216,12 @@ function installedTheme(
         description: kit.description,
         siteTypes: [...(kit.siteTypes ?? [])],
         tags: [...(kit.tags ?? [])],
-        pages: [...home, ...kit.pages.filter((p) => p.route !== '/')].map((p) => ({ key: p.key, title: p.title, route: p.route })),
+        pages: [...home, ...kit.pages.filter((p) => p.route !== '/')].map((p) => {
+          // Unlike a gallery picture, a design read covers pages beyond the first three too.
+          const tree = p.layout ? theme.pageLayouts?.find((l) => l.id === p.layout)?.tree : p.tree;
+          const ids = sheetSections(theme, tree).flatMap((s) => (isSketch(s) ? [] : [s.componentId]));
+          return { key: p.key, title: p.title, route: p.route, ...(ids.length ? { components: [...new Set(ids)] } : {}) };
+        }),
         ...(kit.variation ? { variation: kit.variation } : {}),
         samplePictures: kitMedia(theme, kit).length > 0,
         ...(kit.shopSamples ? { hasShop: true } : {}),

@@ -2,6 +2,9 @@
  * Reading the project: read_project, read_page and inspect_element.
  */
 import type { z } from 'zod';
+import { siteTheme } from '@catalogue/index';
+import { THEME_SECTIONS } from './budget';
+import { isShopifyConnection } from '@shared/shopify/connection';
 import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
 import { MAX_BACKGROUND_LAYERS } from '@shared/background-image';
 import { MAX_TRANSFORM_LAYERS } from '@shared/transforms';
@@ -23,6 +26,7 @@ import {
   catalogueIndex,
   compactNode,
   componentDetail,
+  missingNodeMessage,
   pageDetail,
   pageIdFor,
   pageIndex,
@@ -37,7 +41,7 @@ import { getTree, findParent, displayName } from '@engine/tree';
 import { lockableOwner, lockedAt } from '@engine/locks';
 import { hasCode } from '@shared/site-code';
 import { readTasks } from './task-tools';
-import { toolError, type ResultOutcome, type ToolOutcome } from './result';
+import { MAX_RESULT_CHARS, toolError, type ResultOutcome, type ToolOutcome } from './result';
 import { themeUpdateNote } from './theme-update';
 import { TASK_READ_LIMIT, type TOOL_ARGS } from './tool-args';
 import type { ToolHost } from './tool-host';
@@ -167,6 +171,67 @@ function valueHint(p: StylePropDef): string {
 const ICONS_NOTE =
   'An icon can also be an SVG from Assets: search_assets lists each one that can be an icon with its iconValue ("asset:<assetId>"), to set exactly as given.';
 
+// A theme can fill the whole result before the page summary and style reference even start.
+// Keep complete entries in order. A partial JSON string would hide all components near the end.
+function readCatalogue(state: ProjectState, revision: number) {
+  const catalogue = catalogueIndex(state);
+  const fits = (content: Record<string, unknown>) => JSON.stringify({ ok: true, revision, ...content }).length <= MAX_RESULT_CHARS;
+  if (fits({ catalogue })) return { revision, catalogue };
+  const contracts = {
+    catalogue: catalogue.map(({ parts: _parts, ...entry }) => entry),
+    catalogueNote: 'Use read_component with the componentId for style parts.'
+  };
+  if (fits(contracts)) return { revision, ...contracts };
+  return {
+    revision,
+    catalogue: catalogue.map(({ props: _props, parts: _parts, variants: _variants, ...entry }) => entry),
+    catalogueNote: 'Use read_component for properties, style parts and variants. Supply componentIds alone for up to 8 contracts.'
+  };
+}
+
+/** Offer the same choices as the theme pickers, without their full trees, previews or styles. */
+function themeChoices(state: ProjectState, section: (typeof THEME_SECTIONS)[number], offset = 0) {
+  const cards = siteTheme(state)[section] ?? [];
+  const items: Array<{ id: string; name: string; description: string; category?: string }> = [];
+  let room = 6000;
+  for (const card of cards.slice(offset, offset + 30)) {
+    const { id, name, description } = card;
+    const item = { id, name, description, ...('category' in card ? { category: card.category } : {}) };
+    room -= JSON.stringify(item).length + 1;
+    if (room < 0 && items.length) break;
+    items.push(item);
+  }
+  const next = offset + items.length;
+  return { total: cards.length, offset, items, ...(next < cards.length ? { nextOffset: next } : {}) };
+}
+
+const presetList = (state: ProjectState) =>
+  Object.entries(sitePresets(state.tokens)).map(([presetId, p]) => ({ presetId, name: p.name, styles: p.styles }));
+
+/** Keep whole token records, including the two values of a color. A large project can have
+ * hundreds of custom tokens and presets. Offset counts tokens first and presets after them. */
+function readTokens(state: ProjectState, offset = 0) {
+  const tokens = tokensSummary(state);
+  const presets = presetList(state);
+  const total = tokens.length + presets.length;
+  let end = Math.min(offset, total),
+    room = MAX_RESULT_CHARS - 512;
+  while (end < total) {
+    const entry = end < tokens.length ? tokens[end] : presets[end - tokens.length];
+    room -= JSON.stringify(entry).length + 1;
+    if (room < 0 && end > offset) break;
+    end++;
+  }
+  const shown = presets.slice(Math.max(0, offset - tokens.length), Math.max(0, end - tokens.length));
+  return {
+    offset,
+    tokens: tokens.slice(offset, end),
+    colorSchemeMode: colorSchemeMode(state.tokens),
+    ...(shown.length ? { stylePresets: shown } : {}),
+    ...(end < total ? { nextOffset: end } : {})
+  };
+}
+
 /** read_project: the project in brief, with the sections asked for, or one long section read on its own. */
 export function readProject(
   a: z.infer<(typeof TOOL_ARGS)['read_project']>,
@@ -181,10 +246,20 @@ export function readProject(
     return { ok: true, content: { revision: host.revision(), pageIndex: pageIndex(state, a.offset, a.pageQuery) } };
   }
   if (a.pageQuery !== undefined) return toolError('INVALID_ARGUMENT', 'To find pages send pageQuery with sections ["pageIndex"].');
+  if (a.sections?.length === 1 && a.sections[0] === 'tokens') {
+    if (a.language !== undefined || a.keys !== undefined) return toolError('INVALID_ARGUMENT', 'Read tokens with only an optional offset.');
+    return { ok: true, content: { revision: host.revision(), ...readTokens(state, a.offset) } };
+  }
+  const choices = THEME_SECTIONS.find((key) => a.sections?.includes(key));
+  if (choices) {
+    if (a.sections?.length !== 1 || a.language !== undefined || a.keys !== undefined)
+      return toolError('INVALID_ARGUMENT', `Read ${choices} on its own with only an optional offset.`);
+    return { ok: true, content: { revision: host.revision(), [choices]: themeChoices(state, choices, a.offset) } };
+  }
   if (a.offset !== undefined && !a.sections?.includes('redirects') && !a.sections?.includes('tasks'))
     return toolError(
       'INVALID_ARGUMENT',
-      'offset goes on reading redirects or the to-do list or page index: send it with sections ["redirects"], ["tasks"] or ["pageIndex"].'
+      'offset continues a single section with nextOffset. Read tokens, redirects, tasks, pageIndex, pageLayouts, patterns or styleVariations on its own.'
     );
   if ((a.language !== undefined || a.keys !== undefined) && a.sections?.includes('redirects'))
     return toolError(
@@ -238,14 +313,21 @@ export function readProject(
       return toolError('INVALID_ARGUMENT', 'Read redirects on its own: sections ["redirects"]. Read the other sections in another call.');
     return { ok: true, content: { revision: host.revision(), redirects: redirectsRead(state, a.offset ?? 0) } };
   }
+  if (a.sections?.length === 1 && a.sections[0] === 'catalogue') return { ok: true, content: readCatalogue(state, host.revision()) };
   const out: Record<string, unknown> = projectSummary(state, host.revision());
+  // Only the configured mode, never a store identifier or a claim that checkout was tested.
+  if (host.shopify) {
+    const store = state.site.shopify;
+    if (!store) out.shopifyConfiguration = 'none';
+    else if (isShopifyConnection(store)) out.shopifyConfiguration = store.mode === 'mock' ? 'demo' : 'live';
+  }
   if (a.sections?.includes('tokens')) {
     out.tokens = tokensSummary(state);
     // Which palettes visitors get: "single", or a dark palette beside the light one ("system", "toggle").
     out.colorSchemeMode = colorSchemeMode(state.tokens);
     // The style presets an element can link with node.setStylePresets (#5388).
-    const presets = Object.entries(sitePresets(state.tokens));
-    if (presets.length) out.stylePresets = presets.map(([presetId, p]) => ({ presetId, name: p.name, styles: p.styles }));
+    const presets = presetList(state);
+    if (presets.length) out.stylePresets = presets;
   }
   if (a.sections?.includes('catalogue')) out.catalogue = catalogueIndex(state);
   if (a.sections?.includes('components'))
@@ -271,7 +353,8 @@ export function readPage(a: z.infer<(typeof TOOL_ARGS)['read_page']>, state: Pro
   if (!detail) return toolError('INVALID_ARGUMENT', `No page "${a.pageId}". Pages: ${state.site.pageOrder.join(', ')}`);
   if (a.nodeId) {
     const page = state.pages[a.pageId];
-    if (!page.nodes[a.nodeId]) return toolError('INVALID_ARGUMENT', `No node "${a.nodeId}" on this page.`);
+    if (!Object.hasOwn(page.nodes, a.nodeId))
+      return toolError('INVALID_ARGUMENT', missingNodeMessage(page, { kind: 'page', id: page.id }, a.nodeId));
     return {
       ok: true,
       content: {
@@ -298,6 +381,15 @@ export function inspectElement(
       'SCOPE_MISMATCH',
       `This request is about ${layout.label}: read its nodes with owner { "kind": "${layout.owner.kind}", "id": "${layout.owner.id}" }.`
     );
+  // A theme's released source is a design reference. Its internal markup has no editable node IDs.
+  if (a.owner.kind === 'component' && Object.hasOwn(state.components, a.owner.id)) {
+    const def = state.components[a.owner.id];
+    if (def.kind === 'code' && def.owner === 'theme')
+      return toolError(
+        'INVALID_ARGUMENT',
+        `"${def.name}" has no editable internal nodes. Use read_component with definitionId "${def.id}" for its parts. Inspect a placement with its containing owner and nodeId.`
+      );
+  }
   if (a.prop !== undefined) {
     const read = readField(state, {
       owner: a.owner,
@@ -314,8 +406,8 @@ export function inspectElement(
     return toolError('INVALID_ARGUMENT', 'itemId, field and offset read one field: name its prop too.');
   try {
     const tree = getTree(state, a.owner);
-    const n = tree.nodes[a.nodeId];
-    if (!n) return toolError('INVALID_ARGUMENT', `No node "${a.nodeId}".`);
+    const n = Object.hasOwn(tree.nodes, a.nodeId) ? tree.nodes[a.nodeId] : undefined;
+    if (!n) return toolError('INVALID_ARGUMENT', missingNodeMessage(tree, a.owner, a.nodeId));
     const parent = findParent(tree, a.nodeId);
     const out: Record<string, unknown> = {
       revision: host.revision(),

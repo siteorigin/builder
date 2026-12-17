@@ -16,6 +16,8 @@ import { VIDEO_EXTENSIONS, VIDEO_FORMATS, videoFormat } from '@shared/video-file
 import { AUDIO_EXTENSIONS, AUDIO_FORMATS, audioFormat } from '@shared/audio-files';
 import { audioInfo } from './audio';
 import {
+  IMAGE_EXTENSIONS,
+  IMPORT_IMAGE_EXTENSIONS,
   CONVERT_LABELS,
   CONVERT_MAX_BYTES,
   CONVERTED_PICTURE_EXTENSIONS,
@@ -90,7 +92,7 @@ const MAX_BYTES = 25 * 1024 * 1024;
 /** The largest image the library takes as it is. */
 export const MAX_IMAGE_BYTES = MAX_BYTES;
 /** File extensions of the images the library stores (for file pickers that need one as it is). */
-export const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'svg'];
+export { IMAGE_EXTENSIONS };
 /** The type of a picture the library takes, by its extension (".jpg"), or undefined for anything else. */
 export const pictureMime = (ext: string): string | undefined =>
   IMAGE_EXTENSIONS.includes(ext.slice(1).toLowerCase()) ? MIME[ext.toLowerCase()] : undefined;
@@ -105,7 +107,7 @@ const isDesktopFont = (path: string) =>
 /** Phone photos and TIFF images browsers can't show: the importer stores a web-sized copy of each instead. */
 const PHOTO_EXTENSIONS = CONVERTED_PICTURE_EXTENSIONS;
 /** File extensions the import chooser offers: every image the library stores, and the photos it converts. */
-export const IMPORT_IMAGE_EXTENSIONS = [...IMAGE_EXTENSIONS, ...PHOTO_EXTENSIONS];
+export { IMPORT_IMAGE_EXTENSIONS };
 /** Above this a JPEG or PNG is offered a web-sized copy at import: the size Assets flags as a large file. */
 export const LARGE_PHOTO_BYTES = 1_500_000;
 

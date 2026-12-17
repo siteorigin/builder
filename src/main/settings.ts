@@ -1,7 +1,7 @@
 import { app } from 'electron';
 import { createHash } from 'node:crypto';
 import { promises as fs, statSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import type {
   AppSettings,
   DescriberRoute,
@@ -887,12 +887,37 @@ export async function recentChoices(): Promise<RecentChoice[]> {
  * is found by (its name, and its brief's description while its folder is there) and nothing a card draws. A folder on a
  * share that has stopped answering counts as missing, as the menus count it, so one silent share never holds up an answer.
  */
-export async function recentsToFind(): Promise<
-  { dir: string; name: string; openedAt: string; pinned?: boolean; missing?: boolean; description?: string; unread?: boolean }[]
-> {
-  const s = await loadSettings();
+export async function recentsToFind() {
+  return lookupEntries((await loadSettings()).recents);
+}
+
+/** Only the isolated driver can opt into lookup for teaching. Check the whole set
+ * before reading any briefs. Never mix personal recents with fixture rows. */
+export async function recentsToTeach() {
+  const root = process.env.SITEORIGIN_WELCOME_PROJECTS;
+  if (!root) return [];
+  const profile = app.getPath('userData');
+  const workspace = join(dirname(profile), 'workspace');
+  if (
+    basename(profile) !== 'profile' ||
+    process.env.SITEORIGIN_HEADLESS !== '1' ||
+    process.env.SITEORIGIN_USER_DATA !== profile ||
+    process.env.SITEORIGIN_HOME !== workspace ||
+    root !== join(workspace, 'SiteOrigin') ||
+    canonicalDir(root) !== root
+  )
+    throw new Error('Welcome teaching requires an isolated workspace.');
+  const { recents } = await loadSettings();
+  if (!recents.every(({ dir }) => dirname(dir) === root && /^welcome-[0-9]+$/.test(basename(dir)) && canonicalDir(dir) === dir))
+    throw new Error('Unexpected project in the Welcome teaching workspace.');
+  return lookupEntries(recents);
+}
+
+async function lookupEntries(
+  recents: RecentEntry[]
+): Promise<{ dir: string; name: string; openedAt: string; pinned?: boolean; missing?: boolean; description?: string; unread?: boolean }[]> {
   return Promise.all(
-    s.recents.map(async (r) => {
+    recents.map(async (r) => {
       const missing = await recentUnavailable(r.dir);
       // Its brief is waited for no longer than its folder was: a share that stops answering after it says it is there
       // leaves the project found by its name alone.

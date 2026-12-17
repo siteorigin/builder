@@ -211,12 +211,8 @@ const SAMPLE_PRICES_ARG = z
 
 const owner = z
   .object({
-    kind: z
-      .enum(['page', 'shell', 'component', 'template', 'archive'])
-      .describe("A page, the shared shell (header/footer), a component definition, a collection's layout template or its archive layout."),
-    id: z
-      .string()
-      .describe('Page ID, "header" or "footer" for the shell, a component definition ID, or (for a template or archive) the collection ID.')
+    kind: z.enum(['page', 'shell', 'component', 'template', 'archive']),
+    id: z.string().describe('Page ID, shell "header" or "footer", definition ID, or collection ID for template or archive.')
   })
   .describe('Owner document of the node.');
 
@@ -1407,7 +1403,7 @@ export const OPERATION_SCHEMAS = operationSchemas({
           .max(80)
           .optional()
           .describe(
-            "One of the theme's page layouts (theme.pageLayouts, listed by inspect_site / list_page_layouts), placed on the new page: its sections with the theme's sample text to replace. Omitted: an empty page."
+            "One of the theme's page layouts (read_project section pageLayouts), placed on the new page: its sections with the theme's sample text to replace. Omitted: an empty page."
           ),
         layoutTheme: z.string().max(40).optional().describe("The installed theme the layout comes from, when not the site's own."),
         addToNavigation: z
@@ -1740,7 +1736,10 @@ export const OPERATION_SCHEMAS = operationSchemas({
           .describe('Parent element or instance node. Omit or null for top-level sections of a page.'),
         slot: z.string().optional(),
         index: z.number().int().min(0).optional().describe('Position among siblings. Defaults to the end.'),
-        patternId: z.string().max(80).describe("One of the theme's patterns: ready-arranged, filled sections (list_patterns)."),
+        patternId: z
+          .string()
+          .max(80)
+          .describe("One of the theme's patterns: ready-arranged, filled sections (read_project section patterns)."),
         packId: z.string().max(40).optional().describe("The installed theme the pattern comes from, when not the site's own.")
       })
       .describe("Insert one of a theme's patterns: one or more sections arranged and filled for a purpose, as ordinary editable content."),
@@ -1753,7 +1752,7 @@ export const OPERATION_SCHEMAS = operationSchemas({
           .max(80)
           .nullable()
           .describe(
-            "One of the theme's style variations: a ready-made set of colors, fonts and spacing for the same design. null: the theme's own look."
+            "One of the theme's style variations (read_project section styleVariations): a ready-made set of colors, fonts and spacing for the same design. null: the theme's own look."
           )
       })
       .describe(
@@ -2020,7 +2019,7 @@ export const OPERATION_SCHEMAS = operationSchemas({
           'dataAttributes'
         ])
         .describe(
-          '"dataAttributes" (any element but lists, slots and placements): its data-* attributes as {name: value}, replacing all; "" renders bare, null clears. Lower-case names, one line each; data-so-*, data-appear* and other names the site uses are refused. "shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "clickAction" (buttons, on a page or in a component\'s design): what clicking it does in place of going somewhere: {"kind":"copy","text":"..."} copies the text, as written (at most 2000 characters), to the visitor\'s clipboard; {"kind":"api","route":"/api/..."} calls one of the site\'s own API endpoints (a path under /api/ with no parameters, whose file exports GET) with a GET and says whether it answered. The button must go nowhere (its link set to type "none", not bound) and change no UI state; null clears it. An API action works only on a site published with its server. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "stateEnter" (a container or text in a definition whose own condition reads a UI state, such as a tab\'s panel or a disclosure\'s content): "fade" or "lift", how it comes into view each time a visitor\'s click shows it (never on the first draw or for reduced motion); null shows it at once again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle", and a plain-text heading (h1 to h6) as "words" (its words rise in one after another) or "lines" (its lines rise one after another, each out of its own line); null clears, "none" turns a design\'s off. An image enters as "settle" (fades in, easing to its size in its frame) or "reveal" (uncovers from its bottom edge; "reveal-top", "reveal-left", "reveal-right" from that edge; append "-settle" to any reveal to also ease), or null. "appearFrom" (sections and containers): "below" or "above", which way a lift travels; null follows the design\'s (else below). "appearDelay" (anything with an entrance): 0 to 3 short steps its entrance waits, added to a staggered item\'s own step, so a design brings its parts in one after another; null follows the design\'s (else none). "appearStagger" (repeats): true staggers item entrances.'
+          '"dataAttributes" (any element but lists, slots and placements): its data-* attributes as {name: value}, replacing all; "" renders bare, null clears. Lower-case names, one line each; data-so-*, data-appear* and other names the site uses are refused. "shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "clickAction" (buttons, on a page or in a component\'s design): what clicking it does in place of going somewhere: {"kind":"copy","text":"..."} copies the text, as written (at most 2000 characters), to the visitor\'s clipboard; {"kind":"api","route":"/api/..."} calls one of the site\'s own API endpoints (a path under /api/ with no parameters, whose file exports GET) with a GET and says whether it answered. The button must go nowhere (its link set to type "none", not bound) and change no UI state; null clears it. An API action works only on a site published with its server. "collapseEmpty" (containers in a component design, in an archive, in an entry layout outside a collection loop, or on a page inside or holding a collection list): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "stateEnter" (a container or text in a definition whose own condition reads a UI state, such as a tab\'s panel or a disclosure\'s content): "fade" or "lift", how it comes into view each time a visitor\'s click shows it (never on the first draw or for reduced motion); null shows it at once again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle", and a plain-text heading (h1 to h6) as "words" (its words rise in one after another) or "lines" (its lines rise one after another, each out of its own line); null clears, "none" turns a design\'s off. An image enters as "settle" (fades in, easing to its size in its frame) or "reveal" (uncovers from its bottom edge; "reveal-top", "reveal-left", "reveal-right" from that edge; append "-settle" to any reveal to also ease), or null. "appearFrom" (sections and containers): "below" or "above", which way a lift travels; null follows the design\'s (else below). "appearDelay" (anything with an entrance): 0 to 3 short steps its entrance waits, added to a staggered item\'s own step, so a design brings its parts in one after another; null follows the design\'s (else none). "appearStagger" (repeats): true staggers item entrances.'
         ),
       value: z.unknown().describe(RICH_TEXT_VALUE)
     }),
@@ -4064,11 +4063,14 @@ export interface ApplyResult {
    */
   kept?: string[];
   /**
-   * What the code check warned the assistant's new or changed code of about its motion (#3512): code that animates
-   * with no reduced-motion path, or hides content until a script shows it. The code was saved; the warnings are
-   * for the model to act on.
+   * Actionable warnings about motion or Svelte updates in a component the assistant just saved.
    */
-  codeWarnings?: Array<{ definitionId: string; code: 'MOTION_UNGUARDED' | 'MOTION_HIDDEN'; message: string; line?: number }>;
+  codeWarnings?: Array<{
+    definitionId: string;
+    code: 'MOTION_UNGUARDED' | 'MOTION_HIDDEN' | 'SVELTE_NON_REACTIVE';
+    message: string;
+    line?: number;
+  }>;
   /**
    * A page layout or pattern placed without the sample pictures it shows (#4055): why they could not be added to the
    * library. The content was placed, its pictures empty.

@@ -19,7 +19,10 @@ import type {
 import { createStarterState } from '@catalogue/starters';
 import { FONT_LIBRARY, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
 import { projectFontStack } from '@shared/fonts';
-import { MAX_RESULT_CHARS } from '@agent/result';
+import { MAX_RESULT_CHARS, serializeResult } from '@agent/result';
+import { catalogueIndex } from '@agent/context';
+import { DESCRIPTIONS, BRIEFS } from '@agent/tool-descriptions';
+import { fontsourceHint } from '@agent/brand';
 import { catalogueComponent, getTheme, listThemes } from '@catalogue/index';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefinition } from '@agent/types';
@@ -1594,6 +1597,34 @@ describe('update_site_brand', () => {
     expect(adapter.requests[0].system).toContain('read_project with sections ["icons"]');
   });
 
+  it('fits the Foundation catalogue into a dedicated read with every ID, block, slot and property signature', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 7 } as unknown as ToolHost;
+    const result = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'catalogue')).content;
+    const expected = catalogueIndex(state);
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(result).toMatchObject({
+      ok: true,
+      revision: 7,
+      catalogue: expected.map(({ parts: _parts, ...entry }) => entry),
+      catalogueNote: expect.stringContaining('read_component')
+    });
+    expect(result).not.toHaveProperty('pages');
+    expect(result).not.toHaveProperty('styleProperties');
+    const mixed = (await executeTool('read_project', JSON.stringify({ sections: ['tokens', 'catalogue'] }), host, 'mixed')).content;
+    expect(mixed).toHaveProperty('tokens');
+    expect(mixed).toHaveProperty('catalogue');
+    const cut = JSON.parse(serializeResult(mixed, 'read_project'));
+    expect(cut).toMatchObject({ truncated: true, note: expect.stringContaining('["catalogue"]') });
+    for (const description of [DESCRIPTIONS.read_project, BRIEFS.read_project]) {
+      expect(description).toContain('catalogue');
+      expect(description).toContain('offset');
+      expect(description).toContain('pageIndex, redirects and tasks');
+      expect(description).toContain('tokens');
+      expect(description).toContain('nextOffset');
+    }
+  });
+
   it('reads the icon names alone, so no project summary beside them can cut them short (#1915)', async () => {
     const state = createStarterState('business', 'Test', false);
     const host = { state: () => state, revision: () => 7 } as unknown as ToolHost;
@@ -2063,6 +2094,35 @@ describe('update_site_brand', () => {
         .map((a) => a.font!.family)
         .sort();
 
+    it('installs a font for a local style without changing the site typography, undoable in one step', async () => {
+      const { session, adapter, before, result } = await brand({ installFont: 'Montserrat' });
+      expect(asked.added).toEqual(['fontsource:montserrat']);
+      expect(result).toMatchObject({ ok: true, fontsAdded: ['Montserrat'], fontStack: "'Montserrat', system-ui, sans-serif" });
+      expect(fontAssets(session.state)).toEqual(['Montserrat']);
+      expect(session.state.tokens).toEqual(before.tokens);
+      expect(session.state.pages).toEqual(before.pages);
+      expect(adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.description).toContain('installFont');
+      await session.undo();
+      expect(fontAssets(session.state)).toEqual([]);
+      expect(session.state.tokens).toEqual(before.tokens);
+    });
+
+    it('uses a theme font without a download or any change for a local style', async () => {
+      const { session, before, result } = await brand({ installFont: 'Fraunces' });
+      expect(asked).toMatchObject({ lookups: 0, added: [] });
+      expect(result).toMatchObject({ ok: true, fontStack: expect.stringContaining('Fraunces') });
+      expect(session.state).toEqual(before);
+    });
+
+    it('checks the rest of the request before installing a font and shares downloads with site choices', async () => {
+      const invalid = await brand({ siteName: '   ', installFont: 'Montserrat' });
+      expect(invalid.result.ok).toBe(false);
+      expect(asked.added).toEqual([]);
+      const { result, session } = await brand({ bodyFont: 'Montserrat', installFont: 'montserrat' });
+      expect(asked.added).toEqual(['fontsource:montserrat']);
+      expect(result.fontStack).toBe(session.state.tokens.overrides['font.body']);
+    });
+
     it('adds a family Fontsource lists, named in any case, quotes or spacing, and sets both fonts from it, undone in one step', async () => {
       const { session, adapter, result } = await brand({ headingFont: "  'montserrat' ", bodyFont: 'Libre   Baskerville' });
       // Fontsource's list is asked for once a call, and each family is added by the ID Fontsource lists it under.
@@ -2116,6 +2176,8 @@ describe('update_site_brand', () => {
       const schema = opened.tools.find((t) => t.name === 'update_site_brand')!;
       expect(schema.description).toContain('Fontsource');
       expect(schema.parameters.properties).toHaveProperty('headingFont');
+      expect(schema.description).toContain('installFont');
+      expect(schema.parameters.properties).toHaveProperty('installFont');
       expect(JSON.stringify(env.adapter.requests)).not.toContain('Montserrat Alternates');
       expect(asked.lookups).toBe(1);
       expect(asked.added).toEqual(['fontsource:montserrat']);
@@ -2395,6 +2457,30 @@ describe('update_site_brand', () => {
       const r = lastResult(adapter.requests[1]);
       expect(r.error.message).toContain('choose it by its exact name with update_site_brand (headingFont, bodyFont)');
       // Nothing is asked of Fontsource for a font style's choice.
+      expect(asked).toMatchObject({ lookups: 0, added: [] });
+    });
+
+    it('explains how to install a missing placement font without a site-wide change', () => {
+      const state = createStarterState('business', 'Test', false);
+      const host = {
+        state: () => state,
+        fontsourceFamilies: withFontsource().fontLibrary().fontsource,
+        addLibraryFont: async () => {
+          throw new Error('A hint must not install anything');
+        }
+      };
+      const ops = [
+        {
+          type: 'node.setStyle',
+          owner: { kind: 'page', id: 'about' },
+          nodeId: 'intro',
+          scope: 'base',
+          property: 'fontFamily',
+          value: "'Source Sans 3', Arial, sans-serif"
+        }
+      ] as const;
+      expect(fontsourceHint([...ops], host)).toContain('installFont');
+      expect(fontsourceHint([...ops], host, { code: 'STALE_REVISION' })).toBeUndefined();
       expect(asked).toMatchObject({ lookups: 0, added: [] });
     });
 
@@ -4530,6 +4616,23 @@ describe('context budget', () => {
       for (const id of ['s2', 's3', 's4', 'e2', 'e3', 'l2', 'l3', 'p3', 'p4']) expect(at(items, id), id).toBe(at(kept, id));
     });
 
+    it('keeps the project summary across dedicated catalogue reads and only replaces an earlier catalogue', () => {
+      const catalogue = JSON.stringify({ revision: 3, catalogue: [{ componentId: 'hero.split', name: pad }] });
+      const items: CanonicalItem[] = [
+        ...read('p1', {}, project(), 'read_project'),
+        ...read('c1', { sections: ['catalogue'] }, catalogue, 'read_project'),
+        ...read('c2', { sections: ['catalogue'] }, catalogue, 'read_project'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
+      const kept = structuredClone(items);
+      const r = applyContextBudget(items, optsWith(5000));
+      expect(at(items, 'p1')).toBe(at(kept, 'p1'));
+      expect(at(items, 'c1')).toContain('[Superseded read_project at rev 3 (catalogue).');
+      expect(at(items, 'c2')).toBe(at(kept, 'c2'));
+      expect(r.tombstoned).toBe(1);
+    });
+
     it('never lets a read of the site’s code, which holds that alone, stand in for the project summary (#1485)', () => {
       const code = JSON.stringify({ revision: 3, siteCode: { headCode: '', globalCss: pad } });
       const items: CanonicalItem[] = [
@@ -5196,6 +5299,36 @@ describe('completeness check', () => {
     }
   };
 
+  it('does not turn a business name or a residence in supplied copy into a request to build Home', () => {
+    const state = createStarterState('business', 'Test', false);
+    openingOnly(state);
+    const stubs = (question: string) => findStubPages(state, state, question).map((page) => page.route);
+    expect(stubs('Build About for Lark Funeral Home.')).toEqual(['/about/']);
+    expect(stubs('Build a support page for families who lost their home.')).toEqual([]);
+    expect(stubs('Finish with an invitation to the residents who are leaving their home.')).toEqual([]);
+    expect(stubs('Finish Home for Rose Care Home.')).toEqual(['/']);
+    expect(stubs('Build the Nursing Home page.')).toEqual(['/']);
+    expect(stubs('Build their home page with a short intro.')).toEqual(['/']);
+    pageAt(state, '/about/')!.title = 'Lark Funeral Home';
+    expect(stubs('Build Lark Funeral Home.')).toEqual(['/about/']);
+  });
+
+  it('leaves an existing empty page alone when the author will place the component there', () => {
+    const state = createStarterState('business', 'Test', false);
+    openingOnly(state);
+    const home = pageAt(state, '/')!;
+    for (const id of home.rootIds.splice(0)) delete home.nodes[id];
+    const placement = 'Build a reusable FAQ block. I’ll place it on Home and future pages.';
+    expect(findStubPages(state, state, placement)).toEqual([]);
+    expect(findStubPages(state, state, 'Build a block, we will put it on About ourselves.')).toEqual([]);
+    expect(findStubPages(state, state, placement + ' Also finish Home.').map((p) => p.route)).toEqual(['/']);
+    expect(findStubPages(state, state, 'Build a block. I will add it to Home after you finish the page.')).toHaveLength(1);
+    expect(findStubPages(state, state, 'Build a block and place it on Home.')).toHaveLength(1);
+    const before = structuredClone(state);
+    delete before.pages[home.id];
+    expect(findStubPages(before, state, placement).map((p) => p.route)).toEqual(['/']);
+  });
+
   it('does not take filling in fields for building a page out (#2749)', () => {
     const state = createStarterState('business', 'Test', false);
     openingOnly(state);
@@ -5717,6 +5850,24 @@ describe('the header notice (#269)', () => {
     await run('Tell visitors on every page that the studio is closed on Friday');
     expect(adapter.requests[0].system).toContain('is the header\'s "notice" text');
     expect(adapter.requests[0].system).not.toContain('noticeEndDate');
+  });
+
+  it('explains how to address the header after a model uses the shell definition as owner, without guessing a location', async () => {
+    let nodeId = '';
+    const read = (callId: string, id: string) =>
+      call(callId, 'locate_field', { target: { kind: 'prop', owner: { kind: 'shell', id }, nodeId, prop: 'ctaLabel' } });
+    const { session, adapter, run } = await setup([
+      () => [read('q1', 'shell.header')],
+      () => [read('q2', 'header')],
+      () => finish('Found the button label.')
+    ]);
+    nodeId = session.state.site.shell.header.rootIds[0];
+    await run('Where do I change the header button label?', null, { mode: 'ask' });
+    expect(lastResult(adapter.requests[1])).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/kind.*shell.*id.*header.*footer/) }
+    });
+    expect(lastResult(adapter.requests[2])).toMatchObject({ ok: true, path: expect.stringContaining('Header') });
   });
 
   it.each([

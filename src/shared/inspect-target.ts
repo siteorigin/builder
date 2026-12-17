@@ -6,7 +6,7 @@
  */
 import type { Collection, ProjectState } from './types';
 import { isDraftEntry, siteEntries, type SiteEntry } from './collections';
-import { collectionIndexRoutes } from './archives';
+import { archivePages, collectionIndexRoutes } from './archives';
 import { normalizeRoute } from './routes';
 
 /**
@@ -33,7 +33,7 @@ export function sampleEntry(state: ProjectState, collectionId: string): SiteEntr
   return siteEntries(state).find((e) => e.collection.settings.id === collectionId && !isDraftEntry(e.entry)) ?? null;
 }
 
-/** A collection's index the website has: the collection and the address of its first page. */
+/** A public archive and its precise address, including filtered and later pages. */
 export interface CollectionIndex {
   collectionId: string;
   collection: Collection;
@@ -54,9 +54,10 @@ export function collectionIndexAt(state: ProjectState, ref: string): CollectionI
   const trimmed = typeof ref === 'string' ? ref.trim() : '';
   if (!trimmed.startsWith('/')) return null;
   const route = normalizeRoute(trimmed).toLowerCase();
-  for (const [collectionId, at] of Object.entries(collectionIndexRoutes(state)))
-    if (at.toLowerCase() === route) return { collectionId, collection: state.collections[collectionId], route: at };
-  return null;
+  // Use the same public addresses as project validation. Guessing a prefix would also match
+  // hidden categories, drafts and page numbers past the end of a series.
+  const page = archivePages(state).find((p) => p.route.toLowerCase() === route);
+  return page ? { collectionId: page.collectionId, collection: state.collections[page.collectionId], route: page.route } : null;
 }
 
 /** How a check of a collection's index names it, on the card and in the activity: "the Studies index". */
@@ -64,5 +65,6 @@ export function indexName(state: ProjectState, ref: string): string | undefined 
   const index = collectionIndexAt(state, ref);
   if (!index) return undefined;
   const name = typeof index.collection.settings.name === 'string' ? index.collection.settings.name.trim() : '';
+  if (index.route !== index.collection.settings.route) return `the ${name || index.collectionId} archive for ${index.route}`;
   return `the ${name || index.collectionId} index`;
 }

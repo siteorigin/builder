@@ -1,11 +1,15 @@
+import { randomUUID } from 'node:crypto';
+import { teacherCapabilities } from '@agent/teacher';
+import { openStartupTeacher, welcomeTeacher, type StartupTeaching } from './startup-teacher';
 import type { DesignInventory, RecommendedDesign } from '@catalogue/design-inventory';
 import { dropPicture, dropPictures, estimateRequestTokens, MIN_OUTPUT_TOKENS } from '@agent/budget';
-import { citeHelp } from '@agent/help-tools';
+import { citeHelp, READ_HELP, SEARCH_HELP } from '@agent/help-tools';
 import { serializeResult, toolError, type ToolOutcome, type UnrevisedResult } from '@agent/result';
 import {
   runStartupDesignTool,
   STARTUP_DESIGN_TOOLS,
   STARTUP_SYSTEM_PROMPT,
+  THEME_FINDER_PROMPT,
   startupDesignToolDefinitions
 } from '@agent/startup-design-tools';
 import type { CanonicalItem, CanonicalModelRequest, ModelEvent, ToolCall, ToolDefinition } from '@agent/types';
@@ -30,7 +34,7 @@ import type { StartupBrief } from '@shared/startup-brief';
 import { MAX_REPLAYED_ANSWER, remoteServerHost } from '@shared/turn-model';
 import { withoutDescriptions } from '@agent/wire-schema';
 import { resolveStartupModel, type StartupModelDeps } from './startup-chat-model';
-import { FIND_PROJECTS } from './startup-project-tool';
+import { FIND_PROJECTS, startupProjectTool } from './startup-project-tool';
 
 /**
  * The startup chat (#5337): a conversation on the Welcome screen, with no project open, that helps an author choose a
@@ -58,6 +62,8 @@ export interface StartupChatTool {
 }
 
 export interface StartupChatDeps extends StartupModelDeps {
+  /** A refused teaching launch must never fall through to Settings or the bundled model. */
+  teaching?(): StartupTeaching | string | null;
   /** Whether AI features are on now. */
   aiOn(): boolean | Promise<boolean>;
   /** Whether a project is open, or being opened or joined: the startup chat is for when none is. */
@@ -71,8 +77,10 @@ export interface StartupChatDeps extends StartupModelDeps {
   newId?(): string;
 }
 
-/** The most model requests one run makes: the last must answer. */
+// The last of these steps must answer. A comparison still awaiting cards can use two more
+// steps for one recommendation and its repair, within the same total tool-call budget.
 export const MAX_MODEL_STEPS = 6;
+const PICK_STEPS = 2;
 /** The most tool calls one run makes; the rest are refused, so the model answers with what it has. */
 export const MAX_TOOL_CALLS = 12;
 /** The most answered exchanges a run sends again, before the context window cuts them further. */
@@ -87,6 +95,8 @@ const CUT_SHORT = 'The reply was cut short before it finished. Try again.';
 const MALFORMED = 'The model’s reply could not be used: two of its tool calls had the same ID. Try again.';
 const LIMIT = 'The model kept searching without answering. Try asking in a few more words.';
 const LAST_STEP = 'Answer the author now, without calling a tool: this is the last reply this answer may take.';
+const FINISH_DESIGNS =
+  'Finish the comparison now. If you found a fit, call recommend_designs with the IDs returned by search_designs. Send 3–4 designs as an array of complete objects. For fewer matches supply a top-level fewer string explaining why. Include a brief object with purpose. If the last call failed, correct it now. If nothing fits, explain that.';
 const TOOLS_SPENT =
   'No more tool calls in this answer. Answer the author now with what the tools returned, and recommend designs only with recommend_designs results you already have.';
 const PICTURE_LEFT_OUT = 'Left out so the request fits the model’s context window: go by what you saw of it before.';
@@ -101,6 +111,8 @@ const STOPPED_MESSAGE: Record<StartupChatStopReason, string> = {
 };
 
 interface Run {
+  capture?: ReturnType<typeof welcomeTeacher>;
+  incomplete?: boolean;
   id: string;
   ctl: AbortController;
   user: StartupChatUserMessage;
@@ -175,6 +187,20 @@ export function createStartupChat(deps: StartupChatDeps) {
   ) {
     if (active !== run) return;
     active = null;
+    if (run.started && run.capture) {
+      const status =
+        last.type === 'answer' ? (run.incomplete ? 'partial' : 'no-changes') : last.type === 'stopped' ? 'cancelled' : 'failed';
+      run.capture.learn({
+        type: 'outcome',
+        status,
+        result: {
+          status,
+          changes: [],
+          ...(run.incomplete ? { incomplete: true } : {}),
+          ...(last.type === 'answer' ? { recommendations: last.message.recommendations, brief: last.message.brief } : {})
+        }
+      });
+    }
     // Told before the run's signal aborts, so nothing its abort sets off (a reset from a listener) can come before it.
     try {
       if (run.started) deps.emit({ ...last, sequence: ++sequence, runId: run.id } as StartupChatEvent);
@@ -210,10 +236,13 @@ export function createStartupChat(deps: StartupChatDeps) {
     const choice = raw.model === undefined ? undefined : readStartupModelChoice(raw.model);
     if (choice === null) return refuse('invalid', 'The model chosen for this chat can’t be used. Choose another one.');
     if (deps.projectOpen()) return refuse('project-open', 'Close the project to start a new site here.');
+    const teaching = deps.teaching?.();
+    if (typeof teaching === 'string') return refuse('unavailable', teaching);
     if (active) return refuse('busy', 'An answer is still being written. Stop it first.');
     // Reserved before anything is awaited, so a stop, a reset or AI features turning off can never miss it.
-    const id = newId();
+    const id = teaching ? 'welcome-' + randomUUID() : newId();
     const run: Run = {
+      ...(teaching ? { capture: welcomeTeacher(teaching, id) } : {}),
       id,
       ctl: new AbortController(),
       user: { role: 'user', runId: id, text },
@@ -241,16 +270,17 @@ export function createStartupChat(deps: StartupChatDeps) {
       return refuse('ai-off', STOPPED_MESSAGE['ai-off']);
     }
     run.started = true;
+    run.capture?.learn({ type: 'user', message: run.user });
     emit(run, { type: 'started', user: run.user });
-    void execute(run).catch((e: unknown) =>
+    void execute(run, teaching).catch((e: unknown) =>
       fail(run, { code: 'model', message: e instanceof Error && e.message ? e.message : 'The answer could not be written.' })
     );
     return { ok: true, runId: id };
   }
 
-  async function execute(run: Run) {
+  async function execute(run: Run, teaching?: StartupTeaching | null) {
     const { signal } = run.ctl;
-    const resolved = await resolveStartupModel(run.choice, deps, signal);
+    const resolved = teaching ? await openStartupTeacher(teaching, deps, signal) : await resolveStartupModel(run.choice, deps, signal);
     if (!live(run)) return;
     if ('error' in resolved) return fail(run, resolved.error);
     const { adapter, model } = resolved;
@@ -261,11 +291,17 @@ export function createStartupChat(deps: StartupChatDeps) {
       return fail(run, { code: 'unavailable', message: LOST });
     emit(run, { type: 'model', model });
 
-    const caps = adapter.capabilities();
+    const caps = teaching ? teacherCapabilities('siteorigin') : adapter.capabilities();
     // A grammar-constrained local model streams its action's status, not its answer, which comes whole when it finishes.
     const constrained = caps.toolCalling === 'constrained-json';
+    // Hosted Welcome chooses designs and returns to recent projects. Teaching must never
+    // reach the personal project tool, even if the teacher sends an unadvertised call.
+    const finder = !!teaching || model.source === 'siteorigin';
+    const system = finder ? THEME_FINDER_PROMPT : STARTUP_SYSTEM_PROMPT;
     const offered = new Map<string, StartupChatTool | null>(STARTUP_DESIGN_TOOLS.map((n) => [n, null]));
-    for (const [name, tool] of extra) if (!tool.vision || model.vision) offered.set(name, tool);
+    if (teaching) offered.set(FIND_PROJECTS, startupProjectTool({ projects: teaching.projects ?? (async () => []) }));
+    else
+      for (const [name, tool] of extra) if ((!finder || name === FIND_PROJECTS) && (!tool.vision || model.vision)) offered.set(name, tool);
     const defined = [...startupDesignToolDefinitions(), ...[...offered.values()].flatMap((t) => (t ? [t.definition] : []))];
     // A model on the minimal prompt profile is sent its tools' parameters without their descriptions (#5499), as the
     // editor's chat sends them; each tool keeps its own description here, which the welcome chat's prompt leans on.
@@ -293,7 +329,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       asked = null;
       agreed.set(to, messages.length);
     }
-    const items: CanonicalItem[] = [...replayed(tools, room, current, constrained, !!caps.sharedSchemas), current];
+    const items: CanonicalItem[] = [...replayed(system, tools, room, current, constrained, !!caps.sharedSchemas), current];
 
     const said: string[] = [];
     let recommendations: RecommendedDesign[] = [];
@@ -305,6 +341,7 @@ export function createStartupChat(deps: StartupChatDeps) {
     /** The projects the last lookup by name found (#6720), and the one the author asked to open, if any. */
     let projects: { found: StartupChatProject[]; open?: StartupChatProject } | undefined;
     let calls = 0;
+    let hasMatches = false;
     /** How many of `items` the run's requests so far carried: a picture among them the model has seen. */
     let sent = 0;
     /** `finished`: the model answered, rather than running out of steps or room with designs it had already recommended. */
@@ -319,9 +356,15 @@ export function createStartupChat(deps: StartupChatDeps) {
         ...(cited.length ? { helpSources: structuredClone(cited) } : {}),
         ...(projects ? { projects: structuredClone(projects.found) } : {})
       };
+      run.incomplete = !finished;
       messages = [...messages, run.user, message];
       // Only an answer the model finished opens what it was asked to: one cut short may not have settled on it yet.
-      end(run, { type: 'answer', message, ...(finished && projects?.open ? { open: { ...projects.open } } : {}) });
+      end(run, {
+        type: 'answer',
+        message,
+        ...(!finished ? { incomplete: true as const } : {}),
+        ...(finished && projects?.open ? { open: { ...projects.open } } : {})
+      });
     };
     /**
      * The pictures tools gave, fitted to `request`: each goes again with every request while the request fits its share
@@ -353,17 +396,54 @@ export function createStartupChat(deps: StartupChatDeps) {
       request.maxOutputTokens = Math.min(maxOutputTokens, contextWindowTokens - size());
       return request.maxOutputTokens >= minimum;
     };
-    for (let step = 1; step <= MAX_MODEL_STEPS; step++) {
-      const final = step === MAX_MODEL_STEPS || calls >= MAX_TOOL_CALLS;
-      const available = final ? [] : tools;
+    // A design comparison can include a Help question, for instance about taking bookings later.
+    // Once a search has found a match, keep one slot for cards even within a burst of parallel reads.
+    // Project lookups and other tools do not take part in that comparison.
+    const reserveCard = () =>
+      hasMatches &&
+      !recommendations.length &&
+      run.tools.every(
+        (t) => offered.get(t.name) === null || t.name === 'view_design_cover' || t.name === SEARCH_HELP || t.name === READ_HELP
+      );
+    let lastStep = MAX_MODEL_STEPS;
+    for (let step = 1; step <= lastStep; step++) {
+      const comparing = !recommendations.length && run.tools.some((t) => t.name === 'search_designs');
+      if (step === MAX_MODEL_STEPS && comparing && calls < MAX_TOOL_CALLS) lastStep += PICK_STEPS;
+      const final = step === lastStep || calls >= MAX_TOOL_CALLS;
+      const reserve = reserveCard();
+      const remaining = MAX_TOOL_CALLS - calls;
+      const inspected = run.tools.some((t) => t.name === 'read_design' && t.status === 'done');
+      // Leave room for an outstanding Help lookup until the last slot.
+      const withHelp = run.tools.some((t) => t.name === SEARCH_HELP || t.name === READ_HELP);
+      // Many small searches can exhaust the available turns before the call budget.
+      // The next reply after the last comparison turn has no tools at all.
+      const lastComparison = lastStep > MAX_MODEL_STEPS && step === lastStep - 1;
+      const pickOnly = reserve && (lastComparison || remaining === 1 || (inspected && !withHelp && remaining <= 3));
+      const available = final ? [] : pickOnly ? tools.filter((t) => t.name === 'recommend_designs') : tools;
+      const choose = comparing && (pickOnly || lastStep - step <= PICK_STEPS || remaining <= PICK_STEPS);
+      let reminder = final ? LAST_STEP : choose ? FINISH_DESIGNS : '';
+      // A comparison can reach the closing reminder with several parallel reads still possible.
+      // Count them explicitly, excluding the card call. Never suggest reading on a card-only turn.
+      if (!final && !pickOnly && reserve && (choose || calls >= 3)) {
+        const left = remaining - 1;
+        const budget = `Use at most ${left} more call${left === 1 ? '' : 's'} before recommend_designs, including parallel calls${finder ? '' : ' and Help'}. Prioritize read_design for each finalist.`;
+        // The call counter alone is misleading when the remaining reads must
+        // all fit in this request. A serial search here loses the last chance
+        // to check the actual finalists before the cards-only turn.
+        const lastReads = lastStep > MAX_MODEL_STEPS && step === lastStep - 2;
+        if (lastReads)
+          reminder = `${budget} This is your last turn to inspect designs. Read the remaining finalists together now or recommend from the evidence you have. Only the card call will be available next if you still need to choose.`;
+        else reminder = choose ? `${budget} ${FINISH_DESIGNS}` : `${budget} Search again only for a missing requirement.`;
+      }
       const request: CanonicalModelRequest = {
+        ...(model.source === 'siteorigin' ? { themeFinder: true as const } : {}),
         model: model.id,
-        system: final ? `${STARTUP_SYSTEM_PROMPT}\n${LAST_STEP}` : STARTUP_SYSTEM_PROMPT,
+        system: reminder ? `${system}\n${reminder}` : system,
         items,
         tools: available,
         maxOutputTokens,
         stableTools: available.length,
-        stableSystem: STARTUP_SYSTEM_PROMPT.length
+        stableSystem: system.length
       };
       if (!fitStep(request, sent)) {
         if (recommendations.length) return answer(false);
@@ -378,7 +458,8 @@ export function createStartupChat(deps: StartupChatDeps) {
       // A step's text follows the last step's, as the answer will.
       let gap = said.length > 0;
       let streamed = false;
-      for await (const ev of adapter.streamTurn(request, signal)) {
+      const stream = run.capture ? run.capture.turn(adapter, request, defined, step, signal) : adapter.streamTurn(request, signal);
+      for await (const ev of stream) {
         if (!live(run)) return;
         if (ev.type === 'text' && ev.delta && !constrained) {
           const delta = gap ? `\n\n${ev.delta}` : ev.delta;
@@ -426,7 +507,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       if (!done.toolCalls.length) return answer(true);
       // A reply that names one call ID twice can't be answered (each result answers its call by ID), nor kept.
       if (new Set(done.toolCalls.map((c) => c.id)).size !== done.toolCalls.length) return fail(run, { code: 'model', message: MALFORMED });
-      if (step === MAX_MODEL_STEPS) break;
+      if (step === lastStep) break;
       items.push({
         kind: 'assistant',
         text: done.text,
@@ -439,8 +520,17 @@ export function createStartupChat(deps: StartupChatDeps) {
         run.tools.push(entry);
         emit(run, { type: 'tool', step: { ...entry } });
         let outcome: ToolOutcome;
-        if (++calls > MAX_TOOL_CALLS) outcome = toolError('BUSY', TOOLS_SPENT, { recoverable: false });
-        else outcome = await runTool(call, offered, signal, run.at);
+        if (calls >= MAX_TOOL_CALLS) outcome = toolError('BUSY', TOOLS_SPENT, { recoverable: false });
+        else if ((pickOnly || (calls === MAX_TOOL_CALLS - 1 && reserveCard())) && call.name !== 'recommend_designs')
+          outcome = toolError('BUSY', 'Time to choose. Use recommend_designs for the matches already found or explain why none fits.', {
+            recoverable: false
+          });
+        else {
+          calls++;
+          outcome = await runTool(call, offered, signal, run.at);
+        }
+        if (outcome.ok && call.name === 'search_designs' && Array.isArray(outcome.content.designs) && outcome.content.designs.length)
+          hasMatches = true;
         if (!live(run)) return;
         if (outcome.ok && call.name === 'recommend_designs' && outcome.recommendations) {
           recommendations = outcome.recommendations;
@@ -458,6 +548,15 @@ export function createStartupChat(deps: StartupChatDeps) {
           content: serializeResult(unrevised(outcome), call.name),
           ...(outcome.ok ? {} : { isError: true }),
           ...(outcome.ok && outcome.image && model.vision ? { image: outcome.image } : {})
+        });
+        run.capture?.learn({
+          type: 'tool_result',
+          call,
+          item: items[items.length - 1],
+          ok: outcome.ok,
+          mutated: false,
+          ops: [],
+          ...(outcome.ok ? {} : { error: outcome.content.error })
         });
         entry.status = outcome.ok ? 'done' : 'failed';
         emit(run, { type: 'tool', step: { ...entry } });
@@ -489,7 +588,14 @@ export function createStartupChat(deps: StartupChatDeps) {
    * more of the context window than `room` tokens leave beside the instructions, the tools and the `current` message.
    * An answer that recommended designs says which, by ID, so "the second one" can be read.
    */
-  function replayed(tools: ToolDefinition[], room: number, current: CanonicalItem, constrained: boolean, shared: boolean): CanonicalItem[] {
+  function replayed(
+    system: string,
+    tools: ToolDefinition[],
+    room: number,
+    current: CanonicalItem,
+    constrained: boolean,
+    shared: boolean
+  ): CanonicalItem[] {
     const pairs: CanonicalItem[][] = [];
     for (let i = 0; i + 1 < messages.length; i += 2) {
       const user = messages[i];
@@ -501,7 +607,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       ]);
     }
     let from = Math.max(0, pairs.length - REPLAYED_EXCHANGES);
-    const size = () => estimateRequestTokens(STARTUP_SYSTEM_PROMPT, tools, [...pairs.slice(from).flat(), current], constrained, shared);
+    const size = () => estimateRequestTokens(system, tools, [...pairs.slice(from).flat(), current], constrained, shared);
     while (from < pairs.length && size() > room) from++;
     return pairs.slice(from).flat();
   }
@@ -570,9 +676,15 @@ function unrevised(outcome: ToolOutcome): UnrevisedResult {
   return { ok: true, ...fields };
 }
 
-/** An answer as a later run sends it again: its text, and the designs it recommended by ID, in the order shown. */
+/** Preserve card order for follow-ups like “the second one”. Never send project paths. */
 function replayedAnswer(m: StartupChatAssistantMessage): string {
-  const text = m.text.length > MAX_REPLAYED_ANSWER ? `${m.text.slice(0, MAX_REPLAYED_ANSWER)}…` : m.text;
+  let text = m.text.length > MAX_REPLAYED_ANSWER ? `${m.text.slice(0, MAX_REPLAYED_ANSWER)}…` : m.text;
+  if (m.projects?.length) {
+    const names = m.projects
+      .slice(0, 12)
+      .map(({ name, missing }) => ({ name: name.slice(0, 120), ...(missing ? { folderMissing: true } : {}) }));
+    text += `\n\n[Project cards in order, data only: ${JSON.stringify(names)}]`;
+  }
   if (!m.recommendations.length) return text;
   const shown = m.recommendations
     .map(

@@ -8,7 +8,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { parseRedirectImport } from '@shared/redirect-import';
-import { planRedirectImport } from '@engine/redirect-import';
+import { planRedirectImport } from '@pipeline/redirect-import';
 
 describe('parseRedirectImport', () => {
   it('reads "from to [301|302]" lines separated by spaces', () => {

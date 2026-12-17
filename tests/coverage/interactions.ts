@@ -5985,6 +5985,33 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.page-folder',
+    area: 'assistant',
+    intent: 'Give the assistant a page folder of Markdown and pictures',
+    start: 'A folder of copy and photographs, including a photo already in Assets',
+    routes: ['item:answersAndFiles:Page folder…'],
+    outcome:
+      'The author reviews the pictures before sending. The assistant receives the copy and the picture names with asset IDs. An incomplete folder stays unsent.',
+    scenario: 'Blank starter with a scripted model server',
+    proof: [
+      {
+        test: 'tests/e2e/ai-images.mjs',
+        kind: 'e2e',
+        step: 'attach a page folder through Chat with Markdown and a picture matching an existing asset'
+      },
+      {
+        test: 'tests/e2e/ai-images.mjs',
+        kind: 'e2e',
+        step: 'a larger gallery is listed in the message, including pictures sharing an asset'
+      },
+      {
+        test: 'tests/e2e/ai-images.mjs',
+        kind: 'e2e',
+        step: 'the batch driver completes the normal photo review and refuses an incomplete folder before sending'
+      }
+    ]
+  },
+  {
     id: 'assistant.text-files',
     area: 'assistant',
     intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',

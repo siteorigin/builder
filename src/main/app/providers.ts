@@ -17,7 +17,8 @@ import {
   localCheckRecorder,
   getKey,
   savedAutoAlt,
-  recentsToFind
+  recentsToFind,
+  recentsToTeach
 } from '../settings';
 import { SiteOriginAdapter } from '@agent/siteorigin';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
@@ -94,6 +95,26 @@ export const siteOriginOptions = (signal?: AbortSignal) => {
   return { origin: siteOriginOrigin(), auth: siteOriginSession().auth, fetch: gated, onCheck: recordSiteOriginCheck };
 };
 
+/**
+ * Open only the adviser named at launch, with the opt-in session's separate credential.
+ */
+export async function teacherConsultant(signal?: AbortSignal) {
+  const endpoint = learning?.teacher ? learning.teacherConsultant : null;
+  const teacherLimits = learning?.teacherLimits;
+  if (!endpoint || !teacherLimits) return { error: 'This launch records no runs with frontier access.' };
+  const s = (await loadSettings()).settings.ai;
+  if (!aiFeaturesOn || !s.enabled || signal?.aborted) return { error: AI_OFF };
+  if (endpoint.host === 'openai') {
+    const { openAstraConsultant } = await import('@agent/openai');
+    return { adapter: openAstraConsultant(endpoint.key, teacherLimits, deadlineFetch), provider: 'openai' as const, model: endpoint.model };
+  }
+  const adapter = new LocalAdapter(
+    { baseURL: endpoint.baseURL, model: endpoint.model, apiKey: endpoint.key, allowRemote: true, toolMode: 'native' },
+    { fetch: deadlineFetch, teacherLimits }
+  );
+  return { adapter, provider: 'local' as const, model: endpoint.model, standIn: { host: endpoint.host, model: endpoint.model } };
+}
+
 export async function orchestratorAdapter(signal?: AbortSignal) {
   return orchestratorDeps.adapter(signal);
 }
@@ -104,17 +125,18 @@ export const orchestratorDeps = {
     // Every request reaches a provider through here (chat, a collaborator's, a code fix): none while AI is off.
     if (!aiFeaturesOn || !s.enabled) return { error: AI_OFF, repair: 'settings' };
     // A teacher launch (#4919) sends only to its teacher, opened here and nowhere else, so only its runs teach
-    // (teacherFor). Not the Welcome chat, a code fix or a request for any other model: none of them would be recorded as
+    // (teacherFor). A code fix or a request for any other model cannot be recorded as
     // teaching, and an AI driving the launch is told so rather than having them answered by another model.
     const teaching = teacherRecipient();
     if (teaching) {
       const endpoint = learning?.teacherEndpoint;
-      if ('error' in teaching || !endpoint) return { error: 'error' in teaching ? teaching.error : TEACHER_ONLY };
+      const teacherLimits = learning?.teacherLimits;
+      if ('error' in teaching || !endpoint || !teacherLimits) return { error: 'error' in teaching ? teaching.error : TEACHER_ONLY };
       if (want?.provider !== 'local' || want.localServer !== teaching.localServer || want.model !== endpoint.model)
         return { error: TEACHER_ONLY };
       const adapter = new LocalAdapter(
         { baseURL: endpoint.baseURL, model: endpoint.model, apiKey: endpoint.key, allowRemote: true, toolMode: 'native' },
-        deadlineFetch ? { fetch: deadlineFetch } : {}
+        { fetch: deadlineFetch, teacherLimits }
       );
       return {
         adapter,
@@ -343,6 +365,14 @@ export const startupDesigns = async () => ({ view: await themeCatalogueService()
  */
 export const startupChat = createStartupChat({
   bundled: bundledModel,
+  teaching: () => {
+    const recipient = teacherRecipient();
+    if (!recipient) return null;
+    if ('error' in recipient) return recipient.error;
+    if (!learning?.teachesWelcome || !learning.teacherEndpoint) return TEACHER_ONLY;
+    const { host, model } = learning.teacherEndpoint;
+    return { recorder: learning, endpoint: { host, model }, projects: recentsToTeach };
+  },
   aiOn: async () => !(await aiFeaturesOff()),
   projectOpen: () => !!controller.session || controller.openingKey !== null || controller.remote.active,
   routing: async () => (await loadSettings()).settings.ai.routing,

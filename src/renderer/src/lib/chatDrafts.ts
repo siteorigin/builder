@@ -3,6 +3,7 @@ import type { ChatDraftTarget, ChatImageRef, ChatTextFile, LocalWorkspaceState }
 import type { AssetRecord } from '@shared/types';
 import { documentFormat, documentTypeLabel } from '@shared/document-files';
 import { filesBytes, MAX_TEXT_FILES, readTextFile, textFileName, textFileRoom, textFileRoomNote } from '@shared/chat-text-files';
+import { MAX_CHAT_IMAGES } from '@shared/page-folder';
 import { newId } from '@shared/ids';
 import { plural } from './storage';
 import { readPageRef } from './page-place';
@@ -264,7 +265,7 @@ export function chatStatePatch(prev: ChatPersistState, next: ChatPersistState): 
 export type ChatImages = Record<string, string[]>;
 
 /** The most images one message can carry (the app checks it again when the message is sent). */
-export const MAX_CHAT_IMAGES = 4;
+export { MAX_CHAT_IMAGES };
 
 /** One empty list, so a store selector reading a message without images returns the same value each time. */
 const NO_IMAGES: string[] = Object.freeze([]) as unknown as string[];

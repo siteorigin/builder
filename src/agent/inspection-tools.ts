@@ -5,8 +5,7 @@ import type { z } from 'zod';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
-import { pageIdFor } from './context';
-import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
+import { previewTargetFor } from './context';
 import {
   digestComponentInspection,
   inspectionSteps,
@@ -127,11 +126,14 @@ export function fitInspection<R>(envelope: Record<string, unknown>, report: R): 
  */
 function fitComponentCheck(content: Record<string, unknown>): Record<string, unknown> {
   const room = MAX_RESULT_CHARS - 200;
-  if (JSON.stringify(content).length <= room || !Array.isArray(content.findings)) return content;
-  const findings = (content.findings as Array<Record<string, unknown>>).map(({ text: _t, ...f }) =>
+  if (JSON.stringify(content).length <= room) return content;
+  // Optional layout evidence never displaces a finding or the status of a check.
+  const { measuredGridColumns: _sample, ...checks } = content;
+  if (JSON.stringify(checks).length <= room || !Array.isArray(checks.findings)) return checks;
+  const findings = (checks.findings as Array<Record<string, unknown>>).map(({ text: _t, ...f }) =>
     f.with && typeof f.with === 'object' ? { ...f, with: { ...(f.with as Record<string, unknown>), text: undefined } } : f
   );
-  const out = { ...content, findings };
+  const out = { ...checks, findings };
   let omitted = Number(content.omittedFindings ?? 0);
   while (JSON.stringify(out).length > room) {
     const last = findings.findLastIndex((f, i) => findings.findIndex((g) => g.kind === f.kind) !== i);
@@ -153,13 +155,7 @@ export async function inspectLayout(
   // index, by its address (#2850): the check of an entry's page or an index is how its collection's shared entry or
   // index layout is measured.
   // An index takes the address of a draft page there (archivePages), so an address names the index the website shows.
-  const index = collectionIndexAt(state, a.pageId);
-  const page = pageIdFor(state, a.pageId);
-  const resolved =
-    (page && !(index && state.pages[page].route.toLowerCase() === index.route.toLowerCase()) ? page : null) ??
-    publishedEntryAt(state, a.pageId)?.route ??
-    index?.route ??
-    null;
+  const resolved = previewTargetFor(state, a.pageId)?.pageId;
   const dual = hasDarkPalette(state.tokens);
   // No page to file it under: the card names the address asked for, in the palette asked for.
   if (!resolved)

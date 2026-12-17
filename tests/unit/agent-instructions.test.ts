@@ -3,6 +3,7 @@
  * states come from the definitions they describe, so the two cannot drift apart.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import Ajv2020 from 'ajv/dist/2020.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -140,13 +141,133 @@ describe('agent instructions match the tool definitions (#815)', () => {
     expect(req.tools.find((t) => t.name === 'apply_operations')!.description).not.toMatch(/only way/);
   });
 
+  it('shows how to read saved styles without treating them as a content field', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 1 } as unknown as ToolHost;
+    const page = state.pages[state.site.homePageId];
+    const id = 'n_styles';
+    const styles = { base: { layout: 'grid' as const, columns: 3 } };
+    page.nodes[id] = { id, kind: 'element', tag: 'section', children: [], styles };
+    page.rootIds.push(id);
+    const inspect = (args: object) =>
+      executeTool('inspect_element', JSON.stringify({ owner: { kind: 'page', id: page.id }, nodeId: id, ...args }), host, 'read');
+    const wrong = await inspect({ prop: 'styles', field: 'base' });
+    expect(wrong.ok).toBe(false);
+    expect(wrong.content).toMatchObject({
+      error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/owner and nodeId alone.*node\.styles/) }
+    });
+    expect((await inspect({})).content).toMatchObject({ node: { id, styles } });
+    const placement = await inspect({ nodeId: page.rootIds[0], prop: 'styles' });
+    expect(placement.content).toMatchObject({ error: { message: expect.stringContaining('owner and nodeId alone') } });
+    const section = page.nodes[page.rootIds[0]];
+    if (section.kind !== 'instance') throw new Error('Expected the first section to be a placement.');
+    const def = state.components[section.definitionId];
+    state.components[def.id] = {
+      ...def,
+      properties: { ...def.properties, styles: { type: 'string', label: 'Styles', default: 'A real field' } }
+    };
+    expect((await inspect({ nodeId: section.id, prop: 'styles' })).content).toMatchObject({ text: 'A real field' });
+  });
+
+  it('keeps list fields separate from node IDs and part IDs when a placement is inspected', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 1 } as unknown as ToolHost;
+    const page = Object.values(state.pages).find((p) => p.route === '/about/')!;
+    const team = Object.values(page.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.team.grid');
+    if (team?.kind !== 'instance') throw new Error('Expected the team placement.');
+    const [{ id: itemId }] = team.props.people as { id: string }[];
+    const inspect = (args: object) =>
+      executeTool('inspect_element', JSON.stringify({ owner: { kind: 'page', id: page.id }, nodeId: team.id, ...args }), host, 'read');
+    const dotted = await inspect({ prop: 'people.role', itemId });
+    expect(dotted.ok).toBe(false);
+    expect(dotted.content).toMatchObject({
+      error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/prop "people".*itemId.*field "role"/) }
+    });
+    expect((await inspect({ prop: 'people', itemId, field: 'role' })).ok).toBe(true);
+    const absent = await inspect({ prop: 'people.unknown', itemId });
+    expect(absent.ok).toBe(false);
+    expect(JSON.stringify(absent.content)).not.toContain('use prop');
+    const invented = await inspect({ nodeId: team.id + ':people.role:' + itemId });
+    expect(invented.ok).toBe(false);
+    expect(invented.content).toMatchObject({ error: { message: expect.stringMatching(/placement.*itemId.*partId/) } });
+  });
+
+  it('redirects inspection of a theme code definition to the placement and its real style targets', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 1 } as unknown as ToolHost;
+    const def = state.components['foundation.team.grid'];
+    expect(def.kind).toBe('code');
+    const bad = await executeTool(
+      'inspect_element',
+      JSON.stringify({ owner: { kind: 'component', id: def.id }, nodeId: 'root' }),
+      host,
+      'c_bad'
+    );
+    expect(bad.ok).toBe(false);
+    const error = JSON.stringify(bad.content);
+    expect(error).toContain('read_component');
+    expect(error).toContain('placement');
+    expect(error).not.toContain('edit its source');
+    const read = await executeTool('read_component', JSON.stringify({ definitionId: def.id }), host, 'c_contract');
+    expect(read.ok).toBe(true);
+    expect(read.content).toMatchObject({ styleLimit: expect.stringContaining('part IDs') });
+    expect(read.content).toHaveProperty('parts.heading');
+    expect(read.content).not.toHaveProperty('parts.lead');
+  });
+
+  it('explains why reading the structures of comparable components needs one call per component', () => {
+    const tool = toolDefinitions().find((t) => t.name === 'read_component')!;
+    for (const description of [tool.description, tool.brief]) {
+      expect(description).toMatch(/structure.*one component at a time/i);
+      expect(description).toMatch(/project.*definitionId.*theme.*componentId/i);
+      expect(description).toMatch(/placement.*node ID/i);
+      expect(description).toMatch(/section, offset (?:or|and) placement.*structure: true/i);
+    }
+  });
+
+  it('requires a design read for section, placement and continuation offsets instead of silently repeating the contract', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 1 } as unknown as ToolHost;
+    const read = (args: object) =>
+      executeTool('read_component', JSON.stringify({ componentId: 'features.grid', ...args }), host, 'c_section');
+    expect((await read({})).ok).toBe(true);
+    for (const args of [{ offset: 200 }, { offset: 0, structure: false }, { section: 'css' }, { placement: 'n_grid' }]) {
+      const answer = await read(args);
+      expect(answer.content).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/structure: true/) }
+      });
+    }
+  });
+
+  it('advertises the same read_project section combinations as the editor accepts', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 1 } as unknown as ToolHost;
+    const tool = toolDefinitions().find((t) => t.name === 'read_project')!;
+    const accepts = new Ajv2020({ strict: false }).compile(tool.parameters);
+    const together = ['tokens', 'catalogue', 'components'];
+    expect(accepts({ sections: together })).toBe(true);
+    expect(accepts({})).toBe(true);
+    for (const section of PROJECT_SECTIONS) {
+      const args = { sections: ['tokens', section] };
+      const actual = await executeTool('read_project', JSON.stringify(args), host, 'c_pair');
+      expect(accepts({ sections: [section] })).toBe(true);
+      expect(accepts(args), section).toBe(actual.ok);
+      expect(actual.ok).toBe(together.includes(section));
+    }
+  });
+
   it('offers read_project only the sections it adds, each of which adds its own field', async () => {
     const state = createStarterState('business', 'Test', false);
     const host = { state: () => state, revision: () => 1 } as unknown as ToolHost;
     const schema = toolDefinitions().find((t) => t.name === 'read_project')!.parameters as {
-      properties: { sections: { items: { enum: string[] } } };
+      properties: { sections: { anyOf: Array<{ items: { enum: string[] }; maxItems?: number }> } };
     };
-    expect(schema.properties.sections.items.enum).toEqual([...PROJECT_SECTIONS]);
+    const choices = schema.properties.sections.anyOf;
+    expect(choices.flatMap((branch) => branch.items.enum).sort()).toEqual([...PROJECT_SECTIONS].sort());
+    expect(choices[0].items.enum).toEqual(['tokens', 'catalogue', 'components']);
+    expect(choices[1].maxItems).toBe(1);
+    expect(TOOL_ARGS.read_project.shape.sections.unwrap().element.options).toEqual([...PROJECT_SECTIONS]);
     const base = (await executeTool('read_project', '{}', host, 'c0')).content as Record<string, unknown>;
     expect(base.pages).toBeDefined();
     expect(base.shell).toBeDefined();
@@ -159,7 +280,10 @@ describe('agent instructions match the tool definitions (#815)', () => {
       siteCode: 'siteCode',
       visitorText: 'visitorText',
       tasks: 'tasks',
-      pageIndex: 'pageIndex'
+      pageIndex: 'pageIndex',
+      pageLayouts: 'pageLayouts',
+      patterns: 'patterns',
+      styleVariations: 'styleVariations'
     } as const;
     for (const s of PROJECT_SECTIONS) {
       expect(base[field[s]], s).toBeUndefined();
@@ -179,7 +303,11 @@ describe('agent instructions match the tool definitions (#815)', () => {
 
   it('says a new page is linked in a menu only when the call asks for it', async () => {
     for (const text of [UPSERT_DESCRIPTION, UPSERT_BRIEF]) expect(text).not.toMatch(/wire navigation/);
-    expect(UPSERT_DESCRIPTION).toContain('addToHeaderNav');
+    for (const description of [UPSERT_DESCRIPTION, UPSERT_BRIEF]) {
+      expect(description).toContain('addToHeaderNav');
+      expect(description).toContain('addToFooterNav');
+      expect(description).toMatch(/link new public pages.*unless intentionally unlisted/i);
+    }
     const req = await firstRequest('Add a team page');
     expect(req.system).not.toMatch(/adds it to the navigation|navigation included/);
     expect(req.system).toContain('addToHeaderNav / addToFooterNav');
@@ -262,6 +390,9 @@ describe('agent instructions match the tool definitions (#815)', () => {
     }
     for (const d of [MANAGED_COMPONENT_DESCRIPTION, MANAGED_COMPONENT_FOCUSED_DESCRIPTION, MANAGED_COMPONENT_BRIEF]) {
       expect(d).toContain(TABLE_BLOCK_NOTE);
+      expect(d).toMatch(/inspect similar components.*phone and desktop.*check again/);
+      expect(d).toContain('Adapt literal colors and spacing to site tokens');
+      expect(d).toMatch(/labeled placeholders.*facts/);
       expect(d).toMatch(/never build a table from divs/);
     }
     // And in the guidance for building a component, which a component run reads.

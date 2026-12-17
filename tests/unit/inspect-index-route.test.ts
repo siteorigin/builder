@@ -12,7 +12,7 @@ import { executeTool, type ToolHost } from '@agent/tools';
 import { InspectionLog } from '@agent/report';
 import { activityLabel } from '@agent/activity-label';
 import { collectionIndexAt, indexName, indexRoute } from '@shared/inspect-target';
-import { measuredTree, missingSections, notIndex } from '../../src/shared/inspect-check';
+import { measuredTree, missingSections, indexMismatch, elsewhere } from '../../src/shared/inspect-check';
 
 /** A site with a Studies collection whose index is at /studies/, a Team collection with no index, and the blog. */
 function site(): ProjectState {
@@ -87,6 +87,47 @@ describe("a collection's index", () => {
     expect(indexName(s, '/studies/')).toBe('the Studies index');
   });
 
+  it('measures actual category, author and later pages at their own public addresses', async () => {
+    const s = applyOperations(site(), [
+      { type: 'author.create', authorId: 'au_ana1', name: 'Ana Ruiz', slug: 'ana' },
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        pageSize: 1,
+        taxonomies: { categories: { label: 'Categories', terms: { colour: { label: 'Colour' } } }, tags: { label: 'Tags', terms: {} } }
+      },
+      ...['one', 'two'].map((slug) => ({
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_post_' + slug,
+        title: slug,
+        slug,
+        publishedAt: '2026-01-02',
+        draft: false,
+        authors: [{ authorId: 'au_ana1' }],
+        terms: { categories: ['colour'] }
+      }))
+    ] as EditOperation[]).state;
+    const { host, asked } = hostFor(s);
+    const routes = ['/blog/category/colour/', '/blog/author/ana/page/2/', '/blog/page/2/'];
+    for (const route of routes) {
+      const ref = route.slice(0, -1).toUpperCase();
+      expect(collectionIndexAt(s, ref)).toMatchObject({ collectionId: 'posts', route });
+      expect(indexName(s, ref)).toContain(route);
+      expect(measuredTree(s, ref)).toMatchObject({ route, ctx: 'archive:posts' });
+      expect(elsewhere(s, ref, { path: '/blog/' })).toBe(true);
+      expect(elsewhere(s, ref, { path: route })).toBe(false);
+      expect(indexMismatch(s, ref, { archive: false })).toBe(true);
+      expect((await executeTool('inspect_layout', JSON.stringify({ pageId: ref, viewport: 'phone' }), host, ref)).ok).toBe(true);
+    }
+    expect(indexRoute(s, 'posts')).toBe('/blog/');
+    expect(asked).toEqual(routes.map((pageId) => ({ pageId, width: 390 })));
+    expect(collectionIndexAt(s, '/blog/page/3/')).toBeNull();
+    expect(collectionIndexAt(s, '/blog/category/missing/')).toBeNull();
+    s.collections.posts.settings.termArchives = false;
+    expect(collectionIndexAt(s, routes[0])).toBeNull();
+  });
+
   it('is measured by inspect_layout at its address, at every width, filed and named as that index', async () => {
     const s = site();
     const { host, asked } = hostFor(s);
@@ -136,6 +177,9 @@ describe("a collection's index", () => {
       content: { pageId: 'pg_draft' }
     });
     expect(asked.map((a) => a.pageId)).toEqual(['/studies/', 'pg_draft']);
+    expect(indexMismatch(s, 'pg_draft', { archive: true, sections: [] })).toBe(true);
+    expect(indexMismatch(s, 'pg_draft', { archive: false, sections: [] })).toBe(false);
+    expect(indexMismatch(s, '/studies/', { archive: true, sections: [] })).toBe(false);
   });
 
   it("takes refs to the collection's index layout, and refuses another collection's", async () => {
@@ -184,12 +228,12 @@ describe("a collection's index", () => {
     // With the ready-made cards it has no sections of its own; the index's heading is what says it rendered.
     const cards = site();
     expect(measuredTree(cards, '/studies/')).toMatchObject({ ctx: 'archive:studies', tree: { rootIds: [] } });
-    expect(notIndex(cards, '/studies/', { ...rendered, sections: [] })).toBe(false);
+    expect(indexMismatch(cards, '/studies/', { ...rendered, sections: [] })).toBe(false);
     // The not-found page at the index's address (a server that has not caught up) is no index.
-    expect(notIndex(cards, '/studies/', { images: { failed: 0, sources: [] }, sections: [], archive: false })).toBe(true);
-    expect(notIndex(cards, '/studies/', { error: 'Timed out' })).toBe(false);
-    // A page is never second-guessed by it.
-    expect(notIndex(cards, cards.site.homePageId, { archive: false })).toBe(false);
+    expect(indexMismatch(cards, '/studies/', { images: { failed: 0, sources: [] }, sections: [], archive: false })).toBe(true);
+    expect(indexMismatch(cards, '/studies/', { error: 'Timed out' })).toBe(false);
+    // The bridge should see an index only when an index was requested.
+    expect(indexMismatch(cards, cards.site.homePageId, { archive: false })).toBe(false);
     expect(measuredTree(s, '/team/')).toBeNull();
     // A loop at the top of the layout has no element of its own: only the sections around it are looked for.
     const looped = structuredClone(s);

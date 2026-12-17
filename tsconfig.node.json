@@ -20,6 +20,8 @@
     "tests/driver",
     "tests/coverage",
     "tests/unit/mock-openai-server.ts",
+    "tests/unit/fixtures/gallery-catalogue.ts",
+    "tests/unit/fixtures/photos.ts",
     "tests/unit/helpers/import-replay.ts",
     "tests/unit/safe-fetch-harness.ts"
   ],

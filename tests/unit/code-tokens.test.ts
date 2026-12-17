@@ -18,6 +18,8 @@ import { buildPack, packTokenProblems } from '../../src/main/packs/build';
 import { checkSvelteSource, projectTokenVars } from '../../src/main/codecheck';
 import { ProjectSession } from '../../src/main/project/session';
 import { tokenVarNames } from '@shared/styles';
+import { applyOperations } from '@pipeline/apply';
+import { checkedStyleValue } from '@engine/apply-nodes';
 import { metaOf, releaseAs, restorePacks } from './fixtures/packs';
 
 const dirs: string[] = [];
@@ -28,6 +30,90 @@ afterEach(async () => {
 
 /** A site's theme: the core tokens and an extra one, `color.sparkle`. */
 const SITE = new Set([...CORE_TOKEN_VARS, ...tokenVarNames([{ id: 'color.sparkle', group: 'color' }])]);
+
+describe('site variables in CSS written through the editor', () => {
+  it('rejects direct and transitive CSS variable cycles, including inside fallback values', () => {
+    const state = createStarterState('business', 'Test', false);
+    expect(() => applyOperations(state, [{ type: 'token.set', tokenId: 'shadow.sm', value: 'var(--so-shadow-sm)' }])).toThrow(/loop/);
+    expect(() =>
+      applyOperations(state, [
+        { type: 'token.set', tokenId: 'border.default', value: 'var(--so-border-strong)' },
+        { type: 'token.set', tokenId: 'border.strong', value: 'var(--so-border-default)' }
+      ])
+    ).toThrow(/loop/);
+    expect(() =>
+      applyOperations(state, [{ type: 'token.set', tokenId: 'shadow.md', value: '0 1px 0 var(--so-color-brand, var(--so-shadow-md))' }])
+    ).toThrow(/loop/);
+    expect(() => checkedStyleValue(state, 'shadow', '0 0 1px color.brand')).toThrow(/color.brand/);
+  });
+  it('explains both an unknown variable and what a length token accepts', () => {
+    const state = createStarterState('business', 'Test', false);
+    for (const tokenId of ['space.md', 'radius.md', 'container.content'])
+      expect(() => applyOperations(state, [{ type: 'token.set', tokenId, value: 'calc(var(--so-space-missing) * 2)' }])).toThrow(
+        /--so-space-missing.*length.*link/
+      );
+  });
+
+  it('sees CSS variables in transforms and around comments without treating quoted prose as CSS', async () => {
+    const state = createStarterState('business', 'Test', false);
+    expect(() =>
+      checkedStyleValue(state, 'transform', { transforms: [{ kind: 'move', x: 'var(--so-spac-missing)', y: '0', z: '0' }] })
+    ).toThrow(/--so-spac-missing/);
+    expect(() => applyOperations(state, [{ type: 'site.update', globalCss: 'p{color:var(/* note */ --so-color-brnad)}' }])).toThrow(
+      /--so-color-brnad/
+    );
+    const source = (css: string) => tokenProblems('<p>Hello</p><style>' + css + '</style>', { strict: true });
+    expect(await source('p::before {content:"var(--so-unknown)"}')).toEqual([]);
+    expect(await source('p::before {content:"--so-unknown: red"} p{color:var(--so-unknown)}')).toHaveLength(1);
+    expect(await tokenProblems('<p>Use var(--so-unknown) in CSS.</p>')).toEqual([]);
+    expect(await tokenProblems('<p>--so-unknown: red</p><style>p{color:var(--so-unknown)}</style>')).toHaveLength(1);
+  });
+  it('catches unresolvable site styles in token values, including styles created together', () => {
+    const state = createStarterState('business', 'Test', false);
+    const create = { type: 'token.create', group: 'color', label: 'Rope', value: '#8f8877' } as const;
+    const border = { type: 'token.create', group: 'border', label: 'Stitched edge', value: '1px dashed var(--so-color-rope)' } as const;
+    expect(() => applyOperations(state, [create, border])).toThrow(/--so-color-rope/);
+    const fixed = applyOperations(state, [create, { ...border, value: '1px dashed var(--so-color-custom-rope)' }]).state;
+    expect(() => applyOperations(fixed, [{ type: 'token.set', tokenId: 'border.custom-stitched-edge', value: 'border.default' }])).toThrow(
+      /border.default/
+    );
+    expect(() => applyOperations(fixed, [{ type: 'token.set', tokenId: 'shadow.sm', value: '0 0 3px var(--so-color-rope)' }])).toThrow(
+      /--so-color-rope/
+    );
+    expect(() => checkedStyleValue(state, 'customCss', 'object-position:start')).toThrow(/object-position/);
+    expect(() => checkedStyleValue(state, 'customCss', 'font-size:space.md')).toThrow(/space.md/);
+  });
+  it('checks bare variables and nested fallbacks against the project before saving a style', () => {
+    const state = createStarterState('business', 'Test', false);
+    const check = (property: string, value: string) => checkedStyleValue(state, property, value);
+    for (const [name, value] of [
+      ['customCss', 'color: var(--so-color-brnad)'],
+      ['border', '1px solid var(--so-color-brnad, red)'],
+      ['shadow', '0 1px 3px var(--so-color-brnad)'],
+      ['border', '1px solid var(--so-theme-optional, var(--so-color-brnad))']
+    ]) {
+      expect(() => check(name, value), value).toThrow(/--so-color-brnad.*--so-color-brand/);
+    }
+    expect(check('border', '1px solid var(--so-theme-optional, var(--so-color-brand))')).toBeTruthy();
+    expect(() => check('customCss', 'color: var(--so-color-brnad, red)')).toThrow(/not allowed in custom CSS/);
+    expect(check('border', '1px solid var(--so-color-brand)')).toBeTruthy();
+    expect(() => check('customCss', 'padding: var(--so-spacing-unknown)')).toThrow(/--so-spacing-unknown/);
+  });
+  it('accepts real local declarations, counts lines and ignores comments, strings and names removed by the same edit', () => {
+    const state = createStarterState('business', 'Test', false);
+    const css = ':root { --so-project-accent: #100; } a { color: var(--so-project-accent) } p::before{ content: "var(--so-prose)" }';
+    const next = applyOperations(state, [{ type: 'site.update', globalCss: css }]).state;
+    expect(checkedStyleValue(next, 'customCss', 'color: var(--so-project-accent)')).toBeTruthy();
+    expect(() =>
+      applyOperations(next, [
+        { type: 'site.update', globalCss: '/* --so-project-accent: red */\nbody { color: var(--so-project-accent) }' }
+      ])
+    ).toThrow(/line 2.*--so-project-accent/);
+    expect(() =>
+      applyOperations(state, [{ type: 'site.update', globalCss: 'a::before { content:"--so-lost: red" } p { color:var(--so-lost) }' }])
+    ).toThrow(/--so-lost/);
+  });
+});
 
 const component = (style: string, markup = '<p>Hi</p>') =>
   `<script>\n\tlet { title = 'x' } = $props();\n</script>\n\n${markup}\n\n<style>\n${style}\n</style>\n`;

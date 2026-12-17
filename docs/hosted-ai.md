@@ -67,6 +67,15 @@ Content-Type: application/json
 Accept: text/event-stream
 ```
 
+Hosted Welcome requests include `X-SiteOrigin-Task: theme-finder` on every turn, including
+the last answer with no tools. The editor and Ask omit it. The proposed service can route this
+request to a Welcome LoRA over the same base model. Its two jobs are choosing designs
+and returning to recent projects. It needs `search_designs`, `read_design`, `recommend_designs`
+and `find_projects`. A lookup can disclose project names, descriptions, dates, pin and
+availability. Local paths stay in the app. Keep the routing hint outside the
+model input. The service must check access, limits, allowed tools and the scope of the request
+itself. No client header or model refusal grants or enforces an entitlement.
+
 SiteOrigin Studio uses the Chat Completions JSON format. In both directions, `function.arguments` carries JSON text.
 Before applying the [Qwen4 template](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/tokenizer-compat/chat_template.jinja),
 the service must decode this outer layer to an object, including `{}` for a call without fields. Keep

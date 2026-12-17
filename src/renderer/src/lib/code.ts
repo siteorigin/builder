@@ -45,8 +45,8 @@ export async function prepareCodeForSave(
 export type AiFix = { ok: true; source: string; explanation: string } | { ok: false; cancelled?: boolean; message: string };
 
 /** Asks the code-fixing agent for a fix of `source`. It changes nothing: the caller shows the fix and the author chooses. */
-export async function fixCodeWithAi(source: string, definitionId?: string): Promise<AiFix> {
-  const fix = await api.ai.fixCode(source, definitionId);
+export async function fixCodeWithAi(source: string, manifest?: SourceManifest): Promise<AiFix> {
+  const fix = await api.ai.fixCode(source, manifest);
   if (fix.cancelled) return { ok: false, cancelled: true, message: fix.message ?? 'Canceled' };
   if (fix.ok && fix.source) return { ok: true, source: fix.source, explanation: fix.explanation ?? '' };
   return { ok: false, message: fix.message || 'The AI did not return a fix.' };

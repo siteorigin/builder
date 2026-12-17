@@ -4,7 +4,10 @@
  * request building and stream parsing are exercised without a provider.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OpenAIAdapter, testOpenAI } from '@agent/openai';
+import { OpenAIAdapter, openAstraConsultant, testOpenAI } from '@agent/openai';
+import { TeacherLimits } from '@shared/teacher-limits';
+import { ASTRA } from '@shared/frontier-endpoint';
+import { CONSULT_SYSTEM, askConsultant, consultItems } from '@agent/frontier-consult';
 import { expandRepeats } from '@agent/wire-schema';
 import { AnthropicAdapter, testAnthropic } from '@agent/anthropic';
 import { fixComponentSource } from '@agent/fixer';
@@ -113,6 +116,65 @@ function openaiTurn(output: unknown[], opts: { text?: string; incomplete?: strin
     });
   return sse(events);
 }
+
+describe('the one-question Astra adviser', () => {
+  const signal = new AbortController().signal;
+  it('sends only the broad system message, question and selected files, with no replay state', async () => {
+    const { fetch, urls, bodies } = scripted([openaiTurn([reasoning, message('Try a grid.')])]);
+    const adviser = openAstraConsultant('sk-test', new TeacherLimits(), fetch);
+    const items = consultItems('Choose a layout.', [{ path: 'siteorigin/site.json', text: '{}' }]);
+    const events = await collect(
+      adviser.streamTurn(
+        request({ model: ASTRA.model, once: true, system: CONSULT_SYSTEM, items, tools: [], maxOutputTokens: 16000 }),
+        signal
+      )
+    );
+    expect(doneOf(events)).toMatchObject({ text: 'Try a grid.', usage: { inputTokens: 120, outputTokens: 30 } });
+    expect(doneOf(events)).not.toHaveProperty('providerData');
+    expect(urls).toEqual(['https://api.openai.com/v1/responses']);
+    expect(bodies).toEqual([
+      {
+        model: ASTRA.model,
+        store: false,
+        stream: true,
+        text: { verbosity: 'low' },
+        max_output_tokens: 16000,
+        input: [
+          { role: 'developer', content: CONSULT_SYSTEM },
+          { role: 'user', content: 'Choose a layout.\n\n<file path="siteorigin/site.json">\n{}\n</file>' }
+        ]
+      }
+    ]);
+    expect((await collect(adviser.streamTurn(request(), signal)))[0].type).toBe('error');
+    expect(urls).toHaveLength(1);
+  });
+
+  it('blocks more paid calls on a refusal and never relays the host body', async () => {
+    for (const response of [
+      json(429, { error: { message: 'sk-secret' } }),
+      sse([{ data: { type: 'response.failed', response: { error: { code: 'rate_limit_exceeded', message: 'sk-secret' } } } }])
+    ]) {
+      const { fetch, urls } = scripted([response]);
+      const limits = new TeacherLimits();
+      const adviser = openAstraConsultant('sk-test', limits, fetch);
+      const answer = await askConsultant(adviser, ASTRA.model, 'Layout?', [], signal);
+      expect(answer).toMatchObject({ ok: false, message: expect.stringContaining('429') });
+      expect(JSON.stringify(answer)).not.toContain('sk-secret');
+      expect(limits.stopped?.code).toBe('rate_limit');
+      expect(await askConsultant(adviser, ASTRA.model, 'Again?', [], signal)).toEqual(answer);
+      expect(urls).toHaveLength(1);
+    }
+  });
+
+  it('cannot resend the question under another budget or model', async () => {
+    const { fetch, urls } = scripted([json(400, { error: { param: 'max_output_tokens', message: 'max_output_tokens' } })]);
+    const adviser = openAstraConsultant('sk-test', new TeacherLimits(), fetch);
+    expect((await askConsultant(adviser, 'gpt-6.2-sol', 'Layout?', [], signal)).ok).toBe(false);
+    expect(urls).toHaveLength(0);
+    expect((await askConsultant(adviser, ASTRA.model, 'Layout?', [], signal)).ok).toBe(false);
+    expect(urls).toHaveLength(1);
+  });
+});
 
 describe('OpenAI adapter (Responses API wire format)', () => {
   it('runs a multi-turn tool loop, replaying encrypted reasoning and tool results', async () => {

@@ -150,7 +150,9 @@ export function ChatGuideDialog({
             context. The target beside Edit still limits what it can change.
           </Tip>
           <Tip icon={<Paperclip />} title="Show the AI what you mean" more={<AttachmentFacts />}>
-            Use the paperclip to attach files or the camera to capture the canvas. Check the attachments below your message before sending.
+            Drag a folder onto the message or choose <strong>Page folder</strong> under the paperclip. Put one Markdown file per page in the
+            folder and pictures alongside them or in <strong>images</strong>. Check the attachments before sending. For a WordPress export,
+            choose <strong>File › Import…</strong>. The camera captures the canvas.
           </Tip>
           <Tip icon={<NotebookPen />} title="Keep instructions across chats">
             Open <strong>Working notes</strong> above the conversation to save the tone, audience or project rules the AI should read with

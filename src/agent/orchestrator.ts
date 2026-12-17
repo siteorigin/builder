@@ -842,6 +842,8 @@ export class Orchestrator extends ConversationStore {
       learn,
       teacher: learn ? (recorder?.teacher ?? null) : null,
       teacherNote: learn ? (recorder?.teacherNote ?? null) : null,
+      teacherRunbook: !!learn && recorder?.teacherRunbook === true,
+      ...(learn && recorder?.frontierLevel ? { teacherFrontier: recorder.frontierLevel } : {}),
       dispatched: false,
       lane,
       seq: this.admissions++,

@@ -9,6 +9,7 @@ import { imagePath, imageReport, previewState } from './layout.js';
 import { childrenOf, drawn, findingDesc, MAX_ISSUES, pickIssues, readability, stackGaps } from './readability.js';
 import { MAX_REPORT_CHARS, rhythm } from './rhythm.js';
 import { errors } from './reporting.js';
+import { visibleGridColumns } from './spacing.js';
 
 /**
  * Measure the page. Images get until `deadline` to be requested again; the readability checks stop at
@@ -161,11 +162,18 @@ export async function inspect(deadline, readableBy = deadline + 1500, opts = {})
     ...(preview ? { preview } : {}),
     ...(opts.gaps ? stackReport(readableBy + 500) : {})
   };
+  // Optional evidence for inspect_component only, measured after all checks.
+  if (preview?.mounted && opts.readability) {
+    const sample = componentGrids(readableBy + 500);
+    if (sample.length) report.gridColumns = sample;
+  }
   // Advice never costs the report: the editor drops a message longer than it accepts (see the editor's bridge).
   // A page's own scripts can change how objects become text (a throwing toJSON): its length unknown, the notes go.
   try {
+    if (report.gridColumns && JSON.stringify(report).length > MAX_REPORT_CHARS) delete report.gridColumns;
     if (report.rhythm && JSON.stringify(report).length > MAX_REPORT_CHARS) delete report.rhythm;
   } catch {
+    delete report.gridColumns;
     delete report.rhythm;
   }
   return report;
@@ -290,6 +298,24 @@ function targetReport(els) {
   };
   const visible = elements.some((e) => e.visible) || els.slice(MAX_TARGET_ELEMENTS).some(showsAt);
   return { visible, elements, ...(els.length > MAX_TARGET_ELEMENTS ? { omittedElements: els.length - MAX_TARGET_ELEMENTS } : {}) };
+}
+
+/** Sample the component's own visible grids. A repeated row contributes once per distinct count. */
+function componentGrids(deadline) {
+  const sample = [];
+  try {
+    for (const el of document.querySelectorAll('#main [data-so-ctx^="preview:"][data-so-node]')) {
+      if (Date.now() > deadline || sample.length >= 24) break;
+      const { ctx, node } = descOf(el);
+      if (!ctx.endsWith('|preview') || ctx.length > 256 || !node || node.length > 128) continue;
+      const columns = visibleGridColumns(getComputedStyle(el));
+      if (columns && drawn(el) && !sample.some((x) => x.ctx === ctx && x.node === node && x.columns === columns))
+        sample.push({ ctx, node, columns });
+    }
+  } catch {
+    // Page markup can hide its own DOM methods. Keep the checks and the samples that succeeded.
+  }
+  return sample;
 }
 
 /** The stacked gaps for a report, and whether they stop short. */

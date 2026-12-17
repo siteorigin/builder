@@ -1,0 +1,4 @@
+interface:
+  display_name: "Studio Theme Training Data"
+  short_description: "Refresh and verify Studio theme authoring data"
+  default_prompt: "Use $studio-theme-data to check the current catalogue against the private training snapshot and preview the required refresh."

@@ -120,6 +120,9 @@ interface ReadInfo {
   range?: [number, number];
 }
 
+/** ID lists needed by page.create, pattern.insert and theme.applyVariation in a compact request. */
+export const THEME_SECTIONS = ['pageLayouts', 'patterns', 'styleVariations'] as const;
+
 /** What read_project adds to the summary on request; pages and the shared header and footer come with every read. */
 export const PROJECT_SECTIONS = [
   'tokens',
@@ -130,7 +133,8 @@ export const PROJECT_SECTIONS = [
   'siteCode',
   'visitorText',
   'tasks',
-  'pageIndex'
+  'pageIndex',
+  ...THEME_SECTIONS
 ] as const;
 const PROJECT_EXTRAS: readonly string[] = PROJECT_SECTIONS;
 
@@ -192,6 +196,10 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   if (item.name === 'read_project') {
     // A read of the site's own code holds that alone (tools.ts): it stands in only for another such read, never a summary.
     if (Array.isArray(args.sections) && args.sections.includes('siteCode')) return { ...base, target: 'project:siteCode', extras: [] };
+    // An index without a summary cannot supersede the page list. A mixed read can still contain both.
+    if (Array.isArray(body?.catalogue) && !Array.isArray(body.pages)) return { ...base, target: 'project:theme-index', extras: [] };
+    if (Array.isArray(body?.tokens) && !Array.isArray(body.pages))
+      return { ...base, target: `project:tokens:${Number(args.offset ?? 0)}:${body.nextOffset ?? 'end'}`, extras: [] };
     // The icon names are read alone as well: they stand in only for another read of them.
     if (Array.isArray(args.sections) && args.sections.includes('icons')) return { ...base, target: 'project:icons', extras: [] };
     // The site's visitor wording is read alone too, by language: a read of one language never stands in for another's.
@@ -204,6 +212,9 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     // Only the same slice of the same page search may take its place.
     if (Array.isArray(args.sections) && args.sections.includes('pageIndex'))
       return { ...base, target: `project:pageIndex:${JSON.stringify([args.pageQuery ?? '', args.offset ?? 0])}`, extras: [] };
+    for (const section of THEME_SECTIONS)
+      if (Array.isArray(args.sections) && args.sections.includes(section))
+        return { ...base, target: `project:${section}:${Number(args.offset ?? 0)}`, extras: [] };
     // The old addresses are read alone, a part at a time: a part stands in only for a read of the same part.
     if (Array.isArray(args.sections) && args.sections.includes('redirects'))
       return { ...base, target: `project:redirects:${Number(args.offset ?? 0)}`, extras: [] };

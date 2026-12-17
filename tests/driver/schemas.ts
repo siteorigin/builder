@@ -12,7 +12,7 @@
 import { LIVE_LIMITS, SCENARIOS } from './assistant.ts';
 import type { OpName } from './operations.ts';
 import { CONDITIONS } from './outcomes.ts';
-import { MAX_TIMEOUT_MS } from './protocol.ts';
+import { MAX_TIMEOUT_MS, PROJECT_FIXTURES } from './protocol.ts';
 
 export interface JsonSchema {
   [key: string]: unknown;
@@ -178,7 +178,7 @@ export const INPUT_SCHEMAS: Record<OpName, JsonSchema> = {
   'session.start': object({
     fixture: {
       type: 'string',
-      enum: ['welcome', 'business-v1'],
+      enum: ['welcome', ...Object.keys(PROJECT_FIXTURES)],
       description: 'The state the app opens in: the Welcome screen (default) or a named, reproducible project.'
     },
     project: object(

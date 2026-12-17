@@ -32,6 +32,8 @@
     "eval:agent": "tsx --tsconfig tsconfig.node.json scripts/eval-agent.ts",
     "learning:export": "tsx --tsconfig tsconfig.node.json scripts/learning-export.ts",
     "learning:judge": "tsx --tsconfig tsconfig.node.json scripts/learning-judge.ts",
+    "learning:batch": "node scripts/learning-batch.ts",
+    "learning:tasks": "node scripts/learning-tasks.ts",
     "pack": "npm run build:packs -- --committed && electron-vite build && electron-builder --dir",
     "dist": "npm run build:packs -- --committed && electron-vite build && electron-builder",
     "test:packaged": "node tests/e2e/packaged.mjs",

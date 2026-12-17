@@ -25,19 +25,20 @@ import { axesOf } from '@shared/variants';
 import { richTextToParagraphs, toRichText } from '@shared/richtext';
 import { tokenVar } from '@shared/styles';
 import { controlParts, handleParts, handlesProblems, partVariables } from '@shared/part-variables';
-import { themeTokenVars, tokenReadProblems } from '@catalogue/token-reads';
+import { cssTokens, themeTokenVars, tokenReadProblems } from '@catalogue/token-reads';
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { itemHeadingNames } from '@shared/item-heading';
 import { motionWarnings, type MotionWarningCode } from './motion-codecheck';
 import { MAX_COMPONENT_SOURCE } from '@shared/code-workspace';
+import { componentCssProblem } from '@shared/site-code';
 
 export interface CodeProblem {
   severity: 'error' | 'warning';
   message: string;
   line?: number;
   column?: number;
-  /** A warning about the assistant's motion (motion-codecheck.ts), which its edit's result names (#3512). */
-  code?: MotionWarningCode;
+  /** A warning to send back with a successful edit so the assistant can act on it. */
+  code?: MotionWarningCode | 'SVELTE_NON_REACTIVE';
 }
 
 /** Where project code components live; relative imports resolve from here and must stay inside src/lib. */
@@ -91,7 +92,8 @@ export function componentSources(components: Record<string, ComponentDefinition>
 }
 
 /** The CSS variables a project's theme and own tokens define, for CheckOptions.tokens. */
-export const projectTokenVars = (state: ProjectState): Set<string> => themeTokenVars(effectiveTokens(state), siteTheme(state).baseCss);
+export const projectTokenVars = (state: ProjectState): Set<string> =>
+  themeTokenVars(effectiveTokens(state), siteTheme(state).baseCss + '\n' + (state.site.globalCss ?? ''));
 
 /** An npm package name: `zod`, `chart.js`, `@scope/name`, `@scope/_name`, and the capitals of an old one (`JSONStream`). */
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/(?!\.)[a-z0-9._~-]+|[a-z0-9][a-z0-9._~-]*)$/i;
@@ -711,6 +713,10 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const strict = !!opts.strict;
   const problems: CodeProblem[] = [];
   const sinks = noSinks();
+  if (strict && /^\s*`{3,}(?:svelte|html)?\s*\n/i.test(source))
+    return { problems: [{ severity: 'error', message: 'Remove the Markdown fence around the component before saving.' }], sinks };
+  if (strict && !source.trim())
+    return { problems: [{ severity: 'error', message: 'Send the complete component. Its source is empty.' }], sinks };
   if (source.length > MAX_COMPONENT_SOURCE)
     return { problems: [{ severity: 'error', message: 'This component is too large. Split it into smaller components.' }], sinks };
   const { compile, parse } = svelteCompiler();
@@ -718,9 +724,18 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   for (const generate of ['client', 'server'] as const) {
     try {
       const r = compile(source, { filename: 'Component.svelte', generate, runes: true });
-      if (generate === 'client')
-        for (const w of r.warnings.slice(0, 10))
-          problems.push({ severity: 'warning', message: w.message.split('\n')[0], line: w.start?.line, column: w.start?.column });
+      if (generate === 'client') {
+        // A missing $state can leave a counter or toggle stuck. Surface it even among many advisory warnings.
+        const priority = (w: { code: string }) => Number(w.code === 'non_reactive_update');
+        for (const w of [...r.warnings].sort((a, b) => priority(b) - priority(a)).slice(0, 10))
+          problems.push({
+            severity: 'warning',
+            message: w.message.split('\n')[0],
+            line: w.start?.line,
+            column: w.start?.column,
+            ...(priority(w) ? { code: 'SVELTE_NON_REACTIVE' as const } : {})
+          });
+      }
     } catch (e) {
       const err = e as { message: string; start?: { line: number; column: number } };
       problems.push({ severity: 'error', message: err.message.split('\n')[0], line: err.start?.line, column: err.start?.column });
@@ -792,8 +807,83 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   // <svelte:options customElement={{ extend }}> carries code the compiler emits as is.
   if (strict && (ast.options as { customElement?: unknown } | null)?.customElement) forbid('custom element options', ast.options as Node);
   // Styles cannot pull in remote stylesheets, fonts or images.
-  const css = (ast.css as { content?: { styles?: string } } | null)?.content?.styles ?? '';
+  const style = (ast.css as { content?: { styles: string; start: number } } | null)?.content;
+  const css = style?.styles ?? '';
   if (strict && CSS_REMOTE.test(css)) forbid('remote stylesheets or images in CSS', ast.css as Node);
+  const checkStyle = (text: string, offset: number, inline: boolean) => {
+    const problem = componentCssProblem(text, inline);
+    if (!problem) return;
+    // The CSS reader counts from 1 in the stylesheet, Svelte from column 0 in the component.
+    const before = source.slice(0, offset).split('\n');
+    problems.push({
+      severity: 'error',
+      message: `CSS: ${problem.message}`,
+      line: before.length + problem.line - 1,
+      column: problem.column - 1 + (problem.line === 1 ? before[before.length - 1].length : 0)
+    });
+  };
+  if (style) checkStyle(css, style.start, false);
+  // Svelte also compiles unbound component tags. These fail when the server renders the page.
+  const declared = strict ? scriptNames(ast.instance as Node, scriptNames(ast.module as Node)).own : undefined;
+
+  const markupText: Array<[number, number]> = [];
+  walkAst(ast.fragment, (n, parents) => {
+    if (declared && n.type === 'Component' && typeof n.name === 'string') {
+      const name = n.name.split('.')[0];
+      if (!declared.has(name) && !componentAvailable(name, parents))
+        add('error', `Declare or import “${name}” before using <${n.name}>.`, n);
+    }
+    // A component's prop called "style" need not be CSS. Only check literal HTML style attributes.
+    if (opts.tokens && n.type === 'Text' && parents.at(-1)?.type === 'Fragment' && n.start != null && n.end != null)
+      markupText.push([n.start, n.end]);
+    const directive = n.type === 'StyleDirective';
+    if (!directive && (n.type !== 'Attribute' || n.name !== 'style')) return;
+    const parent = parents.at(-1)?.type;
+    if (parent !== 'RegularElement' && parent !== 'SvelteElement') return;
+    if (n.value === true) return;
+    const parts = (Array.isArray(n.value) ? n.value : [n.value]) as Node[];
+    if (!parts.length) return;
+    // Whole declarations can come from a binding. Only check complete literal declarations on
+    // either side of it. A constant expression (including a template without holes) is literal.
+    const pieces = parts.map((part) =>
+      part.type === 'Text' ? String(part.data) : part.type === 'ExpressionTag' ? literalText(part.expression as Node) : null
+    );
+    if (pieces.every((piece) => piece !== null)) {
+      const value = pieces.join('');
+      checkStyle(directive ? String(n.name) + ':' + value : value, directive ? (n.start ?? 0) + 6 : (parts[0].start ?? n.start ?? 0), true);
+      return;
+    }
+    if (directive) return;
+    // Dynamic expressions make a declaration unknowable. Segment around it at
+    // top-level semicolons only. A delimiter may itself be inside a string or a URL.
+    const unknown = '\u0000';
+    const joined = pieces.map((x) => x ?? unknown).join('');
+    const safe = cssTokens(joined);
+    let start = 0,
+      depth = 0;
+    for (let i = 0; i <= safe.length; i++) {
+      const ch = safe[i];
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      else if (i === safe.length || (ch === ';' && depth === 0)) {
+        const part = joined.slice(start, i);
+        if (part.trim() && !part.includes(unknown)) {
+          let relative = start,
+            index = 0;
+          while (index < pieces.length - 1 && relative >= (pieces[index]?.length ?? 1)) {
+            relative -= pieces[index]?.length ?? 1;
+            index++;
+          }
+          checkStyle(part, (parts[index].start ?? n.start ?? 0) + relative, true);
+        }
+        start = i + 1;
+      }
+    }
+  });
 
   /** Names the component imports: an imported Image component is not the browser's Image loader. */
   const imported = new Set<string>();
@@ -1174,9 +1264,14 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
         add('error', message, { type: 'Text', start: 0 });
   }
   if (opts.manifest) for (const p of manifestProblems(ast, source, opts.manifest, strict)) add(p.severity, p.message, p.node);
-  if (opts.tokens)
-    for (const p of tokenReadProblems(source, { vars: opts.tokens, portable: !!opts.portable }))
+  if (opts.tokens) {
+    // Mask CSS content strings inside the stylesheet. Quoted script values may be actual style assignments.
+    const masked = (style ? source.slice(0, style.start) + cssTokens(css) + source.slice(style.start + css.length) : source).split('');
+    for (const [from, to] of markupText) for (let i = from; i < to; i++) if (masked[i] !== '\n') masked[i] = ' ';
+    const text = masked.join('');
+    for (const p of tokenReadProblems(text, { vars: opts.tokens, portable: !!opts.portable }))
       add(strict ? 'error' : 'warning', p.message, { type: 'Text', start: p.offset });
+  }
   // The assistant's motion: animated with no reduced-motion path, or content hidden until a script shows it (#3512).
   if (strict) for (const w of motionWarnings(ast, source)) add('warning', w.message, { type: 'Text', start: w.start }, w.code);
   return { problems, sinks };
@@ -1984,7 +2079,37 @@ function letNames(expr: Node | undefined, out: Set<string>): void {
   else boundNames(expr, out);
 }
 
-/** Every name the markup binds: {@const}, a list's row and index, an await's value, a snippet and its parameters, let:. */
+/** Names introduced by Svelte markup have a lexical scope. An each binding
+ * is valid in its body, never after the loop or in its empty branch. */
+function componentAvailable(name: string, parents: Node[]): boolean {
+  const names = new Set<string>();
+  for (const [i, n] of parents.entries()) {
+    const next = parents[i + 1];
+    if (n.type === 'EachBlock' && n.body === next) {
+      boundNames(n.context as Node, names);
+      if (typeof n.index === 'string') names.add(n.index);
+    }
+    if (n.type === 'SnippetBlock') for (const p of (n.parameters as Node[]) ?? []) boundNames(p, names);
+    if (n.type === 'AwaitBlock') {
+      if (n.then === next) boundNames(n.value as Node, names);
+      if (n.catch === next) boundNames(n.error as Node, names);
+    }
+    if (n.type === 'Fragment')
+      for (const item of (n.nodes as Node[]) ?? []) {
+        if (item.type === 'ConstTag')
+          for (const d of ((item.declaration as Node)?.declarations as Node[]) ?? []) boundNames(d.id as Node, names);
+        if (item.type === 'SnippetBlock') boundNames(item.expression as Node, names);
+      }
+    for (const attr of (n.attributes as Node[]) ?? [])
+      if (attr.type === 'LetDirective') {
+        if (attr.expression) letNames(attr.expression as Node, names);
+        else names.add(String(attr.name));
+      }
+  }
+  return names.has(name);
+}
+
+/** All names declared anywhere in the markup, including nested blocks. */
 function markupNames(fragment: unknown): Set<string> {
   const out = new Set<string>();
   walkAst(fragment, (n) => {

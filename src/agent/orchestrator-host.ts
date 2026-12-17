@@ -1,5 +1,6 @@
 /** The host an attempt's tools run against (ToolHost): each tool's reach into the project, as the request allows it. */
-import type { RestoreVersionResult, VersionReview } from '@shared/api';
+import type { ProviderId, RestoreVersionResult, VersionReview } from '@shared/api';
+import type { TeacherEndpointId } from '@shared/teacher-endpoints';
 import type { DownloadFormat } from '@shared/chat-downloads';
 import { maskCode, maskMentions } from '@shared/chat-mentions';
 import type { PaletteScheme } from '@shared/color-scheme';
@@ -12,6 +13,7 @@ import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { noteDescription } from './alt-text';
 import { type CodeWriterAnswer, askCodeWriter, codeWriterName } from './code-writer';
+import { type ConsultAnswer, type ConsultFile, CONSULT_TIMEOUT_MS, MAX_CONSULTS, askConsultant } from './frontier-consult';
 import { definitionTarget } from './definition';
 import { describedBy } from './describe-tool';
 import { asksForThisPage } from './editor-nav';
@@ -57,26 +59,40 @@ import {
 } from './orchestrator-prompts';
 import { askUser, confirmWrite } from './orchestrator-questions';
 
-/**
- * The frontier model writes one component's code (#4923): checked as still offered by automatic routing, with
- * Developer mode still on, when a call needs it and again once its client is open, just before anything is sent;
- * sent one request with no tools; ended at once by Stop and by the run's time limit, whatever it is waiting on; and
- * recorded by learning mode in the run's conversation as a call of its own (`frontier_code`) beside the hosted
- * request whose tool call asked for it. It writes nothing to the project: the tool lands what comes back.
- */
-export async function writeCode(
-  attempt: RunAttempt,
-  target: RouteTarget,
-  request: { items: CanonicalItem[]; rewritten?: string },
-  callId: string
-): Promise<CodeWriterAnswer & { by?: string }> {
-  const { run, signal, limitMs, owner, deps } = attempt;
+/** How a call to another model ends without an answer: called off, out of time, or no longer allowed or reachable. */
+type SideFailure = { ok: false; reason: 'cancelled' | 'failed' | 'unavailable'; message: string };
 
-  const by = codeWriterName(target.recipient);
-  const cancelled = { ok: false as const, reason: 'cancelled' as const, message: 'Canceled', by };
-  const timedOut = (message = 'The request ran out of time.') => ({ ok: false as const, reason: 'failed' as const, message, by });
-  const withdrawn = (message: string) => ({ ok: false as const, reason: 'unavailable' as const, message, by });
-  const left = limitMs - (attempt.activeMs + Date.now() - attempt.lastResume);
+/**
+ * One request a run's tool call sends to another model (the frontier model writing code, #4923, or answering a
+ * question, frontier-consult.ts): checked as still `allowed` when the call needs it and again once its client is open,
+ * just before anything is sent; sent once, with no tools; ended at once by Stop, the run's time limit or the call's
+ * own (`limitMs`), whatever it is waiting on; and recorded by learning mode in the run's conversation as a call of its
+ * own (`call`) beside the request whose tool call (`callId`) asked for it. It writes nothing to the project.
+ */
+async function sideCall<A extends { ok: boolean }>(
+  attempt: RunAttempt,
+  c: {
+    call: 'frontier_code' | 'frontier_consult';
+    callId: string;
+    allowed: () => Promise<boolean>;
+    notAllowed: string;
+    /** Opens the model's client. `standIn`: a teacher run's open model standing in for the frontier, named on its records. */
+    open: (
+      signal: AbortSignal
+    ) => Promise<{ adapter: AgentModelAdapter; provider: ProviderId; model: string; standIn?: TeacherEndpointId } | { error: string }>;
+    /** Why the model that opened is not the one the call was offered for, or null. */
+    mismatch?: (opened: { provider: ProviderId; model: string }) => string | null;
+    ask: (adapter: AgentModelAdapter, model: string, signal: AbortSignal) => Promise<A>;
+    /** What a call the time limit ends while the model answers says. */
+    timedOutWhile: string;
+    limitMs?: number;
+  }
+): Promise<A | SideFailure> {
+  const { run, signal, limitMs } = attempt;
+  const cancelled = { ok: false as const, reason: 'cancelled' as const, message: 'Canceled' };
+  const timedOut = (message = 'The request ran out of time.') => ({ ok: false as const, reason: 'failed' as const, message });
+  const withdrawn = (message: string) => ({ ok: false as const, reason: 'unavailable' as const, message });
+  const left = Math.min(limitMs - (attempt.activeMs + Date.now() - attempt.lastResume), c.limitMs ?? Infinity);
   if (signal.aborted) return cancelled;
   if (left <= 0) return timedOut();
   const child = new AbortController();
@@ -95,27 +111,25 @@ export async function writeCode(
     child.signal.addEventListener('abort', halt, { once: true });
   });
   const ended = () => (expired && !signal.aborted ? timedOut() : cancelled);
-  // A key removed, another model chosen or Developer mode turned off in Settings meanwhile sends nothing.
-  const allowed = async () => (await owner.offeredNow(target)) && (await deps.codeEnabled?.().catch(() => false)) === true;
-  const notAllowed = 'automatic routing no longer offers it, or Developer mode is off, so nothing was sent.';
   try {
-    const offered = await Promise.race([allowed(), halted]);
+    const offered = await Promise.race([c.allowed(), halted]);
     if (child.signal.aborted) return ended();
-    if (!offered) return withdrawn(notAllowed);
+    if (!offered) return withdrawn(c.notAllowed);
     const opened = await Promise.race([
-      deps.adapter(child.signal, target.recipient).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })),
+      c.open(child.signal).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })),
       halted
     ]);
     if (child.signal.aborted || !opened) return ended();
     if ('error' in opened) return withdrawn(opened.error);
-    if (opened.provider !== target.recipient.provider || opened.model !== target.recipient.model)
-      return withdrawn('Settings would now send it to another model, so nothing was sent.');
-    const still = await Promise.race([allowed(), halted]);
+    const moved = c.mismatch?.(opened);
+    if (moved) return withdrawn(moved);
+    const still = await Promise.race([c.allowed(), halted]);
     if (child.signal.aborted) return ended();
-    if (!still) return withdrawn(notAllowed);
+    if (!still) return withdrawn(c.notAllowed);
     // Its own request index, taken only when the request is sent (one too long to send takes none), after the
-    // hosted request that asked for it, so no two requests of a turn share one.
-    const parentRequestIndex = attempt.requests;
+    // request that asked for it, so no two requests of a turn share one. Its parent is the turn whose reply asked for
+    // it, whatever side calls earlier in that reply took.
+    const parentRequestIndex = attempt.turnRequest;
     const learn = run.learn;
     let recorded: AgentModelAdapter | null = null;
     const adapter: AgentModelAdapter = learn
@@ -123,25 +137,100 @@ export async function writeCode(
           capabilities: () => opened.adapter.capabilities(),
           streamTurn: (req, s, note) =>
             (recorded ??= recordedAdapter(opened.adapter, learn, {
-              call: 'frontier_code',
+              call: c.call,
               provider: opened.provider,
               requestIndex: ++attempt.requests,
               step: attempt.turns,
               parentRequestIndex,
-              toolCallId: callId
+              toolCallId: c.callId,
+              ...(c.call === 'frontier_consult' ? { contextOnly: true, consultRole: 'adviser' } : {}),
+              ...(opened.standIn ? { standIn: { host: opened.standIn.host, model: opened.standIn.model } } : {})
             })).streamTurn(req, s, note)
         }
       : opened.adapter;
-    const answer = await askCodeWriter(adapter, opened.model, codeWriterInstructions(), request.items, child.signal, request.rewritten);
-    // The time limit, not Stop, ended it: the run's own clock ends the run at its next step.
-    if (!answer.ok && answer.reason === 'cancelled' && expired && !signal.aborted)
-      return timedOut('The request ran out of time while the code was being written.');
-    return { ...answer, by };
+    const answer = await c.ask(adapter, opened.model, child.signal);
+    // A time limit, not Stop, ended it: the run's own clock ends the run at its next step.
+    if (!answer.ok && (answer as unknown as SideFailure).reason === 'cancelled' && expired && !signal.aborted)
+      return timedOut(c.timedOutWhile);
+    return answer;
   } finally {
     clearTimeout(deadline);
     signal.removeEventListener('abort', stop);
     child.signal.removeEventListener('abort', halt);
   }
+}
+
+/**
+ * The frontier model writes one component's code (#4923): checked as still offered by automatic routing, with
+ * Developer mode still on (sideCall), the model it opens being the one routing chose.
+ */
+export async function writeCode(
+  attempt: RunAttempt,
+  target: RouteTarget,
+  request: { items: CanonicalItem[]; rewritten?: string },
+  callId: string
+): Promise<CodeWriterAnswer & { by?: string }> {
+  const { owner, deps } = attempt;
+  const by = codeWriterName(target.recipient);
+  const answer = await sideCall(attempt, {
+    call: 'frontier_code',
+    callId,
+    // A key removed, another model chosen or Developer mode turned off in Settings meanwhile sends nothing.
+    allowed: async () => (await owner.offeredNow(target)) && (await deps.codeEnabled?.().catch(() => false)) === true,
+    notAllowed: 'automatic routing no longer offers it, or Developer mode is off, so nothing was sent.',
+    open: (signal) => deps.adapter(signal, target.recipient),
+    mismatch: (opened) =>
+      opened.provider !== target.recipient.provider || opened.model !== target.recipient.model
+        ? 'Settings would now send it to another model, so nothing was sent.'
+        : null,
+    ask: (adapter, model, signal) => askCodeWriter(adapter, model, codeWriterInstructions(), request.items, signal, request.rewritten),
+    timedOutWhile: 'The request ran out of time while the code was being written.'
+  });
+  return { ...answer, by };
+}
+
+/**
+ * A question to the frontier model (frontier-consult.ts), with the project files it names, at most MAX_CONSULTS an
+ * attempt. The adviser is opened for the launch (OrchestratorDeps.consultant)
+ * and named on the records.
+ */
+export async function consultFrontier(
+  attempt: RunAttempt,
+  question: string,
+  files: readonly ConsultFile[],
+  callId: string
+): Promise<ConsultAnswer> {
+  const consultant = attempt.consult ? attempt.deps.consultant : undefined;
+  if (!consultant) return { ok: false, reason: 'unavailable', message: 'No frontier model can be consulted from this request.' };
+  const most = MAX_CONSULTS[attempt.consult ?? 'low'];
+  if (attempt.consults >= most)
+    return {
+      ok: false,
+      reason: 'limit',
+      message: `This request has asked ${most} question${most === 1 ? '' : 's'} already, the most its budget allows.`
+    };
+  attempt.consults++;
+  const answer = await sideCall(attempt, {
+    call: 'frontier_consult',
+    callId,
+    // The launch's own: nothing in Settings changes it.
+    allowed: async () => true,
+    notAllowed: '',
+    open: consultant,
+    ask: (adapter, model, signal) => askConsultant(adapter, model, question, files, signal),
+    timedOutWhile: 'The question ran out of time before it was answered.',
+    limitMs: CONSULT_TIMEOUT_MS
+  });
+  // A question never sent (no model could be opened for it) takes nothing from the budget.
+  if (!answer.ok && answer.reason === 'unavailable') attempt.consults--;
+  return answer;
+}
+
+/** The project files `paths` name, as the project stores them in the run's state now, or those it has none at. */
+function consultFiles(attempt: RunAttempt, paths: readonly string[]): { files: ConsultFile[] } | { missing: string[] } {
+  const all = attempt.deps.projectFiles?.(attempt.session.state);
+  const missing = paths.filter((p) => !all?.has(p));
+  return missing.length ? { missing } : { files: paths.map((path) => ({ path, text: all!.get(path)! })) };
 }
 
 function readStateDocs(attempt: RunAttempt, ref: string) {
@@ -706,6 +795,13 @@ export function toolHost(attempt: RunAttempt): ToolHost {
       : {}),
 
     ...(codeWriterTarget ? { writeComponentCode: (request, callId) => writeCode(attempt, codeWriterTarget, request, callId) } : {}),
+    ...(attempt.consult
+      ? {
+          consultFiles: (paths) => consultFiles(attempt, paths),
+          firstConsultAvailable: () => attempt.consults === 0,
+          consultFrontier: (question, files, callId) => consultFrontier(attempt, question, files, callId)
+        }
+      : {}),
 
     ask: (question, choices, widenScope, images, descriptions) =>
       askUser(attempt, question, choices, widenScope, images, 'running', undefined, undefined, descriptions),

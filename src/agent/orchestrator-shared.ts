@@ -1,3 +1,4 @@
+import type { FrontierLevel } from './frontier-consult';
 import type { EarlierSummary } from '@shared/earlier-summary';
 import type { DesignDiffResult, DesignStateDocs, DesignSwatches } from '@shared/design-diff';
 import type { PaletteScheme } from '@shared/color-scheme';
@@ -53,6 +54,7 @@ import type { MotionAt, MotionCheckResult } from '@shared/motion-check';
 import { type FormRoutingGrant } from '@engine/form-routing';
 import { type ChatRecord, type ChatRecorder } from './learning';
 import type { TeacherTarget } from './teacher';
+import type { ASTRA } from '@shared/frontier-endpoint';
 import type { TeacherEndpointId } from '@shared/teacher-endpoints';
 import type { WebsitePageResult } from '@shared/website-design';
 import { type Recipient } from '@shared/turn-model';
@@ -504,6 +506,23 @@ export interface OrchestratorDeps {
    */
   teacher?(): Recipient | { error: string } | null;
   /**
+   * The project's files as it stores them (main/project/documents.ts stateToDocs), by project path: what
+   * consult_frontier sends with a question (frontier-consult.ts). Absent: no file can be sent.
+   */
+  projectFiles?(state: ProjectState): ReadonlyMap<string, string>;
+  /**
+   * Teacher mode with frontier access (frontier-consult.ts): the designated adviser in
+   * this launch's runs, opened for one question (`signal` ends the opening), or why it cannot be. Absent: the launch
+   * records no runs with frontier access.
+   */
+  consultant?(
+    signal: AbortSignal
+  ): Promise<
+    | { adapter: AgentModelAdapter; provider: 'local'; model: string; standIn: TeacherEndpointId }
+    | { adapter: AgentModelAdapter; provider: 'openai'; model: typeof ASTRA.model; standIn?: never }
+    | { error: string }
+  >;
+  /**
    * Whether a script drives this launch (the test driver, headless): its composer's model is a stand-in no one reads,
    * so a teacher launch takes a local server named there as the stand-in it is rather than as a promise to an author.
    */
@@ -789,6 +808,13 @@ export interface ActiveRun {
   teacher: TeacherTarget | null;
   /** Teacher mode: the note for the teacher alone, as learning mode had it when the run was admitted (withTeacherNote). */
   teacherNote?: string | null;
+  /** Use the built-in private teacher workflow guide for this batch. */
+  teacherRunbook?: boolean;
+  /**
+   * Teacher mode: the launch records runs with frontier access at this level (frontier-consult.ts),
+   * as learning mode had it when the run was admitted.
+   */
+  teacherFrontier?: FrontierLevel;
   /** Capturing the client review edition it asked for (#1984), its changes already kept: Stop then stops only the capture. */
   capturing?: boolean;
   /**

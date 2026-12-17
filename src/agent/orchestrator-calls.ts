@@ -57,6 +57,7 @@ import {
   viewOutside
 } from './orchestrator-prompts';
 import { LIMITS, NO_SPAN, OVERLAPPING_TOOLS, QUESTION_TOOLS, plainFailure, repeatedFailureSummary } from './orchestrator-shared';
+import { repeatedProjectReads } from './teacher-runbook';
 import type { ModelReply } from './orchestrator-stream';
 import type { FittedStep } from './orchestrator-window';
 
@@ -271,7 +272,7 @@ function holdCall(attempt: RunAttempt, batch: CallBatch, asked: AskedCall): 'ski
     const skipped = stamp(
       toolError(
         'ONE_CHANGE_PER_TURN',
-        `Skipped, not applied: one response can make only one apply_operations or apply_source_patch call, and an earlier change in this response already did. This does not end the request and needs no reply from the user: send this change again in your next step, against the current revision (${readRevision(attempt)}) and any page or node IDs the earlier change returned.`
+        `Skipped, not applied: ${call.name} depends on the current revision or content hash. It must be the first change in a response, and an earlier change was already attempted. This does not end the request and needs no reply from the user: send this change again in your next step, against the current revision (${readRevision(attempt)}) and any page or node IDs the earlier change returned.`
       ),
       readRevision(attempt)
     );
@@ -304,7 +305,7 @@ function holdCall(attempt: RunAttempt, batch: CallBatch, asked: AskedCall): 'ski
     // Every call of the turn still needs a result before the next request; none is sent.
     return stopAtLimit(attempt, `the limit of ${LIMITS.toolCalls} tool calls`, 'tool limit');
   }
-  const assignmentKey = (asked.assignmentKey = assignmentKeyFor(call.name, args));
+  const assignmentKey = (asked.assignmentKey = assignmentKeyFor(call.name, args, readRevision(attempt)));
   if (
     assignmentKey &&
     attempt.assignment?.key === assignmentKey &&
@@ -669,6 +670,12 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
     }
   }
   endTurn();
+  // The guide warned the teacher after the second identical read. Bound a paid loop without
+  // injecting a correction into the student's history. Ask has its own repeated-read handling.
+  if (!ask && attempt.teacher === 'siteorigin' && attempt.run.teacherRunbook && repeatedProjectReads(items) >= 4) {
+    await stopAtLimit(attempt, 'four identical project reads', 'repeated project read');
+    return 'ended';
+  }
   attempt.repeatedReads += batch.repeatedNow;
   if (attempt.repeatedReads >= LIMITS.repeatedReads && !attempt.repeatNudged) {
     attempt.repeatNudged = true;

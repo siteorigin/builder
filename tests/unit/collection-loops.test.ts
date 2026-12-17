@@ -483,6 +483,31 @@ function withLoop(
 }
 
 describe('collection loops', () => {
+  it('can hide a group of optional values per row, and a page container around an empty loop', async () => {
+    const { s, client, loop } = withLoop(studio(), { collectionId: 'projects' });
+    const owner = home(s);
+    const wrapper = applyOperations(s, [{ type: 'node.wrap', owner, nodeIds: [client], primitive: 'stack' }]);
+    const group = wrapper.results[0].nodeId as string;
+    const parent = Object.values(s.pages[owner.id].nodes).find((n) => n.kind === 'element' && n.children.includes(loop))!;
+    const collapsed = run(
+      wrapper.state,
+      { type: 'node.setContent', owner, nodeId: group, field: 'collapseEmpty', value: true },
+      { type: 'node.setContent', owner, nodeId: group, field: 'tag', value: 'aside' },
+      { type: 'node.setContent', owner, nodeId: parent.id, field: 'collapseEmpty', value: true },
+      { type: 'node.setContent', owner, nodeId: parent.id, field: 'ariaLabel', value: 'All project cards' }
+    );
+    delete collapsed.collections.projects.entries.en_dock.values!.client;
+    const nested = applyOperations(collapsed, [{ type: 'node.wrap', owner, nodeIds: [client], primitive: 'stack' }]);
+    expect(nested.state.pages[owner.id].nodes[nested.results[0].nodeId as string]).toMatchObject({ collapseEmpty: true });
+    const html = await serverHtml(generateProject(publishedState(nested.state)), 'loops-hidden-group-');
+    expect(html).toContain('All project cards');
+    expect(html.match(/<aside\b/g)).toHaveLength(1);
+    expect(html).toContain('Hart Family');
+    collapsed.collections.projects.entries = {};
+    const empty = await serverHtml(generateProject(publishedState(collapsed)), 'loops-hidden-outer-');
+    expect(empty).not.toContain('All project cards');
+  });
+
   it("shows each entry a page's loop finds with its own fields and a link to its page, in plain markup", async () => {
     const { s } = withLoop(studio(), { collectionId: 'projects', sort: [{ field: 'publishedAt', direction: 'asc' }] });
     expect(errors(s)).toEqual([]);
@@ -612,6 +637,28 @@ describe('collection loops', () => {
 });
 
 describe("a collection's archive layout", () => {
+  it('hides the starter Facts list only on cards with no facts and lets the editor toggle it', async () => {
+    const s = run(studio(), { type: 'collection.update', collectionId: 'projects', archiveTemplate: 'start', pageSize: 10 });
+    delete s.collections.projects.entries.en_dock.values!.client;
+    const owner: OwnerRef = { kind: 'archive', id: 'projects' };
+    const facts = Object.values(s.collections.projects.settings.archiveTemplate!.nodes).find((n) => n.kind === 'element' && n.tag === 'dl');
+    if (facts?.kind !== 'element') throw new Error('Expected a starter list of facts');
+    expect(facts.collapseEmpty).toBe(true);
+    const count = async (state: ProjectState, label: string) => {
+      const html = await serverHtml(generateProject(publishedState(state)), label, 'src/routes/work/+page.svelte');
+      expect(html).toContain('Dockside Offices');
+      expect(html).toContain('Hart Family');
+      return html.match(/<dl\b/g)?.length;
+    };
+    expect(await count(s, 'archive-optional-')).toBe(1);
+    const toggle = (value: boolean): EditOperation => ({ type: 'node.setContent', owner, nodeId: facts.id, field: 'collapseEmpty', value });
+    const off = run(s, toggle(false));
+    expect(await count(off, 'archive-always-')).toBe(2);
+    const on = run(off, toggle(true));
+    expect(await count(on, 'archive-restored-')).toBe(1);
+    expect(refusal(on, { type: 'node.wrap', owner, nodeIds: [facts.children[0]], primitive: 'stack' })).toMatch(/description list/);
+  });
+
   it('shows each archive page its own entries through the layout, keeping the heading and page links', async () => {
     let s = studio();
     s = run(s, { type: 'collection.update', collectionId: 'projects', archiveTemplate: 'start' });

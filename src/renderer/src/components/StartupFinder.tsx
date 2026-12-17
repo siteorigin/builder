@@ -147,6 +147,9 @@ export function StartupFinder({
   const target = ai ? startupTarget(choice, ai, bundled) : null;
   const readiness = target && ai ? startupReadiness(target, providers, bundled, ai) : { kind: 'setup' as const, provider: null };
   const targetText = target ? startupTargetText(target, providers) : '';
+  // Automatic routing may resolve to the hosted theme finder. Advertise only what
+  // that route can do until a specific general assistant is selected.
+  const finderOnly = target?.kind === 'routed' || (target?.kind === 'model' && target.provider === 'siteorigin');
   const canWrite = readiness.kind === 'ready' || readiness.kind === 'not-ready';
   const running = !!view.active;
   const freeTier = providers.find((p) => p.id === 'siteorigin');
@@ -464,7 +467,7 @@ export function StartupFinder({
             {!(setupNeeded && !another) && (
               <div className="chat-empty-head">
                 <h3>{setupNeeded ? 'Choose another model' : t('finder.emptyHeading')}</h3>
-                <p>{setupNeeded ? t('finder.connectDetail') : t('finder.emptyDetail')}</p>
+                <p>{setupNeeded ? t('finder.connectDetail') : finderOnly ? t('finder.designDetail') : t('finder.emptyDetail')}</p>
               </div>
             )}
             {/* Starters fill the box, as the editor chat's do; once something is written they step aside rather than replace it. */}
@@ -635,7 +638,15 @@ export function StartupFinder({
               rows={1}
               value={draft}
               maxLength={STARTUP_CHAT_TEXT_MAX}
-              placeholder={view.messages.length ? 'Reply, or ask for something else' : t('finder.placeholder')}
+              placeholder={
+                finderOnly
+                  ? view.messages.length
+                    ? t('finder.refine')
+                    : t('hero.finderPlaceholder')
+                  : view.messages.length
+                    ? 'Reply, or ask for something else'
+                    : t('finder.placeholder')
+              }
               aria-label={t('finder.composer')}
               disabled={covered}
               onChange={(e) => setDraft(e.target.value)}

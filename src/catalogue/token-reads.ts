@@ -30,12 +30,27 @@ export const CORE_TOKEN_VARS: ReadonlySet<string> = tokenVarNames(
 export const RUNTIME_VARS =
   /^--so-(?:surface-ink(?:-text|-hover)?|btn-(?:bg|fg)(?:-hover)?|header-(?:offset|notice)|form-line|bg-(?:image|size|position|repeat)|bgf-.+|appear-(?:duration|step)|scroll-progress)$/;
 
+/** Strings and comments in a stylesheet neither set nor read variables. Preserve source offsets. */
+export const cssTokens = (text: string) =>
+  text.replace(/\/\*[\s\S]*?\*\/|"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'/g, (m) => m.replace(/[^\n]/g, ' '));
+
 /** The `--so-…` variables a stylesheet sets. */
-const declaredVars = (css: string): string[] => [...css.matchAll(/(?:^|[^\w-])(--so-[\w-]+)\s*:/g)].map((m) => m[1]);
+const declaredVars = (css: string): string[] => [...cssTokens(css).matchAll(/(?:^|[^\w-])(--so-[\w-]+)\s*:/g)].map((m) => m[1]);
 
 /** The CSS variables a theme's tokens and base stylesheet define. */
 export const themeTokenVars = (tokens: ReadonlyArray<{ id: string; group: string }>, baseCss: string): Set<string> =>
   new Set([...tokenVarNames(tokens), ...declaredVars(baseCss)]);
+
+/** One site's scoped declarations and global stylesheet can use its own tokens.
+ * The stylesheet being replaced must never supply its replacement's missing variables. */
+export function styleTokenProblem(
+  css: string,
+  tokens: ReadonlyArray<{ id: string; group: string }>,
+  baseCss: string
+): TokenReadProblem | undefined {
+  if (!/--so-/i.test(css)) return;
+  return tokenReadProblems(cssTokens(css), { vars: themeTokenVars(tokens, baseCss), portable: false })[0];
+}
 
 /** Text with its comments blanked out (same length, so offsets still point into the source). */
 const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));

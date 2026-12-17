@@ -325,6 +325,7 @@ const AI_OPEN: ReadonlySet<string> = new Set([
   'shownConversation',
   'forkPoints',
   'chooseTextFiles',
+  'choosePageFolder',
   'captureScreenshot',
   'captureFrame',
   'screenshot',

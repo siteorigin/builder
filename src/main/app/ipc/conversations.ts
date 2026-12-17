@@ -10,6 +10,7 @@ import { isInside } from '../../controller';
 import { whenPrepared } from '../../ipc-handle';
 import { DESIGN_GOES_NOW } from '@agent/orchestrator-conversations';
 import { TEXT_FILE_FILTERS, readChosenTextFiles } from '../../chat-text-files';
+import { readPageFolder } from '../../chat-page-folder';
 import {
   readCaptureRequest,
   captureChatScreenshot,
@@ -144,6 +145,22 @@ export function registerConversations(handle: ReturnType<typeof whenPrepared>) {
       filters: TEXT_FILE_FILTERS
     });
     return r.canceled || !r.filePaths.length ? null : readChosenTextFiles(r.filePaths);
+  });
+  handle('ai:choosePageFolder', async (dropped?: string) => {
+    let path = dropped;
+    if (path === undefined) {
+      const r = await dialog.showOpenDialog(win!, {
+        title: 'Attach a page or site folder',
+        buttonLabel: 'Choose folder',
+        message: 'Attach Markdown from this folder and add pictures here or in an images, photos, pictures or media subfolder to Assets.',
+        properties: ['openDirectory']
+      });
+      if (r.canceled || !r.filePaths.length) return null;
+      path = r.filePaths[0];
+    }
+    if (!path) return { error: 'Drop a folder from this computer.' };
+    const page = await readPageFolder(path, { site: true });
+    return 'error' in page ? page : { files: page.files, pictures: page.pictures };
   });
   // A region of the editor window for an AI message (#4538), taken as the window shows it and kept in the project's
   // private chat folder; only in the opening it was asked from, and never in a project open read-only.

@@ -17,7 +17,8 @@ import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import type { RouteOptions } from '@agent/routing';
-import { askCodeWriter, codeWriterName, codeWriterOutside, readCodeReply, runWriteComponentCode } from '@agent/code-writer';
+import { readCodeReply } from '@agent/code-reply';
+import { askCodeWriter, codeWriterName, codeWriterOutside, runWriteComponentCode } from '@agent/code-writer';
 import { sourceHash } from '@pipeline/apply';
 import { toolsForRun } from '@agent/tools';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
@@ -207,6 +208,40 @@ const compileErrors = async (session: ProjectSession) =>
   (await compileProject(session.state, session.websiteFiles())).filter((d) => d.severity === 'error').map((d) => d.message);
 
 describe('a hosted run handing code to the frontier model (#4923)', () => {
+  it('returns the bad stylesheet line without saving, then accepts and compiles the corrected component', async () => {
+    let revision = -1;
+    const env = await setup(
+      ({ session }) => [
+        () => widen(),
+        () => {
+          revision = session.revision;
+          return call('bad', 'write_component_code', { task: 'Make a countdown.', name: 'Countdown', expectedRevision: revision });
+        },
+        (req) => {
+          expect(resultOf(req, 'bad')).toMatchObject({
+            ok: false,
+            error: { code: 'VALIDATION_FAILED', recoverable: true, message: expect.stringMatching(/line 13: .*CSS.*colon/i) }
+          });
+          expect(session.revision).toBe(revision);
+          expect(codeOf(session.state, 'Countdown')).toBeUndefined();
+          return call('fixed', 'write_component_code', {
+            task: 'Make a countdown. Fix the missing colon after color on line 13.',
+            name: 'Countdown',
+            expectedRevision: revision
+          });
+        },
+        (req) => {
+          expect(resultOf(req, 'fixed')).toMatchObject({ ok: true, compileErrors: [] });
+          return finish('Added the countdown.');
+        }
+      ],
+      () => [() => reply(COUNTDOWN.replace('color:', 'color'), COUNTDOWN_PROPS), () => reply(COUNTDOWN, COUNTDOWN_PROPS)]
+    );
+    await env.run('Add a custom Svelte countdown to the home page');
+    expect(env.top.requests).toHaveLength(2);
+    expect(codeOf(env.session.state, 'Countdown')?.source).toBe(COUNTDOWN);
+    expect(await compileErrors(env.session)).toEqual([]);
+  });
   it('writes a new code component with the frontier model, lands it checked and compiling, and records both calls', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-code-writer-learn-'));
     dirs.push(dir);
@@ -796,6 +831,9 @@ describe('write_component_code as it is offered and read (#4923)', () => {
     });
     expect(readCodeReply('```svelte\n<p>Hi</p>\n```')).toEqual({ source: '<p>Hi</p>\n', note: '' });
     expect(readCodeReply('No code.')).toEqual({ error: 'It returned no component code.' });
+    expect(readCodeReply('```svelte\n<p>Hello</p>\n```\n```css\np { color:red }\n```')).toMatchObject({
+      error: expect.stringMatching(/block/)
+    });
     expect(readCodeReply('```svelte\n<p>Hi</p>\n```\n```json\n{ nope\n```')).toEqual({ error: 'Its property schema was not valid JSON.' });
     expect(readCodeReply('```svelte\n<p>Hi</p>\n```\n```json\n[1]\n```')).toEqual({ error: 'Its property schema was not a JSON object.' });
     // The schema first, an html or unlabelled fence, Windows line endings.

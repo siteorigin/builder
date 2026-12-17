@@ -169,6 +169,13 @@ function trackSizes(text, max, keepEmpty = false) {
   while (out.length && out[out.length - 1] === 0) out.pop();
   return out.length <= max && !out.includes(0) ? out : null;
 }
+
+/** Positive resolved grid tracks, excluding auto-fit tracks that collapsed. A flex container
+ * may retain grid-template-columns in computed style even though the value has no effect. */
+export function visibleGridColumns(style) {
+  if (!isGrid(style.display) || style.contentVisibility === 'hidden') return 0;
+  return trackSizes(style.gridTemplateColumns, 24)?.length ?? 0;
+}
 /**
  * A box's children as it lays them out, in the page's order, past any laid out as their own children, leaving out
  * those taken out of the flow (which take no gap): at most `max`, looking at no more than four times that many

@@ -40,7 +40,7 @@ import {
   storedListMap
 } from '@shared/entry-list-binding';
 import { acceptedTypes, type BindField } from '@engine/schema';
-import { loopMembers, loopScope } from '@engine/collection-sources';
+import { loopMembers, loopScope, holdsRowLoop } from '@engine/collection-sources';
 import { formDestinationLookup } from '@engine/form-destinations';
 import { getTree } from '@engine/tree';
 import { applyOps, useStore } from '../store';
@@ -286,7 +286,40 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
   // Every choice here changes the design, so Content mode leaves the section out (#6525).
   const locked = useStore((s) => contentMode(s.snapshot));
   const reader = readerFor(state, owner, node);
-  if (!reader || locked) return null;
+  if (locked) return null;
+  const collapseSwitch = node.kind === 'element' && (owner.kind !== 'template' || reader?.key === '$entry' || node.collapseEmpty) && (
+    <SwitchRow
+      id={`entry-field-collapse-${node.id}`}
+      checked={!!node.collapseEmpty}
+      label="Hide when everything inside is hidden"
+      hint={
+        owner.kind === 'template'
+          ? 'Leaves the container out, spacing and background too, on the entries where the rules of everything inside it hide it all. A list of entries inside counts as shown.'
+          : 'Hides the container, including its spacing and background, when none of its contents appear.'
+      }
+      onChange={(v) =>
+        void applyOps(
+          [{ type: 'node.setContent', owner, nodeId: node.id, field: 'collapseEmpty', value: v }],
+          v ? 'Hide empty container' : 'Always show container'
+        )
+      }
+    />
+  );
+  if (!reader) {
+    if (node.kind !== 'element' || owner.kind === 'component' || owner.kind === 'template') return null;
+    let tree;
+    try {
+      tree = getTree(state, owner);
+    } catch {
+      return null;
+    }
+    if (!node.collapseEmpty && !holdsRowLoop(tree, node)) return null;
+    return (
+      <Section title="List visibility" id="entry-fields" level={4}>
+        {collapseSwitch}
+      </Section>
+    );
+  }
   const { collection, key, list } = reader;
   // A list field's rows are shown by a section in the entry layout, never one repeated in a collection loop; a list
   // field's own rows offer their cells.
@@ -367,21 +400,7 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
         );
       })}
       <EntryShowRule owner={owner} node={node} reader={reader} />
-      {/* A row's container never collapses; one moved into a row with the switch on can still be turned off. */}
-      {node.kind === 'element' && owner.kind === 'template' && (key === '$entry' || !!node.collapseEmpty) && (
-        <SwitchRow
-          id={`entry-field-collapse-${node.id}`}
-          checked={!!node.collapseEmpty}
-          label="Hide when everything inside is hidden"
-          hint="Leaves the container out, spacing and background too, on the entries where the rules of everything inside it hide it all. A list of entries inside counts as shown."
-          onChange={(v) =>
-            void applyOps(
-              [{ type: 'node.setContent', owner, nodeId: node.id, field: 'collapseEmpty', value: v }],
-              v ? 'Hide empty container' : 'Always show container'
-            )
-          }
-        />
-      )}
+      {collapseSwitch}
     </Section>
   );
 }

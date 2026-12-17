@@ -56,6 +56,7 @@ import { isIntegrationId, integration, integrationFieldProblem } from '@shared/i
 import { VERIFICATION_SERVICES, readVerification, verificationService } from '@shared/site-verification';
 import { collectionIndexRoutes } from '@shared/archives';
 import { siteTheme } from '@catalogue/index';
+import { styleTokenProblem } from '@catalogue/token-reads';
 import { installedFonts, resolveFontStack } from '@catalogue/fonts';
 import { DEFAULT_FONT_DISPLAY, FONT_DISPLAYS, MAX_FONT_STACK, fontDisplayKey, isFontDisplay, projectFontFamilies } from '@shared/fonts';
 import { isDraftPage } from './published-state';
@@ -391,6 +392,14 @@ const TEXT_KEYS = ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transf
 /** Check a literal value for a style's kind and store it as the style's override. */
 function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carried?: readonly string[]) {
   const id = tdef.id;
+  if (typeof v === 'string' && /--so-/i.test(v)) {
+    const css = siteTheme(state).baseCss + '\n' + (state.site.globalCss ?? '');
+    const issue = styleTokenProblem(v, effectiveTokens(state), css);
+    if (issue) {
+      const length = tdef.group === 'space' || tdef.group === 'container' || tdef.group === 'radius';
+      fail(`${tdef.label}: ${issue.message}${length ? ' Use a length or link another style instead of reading a CSS variable.' : ''}`);
+    }
+  }
   if (tdef.group === 'color') {
     if (typeof v !== 'string') fail(`"${String(v)}" is not a color.`);
     const color = normalizeColorText(v);
@@ -492,6 +501,10 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
   } else {
     const s = String(v);
     if (!/^[0-9a-z.,%+\-*/ ()#]+$/i.test(s) || s.length > 200 || !isSafeCssValue(s)) fail(`Invalid value "${s}".`);
+    if (tdef.group === 'border' || tdef.group === 'shadow') {
+      const issue = validateStyleValue(tdef.group, s);
+      if (issue) fail(issue);
+    }
     state.tokens.overrides[id] = v as TokenValue;
   }
 }
@@ -1068,6 +1081,10 @@ export function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult
     else {
       const problem = globalCssProblem(op.globalCss);
       if (problem) fail(codeProblemText('Custom CSS', problem));
+      if (/--so-/i.test(op.globalCss)) {
+        const issue = styleTokenProblem(op.globalCss, effectiveTokens(state), siteTheme(state).baseCss);
+        if (issue) fail(`Custom CSS, line ${issue.line}: ${issue.message}`);
+      }
       s.globalCss = op.globalCss;
     }
   }

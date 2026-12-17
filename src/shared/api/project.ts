@@ -2,7 +2,7 @@
 import type { BackupStatus } from '../backup';
 import type { ChatScreenshot } from '../chat-screenshots';
 import type { CommentPinsState } from '../comment-pins';
-import type { FirstStepsRecord } from '../first-steps';
+import type { FirstStepsRecord } from '../first-steps-record';
 import type { KeptPageInfo } from '../kept-page';
 import type { PerformanceStatus } from '../performance';
 import type { PersonalizeRecord } from '../personalize';

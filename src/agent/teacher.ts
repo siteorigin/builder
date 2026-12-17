@@ -12,6 +12,8 @@
  * own settings (never Settings, and never OpenAI or Anthropic, whose terms forbid training a model that could stand in
  * for theirs on their outputs). A run on any other model, or a code fix, is recorded as usual.
  */
+import { teacherRunbook, type GuideContext } from './teacher-runbook';
+import { frontierLevelOf, type FrontierLevel } from './frontier-consult';
 import { isApprovedEndpoint, type TeacherEndpointId } from '@shared/teacher-endpoints';
 import { canonicalJson } from '@catalogue/starter-mark';
 import { sha256Hex } from '@shared/sha256';
@@ -25,7 +27,7 @@ import type { CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefiniti
 export { type TeacherTarget, studentModel, TEACHER_TARGETS, isTeacherTarget } from '@shared/ai-students';
 
 /** The version of a request record's `teacher` block: raised whenever its fields, or what they mean, change. */
-export const TEACHER_RECORD_VERSION = 4;
+export const TEACHER_RECORD_VERSION = 6;
 
 /**
  * The target a run teaches for, or null: only a run whose adapter the main process opened for the launch's teacher
@@ -35,14 +37,15 @@ export function teacherFor(target: TeacherTarget | null | undefined, opened: { t
   return target && isApprovedEndpoint(opened.teacher) ? target : null;
 }
 
-/** A note for the teacher alone (a hindsight note on another attempt), added to its system message, never the student's. */
-export function withTeacherNote<S extends { text: string }>(system: S, note: string | null | undefined): S {
-  return note
-    ? {
-        ...system,
-        text: `${system.text}\n\n<teacher_note>\nAn earlier attempt at this request was reviewed. Keep this in mind: ${note}\n</teacher_note>`
-      }
-    : system;
+export const REVIEW_NOTE_PREFIX = 'An earlier attempt at this request was reviewed. Keep this in mind: ';
+
+/** Append private guidance after the original stable prefix. Only the latest review supplies a retry note. */
+export function withTeacherNote<S extends { text: string }>(system: S, note: string | null | undefined, guide?: GuideContext): S {
+  if (!guide && !note) return system;
+  let text = system.text;
+  if (guide) text += '\n\n' + teacherRunbook(guide);
+  if (note) text += `\n\n<teacher_note>\n${REVIEW_NOTE_PREFIX}${note}\n</teacher_note>`;
+  return { ...system, text };
 }
 
 /** What a teacher run's model is taken to be able to do: its target's capabilities, whatever the teacher's own. */
@@ -116,6 +119,13 @@ export interface TeacherNote {
     toolMode: string;
     /** Only the small tool set was offered (RunTools.focused). */
     focused: boolean;
+    /**
+     * The request offered consult_frontier (frontier-consult.ts): the student had a frontier model to ask, played in a
+     * teacher run by an open model standing in. Training conditions on it: without it, the student works alone.
+     */
+    frontierAccess: boolean;
+    /** How much it may ask, as its system message told it (frontier-consult.ts CONSULT_GUIDANCE), or null without access. */
+    frontierLevel: FrontierLevel | null;
     /** The tool groups open for the request, sorted, whatever opened them (see the provenance below). */
     groups: string[];
     /** Which group supplies each optional operation type in this scope, including groups still closed. */
@@ -137,6 +147,8 @@ export function teacherNote(
   provenance: GroupProvenance,
   tools: readonly ToolDefinition[]
 ): TeacherNote {
+  const frontierAccess = student.tools.some((t) => t.name === 'consult_frontier');
+  const frontierLevel = frontierAccess ? frontierLevelOf(student.text) : null;
   return {
     student: { system: student.text, stableSystem: student.stable, tools: [...student.tools], toolsDigest: toolsDigest(student.tools) },
     teacher: {
@@ -147,6 +159,8 @@ export function teacherNote(
       studentModel: studentModel(target),
       toolMode: run.mode,
       focused: run.focused,
+      frontierAccess,
+      frontierLevel,
       groups: sorted(groups),
       ...(run.operationGroups ? { operationGroups: run.operationGroups } : {}),
       toolsDigest: toolsDigest(tools),

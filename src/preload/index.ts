@@ -130,7 +130,14 @@ const api: BuilderApi = {
         opening
       )
   } as BuilderApi['project'],
-  ai: bridge.namespace('ai'),
+  ai: {
+    ...bridge.namespace('ai'),
+    // The renderer may supply only a File from the drop. Resolve its path on this side of the bridge.
+    choosePageFolder: (file?: File) =>
+      file === undefined
+        ? ipcRenderer.invoke('ai:choosePageFolder')
+        : ipcRenderer.invoke('ai:choosePageFolder', webUtils.getPathForFile(file))
+  } as BuilderApi['ai'],
   notes: bridge.namespace('notes'),
   live: bridge.namespace('live'),
   // Audio is sent, not asked: a batch every eighth of a second.

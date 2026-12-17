@@ -11,7 +11,7 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { parseRedirectImport } from '@shared/redirect-import';
 import { siteEntries } from '@shared/collections';
-import { planRedirectImport } from '@engine/redirect-import';
+import { planRedirectImport, redirectImportSteps } from '@pipeline/redirect-import';
 import { createRedirectTracer } from '@generator/redirect-trace';
 import { publishedState } from '@engine/published-state';
 import { makeInstance } from '@engine/install';
@@ -253,6 +253,17 @@ describe('a script tag in a string of the markup', () => {
 
 describe('Import redirects', () => {
   const plan = (s: ProjectState, text: string) => planRedirectImport(s, parseRedirectImport(text));
+
+  it('checks the same section destinations for the editor preview and the final import', () => {
+    const state = withTeam(site());
+    const input = '/old/ /about/#team 301\n/older/ /about/#unknown 302';
+    const preview = redirectImportSteps(state, parseRedirectImport(input));
+    let result = preview.next();
+    while (!result.done) result = preview.next();
+    expect(result.value).toEqual(plan(state, input));
+    expect(result.value.rows[0].section).toBeUndefined();
+    expect(result.value.rows[1].section).toMatchObject({ missing: true, stops: true });
+  });
 
   it('adds the line, saying its section is missing, and a real section says nothing', () => {
     const p = plan(site(), '/summer/ /about/#team 301');

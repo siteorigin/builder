@@ -3,17 +3,13 @@
  */
 import { app } from 'electron';
 import { join } from 'node:path';
-import type { ConflictChoice, SourceManifest } from '@shared/api';
+import type { ConflictChoice } from '@shared/api';
 import type { ComponentPreviewStep } from '@shared/component-preview';
 import { sourceExportOptions, BAD_SOURCE_EXPORT_OPTIONS } from '../../controller';
+import { sourceContract } from '../../source-contract';
 import { projectTokenVars } from '../../codecheck';
 import { codeContractNames, codePropsTaken, checkSvelteSource } from '../../codecheck-offload';
-import { designCalled } from '@generator/index';
-import { normalizeProperties } from '@engine/schema';
 import { createDraftCopies } from '../../draft-copies';
-import { declareCodeNames } from '@engine/definitions';
-import { controlParts } from '@shared/part-variables';
-import type { ComponentDefinition } from '@shared/types';
 import { controller } from '../services';
 import { previewComponents, inspectLayout } from '../preview-requests';
 import { responsiveChecks } from '../assistant';
@@ -111,58 +107,15 @@ export function registerCodeRequests() {
     // (#4280), and the project may change while they do.
     const session = controller.session;
     const state = session?.state;
-    // The slots and parts the code declares by itself, as saving it declares them, so a slot it shows is checked.
-    const contract: Pick<ComponentDefinition, 'kind' | 'parts' | 'slots' | 'handles'> = {
-      kind: 'code',
-      parts: { root: { nodeId: 'root', label: 'Root' } }
-    };
-    // The properties being edited (or the component's own) and its axes, which a user's code is warned against.
-    const given = manifest && typeof manifest === 'object' ? (manifest as SourceManifest) : {};
-    const def =
-      typeof given.definitionId === 'string' && state && Object.hasOwn(state.components, given.definitionId)
-        ? state.components[given.definitionId]
-        : undefined;
-    const draft =
-      given.properties && typeof given.properties === 'object' && !Array.isArray(given.properties)
-        ? (given.properties as Record<string, unknown>)
-        : undefined;
-    // The draft as saving would store it, its defaults filled in; one saving would refuse is checked as it stands.
-    let properties = draft ? (draft as ComponentDefinition['properties']) : def?.properties;
-    if (draft && state)
-      try {
-        properties = normalizeProperties(draft, state);
-      } catch {
-        // Saving refuses the draft and says why; the code is still held to what the draft names.
-      }
-    const held = properties
-      ? { manifest: { properties, variantAxes: def?.variantAxes, designFile: !!(state && def && designCalled(state, def)) } }
-      : {};
+    const { definitionId, fields, check } = sourceContract(state, manifest);
     // Every project file it imports must be there: compiling it alone never notices one missing.
-    const modules = session
-      ? { modules: session.draftModules(String(source), typeof given.definitionId === 'string' ? given.definitionId : undefined) }
-      : {};
+    const modules = session ? { modules: session.draftModules(String(source), definitionId) } : {};
     const tokens = state ? { tokens: projectTokenVars(state) } : {};
     // The npm packages the project declares, which a developer's code may import (#1480).
     const packages = session ? { packages: await session.declaredPackages() } : {};
     // What the code takes from $props(), so the editor can declare its properties from it: asked with its names.
-    const [names, props] = await Promise.all([
-      codeContractNames(String(source)),
-      codePropsTaken(String(source), {
-        variantAxes: def?.variantAxes,
-        designFile: !!(state && def && designCalled(state, def)),
-        // Its defaults compared with the properties' as the check below compares them, so the editor's review of the
-        // differences and its warnings agree (#5954).
-        ...(properties ? { properties } : {})
-      })
-    ]);
-    // The parts its layout controls are set on or drag (#6333), which the code must keep showing, setting and reading, as
-    // saving it will hold it to.
-    if (def?.kind === 'code' && def.owner === 'project') {
-      for (const id of controlParts(def)) contract.parts[id] = def.parts[id];
-      if (def.handles) contract.handles = def.handles;
-    }
-    if (names) declareCodeNames(contract, names);
-    const problems = await checkSvelteSource(String(source), { contract, ...held, ...modules, ...packages, ...tokens });
+    const [names, props] = await Promise.all([codeContractNames(String(source)), codePropsTaken(String(source), fields)]);
+    const problems = await checkSvelteSource(String(source), { ...check(names), ...modules, ...packages, ...tokens });
     const errors = problems.filter((p) => p.severity === 'error');
     return {
       ok: errors.length === 0,

@@ -12,9 +12,10 @@ import { applyOperations } from '@pipeline/apply';
 import { placeSplitHero } from './fixtures/definition-tools-designs';
 import { Orchestrator } from '@agent/orchestrator';
 import { siteOriginCapabilities } from '@agent/siteorigin';
-import { KIMI_FIREWORKS, teacherServerKey } from '@shared/teacher-endpoints';
+import { DEEPSEEK_FLASH_FIREWORKS, KIMI_FIREWORKS, teacherServerKey } from '@shared/teacher-endpoints';
 import { wireTools } from '@agent/student-wire';
 import { exportTeacher } from '@agent/learning-export';
+import { repeatedProjectReads, repeatedStyleEdits, teacherRunbook, TEACHER_RUNBOOK } from '@agent/teacher-runbook';
 import { applyContextBudget, estimateRequestTokens } from '@agent/budget';
 import {
   studentModel,
@@ -501,12 +502,14 @@ describe('teacher mode on an open model (#4919)', () => {
       expect(record.request.items).toEqual(t.items);
       expect(record.student).toEqual({ system: h.system, stableSystem: h.stableSystem, tools: h.tools, toolsDigest: toolsDigest(h.tools) });
       expect(record.teacher).toEqual({
-        v: 4,
+        v: 6,
         target: 'siteorigin',
         endpoint: TEACHER_ID,
         studentModel: 'siteorigin-qwen4-35b-a3b',
         toolMode: 'site',
         focused: false,
+        frontierAccess: false,
+        frontierLevel: null,
         groups: i === 0 ? [] : ['collection_schema'],
         operationGroups: expect.objectContaining({ 'node.setStyle': 'advanced_styles', 'node.rename': 'structure' }),
         toolsDigest: toolsDigest(t.tools),
@@ -650,6 +653,80 @@ describe('teacher mode on an open model (#4919)', () => {
     }
   });
 
+  it.each([false, true])(
+    'records an output cutoff once in a guided batch without executing an incomplete reply, tools %s',
+    async (hasTool) => {
+      const dir = join(scratch('so-guided-cutoff'), 'learning');
+      const learning = new LearningRecorder({
+        dir,
+        automated: true,
+        labels: { runbook: TEACHER_RUNBOOK },
+        app: APP,
+        warn: () => undefined,
+        teacher: 'siteorigin'
+      });
+      const cut: Turn = () => [
+        {
+          type: 'done',
+          stopReason: 'max_tokens',
+          text: '',
+          toolCalls: hasTool ? [{ id: 'incomplete', name: 'read_project', arguments: '{}' }] : [],
+          usage: { inputTokens: 7200, outputTokens: 32000 }
+        }
+      ];
+      const { requests, outcome } = await runOn(
+        createStarterState('business', 'Test', false),
+        'teacher',
+        FRONTIER,
+        [cut, () => finish('Done.')],
+        REQUEST,
+        { learning }
+      );
+      expect(requests).toHaveLength(1);
+      expect(outcome).toMatchObject({ status: 'failed', error: 'truncated' });
+      const rows = lines(dir);
+      expect(rows.filter((r) => r.type === 'response')).toMatchObject([
+        { reply: { stopReason: 'max_tokens', usage: { outputTokens: 32000 } } }
+      ]);
+      expect(rows.some((r) => r.type === 'tool_result')).toBe(false);
+      const data = exportTeacher([{ file: 'cutoff.jsonl', jsonl: readFileSync(join(dir, readdirSync(dir)[0]), 'utf8') }]);
+      expect(data.examples).toEqual([]);
+      expect(data.trajectories).toEqual([]);
+    }
+  );
+
+  it('bounds paid output cutoffs even if the teacher interleaves normal reads', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const dir = join(scratch('so-teacher-cutoffs'), 'learning');
+    const cut: Turn = () => [{ type: 'done', stopReason: 'max_tokens', text: '', toolCalls: [] }];
+    const turns: Turn[] = [
+      cut,
+      () => call('a', 'read_project', {}),
+      cut,
+      () => call('b', 'read_page', { pageId: state.site.homePageId }),
+      cut,
+      () => finish('Unreachable.')
+    ];
+    const { requests, outcome } = await runOn(state, 'teacher', FRONTIER, turns, 'Check this page', {
+      learning: recorder(dir, 'siteorigin')
+    });
+    expect(outcome).toMatchObject({ status: 'failed', error: 'truncated' });
+    expect(requests).toHaveLength(5);
+    expect(lines(dir).filter((r) => r.type === 'response' && r.reply?.stopReason === 'max_tokens')).toHaveLength(3);
+  });
+
+  it('retries a stalled teaching request once, then leaves both errors in the recording', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const dir = join(scratch('so-teacher-timeout'), 'learning');
+    const stall: Turn = () => [{ type: 'error', code: 'network', stalled: true, message: 'The teacher host stopped responding.' }];
+    const { requests, outcome } = await runOn(state, 'teacher', FRONTIER, [stall, stall, () => finish('Done.')], 'Read the title', {
+      learning: recorder(dir, 'siteorigin')
+    });
+    expect(requests).toHaveLength(2);
+    expect(outcome?.status).toBe('failed');
+    expect(lines(dir).filter((r) => r.type === 'response' && r.error?.stalled)).toHaveLength(2);
+  });
+
   it('refuses a message that shows pictures before the frontier model is sent anything, and records the refusal', async () => {
     const state = createStarterState('business', 'Test', false);
     const dir = join(scratch('so-teacher-pictures'), 'learning');
@@ -714,6 +791,478 @@ describe('teacher mode on an open model (#4919)', () => {
     const requests = lines(dir).filter((l) => l.type === 'request');
     expect(requests.length).toBeGreaterThan(0);
     for (const r of requests) expect(r).not.toHaveProperty('teacher');
+  });
+
+  it('selects only the built-in guide for automated hosted teaching', () => {
+    const enabled = (teacher: TeacherTarget | null, automated: boolean, runbook: string) =>
+      new LearningRecorder({ dir: scratch('so-guide'), labels: { runbook }, app: APP, warn: () => undefined, teacher, automated })
+        .teacherRunbook;
+    expect(enabled('siteorigin', true, TEACHER_RUNBOOK)).toBe(true);
+    expect(enabled('siteorigin', false, TEACHER_RUNBOOK)).toBe(false);
+    expect(enabled(null, true, TEACHER_RUNBOOK)).toBe(false);
+    expect(enabled('local-2b', true, TEACHER_RUNBOOK)).toBe(false);
+    expect(enabled('siteorigin', true, 'Operator text')).toBe(false);
+    expect(enabled('siteorigin', true, 'constructor')).toBe(false);
+  });
+
+  it('only describes applicable workflows while tools open and close', () => {
+    const menu = (...tools: string[]) => tools.map((name) => ({ name }));
+    const base = menu('read_project', 'read_component');
+    expect(teacherRunbook({ mode: 'ask', tools: base })).not.toMatch(/placement|referenceFiles|edit_collection_layout/);
+    expect(teacherRunbook({ mode: 'ask', tools: base })).toContain('indexLayout is custom');
+    expect(teacherRunbook({ mode: 'ask', tools: [] })).not.toContain('read_project');
+    const initial = teacherRunbook({ mode: 'edit', tools: base });
+    expect(initial).toContain('definitionId and placement');
+    expect(initial).toContain('Check nested overrides');
+    expect(initial).toContain('before and after');
+    expect(initial).not.toContain('repeatsPerItemOf');
+    const styling = teacherRunbook({ mode: 'edit', tools: menu('inspect_element', 'read_component', 'apply_operations') });
+    expect(styling).toContain('repeatsPerItemOf');
+    expect(styling).toContain('prop, itemId and field');
+    expect(styling).toContain('A page cannot bind a style to $prop');
+    expect(styling).toContain('textStyle takes an existing text token');
+    expect(styling).toContain('lineHeight');
+    expect(styling).toContain('instance.setProp');
+    expect(styling).toContain('node.setContent with field text');
+    expect(styling).toContain('declarations only');
+    const reading = teacherRunbook({ mode: 'edit', tools: menu('inspect_element') });
+    expect(reading).not.toMatch(/instance\.setProp|node\.setContent|declarations only/);
+    expect(styling).toContain('var:<id>');
+    const building = teacherRunbook({ mode: 'edit', tools: menu('upsert_managed_component') });
+    expect(building).toContain('leave it unplaced');
+    expect(building).toContain('optional notes empty');
+    expect(building).toContain('on the site itself');
+    expect(building).toContain('SAMPLE_STARTER_COPY');
+    expect(building).toContain('placeOnPage');
+    expect(building).toContain('author plans to place it');
+    expect(building).toContain('navigation');
+    expect(building).toContain('section and item heading levels');
+    expect(building).toContain('at the placement');
+    const pageOnly = teacherRunbook({ mode: 'edit', tools: menu('upsert_page_with_sections', 'read_component') });
+    const attachments = menu('read_attached_file', 'upsert_page_with_sections');
+    expect(pageOnly).not.toContain('Page pictures.json');
+    expect(teacherRunbook({ mode: 'ask', tools: attachments })).not.toContain('Page pictures.json');
+    const folder = teacherRunbook({ mode: 'edit', tools: attachments });
+    expect(folder).toContain('Page pictures.json');
+    expect(folder).toContain('widths you checked on that revision');
+    expect(folder).toContain('read_attached_file from nextOffset');
+    expect(folder).toContain('one route');
+    expect(folder).toContain('after metadata edits');
+    expect(folder).toContain('form delivery');
+    const brand = menu('read_attached_file', 'upsert_page_with_sections', 'request_tools');
+    const site = teacherRunbook({ mode: 'edit', tools: brand });
+    expect(site).toContain('starter branding');
+    expect(site).toContain('if the supplied name is unambiguous');
+    expect(site).toContain('header, footer and copyright');
+    expect(site).toContain('actual button styles');
+    expect(teacherRunbook({ mode: 'ask', tools: brand })).not.toContain('starter branding');
+    expect(pageOnly).not.toContain('starter branding');
+    expect(teacherRunbook({ mode: 'ask', tools: attachments })).not.toContain('form delivery');
+    expect(pageOnly).not.toContain('read_attached_file from nextOffset');
+    expect(pageOnly).toContain('leave it unplaced');
+    expect(pageOnly).not.toContain('placeOnPage');
+    expect(pageOnly).not.toContain('request_tools');
+    expect(pageOnly).toContain('alreadyApplied');
+    const blocks = teacherRunbook({ mode: 'edit', tools: menu('request_tools', 'upsert_page_with_sections') });
+    expect(blocks).toContain('section_blocks');
+    expect(blocks).toContain('content slot');
+    expect(blocks).toContain('block.signup');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('request_tools') })).not.toContain('section_blocks');
+    const advice = teacherRunbook({ mode: 'edit', tools: menu('consult_frontier') });
+    expect(advice).toContain('one representative page');
+    expect(advice).toContain('the page where that reference is used');
+    expect(advice).toContain('add the destination page');
+    expect(advice).toContain('Keep supplied headings');
+    expect(blocks).not.toContain('add the destination page');
+    expect(advice).toContain('Never construct a path from a catalog ID');
+    expect(advice).toContain('only if it affects the decision');
+    expect(blocks).not.toContain('one representative page');
+    const inserts = teacherRunbook({ mode: 'edit', tools: menu('request_tools', 'apply_operations') });
+    expect(inserts).toContain('request_tools for structure');
+    expect(inserts).toContain('rich text sibling');
+    expect(styling).not.toContain('request_tools for structure');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('validate_project') })).toContain('warningCountsByCode');
+    expect(styling).not.toContain('warningCountsByCode');
+    const collections = teacherRunbook({ mode: 'edit', tools: menu('define_collection') });
+    expect(collections).toContain('define_collection');
+    expect(collections).toContain('scanning the theme catalog');
+    expect(initial).not.toContain('scanning the theme catalog');
+    expect(building).toContain('literal colors');
+    expect(building).toContain('componentWarnings');
+    expect(building).not.toContain('inspect_component');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('inspect_component', 'inspect_layout') })).toContain(
+      'placements with inspect_layout'
+    );
+    expect(initial).toContain('unless the author requests a link');
+    expect(initial).toContain('Avoid adding link syntax');
+    expect(initial).not.toContain('node.duplicate');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('apply_operations') })).toContain('node.duplicate copies the subtree');
+    expect(initial).not.toMatch(/referenceFiles|edit_collection_layout|\$item|Shopify/);
+    expect(teacherRunbook({ mode: 'edit', tools: menu('edit_collection_layout') })).not.toContain('read_layout');
+    const layout = teacherRunbook({ mode: 'edit', tools: menu('read_layout', 'edit_collection_layout') });
+    expect(layout).toContain('expand childIds');
+    expect(layout).toContain('H1 above an index layout');
+    expect(layout).toContain('Label inside a badge');
+    expect(initial).not.toContain('propertyDefaults');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('read_component', 'upsert_managed_component') })).toContain(
+      'structure.propertyDefaults'
+    );
+    expect(teacherRunbook({ mode: 'edit', tools: menu('upsert_managed_component') })).not.toContain('propertyDefaults');
+    expect(initial).not.toContain('measuredGridColumns');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('inspect_component') })).toContain('measuredGridColumns');
+    const full = teacherRunbook({
+      mode: 'edit',
+      tools: menu('consult_frontier', 'upsert_managed_component', 'edit_collection_layout', 'inspect_layout', 'validate_project')
+    });
+    for (const name of [
+      'referenceFiles',
+      'collection planning alone needs high access',
+      'consult before designing a new reusable component',
+      'expectedRevision is project-wide',
+      '$item',
+      'edit_collection_layout',
+      'revision-bound write',
+      'Only componentId can take packId',
+      'A JSON string cannot set a list',
+      'pageIds',
+      '390px',
+      'inspect_layout separately for desktop',
+      'base gridTemplate applies from tablet up',
+      'input and its wrapper can have separate margins'
+    ])
+      expect(full).toContain(name);
+    const closing = teacherRunbook({ mode: 'edit', tools: menu('define_collection'), nearLimit: true });
+    expect(closing).toContain('archivePreset');
+    expect(closing).toContain('cardFields accepts up to three');
+    expect(closing).toContain('step or tool limit');
+    expect(initial).not.toMatch(/archivePreset|step or tool limit/);
+    const last = teacherRunbook({ mode: 'welcome', tools: [] });
+    expect(last).toContain('without requesting any more tools');
+    for (const guide of [last, initial, teacherRunbook({ mode: 'ask', tools: base })])
+      expect(guide).toContain('Preserve identifiers and supplied wording exactly');
+    const lookup = teacherRunbook({ mode: 'welcome', tools: menu('find_projects') });
+    expect(lookup).toContain('{"open":false}');
+    expect(lookup).toContain('Omit query');
+    expect(lookup).toContain('pinned flag');
+    expect(lookup).toContain('zero-match');
+    expect(lookup).toContain('verify opening');
+    expect(last).not.toContain('{"open":false}');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('read_project') })).not.toContain('{"open":false}');
+    const choosing = teacherRunbook({ mode: 'welcome', tools: menu('search_designs', 'read_design') });
+    expect(choosing).toContain('Use nextOffset');
+    expect(choosing).toContain('otherKits is only a lead');
+    const cards = teacherRunbook({ mode: 'welcome', tools: menu('recommend_designs') });
+    expect(cards).toContain('Omit suggestedSiteName');
+    expect(cards).toContain('Wait for the card result');
+    expect(cards).toContain('Missing kit metadata');
+    expect(cards).toContain('import photos');
+    expect(cards).toContain('top-level fewer');
+    expect(choosing).not.toContain('top-level fewer');
+    expect(choosing).toContain('parallel');
+    expect(choosing).toContain('absence');
+
+    expect(choosing).not.toContain('suggestedSiteName');
+    expect(choosing).toContain('selected style');
+    for (const guide of [choosing, last]) {
+      expect(guide).toContain('kit.style');
+      expect(guide).toContain('theme.defaultStyle');
+      expect(guide).toContain('theme.styles');
+      expect(guide).toContain('BUSY');
+    }
+    expect(choosing).toContain('topLevelComponents');
+    expect(choosing).toContain('unconfirmed');
+    expect(choosing).toContain('unlabeled');
+    expect(choosing).toContain('kit-specific fact');
+    expect(choosing).toContain('cannot prove a feature is missing');
+    expect(choosing).toContain('comparison or upkeep');
+    for (const guide of [choosing, last]) {
+      expect(guide).toContain('a description of the business');
+      expect(guide).toContain('the author clicks Create');
+      expect(guide).toContain('prices written as ordinary text');
+      expect(guide).toContain('Google Sheets');
+      expect(guide).toContain('Contact form');
+    }
+    expect(choosing).toContain('variation shown on each returned card');
+    expect(choosing).not.toContain('{"open":false}');
+    for (const guide of [choosing, last]) {
+      expect(guide).toContain('same measure');
+      expect(guide).toContain('page title');
+      expect(guide).toContain('Tags');
+    }
+    const ask = teacherRunbook({ mode: 'ask', tools: menu('search_builder_help', 'read_builder_help') });
+    expect(ask).toContain('undo');
+    expect(ask).toContain('short topic');
+    expect(ask).toContain('connection status');
+    expect(ask).toContain('permissions');
+    expect(ask).toContain('Insert');
+    expect(ask).toContain('placement');
+    expect(ask).not.toContain('one checkable change per reply');
+    expect(choosing).not.toContain('one checkable change per reply');
+    expect(initial).not.toContain('ten operations');
+    expect(initial).toContain('explicit permission');
+    for (const book of [initial, ask]) expect(book).toContain('Ordinary website work');
+    for (const book of [initial, ask]) expect(book).toContain('Reserve output for one concrete next action');
+    expect(choosing).not.toContain('reconstructing the whole site');
+    expect(initial).toContain('ask which destination');
+    expect(choosing).toContain('cannot establish a collection');
+    for (const book of [initial, ask, choosing]) {
+      expect(book).toContain('unrelated political question');
+      expect(book).toContain('one or two short sentences');
+      expect(book).toContain('web search');
+      expect(book).toContain('website work');
+    }
+    expect(choosing).toContain('when choosing a website design');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('consult_frontier') })).toContain('placement constraints');
+    expect(initial).toContain('locked');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('upsert_page_with_sections') })).toContain('header link');
+    const creating = teacherRunbook({ mode: 'edit', tools: menu('upsert_page_with_sections') });
+    expect(creating).toContain('supplied body copy');
+    expect(creating).toContain('Respect a request for a single section');
+    expect(ask).not.toContain('supplied body copy');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('manage_pages') })).toContain('header link');
+    expect(initial).toContain('failed call');
+    expect(initial).toContain('ask');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('search_assets') })).toContain('asset ID');
+    expect(initial).not.toContain('search_assets');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('apply_operations') })).toContain('ten operations');
+    expect(full).toContain('one complete definition');
+    const maintenance = teacherRunbook({
+      mode: 'edit',
+      tools: menu('search_site_content', 'replace_site_text', 'save_version', 'audit_seo', 'update_page_seo', 'read_collection_entry')
+    });
+    for (const term of ['replacement', 'after_changes', 'audit_seo', 'publication status']) expect(maintenance).toContain(term);
+    expect(teacherRunbook({ mode: 'edit', tools: [] })).not.toMatch(/after_changes|audit_seo|publication status/);
+    expect(ask).not.toContain('pageIndex');
+    const fields = teacherRunbook({ mode: 'ask', tools: menu('read_project', 'locate_field') });
+    expect(fields).toContain('all pages');
+    expect(fields).toContain('pageIndex alone');
+    expect(fields).toContain('shopifyConfiguration');
+    expect(ask).not.toContain('shopifyConfiguration');
+    expect(fields).toContain('unfiltered index');
+    expect(fields).toContain('items.length equals total');
+    expect(fields).toContain('guessed routes');
+    expect(fields).toContain('itemId and field');
+    expect(fields).not.toContain('search_builder_help');
+    expect(teacherRunbook({ mode: 'ask', tools: [] })).not.toContain('search_builder_help');
+    expect(choosing).not.toContain('search_builder_help');
+    expect(teacherRunbook({ mode: 'welcome', tools: menu('search_builder_help', 'read_builder_help') })).toContain('search_builder_help');
+    expect(choosing).toContain('cannot establish live inventory');
+    expect(choosing).not.toContain('budget is spent');
+    expect(last).not.toMatch(/read_design|search_designs|recommend_designs|referenceFiles/);
+    const pick = teacherRunbook({ mode: 'welcome', tools: menu('recommend_designs') });
+    expect(pick).toContain('one recommend_designs');
+    expect(pick).toContain('Only cards are available now');
+    expect(pick).toContain('never a placeholder');
+    expect(teacherRunbook({ mode: 'welcome', tools: menu('read_design', 'recommend_designs') })).toContain('read its details');
+    for (const closed of [pick, last]) expect(closed).not.toMatch(/read its details|Inspect the finalists/);
+    expect(pick).not.toMatch(/search_designs|Read promising kits|Read each shortlisted kit|nextOffset|referenceFiles/);
+  });
+
+  it('breaks a guided teacher loop after two chances to act on a private reminder', async () => {
+    const dir = join(scratch('so-read-loop'), 'learning');
+    const learning = new LearningRecorder({
+      dir,
+      automated: true,
+      labels: { runbook: TEACHER_RUNBOOK },
+      app: APP,
+      warn: () => undefined,
+      teacher: 'siteorigin'
+    });
+    const reads = Array.from({ length: 5 }, (_, i) => () => call('r' + i, 'read_project', {}));
+    const { requests, outcome } = await runOn(
+      createStarterState('business', 'Test', false),
+      'teacher',
+      FRONTIER,
+      [...reads, () => finish('Done.')],
+      REQUEST,
+      { learning }
+    );
+    expect(requests).toHaveLength(4);
+    expect(outcome?.status).toBe('failed');
+    const warning = 'The same read just returned identical information twice.';
+    expect(requests.map((q) => q.system.includes(warning))).toEqual([false, false, true, true]);
+    for (const row of lines(dir).filter((l) => l.type === 'request')) {
+      expect(row.student.system).not.toContain(warning);
+      expect(JSON.stringify(row.request.items)).not.toContain(warning);
+    }
+    const data = exportTeacher([{ file: 'loop.jsonl', jsonl: readFileSync(join(dir, readdirSync(dir)[0]), 'utf8') }]);
+    expect(data.examples).toEqual([]);
+    expect(data.trajectories).toEqual([]);
+  });
+
+  it('halts a guided teacher repeating a rejected field inspection, keeping its reminder private', async () => {
+    const dir = join(scratch('so-rejected-inspection'), 'learning');
+    const learning = new LearningRecorder({
+      dir,
+      automated: true,
+      labels: { runbook: TEACHER_RUNBOOK },
+      app: APP,
+      warn: () => undefined,
+      teacher: 'siteorigin'
+    });
+    const state = createStarterState('business', 'Test', false);
+    const page = state.pages[state.site.homePageId];
+    const args = { owner: { kind: 'page', id: page.id }, nodeId: page.rootIds[0], prop: 'styles' };
+    const reads = Array.from({ length: 5 }, (_, i) => () => call('r' + i, 'inspect_element', args));
+    const { requests, outcome } = await runOn(state, 'teacher', FRONTIER, [...reads, () => finish('Done.')], REQUEST, { learning });
+    const records = lines(dir);
+    const failures = records.filter((r) => r.type === 'tool_result');
+    expect(failures.map((r) => JSON.parse(r.item.content).error?.code)).toEqual(Array(4).fill('INVALID_ARGUMENT'));
+    expect(outcome?.status).toBe('failed');
+    const warning = 'If the arguments were rejected, correct them or stop.';
+    expect(requests.map((q) => q.system.includes(warning))).toEqual([false, false, true, true]);
+    for (const row of records.filter((l) => l.type === 'request')) {
+      expect(row.student.system).not.toContain(warning);
+      expect(JSON.stringify(row.request.items)).not.toContain(warning);
+    }
+  });
+
+  it('distinguishes repeated invalid reads from a correction, a different result and transient errors', () => {
+    const pair = (n: number, code = 'INVALID_ARGUMENT', args = '{}', revision = 1, name = 'inspect_element') => {
+      const call = { id: String(n), name, arguments: args };
+      const content = JSON.stringify({ ok: false, revision, error: { code } });
+      return [
+        { kind: 'assistant', text: '', toolCalls: [call] },
+        { kind: 'tool_result', callId: call.id, name, content, isError: true }
+      ] satisfies [CanonicalItem, CanonicalItem];
+    };
+    expect(repeatedProjectReads([...pair(1), ...pair(2)])).toBe(2);
+    expect(repeatedProjectReads([...pair(1), ...pair(2, undefined, '{"prop":"title"}')])).toBe(1);
+    expect(repeatedProjectReads([...pair(1), ...pair(2, undefined, undefined, 2)])).toBe(1);
+    expect(repeatedProjectReads([...pair(1, 'BUSY'), ...pair(2, 'BUSY')])).toBe(0);
+    expect(repeatedProjectReads([...pair(1), ...pair(2, undefined, undefined, 1, 'apply_operations')])).toBe(0);
+    const [turn, outcome] = pair(1);
+    expect(repeatedProjectReads([turn, { ...outcome, content: 'bad json' }])).toBe(0);
+  });
+
+  it('warns the teacher about successful style edits that cycle despite increasing revisions', () => {
+    const writes = (n: number, double = false, id = 'n_example', name = 'edit_collection_layout', operation = 'node.setStyle') => {
+      const style = { type: operation, nodeId: id, scope: 'phone', property: 'customCss', value: 'min-height:44px' };
+      const operations = double ? [style, { ...style, property: 'layout', value: 'row' }] : [style];
+      const call = {
+        id: String(n),
+        name,
+        arguments: JSON.stringify({ expectedRevision: n, owner: { kind: 'archive', id: 'journal' }, action: 'edit', operations })
+      };
+      return [
+        { kind: 'assistant', text: '', toolCalls: [call] },
+        { kind: 'tool_result', callId: call.id, name: call.name, content: JSON.stringify({ ok: true, revision: n + 1 }) }
+      ] satisfies [CanonicalItem, CanonicalItem];
+    };
+    const before = [...writes(10, true), ...writes(11), ...writes(12, true)];
+    const [turn, result] = writes(13);
+    expect(repeatedStyleEdits([...before, turn, result])).toBe(true);
+    expect(repeatedStyleEdits([...writes(10), ...writes(11)])).toBe(true);
+    expect(repeatedStyleEdits(before)).toBe(false);
+    expect(repeatedStyleEdits([...before, ...writes(13, false, 'other')])).toBe(false);
+    expect(repeatedStyleEdits([...before, ...writes(14)])).toBe(false);
+    expect(repeatedStyleEdits([...before, { kind: 'user', text: 'Continue' }, turn, result])).toBe(false);
+    expect(repeatedStyleEdits([...before, turn, { ...result, isError: true }])).toBe(false);
+    expect(repeatedStyleEdits([...before, turn, { ...result, content: 'not json' }])).toBe(false);
+    expect(repeatedStyleEdits([...before, turn, { ...result, callId: 'different' }])).toBe(false);
+    const insertion = (n: number) => writes(n, false, 'a', 'apply_operations', 'node.insert');
+    expect(repeatedStyleEdits([...insertion(1), ...insertion(2)])).toBe(false);
+    const reminder = 'The same style edits just succeeded more than once.';
+    for (const mode of ['edit', 'ask', 'welcome'] as const) {
+      const tools = [{ name: 'edit_collection_layout' }];
+      expect(teacherRunbook({ mode, tools, repeatedStyle: true }).includes(reminder)).toBe(mode === 'edit');
+      expect(teacherRunbook({ mode, tools })).not.toContain(reminder);
+    }
+  });
+
+  it('counts only consecutive, identical, successful single reads', () => {
+    const pair = (n: number, args = '{}', content = '{"ok":true}', isError = false) => {
+      const call = { id: String(n), name: 'read_component', arguments: args };
+      return [
+        { kind: 'assistant', text: '', toolCalls: [call] },
+        { kind: 'tool_result', callId: call.id, name: call.name, content, isError }
+      ] satisfies [CanonicalItem, CanonicalItem];
+    };
+    const one = pair(1);
+    const two = pair(2);
+    expect(repeatedProjectReads([...one, ...two])).toBe(2);
+    expect(repeatedProjectReads([...one, ...pair(2, '{"offset":1}')])).toBe(1);
+    expect(repeatedProjectReads([...one, ...pair(2, '{}', '{"ok":true,"revision":2}')])).toBe(1);
+    expect(repeatedProjectReads([...one, ...pair(2, '{}', '{"ok":true}', true)])).toBe(0);
+    expect(repeatedProjectReads([...one, { kind: 'user', text: 'Continue' }, ...two])).toBe(1);
+    expect(repeatedProjectReads([...one, { ...two[0], toolCalls: [...one[0].toolCalls, ...two[0].toolCalls] }, two[1]])).toBe(0);
+    expect(
+      repeatedProjectReads([
+        ...one,
+        { ...two[0], toolCalls: [{ ...two[0].toolCalls[0], name: 'apply_operations' }] },
+        { ...two[1], name: 'apply_operations' }
+      ])
+    ).toBe(0);
+  });
+
+  it.each(['site', 'page', 'ask'] as const)('preserves the %s refusal label only as review metadata', async (mode) => {
+    const dir = join(scratch('so-teacher-scope'), 'learning');
+    const situation = mode === 'ask' ? 'base-off-topic-ask' : 'base-off-topic';
+    const learning = new LearningRecorder({
+      dir,
+      automated: true,
+      teacher: 'siteorigin',
+      labels: { fixture: 'business', situation },
+      app: APP,
+      warn: () => {}
+    });
+    const state = createStarterState('business', 'Test', false);
+    const { requests } = await runOn(state, 'teacher', FRONTIER, [() => finish('Test answer.')], 'Test fixture', {
+      learning,
+      context: mode === 'ask' ? { mode } : { scope: mode }
+    });
+    await learning.flush();
+    const data = exportTeacher([{ file: 'scope.jsonl', jsonl: readFileSync(join(dir, readdirSync(dir)[0]), 'utf8') }]);
+    expect(data.trajectories).toHaveLength(1);
+    for (const row of [...data.trajectories, ...data.examples]) {
+      expect(row.meta).toMatchObject({ trainingTask: situation, toolMode: mode });
+      expect(JSON.stringify(row.messages)).not.toContain(situation);
+    }
+    expect(data.examples).toHaveLength(1);
+    expect(JSON.stringify(requests)).not.toContain(situation);
+    expect(JSON.stringify(lines(dir).filter((r) => r.type === 'request'))).not.toContain(situation);
+  });
+
+  it.each([false, true])('keeps the workflow guide out of student requests and exports, with retry %s', async (retry) => {
+    const dir = join(scratch('so-teacher-guide'), 'learning');
+    const learning = new LearningRecorder({
+      dir,
+      automated: true,
+      labels: { runbook: TEACHER_RUNBOOK, situation: 'do-not-prompt-with-labels' },
+      app: APP,
+      warn: () => undefined,
+      teacher: 'siteorigin',
+      ...(retry ? { teacherNote: 'Private correction.' } : {})
+    });
+    const state = createStarterState('business', 'Test', false);
+    const ordinary = (await runOn(state, 'siteorigin', siteOriginCapabilities(), SCRIPT(), REQUEST)).requests;
+    const { requests } = await runOn(state, 'teacher', FRONTIER, SCRIPT(), REQUEST, { learning });
+    expect(requests).toHaveLength(2);
+    const logged = lines(dir).filter((r) => r.type === 'request');
+    expect(logged).toHaveLength(2);
+    for (const [i, req] of requests.entries()) {
+      const book = teacherRunbook({ mode: 'edit', tools: req.tools });
+      expect(req.system.split(book)).toHaveLength(2);
+      expect(book).toContain('one checkable change per reply');
+      expect(book).toContain('Keep dependent operations together');
+      expect(logged[i].student.system).toContain('Check each result before the next change');
+      expect(logged[i].student.system).not.toContain('one checkable change per reply');
+      expect(req.system).not.toContain('do-not-prompt-with-labels');
+      expect(req.system.includes('Private correction.')).toBe(retry);
+      expect(req.items).toEqual(ordinary[i].items);
+      expect(logged[i].request.system).toBe(req.system);
+      expect(logged[i].teacher.noted).toBe(retry ? true : undefined);
+      expect(logged[i].student).toEqual({
+        system: ordinary[i].system,
+        stableSystem: ordinary[i].stableSystem,
+        tools: ordinary[i].tools,
+        toolsDigest: toolsDigest(ordinary[i].tools)
+      });
+    }
+    const data = exportTeacher([{ file: 'guided.jsonl', jsonl: readFileSync(join(dir, readdirSync(dir)[0]), 'utf8') }]);
+    expect(data.examples).toHaveLength(2);
+    expect(data.trajectories).toHaveLength(1);
+    expect(JSON.stringify(data)).not.toMatch(/<teacher_runbook>|Private correction|Use this guide privately/);
   });
 
   it("puts a note for the teacher in the teacher's system message alone", async () => {
@@ -866,7 +1415,12 @@ describe('teacher mode at launch (#4919)', () => {
         labels: { run: '1' },
         problems: [],
         teacher: 'siteorigin',
-        endpoint: { ...TEACHER_ID, baseURL: 'https://api.fireworks.ai/inference/v1', key: 'fw-test-key' }
+        endpoint: {
+          host: 'fireworks',
+          model: DEEPSEEK_FLASH_FIREWORKS,
+          baseURL: 'https://api.fireworks.ai/inference/v1',
+          key: 'fw-test-key'
+        }
       } satisfies LearningConfig);
       const { recorder, said } = launch(env, [SWITCH], automated);
       expect(recorder).toMatchObject({ dir: resolve(dir), teacher: 'siteorigin' });
@@ -879,7 +1433,12 @@ describe('teacher mode at launch (#4919)', () => {
       learning: recorder
     });
     const records = lines(dir);
-    expect(records[0]).toMatchObject({ type: 'header', teacher: 'siteorigin', teacherEndpoint: TEACHER_ID, labels: { run: '1' } });
+    expect(records[0]).toMatchObject({
+      type: 'header',
+      teacher: 'siteorigin',
+      teacherEndpoint: { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS },
+      labels: { run: '1' }
+    });
     expect(records.find((r) => r.type === 'request')).toMatchObject({ teacher: { target: 'siteorigin', endpoint: TEACHER_ID } });
     expect(records.find((r) => r.type === 'user')?.message?.text).toBe('Say hello to [REDACTED]');
     // The key is the main process's alone: it is in no record.

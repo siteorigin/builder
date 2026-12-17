@@ -55,6 +55,31 @@ const decodedSize = (bytes: Uint8Array) => {
 };
 
 describe('the gallery catalogue fixture', () => {
+  it('signs a varied catalogue for Welcome and repeats the same selection for a retry', async () => {
+    const first = writeGalleryCatalogue(tempDir(), NOW, 'sample-a');
+    const again = writeGalleryCatalogue(tempDir(), new Date(NOW.getTime() + DAY), 'sample-a');
+    const other = writeGalleryCatalogue(tempDir(), NOW, 'sample-b');
+    const ids = (sample: typeof first) => sample.index.themes.map((t) => t.id);
+    expect(ids(first).length).toBeGreaterThanOrEqual(2);
+    expect(ids(first).length).toBeLessThan(8);
+    expect(ids(first)).toEqual(ids(again));
+    expect(ids(first)).not.toEqual(ids(other));
+    expect(first.index.featured?.every((f) => ids(first).includes(f.theme))).toBe(true);
+    const catalogue = createThemeCatalogue({
+      source: { kind: 'fixture', dir: first.dir },
+      fetch: testNetwork().fetch,
+      store: memoryCatalogueStore(),
+      app: APP,
+      loaded: () => ({ packs: [], committed: new Set() }),
+      keys: () => ({}),
+      now: () => NOW,
+      setTimeout: () => null,
+      clearTimeout: () => undefined
+    });
+    const view = await catalogue.view();
+    expect(view.state).toBe('fresh');
+    expect(view.themes.map((t) => t.id)).toEqual(ids(first));
+  });
   it('is a fixture launch’s catalogue: fresh, with every design it lists offered and every picture served from its folder', async () => {
     const dir = tempDir();
     const written = writeGalleryCatalogue(dir, NOW);
@@ -81,6 +106,10 @@ describe('the gallery catalogue fixture', () => {
     const kits = newest.flatMap(({ entry, release }) => release.offers.siteKits.map((k) => ({ entry, release, kit: k })));
     expect(kits.length).toBe(GALLERY_CATALOGUE_KITS);
     expect(kits.length).toBeGreaterThanOrEqual(30);
+    // The signed inventory distinguishes sample store data from a shop audience alone.
+    const shops = kits.filter(({ kit }) => kit.siteTypes.includes('shop'));
+    expect(shops.find(({ kit }) => kit.id === 'boutique')?.kit.hasShop).toBe(true);
+    expect(shops.some(({ kit }) => kit.id === 'bookshop' && !kit.hasShop)).toBe(true);
 
     // Some of each discovery detail, and some without.
     const debut = (k: (typeof kits)[number]) => k.entry.kitDebuts?.find((d) => d.kit === k.kit.id)?.firstPublishedAt;

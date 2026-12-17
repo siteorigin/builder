@@ -1,10 +1,11 @@
-import { FileText, ImagePlus } from 'lucide-react';
+import { FileText, FolderOpen, ImagePlus } from 'lucide-react';
 import { grantsWider, type ChatImageRef } from '@shared/api';
 import { api, canvasTarget, getState, setState, shownRun, trackedRun as runTracked, toast } from '../../store';
 import { attachableRef, attachImage, imagesFor, MAX_CHAT_IMAGES, withImages } from '../../lib/chatDrafts';
 import { importAnswerImage, chooseImagesIntoChat } from '../../lib/chat-drop';
 import { imageLabels, waitingQuestion, type WaitingQuestion } from '../../lib/chatQuestions';
 import { attachTextFilesToChat } from '../../lib/chat-text-attach';
+import { choosePageFolderIntoChat } from '../../lib/chat-page-folder';
 import { withoutKey } from './withoutKey';
 import type { ChatState } from './useChatState';
 import type { ChatModelState } from './useChatModel';
@@ -55,10 +56,13 @@ export function answersAndFiles(chat: {
     focusComposer();
   };
   /** Choose text files from this computer to attach as source copy (#1925): read once, never imported into Assets. */
-  const chooseTextFiles = () => {
+  const chooseCopy = (folder: boolean) => {
     if (!conversation) return;
     setDroppingCount((n) => n + 1);
-    void attachTextFilesToChat(() => api.ai.chooseTextFiles(), conversation.id)
+    const request = folder
+      ? choosePageFolderIntoChat(conversation.id)
+      : attachTextFilesToChat(() => api.ai.chooseTextFiles(), conversation.id);
+    void request
       // The composer is focused for them only while it shows their message, and nothing else has taken focus.
       .then(
         ({ added, to }) =>
@@ -98,7 +102,13 @@ export function answersAndFiles(chat: {
           label: 'Text files…',
           icon: <FileText />,
           description: 'Markdown, text, CSV, TSV or JSON for the AI to read',
-          onSelect: chooseTextFiles
+          onSelect: () => chooseCopy(false)
+        },
+        {
+          label: 'Page folder…',
+          icon: <FolderOpen />,
+          description: 'Attach Markdown for a page or site and add pictures to Assets',
+          onSelect: () => chooseCopy(true)
         },
         ...(attachable.length
           ? [

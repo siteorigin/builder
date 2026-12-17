@@ -17,6 +17,7 @@ import { dropEnumTypes, findForbiddenShapes, inlineDefinitions, OPEN_VALUE_KEY, 
 import { constrainedToolSets } from './fixtures/constrained-tools';
 import { DEFAULT_LOCAL_PROFILE, localModelProfile, modelInfo } from '@agent/models';
 import { thinksInPrompt } from '@shared/local-models';
+import { TeacherLimits } from '@shared/teacher-limits';
 import { toolDefinitions, toolsForRun } from '@agent/tools';
 import { createStarterState } from '@catalogue/starters';
 import { P, prop } from '@catalogue/dsl';
@@ -31,7 +32,7 @@ import {
   localKeyProblem,
   parseContextSize
 } from '@shared/local';
-import type { CanonicalModelRequest, ModelEvent, ToolDefinition } from '@agent/types';
+import type { AdapterNote, CanonicalModelRequest, ModelEvent, ToolDefinition } from '@agent/types';
 import {
   closedPort,
   DONE,
@@ -85,6 +86,44 @@ const run = (a: LocalAdapter, over: Partial<CanonicalModelRequest> = {}, signal 
 const posts = () => server.requests.filter((r) => r.method === 'POST');
 
 describe('streaming', () => {
+  it.each([
+    [402, 'quota_exhausted', '{}'],
+    [429, 'rate_limit', '{}'],
+    [400, 'quota_exhausted', '{"error":{"message":"Credit limit exceeded"}}']
+  ] as const)('stops both teacher and consultant after a %i host refusal', async (status, code, body) => {
+    const teacherLimits = new TeacherLimits();
+    const consultant = native({ teacherLimits });
+    const teacher = native({ teacherLimits });
+    server.script({ status, body }, textReply('Only a separate session may try again.'));
+    const first = errorOf(await run(consultant));
+    expect(first).toMatchObject({ code, message: expect.stringMatching(/^Teaching stopped/) });
+    expect(errorOf(await run(teacher))).toEqual(first);
+    expect(posts()).toHaveLength(1);
+    expect(doneOf(await run(native())).text).toContain('separate session');
+  });
+
+  it('reports an overloaded teacher host without logging provider text or blaming a local server', async () => {
+    const fetch = async () => new Response('no healthy upstream PRIVATE', { status: 503, headers: { 'retry-after': '4' } });
+    const error = errorOf(await run(native({ fetch, teacherLimits: new TeacherLimits() })));
+    expect(error).toMatchObject({ code: 'overloaded', message: expect.stringMatching(/teacher host.*503/i), retryAfterMs: 4000 });
+    expect(error.message).not.toMatch(/PRIVATE|local server/i);
+  });
+
+  it('treats a temporary teacher connection failure as retryable without reporting a missing local server', async () => {
+    const fetch = async () => {
+      throw new TypeError('fetch failed', { cause: { code: 'EHOSTUNREACH' } });
+    };
+    expect(errorOf(await run(native({ fetch, teacherLimits: new TeacherLimits() })))).toMatchObject({
+      code: 'network',
+      message: expect.stringMatching(/teacher host/i)
+    });
+    expect(errorOf(await run(native({ fetch })))).toMatchObject({ code: 'unreachable', setup: 'server' });
+    const redirect = async () => {
+      throw new TypeError('fetch failed', { cause: { message: 'redirect' } });
+    };
+    expect(errorOf(await run(native({ fetch: redirect, teacherLimits: new TeacherLimits() })))).toMatchObject({ code: 'invalid_request' });
+  });
+
   it('streams text to /chat/completions with no key required', async () => {
     server.script(textReply('Hello from a local model.'));
     const events = await run(native(), { tools: [] });
@@ -556,6 +595,19 @@ describe('failures', () => {
     const error = errorOf(await run(native({ firstTokenTimeoutMs: 60, idleTimeoutMs: 5000 }), { tools: [] }));
     expect(error.message).toMatch(/did not start responding/);
     expect(['rate_limit', 'overloaded', 'network']).not.toContain(error.code);
+    await expect.poll(() => server.disconnects).toBe(1);
+  });
+
+  it.each([false, true])('identifies a teacher timeout as a host error, including after a partial reply (%s)', async (started) => {
+    server.script({
+      frames: [sseChunk(started ? { content: 'partial' } : { role: 'assistant' }), sseChunk({ content: 'done' })],
+      stallAfter: 1
+    });
+    const adapter = native({ teacherLimits: new TeacherLimits(), firstTokenTimeoutMs: started ? 2000 : 60, idleTimeoutMs: 60 });
+    const error = errorOf(await run(adapter, { tools: [] }));
+    expect(error).toMatchObject({ code: 'network', stalled: true });
+    expect(error.message).toContain(started ? 'teacher host stopped' : 'teacher host did not start');
+    expect(error.message).not.toMatch(/local model|computer/);
     await expect.poll(() => server.disconnects).toBe(1);
   });
 
@@ -2589,6 +2641,7 @@ describe('hosted open models (teacher.ts)', () => {
   it('profiles hosted DeepSeek, Kimi and GLM by the names their hosts give them', () => {
     for (const id of [
       DEEPSEEK,
+      'accounts/fireworks/models/deepseek-v4p1-flash-1214',
       'deepseek-flash',
       'deepseek-ai/DeepSeek-V4.1-Flash-1017',
       'accounts/fireworks/models/kimi-k3p1-pro',
@@ -2606,6 +2659,71 @@ describe('hosted open models (teacher.ts)', () => {
     expect(localModelProfile(DEEPSEEK).vision).toBe(true);
     expect(localModelProfile('accounts/fireworks/models/kimi-k3p1-pro').vision).toBe(true);
     expect(localModelProfile('qwen3.5:2b').replayReasoning).toBeUndefined();
+  });
+
+  it('keeps interrupted and repeated explicit thinking blocks private even when a teacher returns them as content', async () => {
+    const notes: AdapterNote[] = [];
+    const teacher = adapter({ model: DEEPSEEK }, { teacherLimits: new TeacherLimits() });
+    const ask = () => collect(teacher.streamTurn(request({ model: DEEPSEEK }), new AbortController().signal, (n) => notes.push(n)));
+    server.script(
+      textReply('<think>private draft', { size: 2 }),
+      { frames: [sseChunk({ content: '<think>private cutoff' }), sseChunk({}, 'length'), DONE] },
+      textReply('<THINK>private one</THINK>\n<think>private two</think>\nOnly the answer.', { size: 2 })
+    );
+    const incomplete = await ask();
+    expect(JSON.stringify(incomplete)).not.toContain('private');
+    expect(errorOf(incomplete).code).toBe('unknown');
+    const cutoff = await ask();
+    expect(doneOf(cutoff)).toMatchObject({ stopReason: 'max_tokens', text: '' });
+    const visible = await ask();
+    expect(textOf(visible)).toBe('Only the answer.');
+    expect(doneOf(visible).text).toBe('Only the answer.');
+    expect(notes).toMatchObject(
+      ['private draft', 'private cutoff', 'private one\nprivate two'].map((text) => ({
+        kind: 'reasoning',
+        trace: { source: 'think', text }
+      }))
+    );
+  });
+
+  it('keeps provider reasoning separately on teacher tool calls, text replies and incomplete streams', async () => {
+    const notes: AdapterNote[] = [];
+    const ask = async (a: LocalAdapter) =>
+      collect(a.streamTurn(request({ model: DEEPSEEK }), new AbortController().signal, (n) => notes.push(n)));
+    const teacher = adapter({ model: DEEPSEEK, apiKey: 'private-test-key' }, { teacherLimits: new TeacherLimits() });
+    const answer = {
+      frames: [
+        sseChunk({ reasoning_content: 'part ' }),
+        sseChunk({ reasoning_content: 'two private-test-key' }),
+        sseChunk({ content: 'Complete' }),
+        sseChunk({}, 'stop'),
+        { choices: [], usage: { prompt_tokens: 22, completion_tokens: 14, completion_tokens_details: { reasoning_tokens: 10 } } },
+        DONE
+      ]
+    };
+    server.script(
+      answer,
+      reasonedCall('private tool analysis'),
+      { frames: [sseChunk({ reasoning: 'interrupted' }), DONE] },
+      textReply('No trace'),
+      answer
+    );
+    const events = await ask(teacher);
+    expect(doneOf(events).text).toBe('Complete');
+    expect(JSON.stringify(events)).not.toContain('part two');
+    expect(notes[0]).toMatchObject({
+      kind: 'reasoning',
+      trace: { source: 'reasoning_content', text: 'part two [REDACTED]', tokens: 10 },
+      finish: 'stop'
+    });
+    expect(doneOf(await ask(teacher)).providerData).toEqual({ reasoning: 'private tool analysis' });
+    expect(notes[1]).toMatchObject({ kind: 'reasoning', trace: { text: 'private tool analysis' } });
+    expect(errorOf(await ask(teacher)).code).toBe('network');
+    expect(notes[2]).toMatchObject({ kind: 'reasoning', trace: { source: 'reasoning', text: 'interrupted' }, finish: null });
+    await ask(teacher);
+    expect(notes[3]).toMatchObject({ kind: 'reasoning', trace: { source: null, text: '' } });
+    await ask(adapter({ model: DEEPSEEK }));
+    expect(notes).toHaveLength(4);
   });
 
   it("keeps a thinking model's reasoning with its call and sends it back with the call", async () => {

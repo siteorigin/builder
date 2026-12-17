@@ -12,8 +12,7 @@ import type { TOOL_ARGS } from './tool-args';
 import type { ToolHost } from './tool-host';
 
 /**
- * What the code check warned the assistant's saved code of about its motion (#3512): told with the result that saved it,
- * so the next step can put it right. Nothing when there was nothing to warn of.
+ * Send warnings with the result that saved the code so the next step can address them.
  */
 export const codeWarnings = (res: { codeWarnings?: ApplyResult['codeWarnings'] }) =>
   res.codeWarnings?.length ? { codeWarnings: res.codeWarnings } : {};
@@ -157,14 +156,20 @@ export async function applySourcePatch(
     return toolError('INVALID_ARGUMENT', 'properties needs expectedPropertiesHash: the propertiesHash read_source returned.');
   if (a.properties && a.expectedPropertiesHash !== propertiesHash(def.properties))
     return toolError('STALE_REVISION', 'The properties changed. Call read_source again.', { revision: host.revision() });
+  if (a.source !== undefined && a.edits !== undefined)
+    return toolError('INVALID_ARGUMENT', 'Send either source or edits. Omit the other field.');
+  if (a.source === undefined && !a.edits?.length && !a.properties)
+    return toolError('INVALID_ARGUMENT', 'Supply replacement source, at least one edit or a new property schema.');
   if (a.source !== undefined) src = a.source;
   else
     for (const e of a.edits ?? []) {
+      if (!e.find) return toolError('INVALID_ARGUMENT', 'Each edit needs nonempty text to find.');
       const count = src.split(e.find).length - 1;
       if (count !== 1) return toolError('INVALID_ARGUMENT', `"${e.find.slice(0, 60)}" matched ${count} times; it must match exactly once.`);
       // Inserted as written: a replacement holding $& or $1 is code, never a pattern.
       src = src.replace(e.find, () => e.replace);
     }
+  if (!src.trim()) return toolError('INVALID_ARGUMENT', 'The patch would leave an empty component. Supply the complete code.');
   // The properties travel in the same operation, so the code is checked against the contract it lands with.
   const ops: EditOperation[] = [
     {
