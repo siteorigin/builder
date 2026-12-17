@@ -414,8 +414,6 @@ export function rankGallery(designs: readonly Design[], matches: GalleryMatches)
 
 /** The most words a search can have for a shorter one to be worked out (#6818): each is searched alone. */
 export const SHORTER_SEARCH_TERMS = 16;
-/** The most of those words that find designs that are tried together, every subset of them. */
-export const SHORTER_SEARCH_WORDS = 10;
 /** How many shorter searches an empty gallery offers at most. */
 export const SHORTER_SEARCH_MAX = 3;
 
@@ -456,8 +454,7 @@ const slightWord = (word: string) => /^[\p{Script=Latin}\p{Nd}]{1,2}$/u.test(wor
  *
  * Only the most words that still find anything are offered: those finding a design by its name or tags before those
  * finding one only by its theme's fonts or styles, then leaving out the earliest words first (the last word of
- * "wedding photographer" is usually what it is). A slight word is never kept. Of more than SHORTER_SEARCH_WORDS words
- * that each find designs, those finding them most closely are tried together, and the rest left out.
+ * "wedding photographer" is usually what it is). A slight word is never kept.
  */
 export function shorterSearches(
   designs: readonly Design[],
@@ -466,61 +463,47 @@ export function shorterSearches(
   matched: readonly GalleryMatches[]
 ): ShorterSearch[] {
   if (terms.length < 2 || terms.length > SHORTER_SEARCH_TERMS || matched.length !== terms.length) return [];
-  const pool = filterGallery(designs, { type, theme });
-  // The words that could be kept: no slight word, and none that finds no design here alone.
-  const closest = (m: GalleryMatches) => Math.min(...pool.map((d) => m.ranks.get(d.key) ?? Infinity));
-  const candidates = terms
-    .map((t, i) => ({ i, rank: closest(matched[i]) }))
-    .filter(({ i, rank }) => !slightWord(terms[i].word) && rank !== Infinity)
-    .sort((a, b) => a.rank - b.rank || a.i - b.i)
-    .slice(0, SHORTER_SEARCH_WORDS)
-    .map(({ i }) => i)
-    .sort((a, b) => a - b);
-  const n = candidates.length;
-  const full = (1 << n) - 1;
-  // Which candidates each design holds, and how closely: bit j for candidates[j]. Designs that hold them alike are
-  // counted together, so trying every set of words reads each way of holding them once, not every design.
-  const groups = new Map<string, { mask: number; ranks: number[]; count: number }>();
-  for (const d of pool) {
-    const ranks = candidates.map((i) => matched[i].ranks.get(d.key) ?? -1);
-    const mask = ranks.reduce((m, r, j) => (r >= 0 ? m | (1 << j) : m), 0);
-    if (!mask) continue;
-    const key = ranks.join(',');
-    const group = groups.get(key);
-    if (group) group.count++;
-    else groups.set(key, { mask, ranks, count: 1 });
-  }
-  for (let size = Math.min(n, terms.length - 1); size > 0; size--) {
-    const found: { kept: number; rank: number; count: number }[] = [];
-    for (let kept = full; kept > 0; kept--) {
-      if (popCount(kept) !== size) continue;
-      let count = 0;
-      let rank = Infinity;
-      for (const group of groups.values()) {
-        if ((group.mask & kept) !== kept) continue;
-        // How closely the designs hold these words: as closely as they hold the one they hold least closely (searchDesigns).
-        let worst = 0;
-        for (let j = 0; j < n; j++) if (kept & (1 << j)) worst = Math.max(worst, group.ranks[j]);
-        count += group.count;
-        rank = Math.min(rank, worst);
-      }
-      if (count) found.push({ kept, rank, count });
-    }
-    if (!found.length) continue;
-    found.sort((a, b) => a.rank - b.rank || droppedOrder(full & ~a.kept, full & ~b.kept));
-    return found.slice(0, SHORTER_SEARCH_MAX).map(({ kept, count }) => {
-      const keep = new Set(candidates.filter((_, j) => kept & (1 << j)));
-      return {
-        query: terms
-          .filter((_, i) => keep.has(i))
-          .map((t) => t.typed)
-          .join(' '),
-        dropped: terms.filter((_, i) => !keep.has(i)).map((t) => t.typed),
-        count
-      };
+  const all = (1 << terms.length) - 1;
+  const keepable = terms.reduce((mask, t, i) => (slightWord(t.word) ? mask : mask | (1 << i)), 0);
+  // The words each design holds that could be kept (bit i for terms[i]), and how closely it holds each. Every set of
+  // words that finds a design is some design's words or fewer, so the most words that find any are the words of the
+  // designs that hold the most: no other set of words needs trying.
+  const sets = new Map<number, { rank: number; count: number }>();
+  let most = 0;
+  for (const d of filterGallery(designs, { type, theme })) {
+    let mask = 0;
+    let rank = 0;
+    matched.forEach((m, i) => {
+      const r = m.ranks.get(d.key);
+      if (r === undefined || !(keepable & (1 << i))) return;
+      mask |= 1 << i;
+      // As closely as it holds the word it holds least closely (searchDesigns).
+      rank = Math.max(rank, r);
     });
+    // Every word: the whole search finds this design after all, so nothing shorter is wanted for it.
+    const size = popCount(mask);
+    if (!mask || mask === all || size < most) continue;
+    if (size > most) {
+      most = size;
+      sets.clear();
+    }
+    const set = sets.get(mask);
+    if (set) {
+      set.count++;
+      set.rank = Math.min(set.rank, rank);
+    } else sets.set(mask, { rank, count: 1 });
   }
-  return [];
+  return [...sets]
+    .sort(([a, x], [b, y]) => x.rank - y.rank || droppedOrder(all & ~a, all & ~b))
+    .slice(0, SHORTER_SEARCH_MAX)
+    .map(([kept, { count }]) => ({
+      query: terms
+        .filter((_, i) => kept & (1 << i))
+        .map((t) => t.typed)
+        .join(' '),
+      dropped: terms.filter((_, i) => !(kept & (1 << i))).map((t) => t.typed),
+      count
+    }));
 }
 
 function popCount(mask: number): number {

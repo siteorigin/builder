@@ -888,6 +888,17 @@ describe('a shorter search when every word together finds nothing (#6818)', () =
     expect(await offered(many(SHORTER_SEARCH_TERMS + 1))).toEqual([]);
   });
 
+  it('finds the words a design shares however many others each find a design alone', () => {
+    // Twelve words that each find a design by its name, and one design that holds the first and the last together.
+    const words = Array.from({ length: 12 }, (_, i) => `word${String.fromCharCode(97 + i)}`);
+    const finds = (...keys: string[]) => ({ ranks: new Map(keys.map((k) => [k, 0])), themes: new Set<string>() });
+    const matched = words.map((_, i) => finds(many[i].key));
+    matched[11] = { ranks: new Map([[many[0].key, 2]]), themes: new Set<string>() };
+    expect(shorterSearches(many, {}, searchTerms(['qqqa', ...words].join(' ')), [finds(), ...matched])).toEqual([
+      { query: 'worda wordl', dropped: ['qqqa', ...words.slice(1, 11)], count: 1 }
+    ]);
+  });
+
   it('offers nothing from a partial answer, and keeps a short word of another script', async () => {
     const [photographer] = many.filter((d) => d.kit.name === 'Photographer');
     const finds = (...keys: string[]) => ({ ranks: new Map(keys.map((k) => [k, 0])), themes: new Set<string>() });
