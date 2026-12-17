@@ -5,6 +5,7 @@ import { newId } from '@shared/ids';
 import {
   PERSONALIZE_ANSWER_MAX,
   PERSONALIZE_CONTACT_MAX,
+  openingStillStarter,
   personalizeOps,
   personalizeSitePlan,
   personalizeTarget,
@@ -21,7 +22,8 @@ import { checkEmail, checkTelephone } from '@shared/site-identity';
 import { setMode } from '../lib/actions';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { untouchedSite } from '../lib/chatTarget';
-import { aiHandoffOffered, isRemoteShell } from '../lib/remote-session';
+import { isRemoteShell } from '../lib/remote-session';
+import { personalizeWritable as writable, siteDraftable as marked, starterWordsLeft } from '../lib/personalize-reopen';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { Spinner } from '../components/ui';
 import { useBundledModel } from '../lib/bundled-model';
@@ -47,6 +49,8 @@ const SAME = 'The draft says what the home page already says, so nothing was cha
 const SITE_CHANGED = 'The site changed while the draft was written, so nothing was changed. Try again.';
 const RENAMED = 'The site was renamed while the draft was written, so nothing was changed. Try again.';
 const SITE_SAME = 'Everything the draft wrote has been changed since, so nothing was changed.';
+const ALL_YOURS = 'Every part of your site has your own words now, so there is nothing left for the AI to write.';
+const OPENING_YOURS = 'Your home page’s opening has your own words now, so it is left as it is.';
 const NOTHING_NEW = 'The AI had nothing new to write for your site, so nothing was changed. Try again, or say more about your business.';
 const AI_TURNED_OFF = 'AI features were turned off as the draft arrived, so nothing was changed.';
 const CANT_WRITE = 'Your site can’t be changed from here right now, so nothing was changed. Try again.';
@@ -112,9 +116,6 @@ const onHomeOf = (s: EditorState) =>
   !s.definitionMode &&
   !s.templateMode &&
   !canvasCovered(activeWorkspace(s));
-
-/** Whether the card may write into the project now: AI features on, in this computer's own window, not read-only. */
-const writable = (s: EditorState) => aiHandoffOffered(s) && !isRemoteShell(s) && !s.snapshot?.readOnly;
 
 /** Why a contact detail given can't be set in Site details, or null when each can. */
 function contactProblem(email: string, phone: string): string | null {
@@ -189,6 +190,9 @@ export function PersonalizeCard() {
   const waits = useRef(new Set<() => void>());
   const cardRef = useRef<HTMLDivElement>(null);
   const id = useId();
+  /** How many times the author has asked for the brief from elsewhere (#6816): each moves focus to it, as Start does. */
+  const [reopened, setReopened] = useState(0);
+  const asking = useStore((s) => !!opening && s.personalizeAsked === opening);
 
   // A request still under way when the card goes (the project closes, or another opens) is stopped.
   useEffect(() => {
@@ -225,7 +229,7 @@ export function PersonalizeCard() {
   const state = offered && onHome && !record?.closed && (engaged || ready || seen) ? snapshot?.state : undefined;
   const target = state ? personalizeTarget(state) : undefined;
   // A starter whose parts are marked can have the whole site drafted (#5507), whatever its home page opens with.
-  const siteDraftable = !!state?.manifest.starterParts && Object.keys(state.manifest.starterParts).length > 0;
+  const siteDraftable = !!state && marked(state);
   // Answers kept from an earlier opening, never drafted with: the brief is offered again, to finish.
   const resumable = !!record && !record.drafted && !!(record.doing?.trim() || record.next?.trim());
   // Only a new offer needs the whole site's fingerprint. Share the composer's check of this same project state.
@@ -233,6 +237,28 @@ export function PersonalizeCard() {
   useEffect(() => {
     if (shown && !seen) setSeen(true);
   }, [shown, seen]);
+  // The brief asked for from the command menu (#6816): opened as Start opens it, even on a site already edited or after
+  // a Close, which it takes back. A draft under way is left to finish. Nothing is drafted until the author says so.
+  useEffect(() => {
+    if (!asking) return;
+    setState({ personalizeAsked: null });
+    if (!writable(getState())) return;
+    if (getState().personalize?.closed) {
+      // Closed, the answers went with it: the brief opens empty, as it would in a later opening.
+      keep({});
+      setDoing('');
+      setNext('');
+      setEmail('');
+      setPhone('');
+      setAddress('');
+      setContactOpen(false);
+    }
+    if (phase.kind === 'drafting' || phase.kind === 'saving') return;
+    undoneDraft.current = null;
+    focusBrief.current = true;
+    setPhase({ kind: 'brief' });
+    setReopened((n) => n + 1);
+  }, [asking]);
   // Undone, from the card or from History: the draft is gone, and the brief is offered again with its answers. Only an
   // entry History shows unapplied counts: one it no longer lists (dropped as History grew) still has its words on the
   // page. Redone: the draft is back.
@@ -272,7 +298,7 @@ export function PersonalizeCard() {
     // Read now as well as at render: a control elsewhere that took focus in between keeps it.
     if (!(explicit && (free || inCard)) && !(focusWasHere && free)) return;
     cardRef.current?.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true });
-  }, [phase.kind]);
+  }, [phase.kind, reopened]);
 
   if (!shown || !state || !opening) return null;
 
@@ -291,8 +317,11 @@ export function PersonalizeCard() {
     const invalid = scope === 'site' ? contactProblem(email, phone) : null;
     if (invalid) return setPhase({ kind: 'brief', problem: invalid });
     if (!ready) return setPhase({ kind: 'brief', waiting: true });
+    // Opened again on an edited site (#6816): only what is still the starter's is drafted.
+    if (scope === 'site' && !starterWordsLeft(snap.state)) return setPhase({ kind: 'brief', problem: ALL_YOURS });
     const before = scope === 'hero' ? personalizeTarget(snap.state) : undefined;
     if (scope === 'hero' && !before) return;
+    if (before && !openingStillStarter(snap.state, before)) return setPhase({ kind: 'brief', problem: OPENING_YOURS });
     const requestId = newId('personalize');
     const offBefore = getState().aiTurnedOff;
     asked.current = requestId;
@@ -501,7 +530,11 @@ export function PersonalizeCard() {
 
   const drafting = phase.kind === 'drafting';
   const busy = drafting || phase.kind === 'saving';
-  const problem = shownPhase.kind === 'brief' ? briefProblem(shownPhase, ready) : undefined;
+  // Opened again on an edited site (#6816): a site with nothing of the starter's left has nothing to draft, and an opening
+  // the author has rewritten is never offered on its own.
+  const nothingLeft = siteDraftable && !starterWordsLeft(state);
+  const openingOffered = !!target && openingStillStarter(state, target);
+  const problem = shownPhase.kind === 'brief' ? (briefProblem(shownPhase, ready) ?? (nothingLeft ? ALL_YOURS : undefined)) : undefined;
   // Answers changed from the brief's are the author's: the first change takes the card up, so it stays while they write
   // (whatever happens to the site meanwhile), and a blur keeps them. Answers left as the brief gave them are not kept,
   // so a later opening offers nothing on their account alone.
@@ -623,7 +656,7 @@ export function PersonalizeCard() {
           </button>
         ) : (
           <>
-            {primary === 'site' && target && (
+            {primary === 'site' && openingOffered && (
               <button
                 key="hero"
                 type="button"
@@ -636,7 +669,12 @@ export function PersonalizeCard() {
                 Home page opening only
               </button>
             )}
-            <button key="draft" type="submit" className="btn btn-sm btn-primary" aria-disabled={busy || !ready || unanswered || undefined}>
+            <button
+              key="draft"
+              type="submit"
+              className="btn btn-sm btn-primary"
+              aria-disabled={busy || !ready || unanswered || nothingLeft || undefined}
+            >
               {primary === 'site' ? 'Personalize my site' : 'Draft my home page'}
             </button>
           </>

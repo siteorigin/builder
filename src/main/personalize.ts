@@ -2,6 +2,7 @@ import type { ProjectState } from '@shared/types';
 import { isUntouchedStarterSite } from '@catalogue/starter-mark';
 import {
   PERSONALIZE_ANSWER_MAX,
+  openingStillStarter,
   personalizeLanguage,
   personalizeTarget,
   siteContact,
@@ -39,6 +40,7 @@ const UNAVAILABLE = 'The AI model on this computer isn’t ready, so nothing was
 const LOST = 'The AI model on this computer stopped before it finished. Your answers are kept: try again once it is ready.';
 const CHANGED = 'The home page changed while the draft was written, so nothing was changed. Try again.';
 const CLOSED = 'The project was closed before the draft was written.';
+const OPENING_CHANGED = 'Your home page’s opening has your own words now, so it is left as it is.';
 const NOTHING = 'Nothing on the site still has only the starter’s words, so there is nothing to rewrite.';
 
 export type Personalizer = ReturnType<typeof createPersonalizer>;
@@ -73,6 +75,9 @@ export function createPersonalizer(deps: PersonalizerDeps) {
     const target = personalizeTarget(session.state, { eyebrow: isUntouchedStarterSite(session.state) });
     if (!target)
       return { ok: false, reason: 'changed', message: 'The home page no longer opens with a section a draft can be written for.' };
+    // The author's own words in the opening are theirs: a draft never writes over them (#6816).
+    if (!openingStillStarter(session.state, target))
+      return { ok: false, reason: 'changed', message: OPENING_CHANGED };
     // Registered before anything is awaited, so a cancel can never miss it.
     const ctl = new AbortController();
     const entry = { ctl, opened: false };

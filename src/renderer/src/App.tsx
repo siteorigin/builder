@@ -675,6 +675,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     healthResume: null,
     firstSteps: readFirstSteps(local.firstSteps),
     personalize: readPersonalizeRecord(local.personalize),
+    personalizeAsked: null,
     conversation: null,
     pagePlaces,
     selection: placeOn(snap.state, pagePlaces, pageId),
