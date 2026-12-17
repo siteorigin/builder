@@ -153,7 +153,17 @@ describe('Find and replace’s review in the project worker (#4299)', () => {
     const s = site();
     const w = worker(s);
     const chosen = w.ask(findSiteContent, find({ query: 'acme' })).matches.filter((m) => !m.blocked);
-    const review = w.ask(reviewReplace, { chosen, replacement: 'Birch', listed: [], calls: [], labelsOff: [], role: null, grant: null });
+    const review = w.ask(reviewReplace, {
+      chosen,
+      replacement: 'Birch',
+      listed: [],
+      listedWords: [],
+      calls: [],
+      listedWords: [],
+      labelsOff: [],
+      role: null,
+      grant: null
+    });
     const local = planReplace(s, chosen, 'Birch');
     expect(local.error).toBeUndefined();
     expect(review).toEqual({ plan: local, calls: [], labels: [], refused: [], remainderOk: false, guestRefusal: null });
@@ -164,6 +174,7 @@ describe('Find and replace’s review in the project worker (#4299)', () => {
       replacement: 'Birch',
       listed: [],
       calls: [],
+      listedWords: [],
       labelsOff: [],
       role: 'copy-editor',
       grant
@@ -185,7 +196,17 @@ describe('Find and replace’s review in the project worker (#4299)', () => {
     expect(refused.length).toBeGreaterThan(0);
     const rest = chosen.filter((m) => !refused.includes(m.id));
 
-    const review = worker(s).ask(reviewReplace, { chosen, replacement: '', listed: [], calls: [], labelsOff: [], role: null, grant: null });
+    const review = worker(s).ask(reviewReplace, {
+      chosen,
+      replacement: '',
+      listed: [],
+      listedWords: [],
+      calls: [],
+      listedWords: [],
+      labelsOff: [],
+      role: null,
+      grant: null
+    });
     expect(review.plan).toEqual(local);
     expect(review.refused).toEqual(refused);
     expect(review.remainderOk).toBe(!planReplace(s, rest, '').error);
@@ -235,6 +256,7 @@ describe('an answer of a project since changed (#4299)', () => {
       replacement: 'Birch',
       listed: [],
       calls: [],
+      listedWords: [],
       labelsOff: [],
       role: null,
       grant: null
@@ -259,6 +281,7 @@ describe('an answer of a project since changed (#4299)', () => {
       replacement: 'Birch',
       listed: [],
       calls: [],
+      listedWords: [],
       labelsOff: [],
       role: null,
       grant: null

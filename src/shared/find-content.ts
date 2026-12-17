@@ -24,7 +24,7 @@ import type {
   RichSpan,
   RichText
 } from '@shared/types';
-import { MAX_LIST_FIELD_ROWS } from '@shared/types';
+import { isBinding, MAX_LIST_FIELD_ROWS } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isTextBlock, spanRuns, toRichText } from '@shared/richtext';
 import {
@@ -3017,10 +3017,23 @@ function labelOf(
   // Strictly paired: the design shows these words with this destination alone, and this destination with these words.
   const strict = s.itemId ? itemLinkPairs(def, s.prop) : propLinkPairs(def, object);
   const shared = s.itemId ? itemSharedTexts(def, s.prop) : new Set<string>();
+  // A list handed whole to a section inside the design (`{ $prop: 'contacts' }`) may show its words there with another
+  // destination, which itemSharedTexts can't see.
+  const whole = (v: unknown, depth = 0): boolean =>
+    depth < 12 &&
+    !!v &&
+    typeof v === 'object' &&
+    (isBinding(v) && '$prop' in v
+      ? v.$prop === s.prop && (v as { field?: unknown }).field === undefined
+      : Object.values(v).some((x) => whole(x, depth + 1)));
+  const handedOn = !!s.itemId && Object.values(def.tree?.nodes ?? {}).some((n) => n.kind === 'instance' && whole(n.props));
   const names = new Set(every.filter((p) => p.link === name).map((p) => p.text));
   const sure = new Set(
     strict
-      .filter((p) => p.link === name && names.size === 1 && !shared.has(p.text) && every.filter((q) => q.text === p.text).length === 1)
+      .filter(
+        (p) =>
+          p.link === name && names.size === 1 && !handedOn && !shared.has(p.text) && every.filter((q) => q.text === p.text).length === 1
+      )
       .map((p) => p.text)
   );
   if (!names.size) names.add(labelKeyFor(name));
@@ -3036,15 +3049,17 @@ function labelOf(
  * other match where it can't be changed here, whose pairing is not sure (labelOf), or that shows more numbers than
  * that one, has a reason (`blocked`) and no `to`: the author changes it in the inspector.
  *
- * Words the search lists itself (`found`, by partKey), or ones a chosen match changes, are the author's choice and
- * left out, as are labels that show no number, another one, or already the new one.
+ * Words the search lists itself (`listed`, each by partKey and range), or ones a chosen match changes, are the author's
+ * choice and left out where they cover the old number, as are labels that show no number, another one, or one the new
+ * destination already dials. A label the project would refuse to take the new number (a design's length limit) is held
+ * with the project's reason, so it never stops the rest of the batch.
  */
 export function callLabelsLeft(
   state: ProjectState,
   chosen: ContentMatch[],
   replacement: string,
   plan: ReplacePlan,
-  found: ReadonlySet<string> = new Set()
+  listed: ReadonlyArray<readonly [string, number, number]> = []
 ): ContentMatch[] {
   if (plan.error || !plan.operations.length) return [];
   const made = new Set(plan.replaced);
@@ -3057,7 +3072,12 @@ export function callLabelsLeft(
     else dests.set(k, [m]);
   }
   if (!dests.size) return [];
-  const taken = new Set([...found, ...chosen.filter((m) => m.kind === 'text').map(partKey)]);
+  const taken = [...listed, ...chosen.filter((m) => m.kind === 'text').map((m) => [partKey(m), m.start, m.end] as const)];
+  /** The numbers words show, in rich text those of its linked run alone, so a digit beside the link is never read with them. */
+  const shown = (text: string, run?: { start: number; end: number }) =>
+    run
+      ? numbersInText(text.slice(run.start, run.end), 5).map((n) => ({ ...n, start: n.start + run.start, end: n.end + run.start }))
+      : numbersInText(text, 5);
   const owners = new Set([...dests.values()].map((ms) => labelledWith(ms[0].field)));
   const words = new Map<string, Array<{ field: ContentField; part: Part }>>();
   for (const field of contentFields(state)) {
@@ -3082,27 +3102,30 @@ export function callLabelsLeft(
     // The destination as the batch writes it (replaceIn), and the number that dials.
     const next = stored(state, { ...link, target: spliceText(part.text, ms, replacement).slice(part.offset ?? 0) });
     const now = next.type === 'tel' ? dialled(next) : null;
-    if (!was || !now || sameContact(was, now)) continue;
+    // Written another way, the same digits dial the same number; a number written for home that only ends the same way
+    // does not, so its label is still asked about.
+    if (!was || !now || contactKey(was) === contactKey(now)) continue;
     for (const label of labelOf(state, field, part, words.get(labelledWith(field)) ?? [])) {
-      if (taken.has(partKey({ field: label.field, part: label.part.path }))) continue;
       const { run } = label;
-      const numbers = numbersInText(label.part.text, 5).filter((n) => !run || (n.start >= run.start && n.end <= run.end));
+      const numbers = shown(label.part.text, run);
+      // The old number as the words show it, unless the new destination dials it as written too.
       const old = numbers.filter((n) => {
         const c = numberOf(n);
-        return !!c && sameContact(c, was);
+        return !!c && sameContact(c, was) && !sameContact(c, now);
       });
       if (!old.length) continue;
+      const key = partKey({ field: label.field, part: label.part.path });
+      if (taken.some(([k, a, b]) => k === key && a < old[0].end && b > old[0].start)) continue;
       const m = matchAt(label.field, label.part, old[0].start, old[0].end);
       const why = !label.sure ? LABEL_SHARED : numbers.length > 1 ? LABEL_NUMBERS : undefined;
       // The new words must read as the number the link will dial, as the project's check reads them: in rich text, its run.
       const grown = run && { start: run.start, end: run.end + next.target.length - (m.end - m.start) };
-      const reads = numbersInText(spliceText(label.part.text, [{ start: m.start, end: m.end, to: next.target }], ''), 5)
-        .filter((n) => !grown || (n.start >= grown.start && n.end <= grown.end))
-        .map(numberOf);
-      const row: ContentMatch =
-        m.blocked || why || reads.length !== 1 || !reads[0] || !sameContact(reads[0], now)
-          ? { ...m, blocked: m.blocked ?? why ?? LABEL_NUMBERS }
-          : { ...m, to: next.target };
+      const reads = shown(spliceText(label.part.text, [{ start: m.start, end: m.end, to: next.target }], ''), grown).map(numberOf);
+      const held = m.blocked ?? why ?? (reads.length !== 1 || !reads[0] || !sameContact(reads[0], now) ? LABEL_NUMBERS : undefined);
+      const offered: ContentMatch = { ...m, to: next.target };
+      // Tried alone on a copy of the project, so a label it refuses never stops the rest of the batch.
+      const reason = held ?? planReplace(state, [offered], '').error;
+      const row: ContentMatch = reason ? { ...m, blocked: reason } : offered;
       // Two destinations changed to different numbers can't both be shown by one label.
       const had = out.get(m.id);
       if (had && had.to !== row.to) clash.add(m.id);

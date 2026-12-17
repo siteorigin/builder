@@ -859,7 +859,8 @@ export function FindReplaceModal({
       ? {
           chosen,
           replacement,
-          listed: matches.map(partKey),
+          listed: matches.filter((m) => m.kind === 'link').map(partKey),
+          listedWords: matches.filter((m) => m.kind === 'text').map((m): [string, number, number] => [partKey(m), m.start, m.end]),
           calls: wantedCalls,
           labelsOff,
           role: role ?? null,
@@ -906,6 +907,9 @@ export function FindReplaceModal({
   const labelOn = (m: ContentMatch) => !m.blocked && m.to !== undefined && !labelsOff.includes(keyOfCall(m));
   const labelsFree = labels.filter((m) => !m.blocked && m.to !== undefined);
   const labelsOn = labels.filter(labelOn);
+  // A label is chosen or left out only on the review of the matches chosen now: one still on show from the choice before
+  // may belong to a link no longer chosen.
+  const labelsBusy = busy || !reviewed || finished?.phase === 'undoing';
   const refused = useMemo(() => new Set(onShow?.value?.refused ?? []), [onShow]);
   const groups = groupsOf(matches);
   const replaceable = matches.filter((m) => !m.blocked).length;
@@ -1901,7 +1905,7 @@ export function FindReplaceModal({
                       aria-label={labelsFree.length < labels.length ? 'Choose the labels that can be changed here' : 'Choose all labels'}
                       checked={labelsOn.length === labelsFree.length}
                       mixed={labelsOn.length > 0 && labelsOn.length < labelsFree.length}
-                      disabled={busy}
+                      disabled={labelsBusy}
                       onChange={(e) => setLabels(labelsFree, e.target.checked)}
                     />
                   )}
@@ -1928,7 +1932,7 @@ export function FindReplaceModal({
                         name={name}
                         alike={same.length > 1 ? `${same.indexOf(m) + 1} of ${same.length} with this name` : undefined}
                         chosen={labelOn(m)}
-                        busy={busy || finished?.phase === 'undoing'}
+                        busy={labelsBusy}
                         canOpen={opens(m)}
                         onChoose={(on) => setLabels([m], on)}
                         onOpen={() => openMatch(m)}

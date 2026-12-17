@@ -263,6 +263,7 @@ describe('reviewing them in the project worker', () => {
       replacement: NEW,
       listed: [],
       calls: [],
+      listedWords: [],
       labelsOff: [],
       role: null,
       grant: null,

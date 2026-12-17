@@ -10,8 +10,10 @@ export interface ReplaceAsk {
   /** The matches chosen, as the worker found them in the same copy of the project. */
   chosen: ContentMatch[];
   replacement: string;
-  /** The words and destinations the search lists itself (by partKey), so none is listed again as a call link or label left behind. */
+  /** The destinations the search lists itself (by partKey), so none is listed again as a call link left behind. */
   listed: string[];
+  /** The words the search lists itself, by partKey and range, so none is offered again as a label left behind (#6815). */
+  listedWords: Array<[string, number, number]>;
   /** The call links left behind the author chose to change too, as `callKey` names them. */
   calls: string[];
   /** The labels left behind (#6815) the author chose to leave as they are, as `callKey` names them: every other one changes too. */
