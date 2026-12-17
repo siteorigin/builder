@@ -2,7 +2,7 @@
  * The email and phone links a site kit writes itself (#6416): recorded as the site is made, and reviewed before export
  * until each one leads somewhere, beside the catalogue's own sample details.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InstanceNode, LinkValue, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { defaultTheme, listThemes, registerPacks } from '@catalogue/index';
@@ -16,7 +16,10 @@ const KIT_PHONE = '+1 555 0142';
 const KIT_DIAL = '+15550142';
 
 const themes = listThemes();
-afterEach(() => registerPacks(themes));
+afterEach(() => {
+  registerPacks(themes);
+  vi.useRealTimers();
+});
 
 /**
  * The default theme with a copy of its Business kit, `harbour`, whose shared footer links to a plumber's own sample
@@ -206,7 +209,7 @@ describe('starterContacts', () => {
 
 describe('the kit’s contact links in published entries (#6813)', () => {
   /** Harbour with a Services collection whose cards each have a Call row dialling `dial`, one entry left a draft. */
-  function withServices(dial = KIT_DIAL): ProjectState {
+  function withServices(dial = KIT_DIAL, extra: Record<string, unknown> = {}): ProjectState {
     const card = (id: string) => [
       { id: `${id}_call`, label: 'Call', value: '(555) 0142', link: { type: 'tel', target: dial } },
       { id: `${id}_web`, label: 'Visit', value: 'Our yard', link: { type: 'url', target: 'https://harbour.example' } }
@@ -241,7 +244,8 @@ describe('the kit’s contact links in published entries (#6813)', () => {
         entryId,
         title,
         draft,
-        values: { card: card(entryId as string) }
+        values: { card: card(entryId as string) },
+        ...(entryId === 'en_boilers' ? extra : {})
       }))
     ] as Parameters<typeof applyOperations>[1]).state;
   }
@@ -269,9 +273,10 @@ describe('the kit’s contact links in published entries (#6813)', () => {
     expect(phone?.matches.every((m) => m.field.entry)).toBe(true);
     expect(phone?.matches).toHaveLength(2);
     expect(sampleDiagnostics([phone!], []).map(sampleKeyOf)).toEqual([`phone:${KIT_DIAL}`]);
-    // Once no entry dials it either, the review has nothing left to name.
+    // Once no entry dials it either, the review has nothing left to name, carried scan or fresh.
     const moved = withServices('+442079460142');
     const relinked = relinkFooter(moved, (l) => l.type === 'tel', { type: 'tel', target: '+442079460142' });
+    expect(sampleContactMatches(relinked, scan).find((g) => g.key === `phone:${KIT_DIAL}`)).toBeUndefined();
     expect(sampleContactMatches(relinked).find((g) => g.key === `phone:${KIT_DIAL}`)).toBeUndefined();
   });
 
@@ -288,6 +293,39 @@ describe('the kit’s contact links in published entries (#6813)', () => {
     // Only the destination changed: the row still says what it said.
     const row = (after.collections.services.entries.en_boilers.values!.card as Array<Record<string, unknown>>)[0];
     expect(row).toMatchObject({ label: 'Call', value: '(555) 0142', link: { type: 'tel', target: '+442079460142' } });
+  });
+
+  it('are found in an entry scheduled for later only once its time has come, the carried scan agreeing', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const at = Date.parse('2027-03-10T09:00:00Z');
+    vi.setSystemTime(at - 60 * 60_000);
+    const s = withServices(KIT_DIAL, { publishAt: new Date(at).toISOString() });
+    const scan = sampleScan();
+    expect(inEntries(s, scan).map((m) => m.field.where)).toEqual(['Leaking taps and pipes']);
+    vi.setSystemTime(at + 60_000);
+    expect(inEntries(s, scan).map((m) => m.field.where)).toEqual(['Boilers', 'Leaking taps and pipes']);
+  });
+
+  it('look only for the kit’s own links in entries, leaving the catalogue’s samples there to Find', () => {
+    const s = applyOperations(withServices(), [
+      {
+        type: 'entry.update',
+        collectionId: 'services',
+        entryId: 'en_leaks',
+        excerpt: 'Write to hello@example.com or call +1 555 0134.'
+      }
+    ] as Parameters<typeof applyOperations>[1]).state;
+    const groups = sampleContactMatches(s);
+    expect(groups.filter((g) => !g.starter).flatMap((g) => g.matches.filter((m) => m.field.entry))).toEqual([]);
+    expect(inEntries(s)).toHaveLength(2);
+  });
+
+  it('never take the pages’ findings with them when an entry can’t be read', () => {
+    const s = structuredClone(withServices());
+    const card = s.collections.services.settings.fields!.card as unknown as { fields: Record<string, unknown> };
+    card.fields.broken = null;
+    const phone = sampleContactMatches(s).find((g) => g.key === `phone:${KIT_DIAL}`);
+    expect(phone?.matches.some((m) => m.field.owner.kind === 'shell')).toBe(true);
   });
 
   it('are found in a synced collection’s entries but held there, and named no more once kept on purpose', () => {
