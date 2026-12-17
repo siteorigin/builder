@@ -693,6 +693,7 @@ export function ThemesView({
           sort={{ value: sort, options: sorts, onChange: setSort }}
           fresh={fresh}
           matches={gallery.matches}
+          shorter={gallery.shorter}
           fileElsewhere
         />
         {plain.length > 0 && <KitlessThemes themes={plain} />}

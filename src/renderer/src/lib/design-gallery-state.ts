@@ -28,6 +28,9 @@ import {
   galleryFilterTypes,
   galleryThemes,
   galleryMatches,
+  searchTerms,
+  shorterSearches,
+  SHORTER_SEARCH_TERMS,
   type GalleryMatches,
   type DesignTheme
 } from './design-gallery';
@@ -96,13 +99,9 @@ function typeSearchLabel(t: NamespaceText<'welcome'>['t'], id: SiteType): string
 }
 
 /** Never let a late answer replace a newer query, a cleared search, or a different set of releases. */
-function useDesignSearch(themes: readonly DesignTheme[], query: string, scope: DesignSearchScope, held?: string) {
-  const { t } = useI18n('welcome');
+function useDesignSearch(themes: readonly DesignTheme[], query: string, scope: DesignSearchScope, labels: string[], held?: string) {
   const text = fold(query);
-  const request = useMemo(
-    () => (text ? { text, themes, scope, held, labels: SITE_TYPES.map((id) => typeSearchLabel(t, id)) } : null),
-    [text, themes, scope, held, t]
-  );
+  const request = useMemo(() => (text ? { text, themes, scope, held, labels } : null), [text, themes, scope, held, labels]);
   const [answer, setAnswer] = useState<{ request: NonNullable<typeof request>; matches: GalleryMatches } | null>(null);
   useEffect(() => {
     if (!request) {
@@ -133,6 +132,47 @@ function useDesignSearch(themes: readonly DesignTheme[], query: string, scope: D
   // Leave the previous cards in place but inactive while typing. Clearing is local and immediate.
   const matches = request && answer?.request.themes === themes ? answer.matches : null;
   return { matches, searching: !!request && answer?.request !== request };
+}
+
+/**
+ * What each of a search's words finds alone, asked only once the whole search has found nothing (#6818): the same
+ * search as the whole one (main's, or the shown releases' own when main can't answer), so what a shorter search offered
+ * says it finds is what choosing it finds. `words` are the folded words, joined by spaces: a search typed differently
+ * with the same words asks nothing again. Null until every word has answered, and for words or releases since changed.
+ */
+function useWordSearches(
+  words: string | null,
+  themes: readonly DesignTheme[],
+  scope: DesignSearchScope,
+  labels: string[],
+  held?: string
+): GalleryMatches[] | null {
+  const request = useMemo(() => (words ? { words, themes, scope, held, labels } : null), [words, themes, scope, held, labels]);
+  const [answer, setAnswer] = useState<{ request: NonNullable<typeof request>; matches: GalleryMatches[] } | null>(null);
+  useEffect(() => {
+    if (!request) return;
+    let current = true;
+    const { words, themes, scope, held, labels } = request;
+    const search = (text: string) =>
+      api.app.searchDesigns(text, labels, scope, held).catch(() =>
+        searchDesigns(
+          themes.map((t) => t.choice),
+          text,
+          labels
+        )
+      );
+    void Promise.all(words.split(' ').map(search)).then(
+      (results) => {
+        if (current) setAnswer({ request, matches: results.map(galleryMatches) });
+      },
+      // No shorter search is offered when one can't be checked: the empty gallery still says so honestly.
+      () => undefined
+    );
+    return () => {
+      current = false;
+    };
+  }, [request]);
+  return request && answer?.request === request ? answer.matches : null;
 }
 
 export function useDesignGallery({ first, last, refused, design, opened }: DesignGalleryOptions = {}) {
@@ -200,8 +240,18 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   const type = controls.types && chosenType && types.includes(chosenType) ? chosenType : null;
   const theme = controls.themes && chosenTheme && filterThemes.some((t) => t.id === chosenTheme) ? chosenTheme : null;
   const scope = local ? 'installed' : offered?.canDownload ? 'all' : 'saved';
-  const { matches, searching } = useDesignSearch(themes, query, scope, held);
+  const { t } = useI18n('welcome');
+  const labels = useMemo(() => SITE_TYPES.map((id) => typeSearchLabel(t, id)), [t]);
+  const { matches, searching } = useDesignSearch(themes, query, scope, labels, held);
   const found = useMemo(() => filterGallery(designs, { type, theme, matches }), [designs, type, theme, matches]);
+  // A search of several words that finds nothing, with the filters chosen, offers the shorter ones that do (#6818).
+  const terms = useMemo(() => searchTerms(query), [query]);
+  const emptySearch = !!matches && !searching && found.length === 0 && terms.length > 1 && terms.length <= SHORTER_SEARCH_TERMS;
+  const wordMatches = useWordSearches(emptySearch ? terms.map((term) => term.word).join(' ') : null, themes, scope, labels, held);
+  const shorter = useMemo(
+    () => (emptySearch && wordMatches ? shorterSearches(designs, { type, theme }, terms, wordMatches) : []),
+    [emptySearch, wordMatches, designs, type, theme, terms]
+  );
   const { t: settingsText } = useI18n('settings');
   const notice = useMemo(() => {
     const notice = offered?.notice;
@@ -363,6 +413,8 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     found,
     matches,
     searching,
+    /** Searches with fewer of the words typed that find designs, when all of them together find none (#6818). */
+    shorter,
     picked,
     setPicked,
     choose,

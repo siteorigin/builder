@@ -1088,6 +1088,32 @@
     justify-content: center;
     gap: 8px;
   }
+  /* Shorter searches that find designs (#6818), above the way back to all of them. */
+  .np-empty-shorter {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .np-empty-hint {
+    max-width: 100%;
+    margin: 0;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  /* A long search offered wraps inside the gallery rather than running past it. */
+  .np-empty-shorter .btn {
+    max-width: 100%;
+    height: auto;
+    min-height: 30px;
+    padding-block: 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .np-empty-count {
+    color: var(--text-3);
+    font-weight: normal;
+  }
   .np-empty-mark {
     width: 28px;
     height: 28px;

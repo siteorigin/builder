@@ -35,6 +35,10 @@ import {
   galleryTagSuggestions,
   galleryThemes,
   rankGallery,
+  searchTerms,
+  SHORTER_SEARCH_MAX,
+  SHORTER_SEARCH_TERMS,
+  shorterSearches,
   themeContentFacts,
   type Design,
   type DesignKit,
@@ -757,5 +761,152 @@ describe('the finder (#5145)', () => {
     // No more than asked for.
     expect(galleryTagSuggestions(designs, 'e', 2)).toEqual([]);
     expect(galleryTagSuggestions(designs, 'er', 2)).toHaveLength(2);
+  });
+});
+
+describe('a shorter search when every word together finds nothing (#6818)', () => {
+  const many = manyDesigns();
+  const choices = galleryThemes(many).map((t) => t.choice);
+  type Filter = { type?: SiteType | null; theme?: string | null };
+  /** What the gallery shows for a search, by kit name, with the filters chosen. */
+  const shown = async (query: string, filter: Filter = {}) =>
+    filterGallery(many, { ...filter, matches: galleryMatches(await searchDesigns(choices, query, [])) }).map((d) => d.kit.name);
+  /** What an empty gallery offers, from each word searched alone as the gallery asks. */
+  const offered = async (query: string, filter: Filter = {}) => {
+    const terms = searchTerms(query);
+    const matched = await Promise.all(terms.map(async (t) => galleryMatches(await searchDesigns(choices, t.word, []))));
+    return shorterSearches(many, filter, terms, matched);
+  };
+  /** Each search offered finds exactly as many designs as it says, and the search it replaces found none. */
+  const honest = async (query: string, filter: Filter = {}) => {
+    expect(await shown(query, filter)).toEqual([]);
+    const result = await offered(query, filter);
+    for (const s of result) expect((await shown(s.query, filter)).length).toBe(s.count);
+    return result;
+  };
+
+  it('tells the words apart as the search does, each once, in the author’s own spelling', () => {
+    expect(searchTerms('  Emergency   PLUMBING emergency ')).toEqual([
+      { word: 'emergency', typed: 'Emergency' },
+      { word: 'plumbing', typed: 'PLUMBING' }
+    ]);
+    expect(searchTerms('Café')).toEqual([{ word: 'cafe', typed: 'Café' }]);
+    // A spacing diaeresis folds into a space: two words, as the search reads them.
+    expect(searchTerms('emergency¨photographer').map((t) => t.word)).toEqual(['emergency', 'photographer']);
+    expect(searchTerms('')).toEqual([]);
+  });
+
+  it('offers the word that finds a design when another word hides it', async () => {
+    expect(await shown('photographer')).toEqual(['Photographer']);
+    expect(await honest('emergency photographer')).toEqual([{ query: 'photographer', dropped: ['emergency'], count: 1 }]);
+    // Typed as the author typed it.
+    expect(await honest('Emergency Photographer')).toEqual([{ query: 'Photographer', dropped: ['Emergency'], count: 1 }]);
+  });
+
+  it('offers each word that finds designs alone, the last word first, and says how many each finds', async () => {
+    const result = await honest('wedding photographer');
+    expect(result.map((s) => s.query)).toEqual(['photographer', 'wedding']);
+    expect(result.map((s) => s.dropped)).toEqual([['wedding'], ['photographer']]);
+    expect(result[0].count).toBe(1);
+    expect(result[1].count).toBe((await shown('wedding')).length);
+  });
+
+  it('keeps as many words as still find designs, and offers no more than three', async () => {
+    expect(await shown('wedding home')).not.toEqual([]);
+    expect(await honest('qqqa wedding home')).toEqual([
+      { query: 'wedding home', dropped: ['qqqa'], count: (await shown('wedding home')).length }
+    ]);
+    const five = await honest('qqqa qqqb qqqc qqqd photographer');
+    expect(five.map((s) => s.query)).toEqual(['photographer']);
+    expect(five[0].dropped).toEqual(['qqqa', 'qqqb', 'qqqc', 'qqqd']);
+    // Three words that each find designs, but never two together: three searches, no more.
+    for (const word of ['photographer', 'wedding', 'florist', 'bakery']) expect(await shown(word)).toHaveLength(1);
+    const each = await honest('photographer wedding florist bakery');
+    expect(each.map((s) => s.query)).toEqual(['bakery', 'florist', 'wedding']);
+    expect(each).toHaveLength(SHORTER_SEARCH_MAX);
+  });
+
+  it('leaves out the earliest words first among searches that find designs as closely', async () => {
+    // Photographer has a Galleries page and Wedding a Travel page: two pairs, each found by a page title.
+    expect(await honest('wedding photographer galleries travel')).toEqual([
+      { query: 'photographer galleries', dropped: ['wedding', 'travel'], count: 1 },
+      { query: 'wedding travel', dropped: ['photographer', 'galleries'], count: 1 }
+    ]);
+  });
+
+  it('prefers words that find a design by its name to words found only in a theme’s fonts or styles', async () => {
+    // "jakarta" is only in the name of one of Foundation's fonts: it finds Foundation's designs, but by their theme.
+    expect(await shown('jakarta')).not.toEqual([]);
+    expect((await honest('photographer jakarta')).map((s) => s.query)).toEqual(['photographer', 'jakarta']);
+  });
+
+  it('counts within the kind of site and theme chosen, which a shorter search keeps', async () => {
+    const theme = many.find((d) => d.kit.name === 'Photographer')!.theme.id;
+    expect(await honest('wedding photographer', { theme })).toEqual([{ query: 'photographer', dropped: ['wedding'], count: 1 }]);
+    // "travel" finds Tidal's Travel blog and Meadow's Wedding, both personal sites, the blog a publication too.
+    expect(await honest('qqqa travel')).toEqual([{ query: 'travel', dropped: ['qqqa'], count: 2 }]);
+    expect(await honest('qqqa travel', { theme: 'tidal' })).toEqual([{ query: 'travel', dropped: ['qqqa'], count: 1 }]);
+    expect(await honest('qqqa travel', { type: 'publication' })).toEqual([{ query: 'travel', dropped: ['qqqa'], count: 1 }]);
+    expect(await honest('qqqa travel', { type: 'personal' })).toEqual([{ query: 'travel', dropped: ['qqqa'], count: 2 }]);
+    // Nothing in another kind of site: no shorter search offered, only the honest empty gallery.
+    expect(await honest('emergency photographer', { type: 'shop' })).toEqual([]);
+  });
+
+  it('offers nothing for a search no word of finds, a single word, or one- and two-letter words alone', async () => {
+    expect(await honest('qqqa qqqb')).toEqual([]);
+    expect(await offered('qqqa')).toEqual([]);
+    expect(await offered('photographer')).toEqual([]);
+    // "a" finds nearly every design, Photographer among them, and is never offered for that.
+    expect(await shown('a')).toContain('Photographer');
+    expect(await honest('a qqqa')).toEqual([]);
+    // Nor is a word of no letter or digit, found in any design's punctuation.
+    expect(await honest('qqqa -')).toEqual([]);
+    // "in" is found inside nearly every design's text, so it is never kept: not on its own, and not beside a word
+    // that finds designs, where it would only seem to narrow them.
+    expect(await honest('in qqqa')).toEqual([]);
+    expect(await honest('photographer in qqqa')).toEqual([{ query: 'photographer', dropped: ['in', 'qqqa'], count: 1 }]);
+  });
+
+  it('tries the words that find designs together, wherever they are, and offers nothing past sixteen words', async () => {
+    expect(await honest('photographer qqqa qqqb qqqc qqqd qqqe qqqf')).toEqual([
+      { query: 'photographer', dropped: ['qqqa', 'qqqb', 'qqqc', 'qqqd', 'qqqe', 'qqqf'], count: 1 }
+    ]);
+    // Words that find nothing don't take the place of one that does, wherever it is.
+    expect((await honest('qqqa qqqb qqqc qqqd qqqe qqqf photographer')).map((s) => s.query)).toEqual(['photographer']);
+    // Six words that each find designs, all of them together.
+    expect(await honest('wedding home story travel rsvp personal qqqa')).toEqual([
+      { query: 'wedding home story travel rsvp personal', dropped: ['qqqa'], count: 1 }
+    ]);
+    // Seven words that each find designs: tried together too, and the search their designs share is offered.
+    expect(await shown('wedding home story travel rsvp personal meadow')).toEqual(['Wedding']);
+    expect(await honest('wedding home story travel rsvp personal meadow qqqa')).toEqual([
+      { query: 'wedding home story travel rsvp personal meadow', dropped: ['qqqa'], count: 1 }
+    ]);
+    const many = (n: number) => ['photographer', ...Array.from({ length: n - 1 }, (_, i) => `qqq${String.fromCharCode(97 + i)}`)].join(' ');
+    expect((await honest(many(SHORTER_SEARCH_TERMS))).map((s) => s.query)).toEqual(['photographer']);
+    expect(searchTerms(many(SHORTER_SEARCH_TERMS + 1))).toHaveLength(SHORTER_SEARCH_TERMS + 1);
+    expect(await offered(many(SHORTER_SEARCH_TERMS + 1))).toEqual([]);
+  });
+
+  it('finds the words a design shares however many others each find a design alone', () => {
+    // Twelve words that each find a design by its name, the last instead by a listing, and one design that holds the
+    // first and the last together.
+    const words = Array.from({ length: 12 }, (_, i) => `word${String.fromCharCode(97 + i)}`);
+    const finds = (...keys: string[]) => ({ ranks: new Map(keys.map((k) => [k, 0])), themes: new Set<string>() });
+    const matched = words.map((_, i) => finds(many[i].key));
+    matched[11] = { ranks: new Map([[many[0].key, 2]]), themes: new Set<string>() };
+    expect(shorterSearches(many, {}, searchTerms(['qqqa', ...words].join(' ')), [finds(), ...matched])).toEqual([
+      { query: 'worda wordl', dropped: ['qqqa', ...words.slice(1, 11)], count: 1 }
+    ]);
+  });
+
+  it('offers nothing from a partial answer, and keeps a short word of another script', async () => {
+    const [photographer] = many.filter((d) => d.kit.name === 'Photographer');
+    const finds = (...keys: string[]) => ({ ranks: new Map(keys.map((k) => [k, 0])), themes: new Set<string>() });
+    // What each word found has to be every word's: one answer of two offers nothing.
+    expect(shorterSearches(many, {}, searchTerms('qqqa photographer'), [finds(photographer.key)])).toEqual([]);
+    expect(shorterSearches(many, {}, searchTerms('qqqa 商店'), [finds(), finds(photographer.key)])).toEqual([
+      { query: '商店', dropped: ['qqqa'], count: 1 }
+    ]);
   });
 });
