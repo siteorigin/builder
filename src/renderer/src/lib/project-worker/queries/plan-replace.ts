@@ -12,8 +12,12 @@ export interface ReplaceAsk {
   replacement: string;
   /** The destinations the search lists itself (by partKey), so none is listed again as a call link left behind. */
   listed: string[];
+  /** The words the search lists itself, by partKey and range, so none is offered again as a label left behind (#6815). */
+  listedWords: Array<[string, number, number]>;
   /** The call links left behind the author chose to change too, as `callKey` names them. */
   calls: string[];
+  /** The labels left behind (#6815) the author chose to leave as they are, as `callKey` names them: every other one changes too. */
+  labelsOff: string[];
   role: GuestRole | null;
   grant: CopyOnlyGrant | null;
 }
@@ -23,6 +27,8 @@ export interface ReplaceReview {
   plan: ReplacePlan;
   /** The call links the chosen words leave dialling the number they replace (#6411), chosen or not. */
   calls: ContentMatch[];
+  /** The labels the chosen call links leave showing the number they dialled (#6815), chosen or not. */
+  labels: ContentMatch[];
   /**
    * When the plan is refused for a removal: the chosen links the project refuses to leave empty, each tried alone, and
    * whether the rest would go through without them. Empty and false otherwise.
@@ -33,7 +39,10 @@ export interface ReplaceReview {
   guestRefusal: string | null;
 }
 
-/** A call link as the author chose it: one whose number, or the pages that show it, change since has to be chosen again. */
+/**
+ * A call link or label left behind as the author chose it: one whose number, or the pages that show it, change since has to
+ * be chosen again.
+ */
 export const callKey = (state: ProjectState, m: ContentMatch): string =>
   JSON.stringify([
     m.id,
