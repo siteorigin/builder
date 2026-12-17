@@ -23,7 +23,7 @@ import { setMode } from '../lib/actions';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { untouchedSite } from '../lib/chatTarget';
 import { isRemoteShell } from '../lib/remote-session';
-import { personalizeWritable as writable, siteDraftable as marked, starterWordsLeft } from '../lib/personalize-reopen';
+import { openingLeft, personalizeWritable as writable, siteDraftable as marked, starterWordsLeft } from '../lib/personalize-reopen';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { Spinner } from '../components/ui';
 import { useBundledModel } from '../lib/bundled-model';
@@ -49,7 +49,8 @@ const SAME = 'The draft says what the home page already says, so nothing was cha
 const SITE_CHANGED = 'The site changed while the draft was written, so nothing was changed. Try again.';
 const RENAMED = 'The site was renamed while the draft was written, so nothing was changed. Try again.';
 const SITE_SAME = 'Everything the draft wrote has been changed since, so nothing was changed.';
-const ALL_YOURS = 'Every part of your site has your own words now, so there is nothing left for the AI to write.';
+const ALL_YOURS = 'Everything the AI could rewrite on your site has your own words now.';
+const OPENING_ONLY = 'Only your home page’s opening still has the starter’s words.';
 const OPENING_YOURS = 'Your home page’s opening has your own words now, so it is left as it is.';
 const NOTHING_NEW = 'The AI had nothing new to write for your site, so nothing was changed. Try again, or say more about your business.';
 const AI_TURNED_OFF = 'AI features were turned off as the draft arrived, so nothing was changed.';
@@ -253,8 +254,8 @@ export function PersonalizeCard() {
       setAddress('');
       setContactOpen(false);
     }
-    if (phase.kind === 'drafting' || phase.kind === 'saving') return;
-    undoneDraft.current = null;
+    // A draft under way stays: its outcome is still to come. One closed while it drafted was stopped, so it is not.
+    if ((phase.kind === 'drafting' && asked.current === phase.requestId) || phase.kind === 'saving') return;
     focusBrief.current = true;
     setPhase({ kind: 'brief' });
     setReopened((n) => n + 1);
@@ -533,8 +534,11 @@ export function PersonalizeCard() {
   // Opened again on an edited site (#6816): a site with nothing of the starter's left has nothing to draft, and an opening
   // the author has rewritten is never offered on its own.
   const nothingLeft = siteDraftable && !starterWordsLeft(state);
-  const openingOffered = !!target && openingStillStarter(state, target);
-  const problem = shownPhase.kind === 'brief' ? (briefProblem(shownPhase, ready) ?? (nothingLeft ? ALL_YOURS : undefined)) : undefined;
+  const openingOffered = openingLeft(state);
+  const problem =
+    shownPhase.kind === 'brief'
+      ? (briefProblem(shownPhase, ready) ?? (nothingLeft ? (openingOffered ? OPENING_ONLY : ALL_YOURS) : undefined))
+      : undefined;
   // Answers changed from the brief's are the author's: the first change takes the card up, so it stays while they write
   // (whatever happens to the site meanwhile), and a blur keeps them. Answers left as the brief gave them are not kept,
   // so a later opening offers nothing on their account alone.

@@ -1,8 +1,9 @@
 import type { ProjectState } from '@shared/types';
-import { personalizeTarget } from '@shared/personalize';
+import { openingStillStarter, personalizeTarget } from '@shared/personalize';
+import { isUntouchedStarterPart } from '@shared/starter-parts';
 import { planSitePersonalization } from '@pipeline/personalize-site';
 import { getState, setState } from '../store';
-import { selectPage, setMode } from './actions';
+import { closeDesignVariations, selectPage, setMode } from './actions';
 import { untouchedSite } from './chatTarget';
 import { aiHandoffOffered, isRemoteShell } from './remote-session';
 
@@ -29,18 +30,26 @@ const wordsLeft = new WeakMap<ProjectState, boolean>();
 export function starterWordsLeft(state: ProjectState): boolean {
   let known = wordsLeft.get(state);
   if (known === undefined) {
-    const plan = planSitePersonalization(state);
-    wordsLeft.set(state, (known = plan.jobs.length > 0 || plan.seo.length > 0));
+    // A page's search settings still the kit's settle it without planning every section's words.
+    const seoLeft = state.site.pageOrder.some((pageId) => isUntouchedStarterPart(state, { kind: 'seo', pageId }));
+    known = seoLeft || planSitePersonalization(state).jobs.length > 0;
+    wordsLeft.set(state, known);
   }
   return known;
 }
 
+/** Whether the home page's opening can be drafted on its own: it is still as the starter made it. */
+export function openingLeft(state: ProjectState): boolean {
+  const target = personalizeTarget(state);
+  return !!target && openingStillStarter(state, target);
+}
+
 /**
- * Whether the brief can be opened for `state`: a whole-site draft with something left to write, or, for a starter whose
- * parts aren't marked, a home page opening still as the starter made it.
+ * Whether the brief can be opened for `state`: a whole-site draft with something left to write, or a home page opening
+ * still as the starter made it (on a starter whose parts aren't marked, only while the whole site is).
  */
 export function personalizeReopenable(state: ProjectState): boolean {
-  if (siteDraftable(state)) return starterWordsLeft(state);
+  if (siteDraftable(state)) return starterWordsLeft(state) || openingLeft(state);
   return !!state.manifest.starterKit && !!personalizeTarget(state) && untouchedSite(state);
 }
 
@@ -53,6 +62,8 @@ export function reopenPersonalize() {
   const snap = s.snapshot;
   if (!snap || !personalizeWritable(s)) return;
   if (s.mode !== 'edit') setMode('edit');
+  // Design Variations over the canvas would hide the brief: it gives way, as the canvas is what was asked for.
+  closeDesignVariations();
   selectPage(snap.state.site.homePageId);
   setState({ personalizeAsked: snap.workspaceKey });
 }

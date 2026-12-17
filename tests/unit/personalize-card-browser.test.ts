@@ -864,12 +864,13 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
         expect(await offer().count()).toBe(0);
         expect(await brief().count()).toBe(0);
         expect(await reopenable()).toBe(true);
+        // Asked for from another page: the brief opens on the home page.
+        await set({ pageId: site.site.pageOrder.find((id) => id !== site.site.homePageId)! });
         await reopen();
         await expect.poll(() => brief().count()).toBe(1);
+        expect(await page.evaluate('window.useStore.getState().pageId')).toBe(site.site.homePageId);
         await expect
-          .poll(() =>
-            page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.closest('label')?.textContent)
-          )
+          .poll(() => page.evaluate('document.activeElement?.closest("label")?.textContent ?? ""'))
           .toContain('What do you do, for whom, and where?');
         // The opening is the author's now: it is never offered on its own.
         expect(await page.getByRole('button', { name: 'Home page opening only' }).count()).toBe(0);
@@ -882,10 +883,36 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
         // The model drafts every part it was asked for; the rewritten opening is left as the author wrote it.
         await answer({ ok: true, site: siteDraft(), revision: 1 });
         await expect.poll(async () => (await t()).applied.length).toBe(1);
-        const ops = (await t()).applied[0].batch.operations as unknown as Array<{ type: string; nodeId?: string }>;
+        const ops = (await t()).applied[0].batch.operations as unknown as Array<{
+          type: string;
+          nodeId?: string;
+          owner?: { kind: string };
+        }>;
         expect(ops.some((op) => op.nodeId === heroId)).toBe(false);
-        expect(ops.filter((op) => op.type === 'instance.setProp').length).toBeGreaterThan(0);
+        // Every other section the draft wrote is still written, the home page's other sections among them.
+        const others = siteDraft().sections.filter((d) => d.part.kind === 'section' && d.nodeId !== heroId);
+        expect(ops.filter((op) => op.type === 'instance.setProp' && op.owner?.kind === 'page')).toHaveLength(others.length);
+        const home = site.pages[site.site.homePageId];
+        expect(ops.some((op) => !!op.nodeId && op.nodeId !== heroId && Object.hasOwn(home.nodes, op.nodeId))).toBe(true);
         await expect.poll(drafted).toBe(1);
+      });
+
+      it('opens the brief again after a Close made while a draft was under way, which stopped it', async () => {
+        await show(null, site);
+        await model({ state: 'ready' });
+        await page.getByRole('button', { name: 'Start' }).click();
+        await fill();
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+        await page.getByRole('button', { name: 'Close Personalize with AI' }).click();
+        await expect.poll(() => brief().count()).toBe(0);
+        expect((await t()).cancels).toHaveLength(1);
+        await reopen();
+        await expect.poll(() => brief().count()).toBe(1);
+        // Not still drafting: the questions can be answered again, and nothing is under way.
+        expect(await page.getByRole('button', { name: 'Cancel' }).count()).toBe(0);
+        expect(await page.getByRole('textbox', { name: 'What do you do, for whom, and where?' }).getAttribute('readonly')).toBeNull();
+        expect((await t()).requests).toHaveLength(1);
       });
 
       it('opens the brief again after a Close, empty, and takes the Close back', async () => {
@@ -896,6 +923,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
         await reopen();
         await expect.poll(() => brief().count()).toBe(1);
         expect(await page.getByRole('textbox', { name: 'What do you do, for whom, and where?' }).inputValue()).toBe('');
+        expect(await page.getByRole('textbox', { name: 'What should visitors do next?' }).inputValue()).toBe('');
         expect((await t()).saved.at(-1)?.state.personalize).toEqual({});
         expect((await t()).requests).toHaveLength(0);
       });
@@ -909,14 +937,14 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
         expect(await reopenable()).toBe(false);
         await set({ personalizeAsked: 'w' });
         await expect.poll(() => brief().count()).toBe(1);
-        await expect.poll(() => line('nothing left for the AI to write')).toBe(1);
+        await expect.poll(() => line('Everything the AI could rewrite on your site has your own words now.')).toBe(1);
         await fill();
         const draftSite = page.getByRole('button', { name: 'Personalize my site' });
         expect(await draftSite.getAttribute('aria-disabled')).toBe('true');
         await draftSite.click({ force: true });
         await page.waitForTimeout(100);
         expect((await t()).requests).toHaveLength(0);
-        expect(await line('nothing left for the AI to write')).toBe(1);
+        expect(await line('Everything the AI could rewrite on your site has your own words now.')).toBe(1);
       });
     });
 
