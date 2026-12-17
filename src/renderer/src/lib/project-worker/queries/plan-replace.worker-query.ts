@@ -20,23 +20,20 @@ export default answers(
       yield;
       plan = planReplace(state, [...chosen, ...also, ...shown], replacement);
     }
-    // A label the project refuses (a design's length limit) is held with its reason, so it never stops the rest.
+    // A label the project refuses (a design's length limit, alone or with the others) is held with its reason, so it never
+    // stops the rest: each is added to the batch in turn, and kept while the batch still goes through.
     if (plan.error && shown.length && !base.error) {
       const said = new Map<string, string>();
+      const kept: typeof shown = [];
       for (const m of shown) {
         yield;
-        const error = planReplace(state, [...chosen, ...also, m], replacement).error;
+        const error = planReplace(state, [...chosen, ...also, ...kept, m], replacement).error;
         if (error) said.set(m.id, error);
+        else kept.push(m);
       }
-      shown = shown.filter((m) => !said.has(m.id));
+      shown = kept;
       yield;
       plan = planReplace(state, [...chosen, ...also, ...shown], replacement);
-      // Each fits alone but not all together: every one is left to the inspector.
-      if (plan.error) {
-        for (const m of shown) said.set(m.id, plan.error);
-        yield;
-        plan = planReplace(state, [...chosen, ...also], replacement);
-      }
       labels = labels.map((m) => {
         const error = said.get(m.id);
         if (!error) return m;

@@ -343,20 +343,22 @@ describe('reviewing them in the project worker', () => {
     expect(node(after, 'n_two')).toMatchObject({ label: `Ring ${NEW}`, link: tel(NEW) });
   });
 
-  it('holds a label the project refuses to make longer, and still changes the link', () => {
-    const s = site();
+  it('holds a label the project refuses to make longer, and still changes the link and the labels that fit', () => {
+    const s = site([button('n_call', 'Call 555-0142', '+12025550142')]);
     const footer = footerOf(s);
     const def = (s.components[footer.definitionId] = structuredClone(s.components[footer.definitionId]));
     const list = def.properties.contact as Extract<PropSchema, { type: 'list' }>;
     (list.fields.label as { maxLength?: number }).maxLength = 14;
     footer.props.contact = [{ id: 'i_one', label: 'Call 555-0142', link: tel('+12025550142') }] as ListItem[];
     const asked = review(s, { chosen: links(s, '+12025550142') });
-    expect(asked.labels.map((m) => [m.match, m.to, m.blocked])).toEqual([['555-0142', undefined, expect.stringContaining('14')]]);
+    expect(asked.labels.map((m) => [m.field.owner.kind, m.to, m.blocked]).sort()).toEqual([
+      ['page', NEW, undefined],
+      ['shell', undefined, expect.stringContaining('14')]
+    ]);
     expect(asked.plan.error).toBeUndefined();
-    expect((footerOf(applyOperations(s, asked.plan.operations).state).props.contact as ListItem[])[0]).toMatchObject({
-      label: 'Call 555-0142',
-      link: tel(NEW)
-    });
+    const after = applyOperations(s, asked.plan.operations).state;
+    expect((footerOf(after).props.contact as ListItem[])[0]).toMatchObject({ label: 'Call 555-0142', link: tel(NEW) });
+    expect(node(after, 'n_call')).toMatchObject({ label: `Call ${NEW}`, link: tel(NEW) });
   });
 
   it('holds a label a guest’s role does not change', () => {
