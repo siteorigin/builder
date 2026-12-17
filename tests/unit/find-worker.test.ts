@@ -159,7 +159,6 @@ describe('Find and replace’s review in the project worker (#4299)', () => {
       listed: [],
       listedWords: [],
       calls: [],
-      listedWords: [],
       labelsOff: [],
       role: null,
       grant: null
@@ -174,7 +173,6 @@ describe('Find and replace’s review in the project worker (#4299)', () => {
       replacement: 'Birch',
       listed: [],
       calls: [],
-      listedWords: [],
       labelsOff: [],
       role: 'copy-editor',
       grant
@@ -202,7 +200,6 @@ describe('Find and replace’s review in the project worker (#4299)', () => {
       listed: [],
       listedWords: [],
       calls: [],
-      listedWords: [],
       labelsOff: [],
       role: null,
       grant: null
@@ -256,7 +253,6 @@ describe('an answer of a project since changed (#4299)', () => {
       replacement: 'Birch',
       listed: [],
       calls: [],
-      listedWords: [],
       labelsOff: [],
       role: null,
       grant: null
@@ -281,7 +277,6 @@ describe('an answer of a project since changed (#4299)', () => {
       replacement: 'Birch',
       listed: [],
       calls: [],
-      listedWords: [],
       labelsOff: [],
       role: null,
       grant: null
