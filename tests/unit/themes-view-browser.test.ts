@@ -475,6 +475,42 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await themes().waitFor({ state: 'detached' });
   });
 
+  it('offers a shorter search that finds designs when every word together finds none, keeping the filters (#6818)', async () => {
+    await open({ catalogue: view([HARBOR, ...MANY]) });
+    await expect.poll(async () => (await cards()).length).toBe(kitNames.length + 2 + MANY_KITS);
+    const search = page.getByRole('combobox', { name: 'Search theme designs' });
+    const offered = () => page.getByRole('button', { name: /^Search for “/ }).allTextContents();
+    // Each word finds designs alone, never both together: each is offered, the last word first, with what it finds.
+    await search.fill('wedding photographer');
+    await expect.poll(cards).toEqual([]);
+    await expect
+      .poll(offered)
+      .toEqual(['Search for “photographer” 1 design', expect.stringMatching(/^Search for “wedding” \d+ designs?$/)]);
+    expect(await page.locator('.np-empty-hint').innerText()).toBe('Fewer of the words find designs.');
+    expect(await search.inputValue()).toBe('wedding photographer');
+    // Within a theme chosen, what is offered is counted there, and the theme stays chosen.
+    await search.fill('');
+    await choose(themeFacet(), 'Cinder');
+    await search.fill('wedding photographer');
+    await expect.poll(offered).toEqual(['Search for “photographer”']);
+    expect(await page.locator('.np-empty-hint').innerText()).toBe('Without “wedding”, 1 design matches “photographer”.');
+    expect(await search.inputValue()).toBe('wedding photographer');
+    await page.getByRole('button', { name: 'Search for “photographer”' }).click();
+    await expect.poll(cards).toEqual(['Photographer']);
+    expect(await search.inputValue()).toBe('photographer');
+    expect(await page.locator('.np-theme-facet .option-select-button').innerText()).toBe('Cinder');
+    await expect.poll(focused).toBe('Search theme designs');
+    // Words nothing holds: the empty gallery says so, with no search to offer.
+    await search.fill('qqqa qqqb');
+    await expect.poll(() => page.getByText('No Cinder designs match “qqqa qqqb”.').count()).toBe(1);
+    expect(await offered()).toEqual([]);
+    // A search that finds designs is shown as ever, with nothing offered.
+    await choose(themeFacet(), 'All themes');
+    await search.fill('wedding');
+    await expect.poll(async () => (await cards()).length).toBeGreaterThan(0);
+    expect(await offered()).toEqual([]);
+  });
+
   it('reads the catalogue again after the last view following changes has closed', async () => {
     const now = Date.now();
     const index = { sequence: 1, issuedAt: new Date(now - 1000).toISOString(), expiresAt: new Date(now + 60000).toISOString() };

@@ -35,6 +35,10 @@ import {
   galleryTagSuggestions,
   galleryThemes,
   rankGallery,
+  searchTerms,
+  SHORTER_SEARCH_MAX,
+  SHORTER_SEARCH_WORDS,
+  shorterSearches,
   themeContentFacts,
   type Design,
   type DesignKit,
@@ -757,5 +761,98 @@ describe('the finder (#5145)', () => {
     // No more than asked for.
     expect(galleryTagSuggestions(designs, 'e', 2)).toEqual([]);
     expect(galleryTagSuggestions(designs, 'er', 2)).toHaveLength(2);
+  });
+});
+
+describe('a shorter search when every word together finds nothing (#6818)', () => {
+  const many = manyDesigns();
+  const choices = galleryThemes(many).map((t) => t.choice);
+  type Filter = { type?: SiteType | null; theme?: string | null };
+  /** What the gallery shows for a search, by kit name, with the filters chosen. */
+  const shown = async (query: string, filter: Filter = {}) =>
+    filterGallery(many, { ...filter, matches: galleryMatches(await searchDesigns(choices, query, [])) }).map((d) => d.kit.name);
+  /** What an empty gallery offers, from each word searched alone as the gallery asks. */
+  const offered = async (query: string, filter: Filter = {}) => {
+    const terms = searchTerms(query);
+    const words = terms.slice(0, SHORTER_SEARCH_WORDS);
+    const matched = await Promise.all(words.map(async (t) => galleryMatches(await searchDesigns(choices, t.word, []))));
+    return shorterSearches(many, filter, terms, matched);
+  };
+  /** Each search offered finds exactly as many designs as it says, and the search it replaces found none. */
+  const honest = async (query: string, filter: Filter = {}) => {
+    expect(await shown(query, filter)).toEqual([]);
+    const result = await offered(query, filter);
+    for (const s of result) expect((await shown(s.query, filter)).length).toBe(s.count);
+    return result;
+  };
+
+  it('tells the words apart as the search does, each once, in the author’s own spelling', () => {
+    expect(searchTerms('  Emergency   PLUMBING emergency ')).toEqual([
+      { word: 'emergency', typed: 'Emergency' },
+      { word: 'plumbing', typed: 'PLUMBING' }
+    ]);
+    expect(searchTerms('Café')).toEqual([{ word: 'cafe', typed: 'Café' }]);
+    expect(searchTerms('')).toEqual([]);
+  });
+
+  it('offers the word that finds a design when another word hides it', async () => {
+    expect(await shown('photographer')).toEqual(['Photographer']);
+    expect(await honest('emergency photographer')).toEqual([{ query: 'photographer', dropped: ['emergency'], count: 1 }]);
+    // Typed as the author typed it.
+    expect(await honest('Emergency Photographer')).toEqual([{ query: 'Photographer', dropped: ['Emergency'], count: 1 }]);
+  });
+
+  it('offers each word that finds designs alone, the last word first, and says how many each finds', async () => {
+    const result = await honest('wedding photographer');
+    expect(result.map((s) => s.query)).toEqual(['photographer', 'wedding']);
+    expect(result.map((s) => s.dropped)).toEqual([['wedding'], ['photographer']]);
+    expect(result[0].count).toBe(1);
+    expect(result[1].count).toBe((await shown('wedding')).length);
+  });
+
+  it('keeps as many words as still find designs, and offers no more than three', async () => {
+    expect(await shown('wedding home')).not.toEqual([]);
+    expect(await honest('qqqa wedding home')).toEqual([
+      { query: 'wedding home', dropped: ['qqqa'], count: (await shown('wedding home')).length }
+    ]);
+    const five = await honest('qqqa qqqb qqqc qqqd photographer');
+    expect(five.map((s) => s.query)).toEqual(['photographer']);
+    expect(five[0].dropped).toEqual(['qqqa', 'qqqb', 'qqqc', 'qqqd']);
+    // Three words that each find designs, but never two together: three searches, no more.
+    const each = await honest('photographer wedding florist bakery');
+    expect(each).toHaveLength(SHORTER_SEARCH_MAX);
+    expect(each.every((s) => !s.query.includes(' '))).toBe(true);
+  });
+
+  it('prefers words that find a design by its name to words found only in a theme’s fonts or styles', async () => {
+    // "jakarta" is only in the name of one of Foundation's fonts: it finds Foundation's designs, but by their theme.
+    expect(await shown('jakarta')).not.toEqual([]);
+    expect((await honest('photographer jakarta')).map((s) => s.query)).toEqual(['photographer', 'jakarta']);
+  });
+
+  it('counts within the kind of site and theme chosen, which a shorter search keeps', async () => {
+    const theme = many.find((d) => d.kit.name === 'Photographer')!.theme.id;
+    expect(await honest('wedding photographer', { theme })).toEqual([{ query: 'photographer', dropped: ['wedding'], count: 1 }]);
+    // Nothing in another kind of site: no shorter search offered, only the honest empty gallery.
+    expect(await honest('emergency photographer', { type: 'shop' })).toEqual([]);
+  });
+
+  it('offers nothing for a search no word of finds, a single word, or one- and two-letter words alone', async () => {
+    expect(await honest('qqqa qqqb')).toEqual([]);
+    expect(await offered('qqqa')).toEqual([]);
+    // "in" is found inside nearly every design's text, so it is never kept: not on its own, and not beside a word
+    // that finds designs, where it would only seem to narrow them.
+    expect(await honest('in qqqa')).toEqual([]);
+    expect(await honest('photographer in qqqa')).toEqual([{ query: 'photographer', dropped: ['in', 'qqqa'], count: 1 }]);
+  });
+
+  it('works from more words than it tries in every combination, and checks whether their first few find designs', async () => {
+    const terms = searchTerms('photographer qqqa qqqb qqqc qqqd qqqe qqqf');
+    expect(terms.length).toBeGreaterThan(SHORTER_SEARCH_WORDS);
+    expect(await honest('photographer qqqa qqqb qqqc qqqd qqqe qqqf')).toEqual([
+      { query: 'photographer', dropped: ['qqqa', 'qqqb', 'qqqc', 'qqqd', 'qqqe', 'qqqf'], count: 1 }
+    ]);
+    // What each word found has to be every word tried: a partial answer offers nothing.
+    expect(shorterSearches(many, {}, searchTerms('wedding photographer'), [])).toEqual([]);
   });
 });

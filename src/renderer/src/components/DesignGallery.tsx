@@ -57,7 +57,8 @@ import {
   type DesignKit,
   type DesignTheme,
   type GalleryControls,
-  type GalleryMatches
+  type GalleryMatches,
+  type ShorterSearch
 } from '../lib/design-gallery';
 import { GalleryFacet, GallerySearch } from './GalleryFinder';
 import type { DesignSort } from '../lib/design-order';
@@ -734,6 +735,12 @@ export function DesignSortFacet({
 
 const designCount = (n: number) => (n === 1 ? '1 design' : `${n} designs`);
 
+/** Words named in a sentence, each in quotes: “a”, “b” and “c”. */
+function quoted(words: readonly string[]): string {
+  const each = words.map((w) => `“${w}”`);
+  return each.length > 1 ? `${each.slice(0, -1).join(', ')} and ${each[each.length - 1]}` : (each[0] ?? '');
+}
+
 /**
  * The gallery: a search, the kinds of site to filter by, the designs found as cards, and the starting points that are
  * no design, a blank site and, in development, the showcase. A card opens its design's preview. A container that sorts
@@ -766,6 +773,7 @@ export function DesignGallery({
   sort,
   fresh,
   matches = null,
+  shorter = [],
   fileElsewhere = false
 }: {
   grid: ReturnType<typeof useDesignGrid>;
@@ -803,6 +811,8 @@ export function DesignGallery({
   fresh?: ReadonlySet<string>;
   /** What the search found, by design: what each choice of the filters is counted against. */
   matches?: GalleryMatches | null;
+  /** Searches with fewer of the words typed that find designs, when all of them together find none (#6818). */
+  shorter?: readonly ShorterSearch[];
   /** The host offers a theme file itself (the Themes view's Manage themes menu): the gallery doesn't. */
   fileElsewhere?: boolean;
 }) {
@@ -1110,6 +1120,34 @@ export function DesignGallery({
             {query.trim() ? <> match “{query.trim()}”</> : null}
             {local ? ' on this computer' : ''}.
           </p>
+          {/* Some of the words find designs (#6818): each search offered names the words it keeps and leaves out, and
+              keeps the filters, so what it finds is said for what it is, never as a match for the words left out. */}
+          {shorter.length > 0 && (
+            <div className="np-empty-shorter">
+              <p className="np-empty-hint">
+                {shorter.length === 1
+                  ? `Without ${quoted(shorter[0].dropped)}, ${designCount(shorter[0].count)} ${shorter[0].count === 1 ? 'matches' : 'match'} “${shorter[0].query}”.`
+                  : 'Fewer of the words find designs.'}
+              </p>
+              <div className="np-empty-actions">
+                {shorter.map((s) => (
+                  <button
+                    key={s.query}
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      // Focus goes back to the search, which now holds the words chosen, as the designs it finds come.
+                      onQuery(s.query);
+                      searchRef.current?.focus();
+                    }}
+                  >
+                    Search for “{s.query}”{shorter.length > 1 && ' '}
+                    {shorter.length > 1 && <span className="np-empty-count">{designCount(s.count)}</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="np-empty-actions">
             {/* Only On this computer taken off: the kind, theme and search chosen stay, now over every design. */}
             {local && (type || theme || query.trim()) && (

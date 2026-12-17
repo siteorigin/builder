@@ -16,7 +16,7 @@ import { installedChoice, installedCounts, type ProjectThemeChoice } from '@cata
 import type { ThemePack } from '@catalogue/pack';
 import { variationFonts, variationSwatches, type StyleFont } from '@catalogue/site-look';
 import { startersFor } from '@catalogue/starter-options';
-import type { DesignMatches } from '@catalogue/theme-catalogue';
+import { fold, type DesignMatches } from '@catalogue/theme-catalogue';
 
 /** A site kit as the gallery shows it, from an installed release or the catalogue's listing of one. */
 export interface DesignKit {
@@ -410,6 +410,108 @@ export function galleryTagSuggestions(designs: readonly Design[], query: string,
 /** Rank first by relevance, retaining the caller's order (including ratings) for ties. */
 export function rankGallery(designs: readonly Design[], matches: GalleryMatches): Design[] {
   return [...designs].sort((a, b) => matches.ranks.get(a.key)! - matches.ranks.get(b.key)!);
+}
+
+/** How many of a search's first words a shorter search is worked out from (#6818): every subset of them is tried. */
+export const SHORTER_SEARCH_WORDS = 6;
+/** How many shorter searches an empty gallery offers at most. */
+export const SHORTER_SEARCH_MAX = 3;
+
+/**
+ * The words of a search as the search tells them apart (searchDesigns: folded, each once), each with the text the author
+ * typed for it, so a shorter search offered reads in their own words.
+ */
+export function searchTerms(query: string): { word: string; typed: string }[] {
+  const terms = new Map<string, string>();
+  for (const typed of query.trim().split(/\s+/)) {
+    const word = fold(typed);
+    if (word && !word.includes(' ') && !terms.has(word)) terms.set(word, typed);
+  }
+  return [...terms].map(([word, typed]) => ({ word, typed }));
+}
+
+/** A shorter search an empty gallery offers: what to search for, the words it leaves out, and how many designs it finds. */
+export interface ShorterSearch {
+  query: string;
+  dropped: string[];
+  count: number;
+}
+
+/**
+ * The searches with fewer of its words that find designs when every word together finds none (#6818): "plumbing"
+ * for "emergency plumbing". A design is found by a search only if it holds every word (searchDesigns), so what a set of
+ * the words finds is the designs every one of them finds alone: `matched` is what each of `terms` found alone, in
+ * order, its first SHORTER_SEARCH_WORDS (the rest are left out of every search offered, and said to be). Counted
+ * within the kind of site and theme chosen, which a shorter search keeps.
+ *
+ * Only the most words that still find anything are offered: those finding a design by its name or tags before those
+ * finding one only by its theme's fonts or styles, then leaving out the earliest words first (the last word of
+ * "wedding photographer" is usually what it is). A one- or two-letter word is never kept: it is found inside nearly
+ * every design's text ("in" inside "plumbing"), so it would only seem to narrow the search.
+ */
+export function shorterSearches(
+  designs: readonly Design[],
+  { type, theme }: { type?: SiteType | null; theme?: string | null },
+  terms: readonly { word: string; typed: string }[],
+  matched: readonly GalleryMatches[]
+): ShorterSearch[] {
+  const n = matched.length;
+  if (terms.length < 2 || n !== Math.min(terms.length, SHORTER_SEARCH_WORDS)) return [];
+  const pool = filterGallery(designs, { type, theme });
+  const full = (1 << n) - 1;
+  const keepable = terms.slice(0, n).reduce((mask, t, i) => (t.word.length > 2 ? mask | (1 << i) : mask), 0);
+  // From the most words down: the first SHORTER_SEARCH_WORDS of a longer search are checked together too.
+  for (let size = Math.min(n, terms.length - 1); size > 0; size--) {
+    const found: { kept: number; rank: number; count: number }[] = [];
+    for (let kept = full; kept > 0; kept--) {
+      if (popCount(kept) !== size || (kept & keepable) !== kept) continue;
+      let count = 0;
+      let rank = Infinity;
+      for (const d of pool) {
+        // How closely the design holds these words: as closely as it holds the one it holds least closely (searchDesigns).
+        let held = 0;
+        for (let i = 0; i < n && held >= 0; i++) {
+          if (!(kept & (1 << i))) continue;
+          const r = matched[i].ranks.get(d.key);
+          held = r === undefined ? -1 : Math.max(held, r);
+        }
+        if (held < 0) continue;
+        count++;
+        rank = Math.min(rank, held);
+      }
+      if (count) found.push({ kept, rank, count });
+    }
+    if (!found.length) continue;
+    found.sort((a, b) => a.rank - b.rank || droppedOrder(full & ~a.kept, full & ~b.kept));
+    return found.slice(0, SHORTER_SEARCH_MAX).map(({ kept, count }) => {
+      const keep = (i: number) => i < n && !!(kept & (1 << i));
+      return {
+        query: terms
+          .filter((_, i) => keep(i))
+          .map((t) => t.typed)
+          .join(' '),
+        dropped: terms.filter((_, i) => !keep(i)).map((t) => t.typed),
+        count
+      };
+    });
+  }
+  return [];
+}
+
+function popCount(mask: number): number {
+  let count = 0;
+  for (; mask; mask &= mask - 1) count++;
+  return count;
+}
+
+/** Sets of words left out compared by their positions, earliest first: (0) before (1), (0, 1) before (0, 2). */
+function droppedOrder(a: number, b: number): number {
+  for (let bit = 1; a || b; bit <<= 1) {
+    if ((a & bit) !== (b & bit)) return a & bit ? -1 : 1;
+    a &= ~bit;
+    b &= ~bit;
+  }
+  return 0;
 }
 
 /**

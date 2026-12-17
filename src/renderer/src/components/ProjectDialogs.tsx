@@ -2100,6 +2100,7 @@ function NewProjectForm({
             // order, the theme chosen for it first), and each filter's choices counted against the search.
             sort={redesign ? undefined : { value: sort, options: sorts, onChange: setSort }}
             matches={gallery.matches}
+            shorter={gallery.shorter}
           />
         </div>
       </Modal>
