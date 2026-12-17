@@ -301,21 +301,12 @@ function DoneTitle({ outcome }: { outcome: FirstStepsOutcome | undefined }) {
   );
 }
 
-/**
- * Show Get started again (the command menu): here, and for the projects made after this one, with any step the owner put
- * away (the form's route, Add a page) offered again.
- */
+/** Show Get started again (the command menu): here, and for the projects made after this one. */
 export function showGetStarted() {
   // The route to the site's form comes back with it, if the owner put it away (#5878).
-  const r = getState().firstSteps;
-  const visitor = r?.visitor;
-  // So does Add a page, if they skipped it (#6819).
-  update({
-    hidden: false,
-    folded: false,
-    ...(r?.skipPage ? { skipPage: undefined } : {}),
-    ...(visitor?.dismissed ? { visitor: { ...visitor, dismissed: undefined } } : {})
-  });
+  // A skipped Add a page stays skipped (#6819): a list finished without it shows finished. Bring back Add a page does that.
+  const visitor = getState().firstSteps?.visitor;
+  update({ hidden: false, folded: false, ...(visitor?.dismissed ? { visitor: { ...visitor, dismissed: undefined } } : {}) });
   setState({ leftTab: 'pages' });
 }
 
@@ -603,7 +594,7 @@ export function FirstSteps() {
                   </button>
                   {isRoute && routeOpen && <VisitorRoutePanel route={route} id={`${listId}-route`} held={held} dismissable />}
                   {/* A site whose pages are enough, a one-page site most often, can finish without another (#6819). */}
-                  {id === 'page' && isNext && !held && (
+                  {id === 'page' && !isDone && !held && (
                     <button type="button" className="btn btn-ghost btn-sm gs-skip" onClick={skipAddingPage}>
                       Skip adding a page
                     </button>

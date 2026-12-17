@@ -713,8 +713,11 @@ export function CommandMenu() {
   // The guest's own role, in another computer's live session: closing the project is leaving it.
   const sessionRole = useStore(shellRole);
   const getStartedHidden = useStore((s) => !!s.firstSteps?.hidden);
-  // Add a page skipped in a list still showing (#6819): this brings the step back.
-  const pageSkipped = useStore((s) => !!s.firstSteps?.skipPage && !s.firstSteps.hidden);
+  // Add a page skipped in a list still showing (#6819): this brings the step back, where the list could show it (Content
+  // mode never does) and the choice can be saved.
+  const pageSkipped = useStore(
+    (s) => !!s.firstSteps?.skipPage && !s.firstSteps.hidden && !s.snapshot?.readOnly && !contentMode(s.snapshot)
+  );
   // AI features off (#3385): no AI commands, and AI assistant settings is the way back to them.
   const aiOn = useStore(aiFeaturesOn);
   // A guest's AI is the host's, so its own providers say nothing.

@@ -832,8 +832,9 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     const page = await open(business, 280, 820);
     const skip = page.getByRole('button', { name: 'Skip adding a page' });
     try {
-      // Offered only while adding a page is the next step.
-      expect(await skip.count()).toBe(0);
+      // Offered whenever adding a page is still to do, not only once it is next.
+      expect(await page.locator('.gs-step.next').innerText()).toContain('Rewrite the main heading');
+      expect(await skip.count()).toBe(1);
       await set('previewed: false');
       await expect.poll(count).toBe('2 of 5');
       await skip.focus();

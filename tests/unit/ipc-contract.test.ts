@@ -250,6 +250,9 @@ describe('the IPC contract', () => {
       ]
     };
     expect(checkIpcArgs('project:saveLocalState', [state, 'w1'])[0]).toBe(state);
+    // Add a page skipped (#6819), or not: either is the owner's word.
+    const kept = { ...state, firstSteps: { ...state.firstSteps, skipPage: false } };
+    expect(checkIpcArgs('project:saveLocalState', [kept, 'w1'])[0]).toBe(kept);
   });
 
   it('refuses arguments of the wrong kind, missing ones and extra ones, saying which and never repeating a value', () => {

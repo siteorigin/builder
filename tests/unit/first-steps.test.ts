@@ -360,6 +360,11 @@ describe('Get started', () => {
     expect(readFirstSteps(JSON.parse(JSON.stringify(record)))?.skipPage).toBe(true);
     expect(readFirstSteps(JSON.parse(JSON.stringify(recordOf(s))))?.skipPage).toBeUndefined();
     expect(readFirstSteps({ ...recordOf(s), skipPage: 'yes' })?.skipPage).toBeUndefined();
+    // The issue's site: a Blank site that stays one page.
+    const blank = createStarterState('blank', 'Harbour Lane Studio', false);
+    expect(blank.site.pageOrder).toHaveLength(1);
+    expect(shownFirstSteps(blank, false, null, true)).toEqual(['heading', 'style', 'preview', 'publish']);
+    expect(firstStepsDone(blank, { ...recordOf(blank), skipPage: true }).page).toBe(false);
     // A page added anyway still counts for a site that kept the step.
     const added = applyOperations(s, [{ type: 'page.create', title: 'Services', route: '/services/' }]).state;
     expect(firstStepsDone(added, record).page).toBe(true);
