@@ -53,6 +53,12 @@ export interface FirstStepsRecord {
   folded?: boolean;
   /** Hidden for good: the list never shows in this project again. */
   hidden?: boolean;
+  /**
+   * The owner's word that the site's pages are enough (#6819), a one-page site most often: the list leaves out Add a
+   * page, which this project doesn't need, without ticking it. Pages can still be added from the Pages view, and Show
+   * Get started offers the step again.
+   */
+  skipPage?: boolean;
   /** Making the main visitor action work (#5878). */
   visitor?: VisitorActionRecord;
 }
@@ -140,6 +146,7 @@ export function readFirstSteps(value: unknown): FirstStepsRecord | null {
     outcome: OUTCOMES.find((o) => o === v.outcome),
     folded: typeof v.folded === 'boolean' ? v.folded : undefined,
     hidden: v.hidden === true,
+    ...(v.skipPage === true ? { skipPage: true } : {}),
     visitor: readVisitor(v.visitor)
   };
 }

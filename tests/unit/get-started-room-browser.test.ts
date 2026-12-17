@@ -822,6 +822,51 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     }
   });
 
+  // #6819: a site whose pages are enough finishes without another, and skipping the page ticks nothing else.
+  it('lets the owner skip adding a page, finishing the list without ticking another step', async () => {
+    const set = (patch: string) =>
+      page.evaluate(
+        `window.store.setState((s) => { const r = s.firstSteps; return { firstSteps: { ...r, ${patch}, start: { ...r.start, heading: { ...r.start.heading, value: 'Before' }, headings: ['Before'], colors: '' } } }; })`
+      );
+    const count = () => page.locator('.get-started-count').innerText();
+    const page = await open(business, 280, 820);
+    const skip = page.getByRole('button', { name: 'Skip adding a page' });
+    try {
+      // Offered only while adding a page is the next step.
+      expect(await skip.count()).toBe(0);
+      await set('previewed: false');
+      await expect.poll(count).toBe('2 of 5');
+      await skip.focus();
+      await skip.click();
+      // Left out, not done: Preview and Publish still wait, and Preview is next.
+      await expect.poll(count).toBe('2 of 4');
+      expect(await page.getByRole('button', { name: 'Add a page' }).count()).toBe(0);
+      expect(await page.locator('.gs-step.next').innerText()).toContain('Preview your site');
+      expect(
+        await page.evaluate(`(({ previewed, online, skipPage }) => ({ previewed, online, skipPage }))(window.store.getState().firstSteps)`)
+      ).toEqual({
+        previewed: false,
+        skipPage: true
+      });
+      // Focus stays in the card rather than going with the button.
+      expect(await page.evaluate(`!!document.activeElement?.closest('.get-started')`)).toBe(true);
+      // Undo offers the step again.
+      await page.evaluate(`window.store.getState().toasts.at(-1).action.run()`);
+      await expect.poll(count).toBe('2 of 5');
+      // The issue's site: everything else done, exported, and only the page left.
+      await set(`previewed: true, online: true, outcome: 'exported'`);
+      await expect.poll(count).toBe('4 of 5');
+      await skip.click();
+      await page.locator('.get-started-done').waitFor();
+      expect(await page.locator('.get-started-title').innerText()).toBe('Files exported');
+      expect(await page.locator('.get-started-done p').textContent()).toBe(
+        'Upload your site’s files to a host so visitors can reach it. You’ve done all four steps.'
+      );
+    } finally {
+      await page.context().close();
+    }
+  });
+
   it('describes the heading step by what the author does, naming the page once (#6390)', async () => {
     const page = await open(business, 280, 820);
     try {

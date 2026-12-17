@@ -346,6 +346,26 @@ describe('Get started', () => {
     expect(firstStepsDone(added, record).page).toBe(true);
   });
 
+  it('lets a one-page site leave out Add a page without ticking anything (#6819)', () => {
+    const s = fresh();
+    const record = { ...recordOf(s), skipPage: true };
+    // Not asked for, and not done: the other steps still need doing.
+    expect(shownFirstSteps(s, false, null, true)).toEqual(['heading', 'style', 'preview', 'publish']);
+    expect(Object.values(firstStepsDone(s, record)).some(Boolean)).toBe(false);
+    // A form's route still shows in its place, and once put away leaves neither, whatever the choice.
+    expect(shownFirstSteps(s, false, 'offer', true)).toEqual(['heading', 'style', 'visitors', 'preview', 'publish']);
+    expect(shownFirstSteps(s, false, 'dismissed', true)).toEqual(['heading', 'style', 'preview', 'publish']);
+    expect(shownFirstSteps(locked(s), true, null, true)).toEqual(['heading', 'preview', 'publish']);
+    // Kept when the project opens again; a record without it, or with anything but true, offers the step.
+    expect(readFirstSteps(JSON.parse(JSON.stringify(record)))?.skipPage).toBe(true);
+    expect(readFirstSteps(JSON.parse(JSON.stringify(recordOf(s))))?.skipPage).toBeUndefined();
+    expect(readFirstSteps({ ...recordOf(s), skipPage: 'yes' })?.skipPage).toBeUndefined();
+    // A page added anyway still counts for a site that kept the step.
+    const added = applyOperations(s, [{ type: 'page.create', title: 'Services', route: '/services/' }]).state;
+    expect(firstStepsDone(added, record).page).toBe(true);
+    expect(shownFirstSteps(added, false)).toContain('page');
+  });
+
   it('takes Preview and going online from the record, since the site cannot show them', () => {
     const s = fresh();
     const done = firstStepsDone(s, { ...recordOf(s), previewed: true, online: true });

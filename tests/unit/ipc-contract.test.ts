@@ -233,7 +233,8 @@ describe('the IPC contract', () => {
         previewed: true,
         online: false,
         folded: false,
-        hidden: false
+        hidden: false,
+        skipPage: true
       },
       altReviews: [
         {
@@ -394,6 +395,13 @@ describe('the IPC contract', () => {
     // place that isn't an element, a viewport that isn't a number JSON keeps, a value JSON can't write at all.
     for (const state of [
       { firstSteps: { hidden: true } },
+      // A one-page site (#6819) is the owner's word, true or false, never anything else.
+      {
+        firstSteps: {
+          start: { themeId: 'foundation', colorIds: [], colors: 'x', madeDark: {}, pages: ['home'], headings: [] },
+          skipPage: 'yes'
+        }
+      },
       { chatTextFiles: { c1: [{ id: 'f1', name: 'n', text: 1n }] } },
       { pagePlaces: { home: { nodeId: 'n1' } } },
       { viewport: Number.NaN },

@@ -113,6 +113,26 @@ function update(patch: Partial<FirstStepsRecord>) {
   setState({ firstSteps: next });
 }
 
+/**
+ * Skip adding a page (#6819): this site's pages are enough, a one-page site most often, so the list stops asking for one
+ * without ticking it. Pages can still be added from the Pages view.
+ */
+function skipAddingPage() {
+  const opening = getState().snapshot?.workspaceKey;
+  update({ skipPage: true });
+  toast(`Get started won’t ask for a new page. You can still add one from Pages.`, 'info', {
+    label: 'Undo',
+    opening,
+    run: () => update({ skipPage: undefined })
+  });
+}
+
+/** Add a page offered in the list again, from the command menu (#6819): the list opens in Pages to show it. */
+export function restorePageStep() {
+  update({ skipPage: undefined, folded: false });
+  setState({ leftTab: 'pages' });
+}
+
 /** Edit again, for a step taken in Preview: what Edit selects again leaves the list showing. */
 function backToEdit() {
   if (getState().mode !== 'edit') keepingPages(() => setMode('edit'));
@@ -281,11 +301,21 @@ function DoneTitle({ outcome }: { outcome: FirstStepsOutcome | undefined }) {
   );
 }
 
-/** Show Get started again (the command menu): here, and for the projects made after this one. */
+/**
+ * Show Get started again (the command menu): here, and for the projects made after this one, with any step the owner put
+ * away (the form's route, Add a page) offered again.
+ */
 export function showGetStarted() {
   // The route to the site's form comes back with it, if the owner put it away (#5878).
-  const visitor = getState().firstSteps?.visitor;
-  update({ hidden: false, folded: false, ...(visitor?.dismissed ? { visitor: { ...visitor, dismissed: undefined } } : {}) });
+  const r = getState().firstSteps;
+  const visitor = r?.visitor;
+  // So does Add a page, if they skipped it (#6819).
+  update({
+    hidden: false,
+    folded: false,
+    ...(r?.skipPage ? { skipPage: undefined } : {}),
+    ...(visitor?.dismissed ? { visitor: { ...visitor, dismissed: undefined } } : {})
+  });
   setState({ leftTab: 'pages' });
 }
 
@@ -303,7 +333,8 @@ export function GetStartedStatus() {
   const madeDark = useMadeDark(state);
   const done = record && !record.hidden && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage), madeDark) : null;
   const forms = formsStep(route, record);
-  const shown = useMemo(() => (state ? shownFirstSteps(state, content, forms) : []), [state, content, forms]);
+  const skipped = !!record?.skipPage;
+  const shown = useMemo(() => (state ? shownFirstSteps(state, content, forms, skipped) : []), [state, content, forms, skipped]);
   const steps = done ? shown : [];
   const [said, setSaid] = useState('');
   const last = useRef<{ opening?: string; done: Record<FirstStepId, boolean> } | null>(null);
@@ -382,7 +413,8 @@ export function FirstSteps() {
   const madeDark = useMadeDark(state);
   const done = record && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage), madeDark) : null;
   const forms = formsStep(route, record);
-  const shown = useMemo(() => (state ? shownFirstSteps(state, content, forms) : []), [state, content, forms]);
+  const skipped = !!record?.skipPage;
+  const shown = useMemo(() => (state ? shownFirstSteps(state, content, forms, skipped) : []), [state, content, forms, skipped]);
   const steps = done ? shown : [];
   const count = done ? steps.filter((id) => done[id]).length : 0;
   const allDone = !!done && steps.every((id) => done[id]);
@@ -570,6 +602,12 @@ export function FirstSteps() {
                     )}
                   </button>
                   {isRoute && routeOpen && <VisitorRoutePanel route={route} id={`${listId}-route`} held={held} dismissable />}
+                  {/* A site whose pages are enough, a one-page site most often, can finish without another (#6819). */}
+                  {id === 'page' && isNext && !held && (
+                    <button type="button" className="btn btn-ghost btn-sm gs-skip" onClick={skipAddingPage}>
+                      Skip adding a page
+                    </button>
+                  )}
                 </li>
               );
             })}
