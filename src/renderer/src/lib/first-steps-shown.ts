@@ -8,13 +8,19 @@ import { contentModeChecker } from '@pipeline/content-mode';
 /**
  * The steps Get started shows. A website that shows a contact or signup form (`forms`, #5878) has making it work in
  * place of adding a page, which a site that came with its pages doesn't need: `offer` while the owner keeps the route,
- * `dismissed` once they put it away, which leaves neither. Content mode protects the site's design (#4957), so there it
- * leaves out what the author cannot do: choosing the brand color, adding a page, where a form sends (part of the
- * site's setup), and the heading step when the home page has no heading whose words can be rewritten, since no section
- * can be added.
+ * `dismissed` once they put it away, which leaves neither. A site whose owner skipped adding a page (`skipPage`, #6819),
+ * a one-page site most often, leaves that step out: not done, just not asked for, so the list can finish without it.
+ * Content mode protects the site's design (#4957), so there it leaves out what the author cannot do: choosing the brand
+ * color, adding a page, where a form sends (part of the site's setup), and the heading step when the home page has no
+ * heading whose words can be rewritten, since no section can be added.
  */
-export function shownFirstSteps(state: ProjectState, contentMode: boolean, forms: 'offer' | 'dismissed' | null = null): FirstStepId[] {
-  if (!contentMode) return FIRST_STEPS.filter((id) => (id === 'page' ? !forms : id !== 'visitors' || forms === 'offer'));
+export function shownFirstSteps(
+  state: ProjectState,
+  contentMode: boolean,
+  forms: 'offer' | 'dismissed' | null = null,
+  skipPage = false
+): FirstStepId[] {
+  if (!contentMode) return FIRST_STEPS.filter((id) => (id === 'page' ? !forms && !skipPage : id !== 'visitors' || forms === 'offer'));
   return FIRST_STEPS.filter((id) => id !== 'style' && id !== 'page' && id !== 'visitors' && (id !== 'heading' || rewritable(state)));
 }
 

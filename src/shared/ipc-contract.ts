@@ -303,6 +303,7 @@ const firstStepsRecord = shape({
   outcome: opt(oneOf('exported', 'pushed', 'live')),
   folded: opt(bool),
   hidden: opt(bool),
+  skipPage: opt(bool),
   visitor: opt(
     shape({
       goal: opt(oneOf('contact', 'signup')),

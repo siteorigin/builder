@@ -330,6 +330,12 @@
     line-height: 16px;
     color: var(--text-2);
   }
+  /* Skip adding a page (#6819), under the step it skips: its words in line with the step's. */
+  .gs-skip {
+    margin-block: 2px 4px;
+    margin-inline-start: 22px;
+    max-width: calc(100% - 22px);
+  }
   .get-started-done .gs-route {
     align-self: stretch;
     padding-inline-start: 0;

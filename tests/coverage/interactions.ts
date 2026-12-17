@@ -1099,6 +1099,34 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'pages.get-started-skip-page',
+    area: 'pages',
+    intent: 'Finish Get started without adding a page, and bring the step back later (#6819)',
+    start: 'A new Business or Blank site with Add a page still to do in Get started',
+    routes: ['command:getstarted-page'],
+    outcome:
+      'Skip adding a page leaves the step out of the list without ticking it, kept in the saved first-steps record; Bring back Add a page offers it again',
+    scenario: 'Business starter · none',
+    proof: [
+      {
+        test: 'tests/unit/first-steps.test.ts',
+        kind: 'unit',
+        step: 'lets a one-page site leave out Add a page without ticking anything (#6819)'
+      },
+      {
+        test: 'tests/unit/get-started-room-browser.test.ts',
+        kind: 'unit',
+        step: 'lets the owner skip adding a page, finishing the list without ticking another step'
+      }
+    ],
+    gaps: [
+      {
+        missing: 'No test chooses Bring back Add a page from the command menu, or reopens a project whose page step was skipped',
+        owner: 'pages'
+      }
+    ]
+  },
+  {
     id: 'pages.child',
     area: 'pages',
     intent: 'Put a page inside another page',
