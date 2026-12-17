@@ -18,8 +18,7 @@ type EditorState = ReturnType<typeof getState>;
 export const personalizeWritable = (s: EditorState) => aiHandoffOffered(s) && !isRemoteShell(s) && !s.snapshot?.readOnly;
 
 /** Whether a starter's parts are marked, so its whole site can be drafted (#5507). */
-export const siteDraftable = (state: ProjectState) =>
-  !!state.manifest.starterParts && Object.keys(state.manifest.starterParts).length > 0;
+export const siteDraftable = (state: ProjectState) => !!state.manifest.starterParts && Object.keys(state.manifest.starterParts).length > 0;
 
 const wordsLeft = new WeakMap<ProjectState, boolean>();
 

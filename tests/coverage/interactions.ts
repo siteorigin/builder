@@ -5664,7 +5664,11 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'unit',
         step: 'opens the brief on a site whose heading was rewritten, and drafts only what is still the starter’s'
       },
-      { test: 'tests/unit/personalize.test.ts', kind: 'unit', step: 'never drafts over a home page opening the author has rewritten (#6816)' }
+      {
+        test: 'tests/unit/personalize.test.ts',
+        kind: 'unit',
+        step: 'never drafts over a home page opening the author has rewritten (#6816)'
+      }
     ],
     gaps: [{ missing: 'Personalize with AI… is never chosen from the command menu itself by a test', owner: 'assistant' }]
   },

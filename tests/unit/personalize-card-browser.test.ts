@@ -867,7 +867,9 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
         await reopen();
         await expect.poll(() => brief().count()).toBe(1);
         await expect
-          .poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.closest('label')?.textContent))
+          .poll(() =>
+            page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.closest('label')?.textContent)
+          )
           .toContain('What do you do, for whom, and where?');
         // The opening is the author's now: it is never offered on its own.
         expect(await page.getByRole('button', { name: 'Home page opening only' }).count()).toBe(0);

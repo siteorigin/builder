@@ -76,8 +76,7 @@ export function createPersonalizer(deps: PersonalizerDeps) {
     if (!target)
       return { ok: false, reason: 'changed', message: 'The home page no longer opens with a section a draft can be written for.' };
     // The author's own words in the opening are theirs: a draft never writes over them (#6816).
-    if (!openingStillStarter(session.state, target))
-      return { ok: false, reason: 'changed', message: OPENING_CHANGED };
+    if (!openingStillStarter(session.state, target)) return { ok: false, reason: 'changed', message: OPENING_CHANGED };
     // Registered before anything is awaited, so a cancel can never miss it.
     const ctl = new AbortController();
     const entry = { ctl, opened: false };
