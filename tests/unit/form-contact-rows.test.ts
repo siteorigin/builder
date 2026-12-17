@@ -69,16 +69,19 @@ describe('a theme form’s own contact rows (#6814)', () => {
       ]);
       // Each opens the row it is stored in.
       for (const m of found)
-        expect(contentTarget(state, m.field, owner.id)).toMatchObject({ section: 'content', reveal: { prop: 'details', itemId: 'd_email' } });
+        expect(contentTarget(state, m.field, owner.id)).toMatchObject({
+          section: 'content',
+          reveal: { prop: 'details', itemId: 'd_email' }
+        });
       // The other words beside the form.
       for (const words of ['Rather write?', 'We reply within two working days.', 'Bookings'])
         expect(findContent(state, words).map((m) => m.blocked ?? null)).toEqual([null]);
       // The keys answers are sent under are not words visitors read.
       const listed = renderedContent(state, state.pages[owner.id]).filter((c) => c.nodeId === formId);
       expect(listed.some((c) => c.source?.kind === 'prop' && c.source.field === 'name')).toBe(false);
-      expect(listed.some((c) => c.source?.kind === 'prop' && ['formName', 'endpoint', 'accessKey', 'provider'].includes(c.source.prop))).toBe(
-        false
-      );
+      expect(
+        listed.some((c) => c.source?.kind === 'prop' && ['formName', 'endpoint', 'accessKey', 'provider'].includes(c.source.prop))
+      ).toBe(false);
 
       // Replacing it changes the one row both uses read, and leaves the department's own address alone.
       const plan = planReplace(state, found, 'desk@cedar-field.test');

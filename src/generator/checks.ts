@@ -107,7 +107,14 @@ import { hasFeedEntries } from '@shared/rss-files';
 import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
 import { contentFieldsHolding, type ContentField } from '@engine/content-field';
-import { FORM_OWN_PROPS, formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
+import {
+  FORM_OWN_PROPS,
+  formFieldSettingsHidden,
+  isFormContract,
+  namesFormFields,
+  netlifyFormName,
+  offersFormChoices
+} from '@shared/form-contract';
 import { inGenerationRun } from './structured-data';
 import { keptPanels, optionalTabGates, resolveAudio, resolveLink, resolveVideo, stateActionWorks } from './index';
 import { codeTakesBlocks } from '@shared/component-props';
