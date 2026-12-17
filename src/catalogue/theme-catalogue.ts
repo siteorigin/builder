@@ -22,7 +22,7 @@ import { comparePackVersions, type ThemePack } from './pack';
 export type DesignSearchScope = 'all' | 'saved' | 'installed';
 
 export interface DesignMatches {
-  /** Design keys grouped by their closest match, from a kit's name to the theme it belongs to. */
+  /** Design keys grouped by their closest match, from a kit's name, its own tags and its kind of site to the theme it belongs to. */
   ranked: string[][];
   /** Theme IDs matched independently, for themes shown without a design. */
   themes: string[];

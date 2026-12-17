@@ -8,7 +8,7 @@ import { searchDesigns, searchProjectDesigns } from '@catalogue/design-search';
 import { SITE_TYPES, type SiteType } from '@catalogue/content';
 import { SCHEMA_VERSION } from '@shared/types';
 import { getTheme } from '@catalogue/index';
-import type { CatalogueCover, CatalogueOffers } from '@catalogue/catalogue-index';
+import type { CatalogueCover, CatalogueKit, CatalogueOffers } from '@catalogue/catalogue-index';
 import { PACK_FORMAT } from '@catalogue/pack';
 import { startersFor } from '@catalogue/starter-options';
 import { catalogueEntries, type ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
@@ -430,6 +430,20 @@ describe('New project gallery', () => {
     expect(await search(designs, { query: 'stay' })).toEqual([]);
     // A theme's description is about all its designs at once, so it finds none of them.
     expect(await search(designs, { theme: 'harbor', query: 'calm' })).toEqual([]);
+  });
+
+  it('ranks a design’s own tag above a match on only its broad kind of site, whatever the catalogue order (#6817)', async () => {
+    const release = harbor.releases[0];
+    const [gallery, cafe] = release.offers.siteKits;
+    // The broad match comes first in catalogue order; the tagged design comes last.
+    const siteKits: CatalogueKit[] = [
+      { ...gallery, id: 'hotel', name: 'Hotel', tags: [], siteTypes: ['hospitality'] },
+      { ...cafe, id: 'bistro', name: 'Bistro', tags: ['restaurant'], siteTypes: ['hospitality'] }
+    ];
+    const edited = { ...release, offers: { ...release.offers, siteKits, defaultKit: 'hotel' } };
+    const designs = galleryDesigns(designThemes([{ kind: 'available', theme: harbor, release: edited }]));
+    const words = (t: string) => (t === 'hospitality' ? 'restaurants and stays' : t);
+    expect((await search(designs, { query: 'restaurant', typeLabel: words })).map((d) => d.kit.id)).toEqual(['bistro', 'hotel']);
   });
 
   it('makes a blank site from an installed theme first, another than the open one for a redesign, and else from the catalogue', () => {
