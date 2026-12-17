@@ -258,7 +258,7 @@ describe('the call links a replaced number leaves behind', () => {
 
 describe('reviewing them in the project worker', () => {
   const review = (state: ProjectState, over: Partial<ReplaceAsk>): ReplaceReview => {
-    const ask: ReplaceAsk = { chosen: words(state), replacement: NEW, listed: [], calls: [], role: null, grant: null, ...over };
+    const ask: ReplaceAsk = { chosen: words(state), replacement: NEW, listed: [], calls: [], labelsOff: [], role: null, grant: null, ...over };
     const steps = planAnswer.run(ask, { state } as QueryContext);
     for (;;) {
       const step = steps.next();

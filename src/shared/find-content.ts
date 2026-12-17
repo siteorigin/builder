@@ -39,7 +39,7 @@ import { describedImage, pictureImage, renderedContent, type ContentSource, type
 import { applyOperations } from '@pipeline/apply';
 import { BUSINESS_DETAILS, DETAIL_NAMES, detailTexts, says } from '@engine/business-details';
 import { normalizeImage, normalizeLink, normalizeScalar } from '@engine/values';
-import { childLists, displayName, itemLinkPairs, propLinkPairs } from '@engine/tree';
+import { childLists, displayName, itemLinkPairs, itemSharedTexts, propLinkPairs } from '@engine/tree';
 import { partIdFor } from '@shared/model';
 import { labelKeyFor } from '@shared/component-props';
 import { fold, foldedRanges } from '@shared/fold';
@@ -270,7 +270,10 @@ export interface ContentMatch {
   hostOnly?: boolean;
   /** For a match in an entry's text: where its words are in the writer, to select there (see entryTextAt). */
   writer?: EntryTextAt;
-  /** A call link's own new number (see callLinksLeft), put there in place of the words the batch replaces with. */
+  /**
+   * A call link's own new number (see callLinksLeft), or the new number a label shows for its changed call link (see
+   * callLabelsLeft), put there in place of the words the batch replaces with.
+   */
   to?: string;
 }
 
@@ -2159,7 +2162,7 @@ function replaceIn(
     const was = structuredClone(spans);
     // The links as they were, before any destination above changed: two links made the same are still two.
     const runs = linkedRuns(part.spans!);
-    for (const m of [...ms].sort((a, b) => b.start - a.start)) spliceSpans(spans, m.start, m.end, replacement);
+    for (const m of [...ms].sort((a, b) => b.start - a.start)) spliceSpans(spans, m.start, m.end, m.to ?? replacement);
     if (runs.some((r) => !r.some((i) => spans[i].text.trim())))
       return {
         value: f.value,
@@ -2979,6 +2982,135 @@ export function callLinksLeft(
     }
     const [to] = targets;
     return [targets.size === 1 && to !== undefined ? { ...m, to } : m];
+  });
+}
+
+/** Why a label that shows a changed call link's old number is left for the author to change (callLabelsLeft). */
+const LABEL_SHARED = 'Other links may show these words too. Open it to change the number it shows.';
+const LABEL_NUMBERS = 'These words show more than one phone number. Open it to change the right one.';
+
+/**
+ * The words that label a call link, by how the site pairs them (#6815): its own linked run of rich text, the text of
+ * the same link or button, or the field the design shows on it and on no other destination (`sure`). A label only
+ * named like the link (labelKeyFor), or one the design shows beside another destination too, is not sure.
+ */
+function labelOf(
+  state: ProjectState,
+  f: ContentField,
+  part: Part,
+  beside: Array<{ field: ContentField; part: Part }>
+): Array<{ field: ContentField; part: Part; run?: { start: number; end: number }; sure: boolean }> {
+  if (part.spans && part.span !== undefined) {
+    const at = (i: number) => part.spans!.slice(0, i).reduce((n, sp) => n + sp.text.length, 0);
+    const text = beside.find((w) => w.field.key === f.key && w.part.path === part.path.split('@')[0]);
+    return text ? [{ ...text, run: { start: at(part.span), end: at(part.spanEnd ?? part.span + 1) }, sure: true }] : [];
+  }
+  const s = f.source;
+  if (s?.kind === 'node') return beside.map((w) => ({ ...w, sure: beside.length === 1 }));
+  if (s?.kind !== 'prop') return [];
+  const node = f.owner.kind === 'entry' || f.owner.kind === 'site' ? undefined : treeOf(state, f.owner)?.nodes[f.nodeId];
+  const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
+  if (!def) return [];
+  const name = s.field ?? s.prop;
+  const object = s.field !== undefined && !s.itemId ? { object: s.prop } : {};
+  const every = s.itemId ? itemLinkPairs(def, s.prop, true) : propLinkPairs(def, { ...object, every: true });
+  // Strictly paired: the design shows these words with this destination alone, and this destination with these words.
+  const strict = s.itemId ? itemLinkPairs(def, s.prop) : propLinkPairs(def, object);
+  const shared = s.itemId ? itemSharedTexts(def, s.prop) : new Set<string>();
+  const names = new Set(every.filter((p) => p.link === name).map((p) => p.text));
+  const sure = new Set(
+    strict
+      .filter((p) => p.link === name && names.size === 1 && !shared.has(p.text) && every.filter((q) => q.text === p.text).length === 1)
+      .map((p) => p.text)
+  );
+  if (!names.size) names.add(labelKeyFor(name));
+  return beside
+    .filter((w) => w.field.source?.kind === 'prop' && names.has(w.field.source.field ?? w.field.source.prop))
+    .map((w) => ({ ...w, sure: w.field.source?.kind === 'prop' && sure.has(w.field.source.field ?? w.field.source.prop) }));
+}
+
+/**
+ * The labels that would still show the number a call link dialled once `plan` (planReplace's, for the same chosen
+ * matches) changes where it goes (#6815): the old number in each chosen destination's own words, with `to`, the number
+ * it dials instead, so "Call (555) 010-0142" can read "Call +442079460142" in the same batch. A label held like any
+ * other match where it can't be changed here, whose pairing is not sure (labelOf), or that shows more numbers than
+ * that one, has a reason (`blocked`) and no `to`: the author changes it in the inspector.
+ *
+ * Words the search lists itself (`found`, by partKey), or ones a chosen match changes, are the author's choice and
+ * left out, as are labels that show no number, another one, or already the new one.
+ */
+export function callLabelsLeft(
+  state: ProjectState,
+  chosen: ContentMatch[],
+  replacement: string,
+  plan: ReplacePlan,
+  found: ReadonlySet<string> = new Set()
+): ContentMatch[] {
+  if (plan.error || !plan.operations.length) return [];
+  const made = new Set(plan.replaced);
+  const dests = new Map<string, ContentMatch[]>();
+  for (const m of chosen) {
+    if (m.kind !== 'link' || m.blocked || !made.has(m.id) || m.field.entry || m.field.setting) continue;
+    const k = partKey(m);
+    const list = dests.get(k);
+    if (list) list.push(m);
+    else dests.set(k, [m]);
+  }
+  if (!dests.size) return [];
+  const taken = new Set([...found, ...chosen.filter((m) => m.kind === 'text').map(partKey)]);
+  const owners = new Set([...dests.values()].map((ms) => labelledWith(ms[0].field)));
+  const words = new Map<string, Array<{ field: ContentField; part: Part }>>();
+  for (const field of contentFields(state)) {
+    if (field.computed || field.kind === 'link') continue;
+    const k = labelledWith(field);
+    if (!owners.has(k)) continue;
+    for (const part of partsOf(state, field)) {
+      if (part.kind !== 'text') continue;
+      const list = words.get(k);
+      if (list) list.push({ field, part });
+      else words.set(k, [{ field, part }]);
+    }
+  }
+  const out = new Map<string, ContentMatch>();
+  const clash = new Set<string>();
+  for (const ms of dests.values()) {
+    const { field } = ms[0];
+    const part = partsOf(state, field).find((p) => p.path === ms[0].part);
+    const link = part?.span !== undefined ? part.spans?.[part.span]?.link : field.value;
+    if (!part || !isLink(link) || link.type !== 'tel') continue;
+    const was = dialled(link);
+    // The destination as the batch writes it (replaceIn), and the number that dials.
+    const next = stored(state, { ...link, target: spliceText(part.text, ms, replacement).slice(part.offset ?? 0) });
+    const now = next.type === 'tel' ? dialled(next) : null;
+    if (!was || !now || sameContact(was, now)) continue;
+    for (const label of labelOf(state, field, part, words.get(labelledWith(field)) ?? [])) {
+      if (taken.has(partKey({ field: label.field, part: label.part.path }))) continue;
+      const { run } = label;
+      const numbers = numbersInText(label.part.text, 5).filter((n) => !run || (n.start >= run.start && n.end <= run.end));
+      const old = numbers.filter((n) => {
+        const c = numberOf(n);
+        return !!c && sameContact(c, was);
+      });
+      if (!old.length) continue;
+      const m = matchAt(label.field, label.part, old[0].start, old[0].end);
+      const why = !label.sure ? LABEL_SHARED : numbers.length > 1 ? LABEL_NUMBERS : undefined;
+      // The new words must read as the number the link will dial, as the project's check reads them.
+      const reads = numbersInText(spliceText(label.part.text, [{ start: m.start, end: m.end, to: next.target }], ''), 5).map(numberOf);
+      const row: ContentMatch =
+        m.blocked || why || reads.length !== 1 || !reads[0] || !sameContact(reads[0], now)
+          ? { ...m, blocked: m.blocked ?? why ?? LABEL_NUMBERS }
+          : { ...m, to: next.target };
+      // Two destinations changed to different numbers can't both be shown by one label.
+      const had = out.get(m.id);
+      if (had && had.to !== row.to) clash.add(m.id);
+      else out.set(m.id, row);
+    }
+  }
+  return [...out.values()].map((m) => {
+    if (!clash.has(m.id)) return m;
+    const { to: _to, ...held } = m;
+    void _to;
+    return { ...held, blocked: held.blocked ?? LABEL_SHARED };
   });
 }
 
