@@ -7,7 +7,7 @@ import type { InstanceNode, LinkValue, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { defaultTheme, listThemes, registerPacks } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
-import { sampleContactMatches, sampleScan } from '@shared/find-content';
+import { planReplace, sampleContactMatches, sampleScan } from '@shared/find-content';
 import { starterContacts } from '@shared/sample-contact';
 import { sampleDiagnostics, sampleKeyOf } from '../../src/renderer/src/lib/sample-review';
 
@@ -201,5 +201,102 @@ describe('starterContacts', () => {
       { kind: 'email', value: 'book@kit.example' },
       { kind: 'phone', value: '+1 (555) 0199' }
     ]);
+  });
+});
+
+describe('the kit’s contact links in published entries (#6813)', () => {
+  /** Harbour with a Services collection whose cards each have a Call row dialling `dial`, one entry left a draft. */
+  function withServices(dial = KIT_DIAL): ProjectState {
+    const card = (id: string) => [
+      { id: `${id}_call`, label: 'Call', value: '(555) 0142', link: { type: 'tel', target: dial } },
+      { id: `${id}_web`, label: 'Visit', value: 'Our yard', link: { type: 'url', target: 'https://harbour.example' } }
+    ];
+    return applyOperations(harbour(), [
+      {
+        type: 'collection.create',
+        collectionId: 'services',
+        name: 'Services',
+        kind: 'structured',
+        fields: {
+          card: {
+            type: 'list',
+            label: 'Card',
+            itemLabel: 'Row',
+            titleField: 'label',
+            fields: {
+              label: { type: 'string', label: 'Label' },
+              value: { type: 'string', label: 'Value' },
+              link: { type: 'link', label: 'Link' }
+            }
+          }
+        }
+      },
+      ...[
+        ['en_leaks', 'Leaking taps and pipes', false],
+        ['en_boilers', 'Boilers', false],
+        ['en_drains', 'Drains', true]
+      ].map(([entryId, title, draft]) => ({
+        type: 'entry.create' as const,
+        collectionId: 'services',
+        entryId,
+        title,
+        draft,
+        values: { card: card(entryId as string) }
+      }))
+    ] as Parameters<typeof applyOperations>[1]).state;
+  }
+  const inEntries = (s: ProjectState, scan = sampleScan()) =>
+    (sampleContactMatches(s, scan).find((g) => g.key === `phone:${KIT_DIAL}`)?.matches ?? []).filter((m) => m.field.entry);
+
+  it('are found in each published entry’s link, by its entry and row, and never in a draft’s or in the words beside it', () => {
+    const found = inEntries(withServices());
+    expect(found.map((m) => [m.field.section, m.field.where, m.field.label, m.kind, m.blocked])).toEqual([
+      ['Services', 'Boilers', 'Card › Call › Link', 'link', undefined],
+      ['Services', 'Leaking taps and pipes', 'Card › Call › Link', 'link', undefined]
+    ]);
+    expect(found.map((m) => m.field.entry!.row)).toEqual([
+      { id: 'en_boilers_call', cell: 'link' },
+      { id: 'en_leaks_call', cell: 'link' }
+    ]);
+  });
+
+  it('keep the review open while an entry still dials the number, after every page and shared part has moved on', () => {
+    const scan = sampleScan();
+    let s = withServices();
+    expect(inEntries(s, scan)).toHaveLength(2);
+    s = relinkFooter(s, (l) => l.type === 'tel', { type: 'tel', target: '+442079460142' });
+    const phone = sampleContactMatches(s, scan).find((g) => g.key === `phone:${KIT_DIAL}`);
+    expect(phone?.matches.every((m) => m.field.entry)).toBe(true);
+    expect(phone?.matches).toHaveLength(2);
+    expect(sampleDiagnostics([phone!], []).map(sampleKeyOf)).toEqual([`phone:${KIT_DIAL}`]);
+    // Once no entry dials it either, the review has nothing left to name.
+    const moved = withServices('+442079460142');
+    const relinked = relinkFooter(moved, (l) => l.type === 'tel', { type: 'tel', target: '+442079460142' });
+    expect(sampleContactMatches(relinked).find((g) => g.key === `phone:${KIT_DIAL}`)).toBeUndefined();
+  });
+
+  it('clear from an entry once its row dials another number, by the very edit Replace makes, the carried scan agreeing', () => {
+    const scan = sampleScan();
+    const s = withServices();
+    const [boilers] = inEntries(s, scan);
+    const { operations, error } = planReplace(s, [boilers], '+442079460142');
+    expect(error).toBeUndefined();
+    const after = applyOperations(s, operations).state;
+    const left = inEntries(after, scan);
+    expect(left.map((m) => m.field.where)).toEqual(['Leaking taps and pipes']);
+    expect(inEntries(after).map((m) => m.id)).toEqual(left.map((m) => m.id));
+    // Only the destination changed: the row still says what it said.
+    const row = (after.collections.services.entries.en_boilers.values!.card as Array<Record<string, unknown>>)[0];
+    expect(row).toMatchObject({ label: 'Call', value: '(555) 0142', link: { type: 'tel', target: '+442079460142' } });
+  });
+
+  it('are found in a synced collection’s entries but held there, and named no more once kept on purpose', () => {
+    const s = structuredClone(withServices());
+    s.collections.services.settings.sourceId = 'airtable';
+    const found = inEntries(s);
+    expect(found).toHaveLength(2);
+    expect(found.every((m) => /synced from an external source/.test(m.blocked ?? ''))).toBe(true);
+    const groups = sampleContactMatches(s);
+    expect(sampleDiagnostics(groups, [KIT_DIAL]).map(sampleKeyOf)).not.toContain(`phone:${KIT_DIAL}`);
   });
 });

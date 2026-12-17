@@ -1797,10 +1797,14 @@ export function sampleContactMatches(state: ProjectState, scan?: SampleScan): Sa
   // same day (a list of entries can show only those from today on: collection-query's generationDay).
   const day = generationDay(live);
   const prev = scan?.state?.deref();
-  const kept = scan && prev && scan.day === day && sameSurroundings(prev, state) ? scan.trees : new WeakMap<NodeTree, ContentMatch[][]>();
-  if (scan) Object.assign(scan, { state: new WeakRef(state), day, trees: kept });
-  // The pages and shared parts only, where the starters put their sample details; entries are left to Find.
+  const same = !!scan && !!prev && scan.day === day && sameSurroundings(prev, state);
+  const kept = same ? scan.trees : new WeakMap<NodeTree, ContentMatch[][]>();
   const details = sampleDetails(live);
+  // The kit's own links in published entries too (#6813): an entry's page dials its number as a page does. The
+  // catalogue's sample words in entries are left to Find, as the entries' own copy may be the business's. Read again
+  // only when an entry, its collection or anything else around the pages changed (sameSurroundings).
+  const entries = same && scan.entries ? scan.entries : entrySampleMatches(live, details);
+  if (scan) Object.assign(scan, { state: new WeakRef(state), day, trees: kept, entries });
   const found = fieldTrees(live, false).map((t) => {
     let matches = kept.get(t.tree);
     if (!matches) kept.set(t.tree, (matches = treeSampleMatches(live, t, reach, details)));
@@ -1808,6 +1812,7 @@ export function sampleContactMatches(state: ProjectState, scan?: SampleScan): Sa
   });
   // The holding page's words too: in a holding mode they are all that visitors see.
   found.push(fieldSampleMatches(live, heldSettings(live, holdingFields(live, { kind: 'site', id: 'site' })), details));
+  found.push(entries);
   const groups: SampleContactGroup[] = [];
   details.forEach((sample, i) => {
     const matches = found.flatMap((m) => m[i]);
@@ -1839,6 +1844,8 @@ export interface SampleScan {
   state?: WeakRef<ProjectState>;
   day?: string;
   trees: WeakMap<NodeTree, ContentMatch[][]>;
+  /** The published entries' matches, in the same order: kept while the collections are the very ones read. */
+  entries?: ContentMatch[][];
 }
 
 /** A sample scan to carry from one state to the next, empty. */
@@ -1883,6 +1890,22 @@ function treeSampleMatches(
   // The fields read for the scan, for the performance harness: work that follows what changed.
   walkCount('walk.sampleContactFields', fields.length);
   return fieldSampleMatches(live, fields, details);
+}
+
+/**
+ * The kit's own contact details the published entries still link to (#6813), one list for each of `details`, in its
+ * order: a link field, a list row's link cell or a link in the text, found and held as Find finds and holds them (a
+ * synced collection's are changed at their source). The catalogue's samples are not looked for here.
+ */
+function entrySampleMatches(live: ProjectState, details: readonly SampleDetail[]): ContentMatch[][] {
+  const starters = details.filter((d) => d.starter);
+  if (!starters.length || !Object.keys(live.collections ?? {}).length) return details.map(() => []);
+  const fields: ContentField[] = [];
+  for (const _ of entryFields(live, false, false, fields)) void _;
+  const linked = fields.filter((f) => f.kind === 'link' || f.richLinks);
+  walkCount('walk.sampleContactFields', linked.length);
+  const found = fieldSampleMatches(live, linked, starters);
+  return details.map((d) => (d.starter ? found[starters.indexOf(d)] : []));
 }
 
 function fieldSampleMatches(live: ProjectState, fields: ContentField[], details: readonly SampleDetail[]): ContentMatch[][] {
