@@ -1896,7 +1896,6 @@ export function DesignPreview({
             )}
             <span className="no-drag">
               <Segmented
-                solid
                 label="Preview device"
                 value={shownOn}
                 options={devices}

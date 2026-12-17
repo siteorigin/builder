@@ -24,9 +24,8 @@
  * edge and --disabled-ink, whatever its variant, so it never keeps an action's colour. Ghost and icon buttons,
  * which have no face at rest, take --disabled-ink alone on no fill: a tile on them is what pressed, hover and an
  * open menu look like, so an unavailable one never takes one. A segmented control's chosen option is marked by its
- * raised face and its weight within the group's single 3:1 edge, with no ring of its own (#2988, #6809). In light the
- * face's step out of the tray is under 3:1, so where the options are things with a body to fill (screen sizes, Edit and Preview)
- * the chosen one's glyph is drawn solid beside the others' outlines (Segmented's `solid`). A pressed toggle,
+ * raised face and its weight within the group's single 3:1 edge, with no ring of its own (#2988, #6809). Its glyph
+ * stays an outline in --text, beside the others' in --text-2. A pressed toggle,
  * which has no group around it, takes the raised face with the --border-control ring. An invalid field takes a red
  * edge plus an error line that starts with the alert glyph.
  * --disabled-ink is the one text token under 4.5:1, by design: inactive controls are exempt (WCAG 1.4.3), so it

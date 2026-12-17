@@ -1,7 +1,7 @@
 /**
  * A segmented control has one border, its tray's (#2988): the chosen option is marked by its face and weight, with no
  * ring of its own, and its face still stands clear of the tray on every surface the control sits on, in light and
- * dark. A tray of screen sizes or of Edit and Preview draws the chosen glyph solid, the cue that holds 3:1 (#6809), and
+ * dark. A tray of screen sizes or of Edit and Preview keeps the chosen glyph an outline (#6809), and
  * one narrowed to a single size takes the accent, still with no ring. Forced colours mark it with the system's selected colours. The real stylesheets, in a real browser.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -46,8 +46,8 @@ const BODY =
   ).join('') +
   // What the chosen option is drawn with, resolved by the browser for comparison.
   `<div class="segmented"><div id="ref-lift" style="box-shadow: var(--shadow-sm); color: var(--disabled-ink)"></div></div>` +
-  // The toolbar's and the Inspector's size trays: solid glyphs, and the same narrowed to one size.
-  ['solid', 'solid narrowed']
+  // The toolbar's and the Inspector's size trays: outlined glyphs, and the same narrowed to one size.
+  ['plain', 'narrowed']
     .map(
       (c) =>
         `<div class="segmented ${c}" data-glyphs="${c}" role="radiogroup">${[false, true]
@@ -56,16 +56,6 @@ const BODY =
               `<button role="radio" aria-checked="${on}"><svg class="lucide lucide-smartphone" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect width="14" height="20" x="5" y="2"/><path d="M12 18h.01"/></svg></button>`
           )
           .join('')}</div>`
-    )
-    .join('') +
-  // A glyph whose mark is a line across it, and the chosen size unavailable, whose face is the flat one.
-  [
-    ['columns', 'lucide-columns-2', '<rect width="18" height="18" x="3" y="3"/><path d="M12 3v18"/>', ''],
-    ['unavailable', 'lucide-smartphone', '<rect width="14" height="20" x="5" y="2"/><path d="M12 18h.01"/>', ' disabled']
-  ]
-    .map(
-      ([name, icon, shapes, off]) =>
-        `<div class="segmented solid" data-cut="${name}" role="radiogroup"><button role="radio" aria-checked="true"${off}><svg class="lucide ${icon}" viewBox="0 0 24 24" fill="none" stroke="currentColor">${shapes}</svg></button></div>`
     )
     .join('') +
   `<div class="segmented cards" id="card" role="radiogroup"><button role="radio" aria-checked="true"><span class="seg-card-head">One</span><span class="seg-card-detail">Why</span></button></div>` +
@@ -131,22 +121,21 @@ const FORCED = `(() => {
   });
 })()`;
 
-/** The size trays' chosen and unchosen glyphs: the body's fill, the mark cut out of it, and the button's face and ring. */
+/** The size trays' chosen and unchosen glyphs: the body's fill and stroke, and the button's face and ring. */
 const GLYPHS = `(() => {
   ${COLOUR}
   return [...document.querySelectorAll('[data-glyphs]')].map((tray) => {
     const [other, chosen] = [...tray.querySelectorAll('button')].map((b) => {
-      const [body, mark] = [...b.querySelector('svg').children].map((el) => getComputedStyle(el));
+      const parts = [...b.querySelector('svg').children].map((el) => getComputedStyle(el));
       const s = getComputedStyle(b);
-      return { bodyFill: body.fill, mark: mark.stroke, face: s.backgroundColor, color: s.color, shadow: s.boxShadow };
+      return { fills: parts.map((c) => c.fill), strokes: parts.map((c) => c.stroke), face: s.backgroundColor, color: s.color, shadow: s.boxShadow };
     });
     const same = (a, b) => { const x = rgba(a), y = rgba(b); return Math.max(Math.abs(x.r - y.r), Math.abs(x.g - y.g), Math.abs(x.b - y.b)) <= 1; };
     return {
       tray: tray.dataset.glyphs,
-      otherFill: other.bodyFill,
-      solid: same(chosen.bodyFill, chosen.color),
-      cutOut: same(chosen.mark, chosen.face),
-      contrast: ratio(rgba(chosen.bodyFill), rgba(chosen.face)),
+      fills: [...other.fills, ...chosen.fills],
+      inked: chosen.strokes.every((c) => same(c, chosen.color)),
+      contrast: ratio(rgba(chosen.strokes[0]), rgba(chosen.face)),
       ring: chosen.shadow.includes('inset')
     };
   });
@@ -154,9 +143,8 @@ const GLYPHS = `(() => {
 
 interface Glyphs {
   tray: string;
-  otherFill: string;
-  solid: boolean;
-  cutOut: boolean;
+  fills: string[];
+  inked: boolean;
   contrast: number;
   ring: boolean;
 }
@@ -232,37 +220,21 @@ describe.skipIf(!browserInstalled)('A segmented control’s chosen option', { ti
     }
   });
 
-  it.each(['light', 'dark', 'forced'] as const)('draws a size tray’s chosen glyph solid, with no ring, in %s', async (look) => {
-    await page.emulateMedia({ forcedColors: look === 'forced' ? 'active' : 'none' });
-    await open(look === 'dark' ? 'dark' : 'light');
-    const trays = (await page.evaluate(GLYPHS)) as Glyphs[];
-    expect(trays.map((t) => t.tray)).toEqual(['solid', 'solid narrowed']);
-    for (const t of trays) {
-      expect(t.otherFill, t.tray).toBe('none');
-      expect(t.solid, t.tray).toBe(true);
-      expect(t.cutOut, t.tray).toBe(true);
-      expect(t.contrast, t.tray).toBeGreaterThanOrEqual(3);
-      expect(t.ring, t.tray).toBe(false);
+  it.each(['light', 'dark', 'forced'] as const)(
+    'keeps a size tray’s chosen glyph an outline in the option’s ink, with no ring, in %s',
+    async (look) => {
+      await page.emulateMedia({ forcedColors: look === 'forced' ? 'active' : 'none' });
+      await open(look === 'dark' ? 'dark' : 'light');
+      const trays = (await page.evaluate(GLYPHS)) as Glyphs[];
+      expect(trays.map((t) => t.tray)).toEqual(['plain', 'narrowed']);
+      for (const t of trays) {
+        expect(new Set(t.fills), t.tray).toEqual(new Set(['none']));
+        expect(t.inked, t.tray).toBe(true);
+        expect(t.contrast, t.tray).toBeGreaterThanOrEqual(3);
+        expect(t.ring, t.tray).toBe(false);
+      }
     }
-  });
-
-  it.each([
-    ['light', 'none'],
-    ['dark', 'none'],
-    ['light', 'active'],
-    ['dark', 'active']
-  ] as const)('cuts a glyph’s mark out in the face it is on, in %s with forced colours %s', async (appearance, forcedColors) => {
-    await page.emulateMedia({ forcedColors });
-    await open(appearance);
-    const cuts = await page.evaluate<Record<string, boolean>>(`(() => {
-      ${COLOUR}
-      return Object.fromEntries([...document.querySelectorAll('[data-cut]')].map((tray) => {
-        const b = tray.querySelector('button');
-        return [tray.dataset.cut, ratio(rgba(getComputedStyle(b.querySelector('path')).stroke), rgba(getComputedStyle(b).backgroundColor)) < 1.02];
-      }));
-    })()`);
-    expect(cuts).toEqual({ columns: true, unavailable: true });
-  });
+  );
 
   it('draws a chosen card’s words in the system’s selected colours in forced colours', async () => {
     await page.emulateMedia({ forcedColors: 'active' });

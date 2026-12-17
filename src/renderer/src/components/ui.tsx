@@ -1665,7 +1665,6 @@ export function Segmented<T extends string>({
   onRefused,
   reselect,
   narrowed,
-  solid,
   locked
 }: {
   value: T | null;
@@ -1681,9 +1680,6 @@ export function Segmented<T extends string>({
   /** The chosen option is a narrowed choice and takes the accent, as one size or one state chosen in the Inspector's
    *  Style does: the toolbar's preview size while that size alone is styled. */
   narrowed?: boolean;
-  /** The chosen option's glyph is drawn solid, the others in outline: for a tray of things with a body to fill (the
-   *  screen sizes, Edit and Preview), whose glyph then says which is chosen at a glance (#6809). */
-  solid?: boolean;
   label?: string;
   /** A radio group: the default, said for readers of the call. */ radio?: boolean;
   tabs?: boolean;
@@ -1726,7 +1722,7 @@ export function Segmented<T extends string>({
   };
   return (
     <div
-      className={`segmented${full ? ' full' : ''}${cards ? ' cards' : ''}${narrowed ? ' narrowed' : ''}${solid ? ' solid' : ''}`}
+      className={`segmented${full ? ' full' : ''}${cards ? ' cards' : ''}${narrowed ? ' narrowed' : ''}`}
       role={tabs ? 'tablist' : 'radiogroup'}
       aria-label={labelledBy ? undefined : label}
       aria-labelledby={labelledBy}

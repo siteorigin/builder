@@ -1324,7 +1324,6 @@ export function Toolbar() {
                 is checked at another width. Anywhere else a click moves focus as usual; Tab still reaches the buttons. */}
             <Segmented
               radio
-              solid
               label="Preview width"
               value={preset}
               // A size already shown can be chosen again, to style it alone (in Preview as in Edit); the one styled
@@ -1513,14 +1512,13 @@ export function Toolbar() {
             {/* Words at every width (which mode the canvas is in comes first); both glyphs while there is room, the chosen one's below that. */}
             <Segmented
               radio
-              solid
               label="Mode"
               value={mode}
               onChange={setMode}
               options={[
                 {
                   value: 'edit',
-                  // With less room the chosen mode alone keeps its glyph, drawn solid: the cue that says which it is (#6809).
+                  // With less room the chosen mode alone keeps its glyph: one more cue that says which it is (#6809).
                   // One of the two always has it, so choosing never changes the tray's width.
                   icon: roomForDetail || mode === 'edit' ? <MousePointer2 aria-hidden="true" /> : undefined,
                   label: 'Edit',
