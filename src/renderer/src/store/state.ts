@@ -834,6 +834,8 @@ export interface State {
   firstSteps: FirstStepsRecord | null;
   /** This project's Personalize with AI card (#4996): closed for good, and the answers kept for a retry. */
   personalize: PersonalizeRecord | null;
+  /** The opening whose Personalize with AI brief the author asked to see (#6816), until the card takes the request. */
+  personalizeAsked: string | null;
   /** A field to bring into view and focus once its component shows in the Inspector ("Open in inspector"). */
   inspectorFocus: InspectorFocus | null;
   /** Typed edits made while the AI was working (see HeldEdit). */

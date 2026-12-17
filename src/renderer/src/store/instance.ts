@@ -301,6 +301,7 @@ const live = create<State>((set) => ({
   healthResume: null,
   firstSteps: null,
   personalize: null,
+  personalizeAsked: null,
   inspectorFocus: null,
   heldEdits: [],
   unsentTexts: [],

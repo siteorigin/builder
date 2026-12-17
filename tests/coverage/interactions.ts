@@ -5650,6 +5650,29 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.personalize-reopen',
+    area: 'assistant',
+    intent: 'Open Personalize with AI again after editing the starter or closing its card',
+    start: 'A starter whose home page heading was rewritten, with the model bundled with the app ready',
+    routes: ['command:ai:personalize'],
+    outcome:
+      'The brief opens on the home page with its first question focused and nothing sent; Personalize my site drafts only the parts still as the kit made it, and the rewritten opening is never offered on its own',
+    scenario: 'Business starter with a scripted bundled model',
+    proof: [
+      {
+        test: 'tests/unit/personalize-card-browser.test.ts',
+        kind: 'unit',
+        step: 'opens the brief on a site whose heading was rewritten, and drafts only what is still the starter’s'
+      },
+      {
+        test: 'tests/unit/personalize.test.ts',
+        kind: 'unit',
+        step: 'never drafts over a home page opening the author has rewritten (#6816)'
+      }
+    ],
+    gaps: [{ missing: 'Personalize with AI… is never chosen from the command menu itself by a test', owner: 'assistant' }]
+  },
+  {
     id: 'assistant.edit-page',
     area: 'assistant',
     intent: 'Ask the assistant to change one page or post, from its menu in Pages or Posts',

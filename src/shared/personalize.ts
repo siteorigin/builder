@@ -253,6 +253,17 @@ export function personalizeTarget(state: ProjectState, opts: { eyebrow?: boolean
   return { pageId, nodeId: id, current, leadsTo: linkWords(state, link), fields };
 }
 
+/**
+ * Whether a draft may write over the home page's opening (`target`): always on a starter whose parts aren't marked,
+ * and on one whose parts are, only while that section is still as its kit made it (#6816), so a heading the author
+ * rewrote is never written over.
+ */
+export function openingStillStarter(state: ProjectState, target: Pick<PersonalizeTarget, 'pageId' | 'nodeId'>): boolean {
+  const marks = state.manifest.starterParts;
+  if (!marks || typeof marks !== 'object' || !Object.keys(marks).length) return true;
+  return isUntouchedStarterPart(state, { kind: 'section', pageId: target.pageId, nodeId: target.nodeId });
+}
+
 /** The language the home page is written in, as a code. */
 export function personalizeLanguage(state: ProjectState, pageId: string): string {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;

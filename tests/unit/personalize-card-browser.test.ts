@@ -37,6 +37,9 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { PersonalizeCard } from ${src('renderer/src/panels/PersonalizeCard')};`,
   `import { saveSettings, useStore } from ${src('renderer/src/store')};`,
+  `import { personalizeReopenable, reopenPersonalize } from ${src('renderer/src/lib/personalize-reopen')};`,
+  'window.reopen = reopenPersonalize;',
+  'window.reopenable = () => personalizeReopenable(useStore.getState().snapshot.state);',
   'window.useStore = useStore;',
   'window.saveSettings = saveSettings;',
   "const snapshot = (state, revision) => ({ workspaceKey: 'w', dir: '/project', state, revision, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: 'http://preview.test' } });",
@@ -839,6 +842,141 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       // Cleared, the field stays open to be typed into again.
       await page.getByRole('textbox', { name: 'Email' }).fill('');
       expect(await page.getByRole('textbox', { name: 'Email' }).isVisible()).toBe(true);
+    });
+
+    describe('opened again from the command menu (#6816)', () => {
+      const reopen = () => page.evaluate(() => (globalThis as unknown as { reopen(): void }).reopen());
+      const reopenable = () => page.evaluate(() => (globalThis as unknown as { reopenable(): boolean }).reopenable());
+      /** The site with its home page's heading rewritten by the author, as Get started asks. */
+      const headingRewritten = () => {
+        const edited = structuredClone(site);
+        const target = personalizeTarget(edited)!;
+        (edited.pages[target.pageId].nodes[target.nodeId] as InstanceNode).props.heading = 'We repair taps in Sydenham';
+        return { edited, heroId: target.nodeId };
+      };
+
+      it('opens the brief on a site whose heading was rewritten, and drafts only what is still the starter’s', async () => {
+        const { edited, heroId } = headingRewritten();
+        await show(null, edited);
+        await model({ state: 'ready' });
+        await page.waitForTimeout(150);
+        // The offer has given way to the edit, and nothing comes back on its own.
+        expect(await offer().count()).toBe(0);
+        expect(await brief().count()).toBe(0);
+        expect(await reopenable()).toBe(true);
+        // Asked for from another page: the brief opens on the home page.
+        await set({ pageId: site.site.pageOrder.find((id) => id !== site.site.homePageId)! });
+        await reopen();
+        await expect.poll(() => brief().count()).toBe(1);
+        expect(await page.evaluate('window.useStore.getState().pageId')).toBe(site.site.homePageId);
+        await expect
+          .poll(() => page.evaluate('document.activeElement?.closest("label")?.textContent ?? ""'))
+          .toContain('What do you do, for whom, and where?');
+        // The opening is the author's now: it is never offered on its own.
+        expect(await page.getByRole('button', { name: 'Home page opening only' }).count()).toBe(0);
+        expect((await t()).requests).toHaveLength(0);
+        await fill();
+        expect((await t()).requests).toHaveLength(0);
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+        expect((await t()).requests[0].scope).toBe('site');
+        // The model drafts every part it was asked for; the rewritten opening is left as the author wrote it.
+        await answer({ ok: true, site: siteDraft(), revision: 1 });
+        await expect.poll(async () => (await t()).applied.length).toBe(1);
+        const ops = (await t()).applied[0].batch.operations as unknown as Array<{
+          type: string;
+          nodeId?: string;
+          owner?: { kind: string };
+        }>;
+        expect(ops.some((op) => op.nodeId === heroId)).toBe(false);
+        // Every other section the draft wrote is still written, the home page's other sections among them.
+        const others = siteDraft().sections.filter((d) => d.part.kind === 'section' && d.nodeId !== heroId);
+        expect(ops.filter((op) => op.type === 'instance.setProp' && op.owner?.kind === 'page')).toHaveLength(others.length);
+        const home = site.pages[site.site.homePageId];
+        expect(ops.some((op) => !!op.nodeId && op.nodeId !== heroId && Object.hasOwn(home.nodes, op.nodeId))).toBe(true);
+        await expect.poll(drafted).toBe(1);
+      });
+
+      it('opens the brief again after a Close made while a draft was under way, which stopped it', async () => {
+        await show(null, site);
+        await model({ state: 'ready' });
+        await page.getByRole('button', { name: 'Start' }).click();
+        await fill();
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+        await page.getByRole('button', { name: 'Close Personalize with AI' }).click();
+        await expect.poll(() => brief().count()).toBe(0);
+        expect((await t()).cancels).toHaveLength(1);
+        await reopen();
+        await expect.poll(() => brief().count()).toBe(1);
+        // Not still drafting: the questions can be answered again, and nothing is under way.
+        expect(await page.getByRole('button', { name: 'Cancel' }).count()).toBe(0);
+        expect(await page.getByRole('textbox', { name: 'What do you do, for whom, and where?' }).getAttribute('readonly')).toBeNull();
+        expect((await t()).requests).toHaveLength(1);
+      });
+
+      it('opens the brief again after a Close, empty, and takes the Close back', async () => {
+        await show({ closed: true, doing: 'Old answer', next: 'Old next' }, site);
+        await model({ state: 'ready' });
+        await page.waitForTimeout(150);
+        expect(await offer().count()).toBe(0);
+        await reopen();
+        await expect.poll(() => brief().count()).toBe(1);
+        expect(await page.getByRole('textbox', { name: 'What do you do, for whom, and where?' }).inputValue()).toBe('');
+        expect(await page.getByRole('textbox', { name: 'What should visitors do next?' }).inputValue()).toBe('');
+        expect((await t()).saved.at(-1)?.state.personalize).toEqual({});
+        expect((await t()).requests).toHaveLength(0);
+      });
+
+      it('opens on the home page’s opening alone when only it is left of the starter’s words', async () => {
+        const edited = structuredClone(site);
+        const target = personalizeTarget(edited)!;
+        const heroKey = `section:${target.pageId}:${target.nodeId}`;
+        // Every other part changed since, and the opening names sample clients, which a whole-site draft leaves alone.
+        edited.manifest.starterParts = Object.fromEntries(
+          Object.entries(site.manifest.starterParts!).map(([k, v]) => [k, k === heroKey ? v : 'sha256:changed'])
+        );
+        const heroDef = edited.components[(edited.pages[target.pageId].nodes[target.nodeId] as InstanceNode).definitionId];
+        heroDef.properties.clients = {
+          type: 'list',
+          label: 'Clients',
+          itemLabel: 'Client',
+          fields: { name: { type: 'string', label: 'Name', default: '' } },
+          default: [{ id: 'c1', name: 'Sample Client' }]
+        } as (typeof heroDef.properties)[string];
+        await show(null, edited);
+        await model({ state: 'ready' });
+        expect(await reopenable()).toBe(true);
+        await reopen();
+        await expect.poll(() => brief().count()).toBe(1);
+        await expect.poll(() => line('Only your home page’s opening still has the starter’s words.')).toBe(1);
+        // Contact details are set by a whole-site draft alone: not asked for here.
+        expect(await page.getByText('Contact details (optional)').count()).toBe(0);
+        expect(await page.getByRole('button', { name: 'Personalize my site' }).count()).toBe(0);
+        await fill();
+        await draftButton().click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+        expect((await t()).requests[0].scope).toBeUndefined();
+      });
+
+      it('is not offered for a site with nothing of the starter’s left, and drafts nothing if asked anyway', async () => {
+        const edited = structuredClone(site);
+        // Every part the kit made has been changed since.
+        edited.manifest.starterParts = Object.fromEntries(Object.keys(site.manifest.starterParts!).map((k) => [k, 'sha256:changed']));
+        await show(null, edited);
+        await model({ state: 'ready' });
+        expect(await reopenable()).toBe(false);
+        await set({ personalizeAsked: 'w' });
+        await expect.poll(() => brief().count()).toBe(1);
+        await expect.poll(() => line('Everything the AI could rewrite on your site has your own words now.')).toBe(1);
+        await fill();
+        const draftSite = page.getByRole('button', { name: 'Personalize my site' });
+        expect(await draftSite.getAttribute('aria-disabled')).toBe('true');
+        await draftSite.click({ force: true });
+        await page.waitForTimeout(100);
+        expect((await t()).requests).toHaveLength(0);
+        expect(await line('Everything the AI could rewrite on your site has your own words now.')).toBe(1);
+      });
     });
 
     it('still offers the home page’s opening alone', async () => {

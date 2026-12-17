@@ -184,6 +184,8 @@ import { contentMode, setContentMode } from '../lib/content-mode';
 import { openProjectSettings, openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import type { SiteDetailsField, SiteSettingsSection } from '@shared/api';
 import { aiFeaturesOn, aiUnconnected } from '../lib/ai-features';
+import { useBundledModel } from '../lib/bundled-model';
+import { personalizeReopenable, personalizeWritable, reopenPersonalize } from '../lib/personalize-reopen';
 import { confirmLeaveLive, guestCommand, guestInsertsOn, remoteAiOffered, shellRole, viewRole } from '../lib/remote-session';
 import { backToAuthor, viewAsRole } from '../lib/view-as';
 import { guestCanSend } from '@shared/seoHandoff';
@@ -222,6 +224,7 @@ const AI_COMMANDS: ReadonlySet<string> = new Set([
   'ai:manage',
   'ai:ask',
   'ai:site',
+  'ai:personalize',
   'ai:chats',
   'ai:guide',
   'ai:compare',
@@ -720,6 +723,11 @@ export function CommandMenu() {
   );
   // AI features off (#3385): no AI commands, and AI assistant settings is the way back to them.
   const aiOn = useStore(aiFeaturesOn);
+  // Personalize with AI's brief, opened again on a starter (#6816): only where the card could write, and only on a
+  // computer with the model bundled with the app, which alone drafts it.
+  const personalizeHere = useStore(personalizeWritable);
+  const [bundled] = useBundledModel(personalizeHere);
+  const bundledModel = bundled.state !== 'unavailable';
   // A guest's AI is the host's, so its own providers say nothing.
   const noProvider = useStore((s) => shellRole(s) === null && aiUnconnected(s.providers, s.settings?.ai.provider));
   const noAi = noProvider ? ' (no AI provider connected yet)' : '';
@@ -952,6 +960,20 @@ export function CommandMenu() {
               run: () => aiChatMode('site')
             }
           ]),
+      // The brief, after the card has given way to an edit or been closed (#6816): while the starter's words are left.
+      ...(personalizeHere && bundledModel && personalizeReopenable(st)
+        ? [
+            {
+              id: 'ai:personalize',
+              label: 'Personalize with AI…',
+              keywords: 'rewrite starter sample words business brief draft local model',
+              action: 'Answer a few questions and have the AI model on this computer rewrite the starter’s words',
+              group: 'AI',
+              icon: <Sparkles />,
+              run: () => (claimDialogFocus(), reopenPersonalize())
+            }
+          ]
+        : []),
       // Get started, once hidden, comes back from here (#951): only in a project that has the list.
       ...(getStartedHidden
         ? [
@@ -1718,6 +1740,8 @@ export function CommandMenu() {
     covered,
     aiOn,
     noAi,
+    personalizeHere,
+    bundledModel,
     gridShown,
     studio,
     compareSizes,
