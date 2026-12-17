@@ -73,14 +73,18 @@ function indexed(choice: ProjectThemeChoice) {
   return result;
 }
 
-/** Each word has to occur somewhere. The least specific match needed for any word determines the rank. */
+/**
+ * Each word has to occur somewhere. The least specific match needed for any word determines the rank: the name,
+ * the kit's own tags, the broad kind of site, the listing's words, then the theme.
+ */
 function rank(kit: IndexedKit, words: string[], labels: Map<SiteType, string>, theme: string): number {
   let result = 0;
   for (const word of words) {
     if (kit.name.includes(word)) continue;
-    if (kit.tags.includes(word) || kit.types.some((t) => labels.get(t)?.includes(word))) result = Math.max(result, 1);
-    else if (kit.about.includes(word)) result = Math.max(result, 2);
-    else if (theme.includes(word)) result = 3;
+    if (kit.tags.includes(word)) result = Math.max(result, 1);
+    else if (kit.types.some((t) => labels.get(t)?.includes(word))) result = Math.max(result, 2);
+    else if (kit.about.includes(word)) result = Math.max(result, 3);
+    else if (theme.includes(word)) result = 4;
     else return -1;
   }
   return result;
@@ -94,7 +98,7 @@ export async function searchDesigns(
 ): Promise<DesignMatches> {
   const words = [...new Set(fold(query).split(' ').filter(Boolean))];
   const labels = new Map(SITE_TYPES.map((id, i) => [id, fold(id + ' ' + (typeLabels[i] ?? ''))]));
-  const matches: DesignMatches = { ranked: [[], [], [], []], themes: [] };
+  const matches: DesignMatches = { ranked: [[], [], [], [], []], themes: [] };
   let until = performance.now() + 5;
   for (const choice of choices) {
     const { theme } = choice;
