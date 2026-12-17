@@ -96,7 +96,7 @@ export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) 
                   label={t.label}
                   state={
                     leftTab === t.id && !(tablePutAway && t.id === 'posts') && railPress(getState(), t.id).leftTab === null
-                      ? 'Press again to hide'
+                      ? 'Click again to hide'
                       : undefined
                   }
                   side="right"

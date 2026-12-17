@@ -1181,11 +1181,11 @@ export function StyleControls({
     const how = !aimed
       ? resting
       : aimed === named?.name && mine
-        ? `Press again to take it out of ${aimed}${typeof backTo === 'string' && backTo !== 'auto' ? `, back to ${backTo}` : ''}`
+        ? `Click again to take it out of ${aimed}${typeof backTo === 'string' && backTo !== 'auto' ? `, back to ${backTo}` : ''}`
         : aimed === named?.name && scope === mapSize
-          ? `Press again to set it back to Auto here`
+          ? `Click again to set it back to Auto here`
           : aimed === named?.name
-            ? `${SCOPE_LABEL[mapSize]} places it in ${aimed} by a rule of its own. Pressing sets ${scopeLabel(scope)} to ${aimed} too`
+            ? `${SCOPE_LABEL[mapSize]} places it in ${aimed} by a rule of its own. Clicking sets ${scopeLabel(scope)} to ${aimed} too`
             : others.length
               ? `${aimed} already holds ${listed}: ${others.length === 1 ? 'both' : 'all'} would share it`
               : `Place it in ${aimed}`;

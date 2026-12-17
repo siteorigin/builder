@@ -387,7 +387,7 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
       await item(name).hover();
       await expect.poll(() => tip().count()).toBe(1);
       // The open view's button (Pages) also says that pressing it again puts the sidebar away (#3113).
-      expect(await tipText()).toBe(name === 'Pages' ? 'Pages\nPress again to hide' : name);
+      expect(await tipText()).toBe(name === 'Pages' ? 'Pages\nClick again to hide' : name);
       // Beside the rail, past its edge, level with the button and on screen: Pages' two-line tip, level with a button at
       // the top of this page, would start above the window, so it is held at the tooltip's 8px collision padding.
       const [t, rail, b] = await Promise.all([tip().boundingBox(), page.locator('.rail').boundingBox(), item(name).boundingBox()]);
@@ -417,7 +417,7 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     await page.keyboard.press('Shift+Tab');
     expect(await focused()).toBe('Pages');
     // Pages is the open view: pressing it again puts the sidebar away (#3113).
-    await expect.poll(tipText).toBe('Pages\nPress again to hide');
+    await expect.poll(tipText).toBe('Pages\nClick again to hide');
     await page.keyboard.press('ArrowDown');
     await expect.poll(tipText).toBe('Layers');
     const before = await read();
