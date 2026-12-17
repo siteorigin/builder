@@ -30,7 +30,7 @@ import {
   galleryMatches,
   searchTerms,
   shorterSearches,
-  SHORTER_SEARCH_WORDS,
+  SHORTER_SEARCH_TERMS,
   type GalleryMatches,
   type DesignTheme
 } from './design-gallery';
@@ -136,26 +136,35 @@ function useDesignSearch(themes: readonly DesignTheme[], query: string, scope: D
 
 /**
  * What each of a search's words finds alone, asked only once the whole search has found nothing (#6818): the same
- * search, here over the very releases the gallery shows, so the words are all searched in one set of them (main may
- * have moved to another between two answers) and a shorter search offered finds what it says, with or without a
- * connection. Null until every word has answered, and for a search or releases since changed.
+ * search as the whole one (main's, or the shown releases' own when main can't answer), so what a shorter search offered
+ * says it finds is what choosing it finds. `words` are the folded words, joined by spaces: a search typed differently
+ * with the same words asks nothing again. Null until every word has answered, and for words or releases since changed.
  */
-function useWordSearches(words: readonly string[] | null, themes: readonly DesignTheme[], labels: string[]): GalleryMatches[] | null {
-  const request = useMemo(() => (words ? { words, themes, labels } : null), [words, themes, labels]);
+function useWordSearches(
+  words: string | null,
+  themes: readonly DesignTheme[],
+  scope: DesignSearchScope,
+  labels: string[],
+  held?: string
+): GalleryMatches[] | null {
+  const request = useMemo(() => (words ? { words, themes, scope, held, labels } : null), [words, themes, scope, held, labels]);
   const [answer, setAnswer] = useState<{ request: NonNullable<typeof request>; matches: GalleryMatches[] } | null>(null);
   useEffect(() => {
     if (!request) return;
     let current = true;
-    const { words, themes, labels } = request;
-    const choices = themes.map((t) => t.choice);
-    void (async () => {
-      const matches: GalleryMatches[] = [];
-      for (const word of words) {
-        if (!current) return;
-        matches.push(galleryMatches(await searchDesigns(choices, word, labels)));
-      }
-      if (current) setAnswer({ request, matches });
-    })().catch(
+    const { words, themes, scope, held, labels } = request;
+    const search = (text: string) =>
+      api.app.searchDesigns(text, labels, scope, held).catch(() =>
+        searchDesigns(
+          themes.map((t) => t.choice),
+          text,
+          labels
+        )
+      );
+    void Promise.all(words.split(' ').map(search)).then(
+      (results) => {
+        if (current) setAnswer({ request, matches: results.map(galleryMatches) });
+      },
       // No shorter search is offered when one can't be checked: the empty gallery still says so honestly.
       () => undefined
     );
@@ -237,9 +246,8 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   const found = useMemo(() => filterGallery(designs, { type, theme, matches }), [designs, type, theme, matches]);
   // A search of several words that finds nothing, with the filters chosen, offers the shorter ones that do (#6818).
   const terms = useMemo(() => searchTerms(query), [query]);
-  const emptySearch = !!matches && !searching && found.length === 0 && terms.length > 1;
-  const words = useMemo(() => terms.slice(0, SHORTER_SEARCH_WORDS).map((term) => term.word), [terms]);
-  const wordMatches = useWordSearches(emptySearch ? words : null, themes, labels);
+  const emptySearch = !!matches && !searching && found.length === 0 && terms.length > 1 && terms.length <= SHORTER_SEARCH_TERMS;
+  const wordMatches = useWordSearches(emptySearch ? terms.map((term) => term.word).join(' ') : null, themes, scope, labels, held);
   const shorter = useMemo(
     () => (emptySearch && wordMatches ? shorterSearches(designs, { type, theme }, terms, wordMatches) : []),
     [emptySearch, wordMatches, designs, type, theme, terms]

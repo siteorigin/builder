@@ -876,6 +876,15 @@ export function DesignGallery({
       <span>{part ? `${found.length} of ${whole}` : designCount(whole)}</span>
     </span>
   );
+  // What the shorter searches offered for a search that found nothing find (#6818): shown over them, and said aloud with
+  // the count, so arriving once the words have been searched alone they are heard as well as seen.
+  const shorterText = !found.length
+    ? shorter.length === 1
+      ? `Without ${quoted(shorter[0].dropped)}, ${designCount(shorter[0].count)} ${shorter[0].count === 1 ? 'matches' : 'match'} “${shorter[0].query}”.`
+      : shorter.length
+        ? 'Fewer of the words find designs.'
+        : ''
+    : '';
   // How many designs each choice of a filter leaves, the other filters and the search applied (galleryFacetCounts).
   const counts = useMemo(() => galleryFacetCounts(designs, { type, theme, matches }), [designs, type, theme, matches]);
   // The catalogue's tags that finish the words typed, among the designs the filters leave.
@@ -1048,7 +1057,7 @@ export function DesignGallery({
         empty={whole === 0}
       />
       <div className="sr-only" role="status">
-        {notice && narrowed && !searching ? `${countText} found.` : ''}
+        {notice && narrowed && !searching ? `${countText} found.${shorterText ? ` ${shorterText}` : ''}` : ''}
       </div>
       <span className="sr-only" id={`${uid}-opens-preview`}>
         {t('designs.opensPreview')}
@@ -1124,10 +1133,8 @@ export function DesignGallery({
               keeps the filters, so what it finds is said for what it is, never as a match for the words left out. */}
           {shorter.length > 0 && (
             <div className="np-empty-shorter">
-              <p className="np-empty-hint">
-                {shorter.length === 1
-                  ? `Without ${quoted(shorter[0].dropped)}, ${designCount(shorter[0].count)} ${shorter[0].count === 1 ? 'matches' : 'match'} “${shorter[0].query}”.`
-                  : 'Fewer of the words find designs.'}
+              <p className="np-empty-hint" id={`${uid}-shorter`}>
+                {shorterText}
               </p>
               <div className="np-empty-actions">
                 {shorter.map((s) => (
@@ -1135,6 +1142,7 @@ export function DesignGallery({
                     key={s.query}
                     type="button"
                     className="btn"
+                    aria-describedby={shorter.length === 1 ? `${uid}-shorter` : undefined}
                     onClick={() => {
                       // Focus goes back to the search, which now holds the words chosen, as the designs it finds come.
                       onQuery(s.query);

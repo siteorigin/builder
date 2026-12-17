@@ -37,7 +37,7 @@ import {
   rankGallery,
   searchTerms,
   SHORTER_SEARCH_MAX,
-  SHORTER_SEARCH_WORDS,
+  SHORTER_SEARCH_TERMS,
   shorterSearches,
   themeContentFacts,
   type Design,
@@ -774,8 +774,7 @@ describe('a shorter search when every word together finds nothing (#6818)', () =
   /** What an empty gallery offers, from each word searched alone as the gallery asks. */
   const offered = async (query: string, filter: Filter = {}) => {
     const terms = searchTerms(query);
-    const words = terms.slice(0, SHORTER_SEARCH_WORDS);
-    const matched = await Promise.all(words.map(async (t) => galleryMatches(await searchDesigns(choices, t.word, []))));
+    const matched = await Promise.all(terms.map(async (t) => galleryMatches(await searchDesigns(choices, t.word, []))));
     return shorterSearches(many, filter, terms, matched);
   };
   /** Each search offered finds exactly as many designs as it says, and the search it replaces found none. */
@@ -792,6 +791,8 @@ describe('a shorter search when every word together finds nothing (#6818)', () =
       { word: 'plumbing', typed: 'PLUMBING' }
     ]);
     expect(searchTerms('Café')).toEqual([{ word: 'cafe', typed: 'Café' }]);
+    // A spacing diaeresis folds into a space: two words, as the search reads them.
+    expect(searchTerms('emergency¨photographer').map((t) => t.word)).toEqual(['emergency', 'photographer']);
     expect(searchTerms('')).toEqual([]);
   });
 
@@ -819,9 +820,18 @@ describe('a shorter search when every word together finds nothing (#6818)', () =
     expect(five.map((s) => s.query)).toEqual(['photographer']);
     expect(five[0].dropped).toEqual(['qqqa', 'qqqb', 'qqqc', 'qqqd']);
     // Three words that each find designs, but never two together: three searches, no more.
+    for (const word of ['photographer', 'wedding', 'florist', 'bakery']) expect(await shown(word)).toHaveLength(1);
     const each = await honest('photographer wedding florist bakery');
+    expect(each.map((s) => s.query)).toEqual(['bakery', 'florist', 'wedding']);
     expect(each).toHaveLength(SHORTER_SEARCH_MAX);
-    expect(each.every((s) => !s.query.includes(' '))).toBe(true);
+  });
+
+  it('leaves out the earliest words first among searches that find designs as closely', async () => {
+    // Photographer has a Galleries page and Wedding a Travel page: two pairs, each found by a page title.
+    expect(await honest('wedding photographer galleries travel')).toEqual([
+      { query: 'photographer galleries', dropped: ['wedding', 'travel'], count: 1 },
+      { query: 'wedding travel', dropped: ['photographer', 'galleries'], count: 1 }
+    ]);
   });
 
   it('prefers words that find a design by its name to words found only in a theme’s fonts or styles', async () => {
@@ -833,6 +843,11 @@ describe('a shorter search when every word together finds nothing (#6818)', () =
   it('counts within the kind of site and theme chosen, which a shorter search keeps', async () => {
     const theme = many.find((d) => d.kit.name === 'Photographer')!.theme.id;
     expect(await honest('wedding photographer', { theme })).toEqual([{ query: 'photographer', dropped: ['wedding'], count: 1 }]);
+    // "travel" finds Tidal's Travel blog and Meadow's Wedding, both personal sites, the blog a publication too.
+    expect(await honest('qqqa travel')).toEqual([{ query: 'travel', dropped: ['qqqa'], count: 2 }]);
+    expect(await honest('qqqa travel', { theme: 'tidal' })).toEqual([{ query: 'travel', dropped: ['qqqa'], count: 1 }]);
+    expect(await honest('qqqa travel', { type: 'publication' })).toEqual([{ query: 'travel', dropped: ['qqqa'], count: 1 }]);
+    expect(await honest('qqqa travel', { type: 'personal' })).toEqual([{ query: 'travel', dropped: ['qqqa'], count: 2 }]);
     // Nothing in another kind of site: no shorter search offered, only the honest empty gallery.
     expect(await honest('emergency photographer', { type: 'shop' })).toEqual([]);
   });
@@ -840,19 +855,38 @@ describe('a shorter search when every word together finds nothing (#6818)', () =
   it('offers nothing for a search no word of finds, a single word, or one- and two-letter words alone', async () => {
     expect(await honest('qqqa qqqb')).toEqual([]);
     expect(await offered('qqqa')).toEqual([]);
+    expect(await offered('photographer')).toEqual([]);
+    // "a" finds nearly every design, Photographer among them, and is never offered for that.
+    expect(await shown('a')).toContain('Photographer');
+    expect(await honest('a qqqa')).toEqual([]);
     // "in" is found inside nearly every design's text, so it is never kept: not on its own, and not beside a word
     // that finds designs, where it would only seem to narrow them.
     expect(await honest('in qqqa')).toEqual([]);
     expect(await honest('photographer in qqqa')).toEqual([{ query: 'photographer', dropped: ['in', 'qqqa'], count: 1 }]);
   });
 
-  it('works from more words than it tries in every combination, and checks whether their first few find designs', async () => {
-    const terms = searchTerms('photographer qqqa qqqb qqqc qqqd qqqe qqqf');
-    expect(terms.length).toBeGreaterThan(SHORTER_SEARCH_WORDS);
+  it('tries the words that find designs together, up to six, and offers nothing past ten words', async () => {
     expect(await honest('photographer qqqa qqqb qqqc qqqd qqqe qqqf')).toEqual([
       { query: 'photographer', dropped: ['qqqa', 'qqqb', 'qqqc', 'qqqd', 'qqqe', 'qqqf'], count: 1 }
     ]);
-    // What each word found has to be every word tried: a partial answer offers nothing.
-    expect(shorterSearches(many, {}, searchTerms('wedding photographer'), [])).toEqual([]);
+    // Words that find nothing don't take the place of one that does, wherever it is.
+    expect((await honest('qqqa qqqb qqqc qqqd qqqe qqqf photographer')).map((s) => s.query)).toEqual(['photographer']);
+    // Six words that each find designs, all of them together.
+    expect(await honest('wedding home story travel rsvp personal qqqa')).toEqual([
+      { query: 'wedding home story travel rsvp personal', dropped: ['qqqa'], count: 1 }
+    ]);
+    const eleven = 'photographer qqqa qqqb qqqc qqqd qqqe qqqf qqqg qqqh qqqi qqqj';
+    expect(searchTerms(eleven)).toHaveLength(SHORTER_SEARCH_TERMS + 1);
+    expect(await offered(eleven)).toEqual([]);
+  });
+
+  it('offers nothing from a partial answer, and keeps a short word of another script', async () => {
+    const [photographer] = many.filter((d) => d.kit.name === 'Photographer');
+    const finds = (...keys: string[]) => ({ ranks: new Map(keys.map((k) => [k, 0])), themes: new Set<string>() });
+    // What each word found has to be every word's: one answer of two offers nothing.
+    expect(shorterSearches(many, {}, searchTerms('qqqa photographer'), [finds(photographer.key)])).toEqual([]);
+    expect(shorterSearches(many, {}, searchTerms('qqqa 商店'), [finds(), finds(photographer.key)])).toEqual([
+      { query: '商店', dropped: ['qqqa'], count: 1 }
+    ]);
   });
 });

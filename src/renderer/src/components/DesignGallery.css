@@ -1099,8 +1099,16 @@
     margin: 0;
     font-size: 13px;
   }
+  /* A long search offered wraps inside the gallery rather than running past it. */
+  .np-empty-shorter .btn {
+    max-width: 100%;
+    height: auto;
+    min-height: 30px;
+    padding-block: 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .np-empty-count {
-    margin-inline-start: 2px;
     color: var(--text-3);
     font-weight: normal;
   }
