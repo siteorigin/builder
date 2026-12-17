@@ -2986,7 +2986,7 @@ export function callLinksLeft(
 }
 
 /** Why a label that shows a changed call link's old number is left for the author to change (callLabelsLeft). */
-const LABEL_SHARED = 'Other links may show these words too. Open it to change the number it shows.';
+const LABEL_SHARED = 'These words may label other links too. Open it to change the number it shows.';
 const LABEL_NUMBERS = 'These words show more than one phone number. Open it to change the right one.';
 
 /**
@@ -3094,8 +3094,11 @@ export function callLabelsLeft(
       if (!old.length) continue;
       const m = matchAt(label.field, label.part, old[0].start, old[0].end);
       const why = !label.sure ? LABEL_SHARED : numbers.length > 1 ? LABEL_NUMBERS : undefined;
-      // The new words must read as the number the link will dial, as the project's check reads them.
-      const reads = numbersInText(spliceText(label.part.text, [{ start: m.start, end: m.end, to: next.target }], ''), 5).map(numberOf);
+      // The new words must read as the number the link will dial, as the project's check reads them: in rich text, its run.
+      const grown = run && { start: run.start, end: run.end + next.target.length - (m.end - m.start) };
+      const reads = numbersInText(spliceText(label.part.text, [{ start: m.start, end: m.end, to: next.target }], ''), 5)
+        .filter((n) => !grown || (n.start >= grown.start && n.end <= grown.end))
+        .map(numberOf);
       const row: ContentMatch =
         m.blocked || why || reads.length !== 1 || !reads[0] || !sameContact(reads[0], now)
           ? { ...m, blocked: m.blocked ?? why ?? LABEL_NUMBERS }

@@ -35,7 +35,13 @@ function site(nodes: GraphNode[] = []): ProjectState {
   }
   return s;
 }
-const button = (id: string, label: string, target: string): GraphNode => ({ id, kind: 'link', label, link: tel(target), appearance: 'primary' });
+const button = (id: string, label: string, target: string): GraphNode => ({
+  id,
+  kind: 'link',
+  label,
+  link: tel(target),
+  appearance: 'primary'
+});
 const rich = (id: string, text: RichText): GraphNode => ({ id, kind: 'text', tag: 'p', rich: true, text });
 const node = (s: ProjectState, id: string) => s.pages[s.site.homePageId].nodes[id] as { label?: string; link?: LinkValue };
 const footerOf = (s: ProjectState) => s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
@@ -64,7 +70,7 @@ describe('the labels a replaced call link leaves behind', () => {
     expect(plan.replaced.sort()).toEqual([...chosen, ...labels].map((m) => m.id).sort());
   });
 
-  it('changes a section’s label and a list item’s value with their links, and leaves no mismatch behind', () => {
+  it('changes a shared footer’s label and a list item’s value with their links, and leaves no mismatch behind', () => {
     const s = site();
     const footer = footerOf(s);
     footer.props.contact = [
@@ -75,26 +81,21 @@ describe('the labels a replaced call link leaves behind', () => {
     const details = Object.values(contact.nodes).find(
       (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'contact.details'
     ) as InstanceNode;
-    details.props.actionLabel = `Call us on ${OLD} today`;
-    details.props.actionLink = tel(DIAL);
     details.props.items = [{ id: 'i_phone', label: 'Phone', value: OLD, link: tel(DIAL) }] as ListItem[];
 
     const chosen = links(s);
-    expect(chosen.length).toBeGreaterThanOrEqual(3);
-    const linkOnly = applyOperations(s, planReplace(s, chosen, NEW).operations).state;
+    expect(chosen).toHaveLength(2);
     const before = mismatches(s).length;
-    expect(mismatches(linkOnly).length).toBeGreaterThan(before);
+    const linkOnly = applyOperations(s, planReplace(s, chosen, NEW).operations).state;
+    expect(mismatches(linkOnly).length).toBe(before + 2);
 
     const labels = left(s, chosen);
-    expect(labels.map((m) => [m.field.label, m.match, m.to]).sort()).toEqual(
-      [
-        [expect.stringContaining('Action'), OLD, NEW],
-        [expect.stringContaining('Value'), OLD, NEW],
-        [expect.stringContaining('Contact'), OLD, NEW]
-      ].sort()
-    );
+    expect(labels.map((m) => [m.field.owner.kind, m.match, m.to]).sort()).toEqual([
+      ['page', OLD, NEW],
+      ['shell', OLD, NEW]
+    ]);
     // The row title beside the number ("Phone") is no label of the link.
-    expect(labels.some((m) => m.match === 'Phone')).toBe(false);
+    expect(labels.some((m) => m.match === 'Phone' || m.field.label.endsWith('Label'))).toBe(false);
 
     const after = applyOperations(s, planReplace(s, [...chosen, ...labels], NEW).operations).state;
     expect(mismatches(after).length).toBe(before);
@@ -103,8 +104,23 @@ describe('the labels a replaced call link leaves behind', () => {
       ['+44 20 7946 0018', '+442079460018']
     ]);
     const placed = after.pages[contact.id].nodes[details.id] as InstanceNode;
-    expect(placed.props.actionLabel).toBe(`Call us on ${NEW} today`);
     expect((placed.props.items as ListItem[])[0]).toMatchObject({ label: 'Phone', value: NEW, link: tel(NEW) });
+  });
+
+  it('holds a label its design also reads somewhere else, as pairing a call link with its words does', () => {
+    const s = site();
+    const contact = Object.values(s.pages).find((p) => p.route === '/contact/')!;
+    const details = Object.values(contact.nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'contact.details'
+    ) as InstanceNode;
+    // The design shows its action only while it has words (`when`), so those words are read twice.
+    details.props.actionLabel = `Call us on ${OLD} today`;
+    details.props.actionLink = tel(DIAL);
+    details.props.items = [];
+    const labels = left(s, links(s));
+    expect(labels.map((m) => [m.field.label, m.match, m.to, m.blocked])).toEqual([
+      ['Action label', OLD, undefined, expect.stringContaining('may label other links')]
+    ]);
   });
 
   it('writes the whole new number from a part of the destination replaced', () => {
@@ -137,7 +153,9 @@ describe('the labels a replaced call link leaves behind', () => {
   it('holds words that show more than one number, to be changed in the inspector', () => {
     const s = site([button('n_call', `Call ${OLD} or 020 7946 0018`, DIAL)]);
     const labels = left(s, links(s));
-    expect(labels.map((m) => [m.match, m.to, m.blocked])).toEqual([[OLD, undefined, expect.stringContaining('more than one phone number')]]);
+    expect(labels.map((m) => [m.match, m.to, m.blocked])).toEqual([
+      [OLD, undefined, expect.stringContaining('more than one phone number')]
+    ]);
     expect(planReplace(s, [...links(s), ...labels], NEW).operations).toEqual(planReplace(s, links(s), NEW).operations);
   });
 
@@ -158,7 +176,9 @@ describe('the labels a replaced call link leaves behind', () => {
     footer.props.contact = [{ id: 'i_one', label: OLD, link: tel(DIAL), link2: tel(DIAL) }] as ListItem[];
     const chosen = links(s).filter((m) => m.field.source?.kind === 'prop' && m.field.source.field === 'link');
     expect(chosen).toHaveLength(1);
-    expect(left(s, chosen).map((m) => [m.match, m.to, m.blocked])).toEqual([[OLD, undefined, expect.stringContaining('Other links')]]);
+    expect(left(s, chosen).map((m) => [m.match, m.to, m.blocked])).toEqual([
+      [OLD, undefined, expect.stringContaining('may label other links')]
+    ]);
   });
 
   it('changes only the linked run of rich text whose destination changed, keeping its formatting', () => {
@@ -176,13 +196,18 @@ describe('the labels a replaced call link leaves behind', () => {
         }
       ] as unknown as RichText)
     ]);
-    const chosen = findContent(s, '0142').filter((m) => m.kind === 'link').slice(0, 1);
+    const chosen = findContent(s, '0142')
+      .filter((m) => m.kind === 'link')
+      .slice(0, 1);
     expect(chosen).toHaveLength(1);
     const labels = left(s, chosen, '0199');
     expect(rows(labels)).toEqual([['n_rich', OLD, '+15550100199']]);
     const after = applyOperations(s, planReplace(s, [...chosen, ...labels], '0199').operations).state;
-    const spans = (contentFields(after).find((f) => f.nodeId === 'n_rich')!.value as Array<{ spans: Array<{ text: string; link?: LinkValue; strong?: boolean }> }>)[0]
-      .spans;
+    const spans = (
+      contentFields(after).find((f) => f.nodeId === 'n_rich')!.value as Array<{
+        spans: Array<{ text: string; link?: LinkValue; strong?: boolean }>;
+      }>
+    )[0].spans;
     expect(spans.map((x) => [x.text, x.link?.target, !!x.strong])).toEqual([
       ['Ring ', undefined, false],
       ['+15550100199', '+15550100199', true],

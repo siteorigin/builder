@@ -34,5 +34,12 @@ export default answers(reviewReplace, function* ({ chosen, replacement, listed, 
       remainderOk = !planReplace(state, rest, '').error;
     }
   }
-  return { plan, calls, labels, refused: [...refused], remainderOk, guestRefusal: plan.error ? null : guestBatchProblem(state, plan, role, grant) };
+  return {
+    plan,
+    calls,
+    labels,
+    refused: [...refused],
+    remainderOk,
+    guestRefusal: plan.error ? null : guestBatchProblem(state, plan, role, grant)
+  };
 });

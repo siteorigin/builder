@@ -561,6 +561,70 @@ function CallRow({
   );
 }
 
+/**
+ * A label of a chosen call link that would still show the old number (#6815): chosen, it shows the number the link will
+ * dial, keeping its other words; left out, it stays as it is; held, it says why and is opened instead.
+ */
+function LabelRow({
+  m,
+  id,
+  name,
+  alike,
+  chosen,
+  busy,
+  canOpen,
+  onChoose,
+  onOpen
+}: {
+  m: ContentMatch;
+  id: string;
+  name: string;
+  /** Which one it is, where others read the same. */
+  alike?: string;
+  chosen: boolean;
+  busy: boolean;
+  canOpen: boolean;
+  onChoose: (on: boolean) => void;
+  onOpen: () => void;
+}) {
+  const held = m.blocked ?? (m.to === undefined ? 'Open it to change the number it shows.' : undefined);
+  return (
+    <li data-label={m.id} className={`find-match${held ? ' blocked' : chosen ? '' : ' off'}`}>
+      {held ? (
+        <span className="find-check find-lock">
+          <Lock aria-hidden />
+        </span>
+      ) : (
+        <Check aria-labelledby={id} checked={chosen} disabled={busy} onChange={(e) => onChoose(e.target.checked)} />
+      )}
+      <div className="grow find-match-text" id={id}>
+        <span className="find-where">
+          <Path name={name} />
+          {alike && (
+            <span className="find-nth">
+              <span className="sr-only">, </span>
+              {alike}
+            </span>
+          )}
+        </span>
+        <Excerpt m={m} preview={chosen && !held} replacement={m.to ?? ''} leaves={null} />
+        {held && <span className="find-note find-locked">{held}</span>}
+      </div>
+      <Tooltip state={canOpen ? `Show it in ${opensIn(m.field)}` : GUEST_CANT_OPEN}>
+        <button
+          className="btn btn-sm btn-ghost"
+          disabled={busy || !canOpen}
+          aria-label={`Open ${name}${alike ? `, ${alike}` : ''}, in ${opensIn(m.field)}`}
+          aria-describedby={canOpen ? id : undefined}
+          onClick={onOpen}
+        >
+          <PanelRightOpen /> Open
+        </button>
+      </Tooltip>
+    </li>
+  );
+}
+
 /** The author's choices for one search, and the matches they deliberately left out, which stay out as the search is refined. */
 interface Picked {
   search: string;
@@ -586,6 +650,7 @@ interface KeptSearch {
   touched: boolean;
   picked: Picked | null;
   calls: PickedCalls | null;
+  labels: PickedCalls | null;
   finished: Finished | null;
   collapsed: Set<string>;
   /** The match they opened, shown again where they left it. */
@@ -621,7 +686,7 @@ interface Finished {
   result: Applied;
   phase: 'done' | 'undoing' | 'undone' | 'failed';
   /** The review it was made from, put back by Undo so a typo can be fixed and tried again. */
-  review: { replacement: string; touched: boolean; picked: Picked | null; calls: PickedCalls | null };
+  review: { replacement: string; touched: boolean; picked: Picked | null; calls: PickedCalls | null; labels: PickedCalls | null };
 }
 
 /** What Find and replace searches, said the same way wherever the dialog says it. */
@@ -684,6 +749,8 @@ export function FindReplaceModal({
   const [picked, setPicked] = useState<Picked | null>(resumed?.picked ?? null);
   // The call links chosen with them. None is until the author chooses it: replacing only the words stays what Replace does.
   const [pickedCalls, setPickedCalls] = useState<PickedCalls | null>(resumed?.calls ?? null);
+  // The labels of chosen call links the author left out (#6815): every other one shows the new number with its link.
+  const [labelsLeftOut, setLabelsLeftOut] = useState<PickedCalls | null>(resumed?.labels ?? null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => resumed?.collapsed ?? new Set());
   const [opened, setOpened] = useState(resumed?.opened ?? null);
   const [finished, setFinished] = useState<Finished | null>(resumed?.finished ?? null);
@@ -784,15 +851,17 @@ export function FindReplaceModal({
   // alone, whether the rest would go through without them, and a guest's batch the host would refuse.
   const choiceKey = JSON.stringify([findKey, chosen.map((m) => m.id)]);
   const wantedCalls = useMemo(() => (pickedCalls?.search === search ? [...pickedCalls.ids].sort() : []), [pickedCalls, search]);
-  const reviewKey = settled && preview && chosen.length ? JSON.stringify([choiceKey, replacement, wantedCalls]) : null;
+  const labelsOff = useMemo(() => (labelsLeftOut?.search === search ? [...labelsLeftOut.ids].sort() : []), [labelsLeftOut, search]);
+  const reviewKey = settled && preview && chosen.length ? JSON.stringify([choiceKey, replacement, wantedCalls, labelsOff]) : null;
   const [reviewAnswer, retryReview] = useProjectAnswer(
     reviewReplace,
     reviewKey
       ? {
           chosen,
           replacement,
-          listed: matches.filter((m) => m.kind === 'link').map(partKey),
+          listed: matches.map(partKey),
           calls: wantedCalls,
+          labelsOff,
           role: role ?? null,
           grant
         }
@@ -833,6 +902,10 @@ export function FindReplaceModal({
   const callOn = (m: ContentMatch) => !m.blocked && m.to !== undefined && wantedCalls.includes(keyOfCall(m));
   const callsFree = calls.filter((m) => !m.blocked && m.to !== undefined);
   const callsOn = calls.filter(callOn);
+  const labels = preview ? (callsFrom?.value?.labels ?? []) : [];
+  const labelOn = (m: ContentMatch) => !m.blocked && m.to !== undefined && !labelsOff.includes(keyOfCall(m));
+  const labelsFree = labels.filter((m) => !m.blocked && m.to !== undefined);
+  const labelsOn = labels.filter(labelOn);
   const refused = useMemo(() => new Set(onShow?.value?.refused ?? []), [onShow]);
   const groups = groupsOf(matches);
   const replaceable = matches.filter((m) => !m.blocked).length;
@@ -930,12 +1003,23 @@ export function FindReplaceModal({
   // never in it, whether or not leaving those links out would help.
   const hasRefused = removing && !!plan?.error && refused.size > 0;
   const effective = plan && !plan.error ? chosen.filter((m) => !unchanged(m)).length : chosen.length - (hasRefused ? refused.size : 0);
-  // What the action changes, as its button and the receipt say it: the matches, and the call links chosen with them.
-  const actionCount = `${matchCount(effective)}${callsOn.length ? ` and ${plural(callsOn.length, 'call link')}` : ''}`;
+  // What the action changes, as its button and the receipt say it: the matches, and the call links and labels chosen with them.
+  const actionCount = listed(
+    [
+      matchCount(effective),
+      callsOn.length ? plural(callsOn.length, 'call link') : '',
+      labelsOn.length ? plural(labelsOn.length, 'label') : ''
+    ].filter(Boolean)
+  );
   const alsoChanges = plan && !plan.error ? plan.changes.filter((c) => c.knockOn) : [];
   // Places listed under one title say their addresses: in their heading, its checkbox and the jump strip alike.
   const addresses = state
-    ? placeQualifiers(state, [...matches.map((m) => m.field), ...alsoChanges.map((c) => c.field), ...calls.map((m) => m.field)])
+    ? placeQualifiers(state, [
+        ...matches.map((m) => m.field),
+        ...alsoChanges.map((c) => c.field),
+        ...calls.map((m) => m.field),
+        ...labels.map((m) => m.field)
+      ])
     : new Map<string, string>();
   const placeName = (g: MatchGroup) => (addresses.has(g.key) ? `${g.where}, ${addresses.get(g.key)}` : g.where);
   /** A call link's place and field, as its row names it. */
@@ -1028,6 +1112,7 @@ export function FindReplaceModal({
           touched,
           picked,
           calls: pickedCalls,
+          labels: labelsLeftOut,
           finished: null,
           collapsed,
           opened: m.id
@@ -1063,9 +1148,20 @@ export function FindReplaceModal({
     setFinished((f) => (f?.phase === 'undone' ? null : f));
     setApplyFailed(false);
   };
+  /** Leave labels as they are while their call links change, or change them with their links again. */
+  const setLabels = (list: ContentMatch[], on: boolean) => {
+    const ids = new Set(labelsOff);
+    for (const m of list)
+      if (on) ids.delete(keyOfCall(m));
+      else ids.add(keyOfCall(m));
+    setLabelsLeftOut({ search, ids });
+    setFinished((f) => (f?.phase === 'undone' ? null : f));
+    setApplyFailed(false);
+  };
   const startReplacing = () => {
     setPicked({ search, ids: new Set(replaceableKeys), out: new Set() });
     setPickedCalls(null);
+    setLabelsLeftOut(null);
     // Every chosen match is on show when the review opens: a group folded in Find would hide what is about to change.
     setCollapsed(new Set());
     setReplacing(true);
@@ -1103,11 +1199,16 @@ export function FindReplaceModal({
     }
     const changed = chosen.filter((m) => !unchanged(m));
     const uncalled = calls.filter((m) => !callOn(m));
+    const unlabelled = labels.filter((m) => !labelOn(m));
     const spellings = [...new Set(changed.map((m) => m.match))];
     setFinished({
-      text: `${removing ? 'Removed' : 'Replaced'} ${actionCount} ${placesText(groupsOf([...changed, ...callsOn]), true, samePages, true)}.${
+      text: `${removing ? 'Removed' : 'Replaced'} ${actionCount} ${placesText(groupsOf([...changed, ...callsOn, ...labelsOn]), true, samePages, true)}.${
         uncalled.length
           ? ` ${uncalled.length === 1 ? '1 call link still dials' : `${uncalled.length} call links still dial`} the old number.`
+          : ''
+      }${
+        unlabelled.length
+          ? ` ${unlabelled.length === 1 ? '1 label still shows' : `${unlabelled.length} labels still show`} the old number.`
           : ''
       }`,
       query: searched.trim(),
@@ -1120,7 +1221,7 @@ export function FindReplaceModal({
       leftDialling: [...new Set(uncalled.map((m) => m.match))],
       result: done,
       phase: 'done',
-      review: { replacement, touched, picked, calls: pickedCalls }
+      review: { replacement, touched, picked, calls: pickedCalls, labels: labelsLeftOut }
     });
     // Done: what is left (matches left unticked, or ones the edit made) waits for a new choice.
     setReplacing(false);
@@ -1129,6 +1230,7 @@ export function FindReplaceModal({
     setTouched(false);
     setPicked(null);
     setPickedCalls(null);
+    setLabelsLeftOut(null);
     findRef.current?.focus();
   };
   const undo = async () => {
@@ -1149,6 +1251,7 @@ export function FindReplaceModal({
       setTouched(finished.review.touched);
       setPicked(finished.review.picked);
       setPickedCalls(finished.review.calls);
+      setLabelsLeftOut(finished.review.labels);
       setReplacing(true);
       requestAnimationFrame(() => replaceRef.current?.focus());
     } else findRef.current?.focus();
@@ -1296,7 +1399,8 @@ export function FindReplaceModal({
     requestAnimationFrame(() => (actionRef.current && !actionRef.current.disabled ? actionRef.current : replaceRef.current)?.focus());
   };
   // The footer says what the action will do, or what it is waiting for.
-  const sharedChosen = plan && !plan.error ? groupsOf([...chosen.filter((m) => !unchanged(m)), ...callsOn]).filter((g) => g.shared) : [];
+  const sharedChosen =
+    plan && !plan.error ? groupsOf([...chosen.filter((m) => !unchanged(m)), ...callsOn, ...labelsOn]).filter((g) => g.shared) : [];
   const inspectorHint = (
     <span className="find-foot-note">
       <Lock aria-hidden />
@@ -1782,6 +1886,51 @@ export function FindReplaceModal({
                         busy={busy || finished?.phase === 'undoing'}
                         canOpen={opens(m)}
                         onChoose={(on) => setCalls([m], on)}
+                        onOpen={() => openMatch(m)}
+                      />
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+            {labels.length > 0 && (
+              <section className="find-group" aria-label="Labels that still show the old number" data-testid="find-labels">
+                <h3 className="find-group-head">
+                  {labelsFree.length > 0 && (
+                    <Check
+                      aria-label={labelsFree.length < labels.length ? 'Choose the labels that can be changed here' : 'Choose all labels'}
+                      checked={labelsOn.length === labelsFree.length}
+                      mixed={labelsOn.length > 0 && labelsOn.length < labelsFree.length}
+                      disabled={busy}
+                      onChange={(e) => setLabels(labelsFree, e.target.checked)}
+                    />
+                  )}
+                  <Phone className="find-group-icon" aria-hidden />
+                  <span className="grow find-group-name">Labels that still show the old number</span>
+                  <span className="find-count">
+                    {labelsFree.length ? `${labelsOn.length} of ${labelsFree.length} chosen` : plural(labels.length, 'label')}
+                  </span>
+                </h3>
+                <p className="find-note find-calls-note">
+                  Their links will dial the new number.
+                  {labelsFree.length > 0 &&
+                    ' The chosen labels show it too, with the rest of their words kept. Leave a label out to keep it as it is.'}
+                </p>
+                <ul>
+                  {labels.map((m, i) => {
+                    const name = callName(m);
+                    const same = labels.filter((c) => callName(c) === name);
+                    return (
+                      <LabelRow
+                        key={keyOfCall(m)}
+                        m={m}
+                        id={`${summaryId}-label-${i}`}
+                        name={name}
+                        alike={same.length > 1 ? `${same.indexOf(m) + 1} of ${same.length} with this name` : undefined}
+                        chosen={labelOn(m)}
+                        busy={busy || finished?.phase === 'undoing'}
+                        canOpen={opens(m)}
+                        onChoose={(on) => setLabels([m], on)}
                         onOpen={() => openMatch(m)}
                       />
                     );
