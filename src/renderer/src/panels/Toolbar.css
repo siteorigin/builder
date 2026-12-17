@@ -302,7 +302,7 @@
     stroke-width: 8;
     /* Past the glyph's own box at the tip, or the cut ends square there; never past the option's corner. */
     overflow: visible;
-    clip-path: inset(0 0 -4px -4px);
+    clip-path: inset(0 0 -4px -4px); /* physical: the pencil's tip points down and left */
     color: var(--seg-chosen);
   }
   .width-field .narrowed-pencil {
