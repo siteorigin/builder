@@ -23,13 +23,16 @@ function rondoLikeForm(): ThemePack {
     details: {
       type: 'list',
       label: 'Contact details',
+      itemLabel: 'Detail',
+      default: [],
       fields: {
         label: { type: 'string', label: 'Label', default: '' },
         value: { type: 'string', label: 'Value', default: '' },
         link: { type: 'link', label: 'Link', default: { type: 'none', target: '' } }
       }
     },
-    actionNote: { type: 'string', label: 'Note', default: '' }
+    actionNote: { type: 'string', label: 'Note', default: '' },
+    redirectLabel: { type: 'string', label: 'Thank-you page name', default: '' }
   } satisfies Record<string, PropSchema>);
   const rows = [
     `{#snippet instead()}{#if fallback}<SoLink link={fallback.link} appearance="primary">{fallback.value}</SoLink>{/if}{/snippet}`,
@@ -37,7 +40,10 @@ function rondoLikeForm(): ThemePack {
     `{#if directHeading}<h3 data-so-text={so_text?.('directHeading')}>{directHeading}</h3>{/if}`,
     `{#each details ?? [] as item (item.id)}<span data-so-text={so_text?.('details.label', item.id)}>{item.label}</span>` +
       `<SoLink data-so-text={so_text?.('details.value', item.id)} link={item.link} appearance="plain">{item.value}</SoLink>{/each}`,
-    `{#if actionNote}<p data-so-text={so_text?.('actionNote')}>{actionNote}</p>{/if}`
+    `{#if actionNote}<p data-so-text={so_text?.('actionNote')}>{actionNote}</p>{/if}`,
+    // Markers on what the form's rules decide, which its own markup has no business marking: still never content.
+    `<span data-so-text={so_text?.('formName')}>{formName}</span><span data-so-text={so_text?.('redirectLabel')}>{redirectLabel}</span>`,
+    `{#each fields ?? [] as field (field.id)}<span data-so-text={so_text?.('fields.name', field.id)}>{field.name}</span>{/each}`
   ].join('\n');
   form.source = form.source!.replace('</section>', `${rows}\n</section>`);
   return pack;
@@ -53,7 +59,9 @@ const PROPS = {
   // Delivery settings that happen to hold the address: never content.
   formName: SAMPLE,
   endpoint: `https://forms.example.net/${SAMPLE}`,
-  accessKey: SAMPLE
+  accessKey: SAMPLE,
+  redirectLabel: 'Thanks',
+  redirect: { type: 'url', target: `https://example.net/${SAMPLE}` }
 };
 
 describe('a theme form’s own contact rows (#6814)', () => {
@@ -80,7 +88,9 @@ describe('a theme form’s own contact rows (#6814)', () => {
       const listed = renderedContent(state, state.pages[owner.id]).filter((c) => c.nodeId === formId);
       expect(listed.some((c) => c.source?.kind === 'prop' && c.source.field === 'name')).toBe(false);
       expect(
-        listed.some((c) => c.source?.kind === 'prop' && ['formName', 'endpoint', 'accessKey', 'provider'].includes(c.source.prop))
+        listed.some(
+          (c) => c.source?.kind === 'prop' && ['formName', 'endpoint', 'accessKey', 'provider', 'redirect'].includes(c.source.prop)
+        )
       ).toBe(false);
 
       // Replacing it changes the one row both uses read, and leaves the department's own address alone.
@@ -109,7 +119,10 @@ describe('a theme form’s own contact rows (#6814)', () => {
     await withSecondTheme(pack, () => {
       const { state } = placedOn(pack, { 'contact.form': PROPS });
       const email = sampleContactMatches(state).find((g) => g.kind === 'email');
-      expect(email?.matches.map((m) => m.kind)).toEqual(['text', 'link']);
+      expect(email?.matches.map((m) => [m.kind, m.blocked ?? null])).toEqual([
+        ['text', null],
+        ['link', null]
+      ]);
     });
   });
 });

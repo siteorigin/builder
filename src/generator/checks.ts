@@ -2637,9 +2637,10 @@ function markedText(def: ComponentDefinition): MarkedText | undefined {
 function formOwnText(def: ComponentDefinition): MarkedText | undefined {
   const marked = markedText(def);
   if (!marked) return undefined;
-  const ruled = (prop: string) =>
-    FORM_OWN_PROPS.has(prop) || FORM_ROUTING_PROPS.includes(prop) || prop === 'fallbackLabel' || prop === 'fallbackLink';
-  const paths = new Set([...marked.paths].filter((p) => !ruled(p.split('.')[0])));
+  const ruled = [...FORM_OWN_PROPS, ...FORM_ROUTING_PROPS, 'fallbackLabel', 'fallbackLink'];
+  // Nor a label that would name one of those as its link (`redirectLabel` for `redirect`, as known() pairs them).
+  const out = new Set([...ruled, ...ruled.map(labelKeyFor)]);
+  const paths = new Set([...marked.paths].filter((p) => !out.has(p.split('.')[0])));
   return paths.size ? { ...marked, paths } : undefined;
 }
 
