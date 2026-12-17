@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Ban, CircleMinus, HardDrive, Info, ShieldCheck, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import type { ReclaimPlan, StorageInfo } from '@shared/api';
 import { api, getState, toast, useStore } from '../store';
@@ -72,52 +72,65 @@ const focusStorageFooter = () =>
  * Free adds up from the breakdown. Every figure says what it is in its own words. It starts folded to the one line, so
  * the files above keep the room; Free stays in that line whenever there is space to free.
  */
-export function StorageSummary({ info, onFree }: { info: StorageInfo; onFree: () => void }) {
+export function StorageSummary({ info, onFree, aside }: { info: StorageInfo | null; onFree: () => void; aside?: ReactNode }) {
   const [shown, setShown] = useState(breakdownOpen);
   const setOpen = (open: boolean) => {
     breakdownOpen = open;
     setShown(open);
   };
-  if (!info.media.files && !info.kept.files && !info.versions.count && !info.versions.historyBytes) return null;
-  const { rows, total } = storageBreakdown(info);
+  // With nothing to report yet, or at all, what sits beside the total keeps the footer's line to itself. The footer and
+  // what sits beside the total stay the same elements when the report arrives, so focus on them stays.
+  const report = info && (info.media.files || info.kept.files || info.versions.count || info.versions.historyBytes) ? info : null;
+  if (!report && !aside) return null;
+  const { rows, total } = report ? storageBreakdown(report) : { rows: [], total: 0 };
   return (
-    <section className="asset-storage" aria-labelledby="asset-storage-title" data-testid="asset-storage">
+    <section
+      className={`asset-storage${report ? '' : ' asset-storage-aside'}`}
+      aria-labelledby={report ? 'asset-storage-title' : undefined}
+      data-testid={report ? 'asset-storage' : undefined}
+    >
       <div className="asset-storage-head">
-        <h4 id="asset-storage-title">
-          <button
-            type="button"
-            className="asset-storage-toggle"
-            aria-expanded={shown}
-            aria-controls="asset-storage-details"
-            onClick={() => setOpen(!shown)}
-          >
-            <DisclosureMark />
-            Storage <span className="asset-storage-total">{formatBytes(total)}</span>
-          </button>
-        </h4>
-        {info.reclaim && (
-          <button className="btn btn-sm" onClick={onFree}>
-            Free {formatBytes(info.reclaim.files.bytes + info.reclaim.historyBytes)}…
+        {report && (
+          <h4 id="asset-storage-title">
+            <button
+              type="button"
+              className="asset-storage-toggle"
+              aria-expanded={shown}
+              aria-controls="asset-storage-details"
+              onClick={() => setOpen(!shown)}
+            >
+              <DisclosureMark />
+              Storage <span className="asset-storage-total">{formatBytes(total)}</span>
+            </button>
+          </h4>
+        )}
+        {/* What sits beside the total keeps the end of its line; Free follows it, or goes under the total. */}
+        {aside}
+        {report?.reclaim && (
+          <button className="btn btn-sm asset-storage-free" onClick={onFree}>
+            Free {formatBytes(report.reclaim.files.bytes + report.reclaim.historyBytes)}…
           </button>
         )}
       </div>
-      <div id="asset-storage-details" className="asset-storage-details" hidden={!shown}>
-        <dl>
-          {rows.map((r) => (
-            <div key={r.label}>
-              <dt>{r.label}</dt>
-              <dd>
-                <Facts>
-                  {r.count}
-                  {formatBytes(r.bytes)}
-                </Facts>
-              </dd>
-            </div>
-          ))}
-        </dl>
-        {info.reclaim && <p className="asset-storage-note">{freeingNote(info.reclaim)}</p>}
-        {info.media.files > 0 && <p className="asset-storage-note">File counts include smaller copies.</p>}
-      </div>
+      {report && (
+        <div id="asset-storage-details" className="asset-storage-details" hidden={!shown}>
+          <dl>
+            {rows.map((r) => (
+              <div key={r.label}>
+                <dt>{r.label}</dt>
+                <dd>
+                  <Facts>
+                    {r.count}
+                    {formatBytes(r.bytes)}
+                  </Facts>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {report.reclaim && <p className="asset-storage-note">{freeingNote(report.reclaim)}</p>}
+          {report.media.files > 0 && <p className="asset-storage-note">File counts include smaller copies.</p>}
+        </div>
+      )}
     </section>
   );
 }
@@ -220,7 +233,7 @@ export function FreeSpaceDialog({ info, onClose, refresh }: { info: StorageInfo;
     onClose();
     requestAnimationFrame(() => {
       if (footerGoes) document.querySelector<HTMLElement>('.side-panel-view:not([hidden]) .asset-add')?.focus();
-      else if (freed || !document.querySelector('[data-testid="asset-storage"] .asset-storage-head .btn')) focusStorageFooter();
+      else if (freed || !document.querySelector('[data-testid="asset-storage"] .asset-storage-free')) focusStorageFooter();
     });
   };
   // What stops freeing now comes first; a refusal from the last attempt says nothing was deleted.

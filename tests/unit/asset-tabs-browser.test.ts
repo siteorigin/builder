@@ -65,6 +65,8 @@ const ENTRY = [
   "  show: (id) => flushSync(() => showAsset('w', id)),",
   // What the panel has said, newest last.
   '  toasts: () => useStore.getState().toasts.map((t) => [t.kind, t.text]),',
+  // The dialog over the editor, if any.
+  '  modal: () => useStore.getState().modal?.kind ?? null,',
   '};'
 ].join('\n');
 
@@ -156,7 +158,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     await page.locator('.panel-head').getByRole('button', { name: 'Add from the web' }).click();
     await page.getByRole('menuitem', { name: 'Import from URL…' }).click();
   };
-  async function open(width: number, narrow: boolean): Promise<{ page: Page; close(): Promise<void> }> {
+  async function open(width: number, narrow: boolean, storage?: unknown): Promise<{ page: Page; close(): Promise<void> }> {
     const context: BrowserContext = await browser.newContext({ viewport: { width: 1000, height: 800 } });
     context.setDefaultTimeout(5_000);
     const page = await context.newPage();
@@ -170,6 +172,11 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
           })
     );
     await page.goto(`${SITE}/`);
+    // What the project's files take, as the main process reports it: nothing to report unless a test says.
+    if (storage)
+      await page.evaluate((info) => {
+        (globalThis as unknown as { answers: Record<string, () => unknown> }).answers['project.storage'] = () => info;
+      }, storage);
     await page.evaluate(([s, n]) => (globalThis as unknown as { mount(s: unknown, n: unknown): void }).mount(s, n), [
       library(),
       narrow
@@ -708,6 +715,268 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       expect(await find.inputValue()).toBe('');
     } finally {
       await close();
+    }
+  });
+
+  // #6805: Sort and Filter share one line under Search, so the pictures start higher; Filter says how many filters are
+  // on and clears them in one press; Review alt text is named on the Storage line; and an image's main action comes first.
+  describe('shows the pictures sooner (#6805)', () => {
+    /** The four pictures are one numbered series ("Picture 1" to "Picture 4"), so Sort, Format and Series all apply. */
+    const sortAndFilter = (page: Page) => ({
+      sort: page.getByLabel('Sort', { exact: true }),
+      filter: page.locator('.asset-tools').getByRole('button', { name: /^Filter/ })
+    });
+    const centre = (b: Box) => b.y + b.height / 2;
+    const clipped = (page: Page, selector: string) =>
+      page.locator(selector).evaluateAll((els) =>
+        els
+          .filter((e) => {
+            const l = e as unknown as { scrollWidth: number; clientWidth: number };
+            return l.scrollWidth > l.clientWidth + 0.5;
+          })
+          .map((e) => (e as unknown as { textContent: string }).textContent)
+      );
+    const tiles = (page: Page) => page.locator('[data-asset]').count();
+    const focused = (page: Page) => page.evaluate("document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.id");
+    const REPORT = {
+      media: { files: 4, bytes: 8000 },
+      kept: { files: 3, bytes: 3_000_000 },
+      history: { steps: 3, bytes: 900 },
+      versions: { count: 0, bytes: 0 },
+      reclaim: { key: 'k', files: { files: 3, bytes: 3_000_000 }, historyBytes: 0, undo: [], redo: [], keptUndo: 3, keptRedo: 0 }
+    };
+
+    it('puts Sort and Filter on one line in the 260px sidebar, and the first picture 50px higher than three rows did', async () => {
+      const { page, close } = await open(260, false);
+      try {
+        await page.locator('[data-asset]').first().waitFor();
+        const { sort, filter } = sortAndFilter(page);
+        const [s, f] = [(await sort.boundingBox())!, (await filter.boundingBox())!];
+        expect(Math.abs(centre(s) - centre(f)), 'Sort and Filter are on different lines').toBeLessThanOrEqual(1);
+        expect(apart(s, f)).toBe(true);
+        expect(await sort.evaluate((e) => (e as unknown as { selectedOptions: Array<{ text: string }> }).selectedOptions[0].text)).toBe(
+          'Newest first'
+        );
+        // Format, Group and Series are in Filter's panel, not on rows of their own.
+        expect(await page.locator('.asset-tools select').count()).toBe(1);
+        // With Sort, Format and Series on three rows, the first picture of this library started 345px below the top of
+        // the sidebar (measured in this harness on the commit before #6805); Sort and Filter on one row save 60px.
+        const panel = (await page.locator('.side-panel').boundingBox())!;
+        const tile = (await page.locator('[data-asset]').first().boundingBox())!;
+        expect(tile.y - panel.y).toBeLessThanOrEqual(345 - 50);
+      } finally {
+        await close();
+      }
+    });
+
+    for (const [width, narrow] of [
+      [260, false],
+      [200, true]
+    ] as const) {
+      it(`keeps Sort, Filter and its count whole in the ${width}px sidebar, filters on or off`, async () => {
+        const { page, close } = await open(width, narrow);
+        try {
+          await page.locator('[data-asset]').first().waitFor();
+          const tools = (await page.locator('.asset-tools').boundingBox())!;
+          const inside = async () => {
+            for (const el of [page.getByLabel('Sort', { exact: true }), ...(await page.locator('.asset-filter-pair button').all())]) {
+              const b = (await el.boundingBox())!;
+              expect(b.x).toBeGreaterThanOrEqual(tools.x - 0.5);
+              expect(b.x + b.width).toBeLessThanOrEqual(tools.x + tools.width + 0.5);
+            }
+            expect(await clipped(page, '.asset-filter-pair button, .asset-review-alt')).toEqual([]);
+            // The order's menu is never narrower than its words.
+            expect(
+              await page
+                .getByLabel('Sort', { exact: true })
+                .evaluate(
+                  (e) =>
+                    (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <=
+                    (e as unknown as { clientWidth: number }).clientWidth
+                )
+            ).toBe(true);
+          };
+          await page.getByLabel('Sort', { exact: true }).selectOption('smallest');
+          await inside();
+          await sortAndFilter(page).filter.click();
+          const pop = page.getByRole('dialog', { name: 'Filter images' });
+          await pop.getByLabel('Format', { exact: true }).selectOption('photos');
+          await pop.getByLabel('Series', { exact: true }).selectOption({ label: 'Picture (4)' });
+          await page.keyboard.press('Escape');
+          await expect.poll(() => sortAndFilter(page).filter.getAttribute('aria-label')).toBe('Filter, 2 on');
+          await inside();
+          // In the default sidebar, the count and Clear filters still share the order's line.
+          if (width === 260) {
+            const sort = (await page.getByLabel('Sort', { exact: true }).boundingBox())!;
+            for (const el of await page.locator('.asset-filter-pair button').all())
+              expect(Math.abs(centre((await el.boundingBox())!) - centre(sort))).toBeLessThanOrEqual(1);
+          }
+          // The panel fits the window beside a sidebar this narrow.
+          await sortAndFilter(page).filter.click();
+          const box = (await pop.boundingBox())!;
+          expect(box.x).toBeGreaterThanOrEqual(8 - 0.5);
+          expect(await clipped(page, '.asset-filter-pop select, .asset-filter-pop button')).toEqual([]);
+        } finally {
+          await close();
+        }
+      });
+    }
+
+    it('says how many filters are on, clears them in one press, and works from the keyboard', async () => {
+      const { page, close } = await open(260, false);
+      try {
+        await page.locator('[data-asset]').first().waitFor();
+        // A fifth picture outside the series, so choosing the series hides something.
+        const state = library();
+        state.assets.assets['img-sunset'] = { ...state.assets.assets['img-1'], id: 'img-sunset', name: 'Sunset', hash: 'img-sunset' };
+        await page.evaluate((x) => (globalThis as unknown as { so: { receive(s: unknown): void } }).so.receive(x), state as unknown);
+        await expect.poll(() => tiles(page)).toBe(5);
+        const { filter } = sortAndFilter(page);
+        expect(await filter.getAttribute('aria-expanded')).toBe('false');
+        expect(await page.getByRole('button', { name: 'Clear filters' }).count()).toBe(0);
+        await filter.focus();
+        await page.keyboard.press('Enter');
+        const pop = page.getByRole('dialog', { name: 'Filter images' });
+        await pop.waitFor();
+        expect(await filter.getAttribute('aria-expanded')).toBe('true');
+        expect(await filter.getAttribute('aria-controls')).toBe(await pop.getAttribute('id'));
+        // The first field takes focus, and the panel offers only what the library has: no groups here.
+        expect(await page.evaluate('document.activeElement?.tagName')).toBe('SELECT');
+        expect(await pop.getByLabel('Group', { exact: true }).count()).toBe(0);
+        await pop.getByLabel('Series', { exact: true }).selectOption({ label: 'Picture (4)' });
+        await expect.poll(() => tiles(page)).toBe(4);
+        expect(await page.locator('[data-asset="img-sunset"]').count()).toBe(0);
+        await expect.poll(() => filter.getAttribute('aria-label')).toBe('Filter, 1 on');
+        await pop.getByLabel('Format', { exact: true }).selectOption('vectors');
+        await expect.poll(() => tiles(page)).toBe(0);
+        await expect.poll(() => filter.getAttribute('aria-label')).toBe('Filter, 2 on');
+        expect(await filter.textContent()).toBe('Filter2');
+        // Escape closes the panel, not the library's view, and goes back to Filter.
+        await page.keyboard.press('Escape');
+        await pop.waitFor({ state: 'detached' });
+        expect(await focused(page)).toBe('Filter, 2 on');
+        // Tab past the panel's last stop closes it the same way.
+        await page.keyboard.press('Enter');
+        await pop.waitFor();
+        for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+        await pop.waitFor({ state: 'detached' });
+        expect(await focused(page)).toBe('Filter, 2 on');
+        // One press clears every filter, and focus stays on Filter.
+        await page.getByRole('button', { name: 'Clear filters' }).click();
+        await expect.poll(() => tiles(page)).toBe(5);
+        expect(await filter.getAttribute('aria-label')).toBe('Filter');
+        expect(await focused(page)).toBe('Filter');
+        // Clear filters in the panel does the same, and the panel keeps focus.
+        await filter.click();
+        await pop.getByLabel('Format', { exact: true }).selectOption('animated');
+        await pop.getByRole('button', { name: 'Clear filters' }).click();
+        await expect.poll(() => tiles(page)).toBe(5);
+        expect(await pop.getByLabel('Format', { exact: true }).inputValue()).toBe('all');
+        await expect.poll(() => page.evaluate('document.activeElement?.tagName')).toBe('SELECT');
+        // A press outside closes it.
+        await page.locator('.asset-search-row input').click();
+        await pop.waitFor({ state: 'detached' });
+        // While selecting, a held Escape closes the panel and nothing more: its repeats on Filter don't end the selection.
+        const selecting = page.getByRole('button', { name: 'Select images' });
+        await selecting.click();
+        expect(await selecting.getAttribute('aria-pressed')).toBe('true');
+        await filter.click();
+        await pop.waitFor();
+        await expect.poll(() => page.evaluate('document.activeElement?.tagName')).toBe('SELECT');
+        await page.keyboard.down('Escape');
+        await pop.waitFor({ state: 'detached' });
+        await page.keyboard.down('Escape');
+        await page.keyboard.down('Escape');
+        await page.keyboard.up('Escape');
+        expect(await selecting.getAttribute('aria-pressed')).toBe('true');
+      } finally {
+        await close();
+      }
+    });
+
+    for (const [width, narrow] of [
+      [260, false],
+      [200, true]
+    ] as const) {
+      it(`names Review alt text on the Storage line in the ${width}px sidebar, with Free or with no report`, async () => {
+        for (const report of [null, REPORT]) {
+          const { page, close } = await open(width, narrow, report);
+          try {
+            await page.locator('[data-asset]').first().waitFor();
+            const review = page.getByRole('button', { name: 'Review alt text', exact: true });
+            await review.waitFor();
+            if (report) {
+              const free = page.getByRole('button', { name: /^Free / });
+              await free.waitFor();
+              const [r, f] = [(await review.boundingBox())!, (await free.boundingBox())!];
+              expect(apart(r, f) || apart(f, r), 'Review alt text overlaps Free').toBe(true);
+              // In the default sidebar it shares the total's line.
+              if (width === 260) {
+                const total = (await page.locator('.asset-storage-toggle').boundingBox())!;
+                expect(Math.abs(centre(total) - centre(r))).toBeLessThanOrEqual(1);
+              }
+            } else expect(await page.locator('[data-testid="asset-storage"]').count()).toBe(0);
+            const panel = (await page.locator('.side-panel').boundingBox())!;
+            const r = (await review.boundingBox())!;
+            expect(r.x).toBeGreaterThanOrEqual(panel.x - 0.5);
+            expect(r.x + r.width).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
+            expect(await clipped(page, '.asset-storage-head button')).toEqual([]);
+            // Nothing beside Search is about the whole site any more.
+            expect(await page.locator('.asset-search-row').getByRole('button', { name: 'Review alt text' }).count()).toBe(0);
+            await review.click();
+            expect(await page.evaluate('so.modal()')).toBe('alt-text');
+          } finally {
+            await close();
+          }
+        }
+      });
+    }
+
+    for (const [width, narrow] of [
+      [260, false],
+      [200, true]
+    ] as const) {
+      it(`puts placing first in an image's details in the ${width}px sidebar, then four matching rows`, async () => {
+        const { page, close } = await open(width, narrow);
+        try {
+          await page.locator('[data-asset="img-1"]').click();
+          const detail = page.locator('.asset-detail');
+          const actions = detail.locator('.asset-place button, .asset-edit-row button.asset-action');
+          const names = (await actions.allTextContents()).map((t) => t.trim());
+          expect(names[0]).toMatch(/^(Add as new section|Place on page)$/);
+          expect(names.slice(1)).toEqual(['Use in AI chat', 'Replace file…', 'Crop and rotate…', 'Convert format…']);
+          const place = (await actions.first().boundingBox())!;
+          const block = (await detail.locator('.asset-place').boundingBox())!;
+          expect(Math.abs(place.width - block.width)).toBeLessThanOrEqual(0.5);
+          // The other four: one width, one left edge, one look.
+          const rows = await Promise.all((await actions.all()).slice(1).map(async (b) => (await b.boundingBox())!));
+          for (const b of rows) {
+            expect(Math.abs(b.x - rows[0].x)).toBeLessThanOrEqual(0.5);
+            expect(Math.abs(b.width - rows[0].width)).toBeLessThanOrEqual(0.5);
+          }
+          const looks = await detail
+            .locator('.asset-action')
+            .evaluateAll((els) => [
+              ...new Set(els.map((e) => (e as unknown as { className: string }).className.replace(' asset-to-chat', '')))
+            ]);
+          expect(looks).toHaveLength(1);
+          const panel = (await page.locator('.side-panel').boundingBox())!;
+          for (const b of [place, ...rows]) expect(b.x + b.width).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
+          expect(await clipped(page, '.asset-place button, .asset-edit-row button')).toEqual([]);
+          // The line about what the file's tools reach is right over them (the picture is used nowhere here, so it is
+          // absent), and the details from Name on follow the actions.
+          const order = await detail.evaluate((d) =>
+            Array.from(
+              (d as unknown as { querySelectorAll(q: string): ArrayLike<{ className: string }> }).querySelectorAll(
+                '.asset-place, .asset-edit-row, .asset-fields'
+              )
+            ).map((e) => e.className.split(' ')[0])
+          );
+          expect(order).toEqual(['asset-place', 'asset-edit-row', 'asset-fields']);
+        } finally {
+          await close();
+        }
+      });
     }
   });
 

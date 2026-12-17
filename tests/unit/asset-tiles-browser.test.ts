@@ -460,13 +460,20 @@ describe.skipIf(!browserInstalled)(
       state.assets.assets[ids[0]] = { ...state.assets.assets[ids[0]], mime: 'image/svg+xml' };
       state.assets.assets[ids[1]] = { ...state.assets.assets[ids[1]], animated: true };
       await receive(state);
-      await page.getByLabel('Format').selectOption('animated');
+      // Format is in Filter's panel (#6805), which stays open while it is changed.
+      await page
+        .locator('.asset-tools')
+        .getByRole('button', { name: /^Filter/ })
+        .click();
+      const format = page.getByRole('dialog', { name: 'Filter images' }).getByLabel('Format');
+      await format.selectOption('animated');
       await expect.poll(inPage).toEqual([ids[1]]);
-      await page.getByLabel('Format').selectOption('vectors');
+      await format.selectOption('vectors');
       await expect.poll(inPage).toEqual([ids[0]]);
       delete state.assets.assets[ids[1]].animated;
       await receive(state);
-      await page.getByLabel('Format').selectOption('animated');
+      await format.selectOption('animated');
+      await page.keyboard.press('Escape');
       await page.getByText('There are no animated images in this project.').waitFor();
       await page.getByRole('button', { name: 'Show every format' }).click();
       await expect.poll(async () => (await inPage()).length).toBeGreaterThan(5);

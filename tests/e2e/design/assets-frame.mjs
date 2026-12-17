@@ -29,6 +29,15 @@ const { app, win, errors } = await launch(WORK, {}, { viewport: { width: 1280, h
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));
 const pause = (ms) => win.waitForTimeout(ms);
 const view = '.side-panel-view:not([hidden])';
+/** Assets' Format, Group and Series are in the panel Filter opens (#6805): open it, change them, and close it. */
+const inFilter = async (scope, fn) => {
+  await win
+    .locator(`${scope} .asset-tools`)
+    .getByRole('button', { name: /^Filter/ })
+    .click();
+  await fn(win.getByRole('dialog', { name: 'Filter images' }));
+  await win.keyboard.press('Escape');
+};
 const panel = win.locator('aside.side-panel');
 const written = [];
 
@@ -144,12 +153,11 @@ try {
   await thumbs();
   await shot('images-narrow', [`${view} .asset-grid`, `${view} .asset-tools`]);
   // A series in force at the narrowest width: its name in the closed menu and in the result line.
-  const seriesMenu = win.locator(`${view} select.asset-series`);
-  await seriesMenu.selectOption({ index: 1 });
+  await inFilter(view, (pop) => pop.locator('select.asset-series').last().selectOption({ index: 1 }));
   await pause(400);
   await thumbs();
-  await shot('images-series-narrow', [`${view} .asset-series.active`, `${view} .asset-result`]);
-  await seriesMenu.selectOption('');
+  await shot('images-series-narrow', [`${view} .asset-filter.active`, `${view} .asset-result`]);
+  await win.locator(`${view} .asset-tools`).getByRole('button', { name: 'Clear filters' }).click();
   await pause(300);
   await openTab('Fonts', 'fonts');
   await shot('fonts-narrow', `${view} .panel-head .asset-lib`);

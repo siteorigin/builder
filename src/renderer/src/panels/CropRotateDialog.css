@@ -530,18 +530,6 @@
     }
   }
 
-  /* Assets' details: the edit's controls under the picture's name and size. */
-  .asset-edit-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
-    margin-top: 8px;
-  }
-  .asset-edit-row .asset-meta {
-    margin: 0;
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .crop-dialog-thirds {
       transition: none;

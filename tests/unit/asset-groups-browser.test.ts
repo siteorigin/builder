@@ -185,10 +185,20 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     await page.evaluate((s) => (globalThis as unknown as { assets(s: unknown): void }).assets(s), lib.state as unknown);
     await page.locator('[data-asset]').first().waitFor();
   };
+  /** Assets' group menu, in the panel Filter opens (#6805): opened first when a press elsewhere has closed it. */
+  const assetsGroup = async () => {
+    const pop = page.getByRole('dialog', { name: 'Filter images' });
+    if (!(await pop.count()))
+      await page
+        .locator('.asset-tools')
+        .getByRole('button', { name: /^Filter/ })
+        .click();
+    return pop.getByLabel('Group', { exact: true });
+  };
 
   it('shows one group’s images on their own in Assets, beside the series and search', async () => {
     await openAssets();
-    const group = page.getByLabel('Group', { exact: true }).first();
+    const group = await assetsGroup();
     expect(await group.locator('option').allTextContents()).toEqual(['All images', 'Listing 4 (3)', 'Team (2)']);
     await group.selectOption({ label: 'Listing 4 (3)' });
     await expect.poll(tiles).toEqual(['img-kitchen', 'img-lounge', 'img-porch']);
@@ -198,7 +208,7 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     await expect.poll(tiles).toEqual(['img-porch']);
     // Choosing All images again shows every image.
     await page.getByRole('searchbox', { name: 'Search images' }).fill('');
-    await group.selectOption({ label: 'All images' });
+    await (await assetsGroup()).selectOption({ label: 'All images' });
     await expect.poll(tiles).toHaveLength(5);
   });
 
@@ -228,8 +238,9 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     ]);
     await expect.poll(() => page.evaluate<string[]>('window.toasts()')).toContain('Added 2 images to Open day.');
     // The new group is offered in the filter, and the same two come out of it in one step.
-    const group = page.getByLabel('Group', { exact: true }).first();
+    const group = await assetsGroup();
     await expect.poll(() => group.locator('option').allTextContents()).toContain('Open day (2)');
+    await page.keyboard.press('Escape');
     await name.fill('open day');
     // Both pictures now carry the group's mark.
     await expect.poll(() => page.locator('.asset-grid .asset-member').count()).toBe(2);
@@ -249,7 +260,15 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
 
   it('renames and removes the group shown, never an image', async () => {
     await openAssets();
-    await page.getByLabel('Group', { exact: true }).first().selectOption({ label: 'Team (2)' });
+    await (await assetsGroup()).selectOption({ label: 'Team (2)' });
+    await page.keyboard.press('Escape');
+    // The badge counts the group shown.
+    expect(
+      await page
+        .locator('.asset-tools')
+        .getByRole('button', { name: /^Filter/ })
+        .getAttribute('aria-label')
+    ).toBe('Filter, 1 on');
     await page.getByRole('button', { name: 'Rename group' }).click();
     const field = page.getByLabel('New name');
     // A name another group has is refused rather than joining the two.
@@ -262,7 +281,8 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     await page.evaluate('window.refuseNext = true');
     await page.getByRole('button', { name: 'Rename', exact: true }).click();
     await expect.poll(async () => (await sent()).length).toBe(1);
-    await expect.poll(() => page.getByLabel('Group', { exact: true }).first().inputValue()).toBe('team');
+    await expect.poll(async () => (await assetsGroup()).inputValue()).toBe('team');
+    await page.keyboard.press('Escape');
     await expect.poll(tiles).toEqual(['img-hannah', 'img-porch']);
     // Answered before its images reach the window: the old group stays shown until the renamed one arrives.
     await field.fill('Staff');
@@ -277,7 +297,8 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
       { type: 'asset.update', assetId: 'img-porch', groups: ['Listing 4', 'Staff'] }
     ]);
     // The renamed group stays the one shown.
-    await expect.poll(() => page.getByLabel('Group', { exact: true }).first().inputValue()).toBe('staff');
+    await expect.poll(async () => (await assetsGroup()).inputValue()).toBe('staff');
+    await page.keyboard.press('Escape');
     await expect.poll(tiles).toEqual(['img-hannah', 'img-porch']);
     await page.getByRole('button', { name: 'Remove group' }).click();
     await expect.poll(async () => (await sent()).length).toBe(3);

@@ -288,13 +288,21 @@ const scrollBody = (to) =>
 const searchBox = win.locator('.side-panel-view:not([hidden]) input[type="search"]');
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 
+/** Assets' Format, Group and Series are in the panel Filter opens (#6805): open it, change them, and close it. */
+const inFilter = async (scope, fn) => {
+  await win
+    .locator(`${scope} .asset-tools`)
+    .getByRole('button', { name: /^Filter/ })
+    .click();
+  await fn(win.getByRole('dialog', { name: 'Filter images' }));
+  await win.keyboard.press('Escape');
+};
 // One numbered series chosen, then a search that finds nothing.
-const seriesSelect = win.locator('.side-panel-view:not([hidden]) select.asset-series');
-await seriesSelect.selectOption({ index: 1 });
+await inFilter('.side-panel-view:not([hidden])', (pop) => pop.locator('select.asset-series').last().selectOption({ index: 1 }));
 await pause(300);
 await waitThumbs();
 await shot('series', '[data-asset]', { themes: ['light'] });
-await seriesSelect.selectOption('');
+await win.locator('.side-panel-view:not([hidden]) .asset-tools').getByRole('button', { name: 'Clear filters' }).click();
 await pause(200);
 await searchBox.fill('zebra crossing');
 await pause(300);
