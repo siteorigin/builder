@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { isUntouchedStarterSite } from '@catalogue/starter-mark';
 import {
+  openingStillStarter,
   personalizeOps,
   personalizeTarget,
   readPersonalizeDraft,
@@ -128,6 +129,24 @@ describe('the lead section a draft is offered for', () => {
     expect(sameTarget(a, { ...a, nodeId: 'other' })).toBe(false);
     expect(sameTarget(a, { ...a, pageId: 'other' })).toBe(false);
     expect(sameTarget(a, undefined)).toBe(false);
+  });
+});
+
+describe('an opening a draft may write over (#6816)', () => {
+  it('is one still as the kit made it, on a starter whose parts are marked', () => {
+    const state = business();
+    const target = personalizeTarget(state)!;
+    expect(openingStillStarter(state, target)).toBe(true);
+    (state.pages[target.pageId].nodes[target.nodeId] as InstanceNode).props.heading = 'We repair taps in Sydenham';
+    expect(openingStillStarter(state, target)).toBe(false);
+  });
+
+  it('is any opening on a starter whose parts aren’t marked', () => {
+    const state = business();
+    delete state.manifest.starterParts;
+    const target = personalizeTarget(state)!;
+    (state.pages[target.pageId].nodes[target.nodeId] as InstanceNode).props.heading = 'We repair taps in Sydenham';
+    expect(openingStillStarter(state, target)).toBe(true);
   });
 });
 
@@ -353,6 +372,18 @@ describe('main’s request', () => {
     expect(r.target.fields).toEqual(['heading', 'lead', 'primaryLabel']);
     expect(r.draft.eyebrow).toBeUndefined();
     expect((adapter.requests[0].items[0] as { text: string }).text).not.toContain('"eyebrow"');
+  });
+
+  it('never drafts over a home page opening the author has rewritten (#6816)', async () => {
+    const adapter = new FakeAdapter([said(JSON.stringify(DRAFT))]);
+    const model = createBundledModel();
+    model.attach(fakeRuntime(adapter));
+    const s = session();
+    const target = personalizeTarget(s.state)!;
+    (s.state.pages[target.pageId].nodes[target.nodeId] as InstanceNode).props.heading = 'We repair taps in Sydenham';
+    const r = await createPersonalizer({ model, aiOn: () => true }).draft(s, request, () => true);
+    expect(r).toMatchObject({ ok: false, reason: 'changed' });
+    expect(adapter.requests).toHaveLength(0);
   });
 
   it('opens the model that is ready once admitted, though it changed meanwhile', async () => {
