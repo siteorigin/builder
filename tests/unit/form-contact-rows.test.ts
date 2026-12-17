@@ -9,7 +9,7 @@ import type { InstanceNode, LinkValue, PropSchema } from '@shared/types';
 import type { ThemePack } from '@catalogue/pack';
 import { applyOperations } from '@pipeline/apply';
 import { renderedContent } from '@generator/checks';
-import { findContent, planReplace, sampleContactMatches } from '@shared/find-content';
+import { contentTarget, findContent, planReplace, sampleContactMatches } from '@shared/find-content';
 import { placedOn, secondTheme, withSecondTheme } from './fixtures/second-bundled-theme';
 
 const SAMPLE = 'hello@example.com';
@@ -47,7 +47,7 @@ const PROPS = {
   directHeading: 'Rather write?',
   details: [
     { id: 'd_email', label: 'Email', value: SAMPLE, link: { type: 'email', target: SAMPLE } },
-    { id: 'd_sales', label: 'Sales', value: 'sales@cedar-field.test', link: { type: 'email', target: 'sales@cedar-field.test' } }
+    { id: 'd_sales', label: 'Bookings', value: 'sales@cedar-field.test', link: { type: 'email', target: 'sales@cedar-field.test' } }
   ],
   actionNote: 'We reply within two working days.',
   // Delivery settings that happen to hold the address: never content.
@@ -67,8 +67,11 @@ describe('a theme form’s own contact rows (#6814)', () => {
         [expect.stringMatching(/Email.*Value/), 'text', null],
         [expect.stringMatching(/Email.*Link/), 'link', null]
       ]);
+      // Each opens the row it is stored in.
+      for (const m of found)
+        expect(contentTarget(state, m.field, owner.id)).toMatchObject({ section: 'content', reveal: { prop: 'details', itemId: 'd_email' } });
       // The other words beside the form.
-      for (const words of ['Rather write?', 'We reply within two working days.', 'Sales'])
+      for (const words of ['Rather write?', 'We reply within two working days.', 'Bookings'])
         expect(findContent(state, words).map((m) => m.blocked ?? null)).toEqual([null]);
       // The keys answers are sent under are not words visitors read.
       const listed = renderedContent(state, state.pages[owner.id]).filter((c) => c.nodeId === formId);
@@ -86,6 +89,15 @@ describe('a theme form’s own contact rows (#6814)', () => {
         ['sales@cedar-field.test', 'sales@cedar-field.test']
       ]);
       expect((after.pages[owner.id].nodes[formId] as InstanceNode).props).toMatchObject({ formName: SAMPLE, accessKey: SAMPLE });
+    });
+  });
+
+  it('finds the words of a row that links nowhere, and no destination for it', async () => {
+    const pack = rondoLikeForm();
+    await withSecondTheme(pack, () => {
+      const details = [{ id: 'd_email', label: 'Email', value: SAMPLE, link: { type: 'none', target: '' } }];
+      const { state } = placedOn(pack, { 'contact.form': { ...PROPS, details } });
+      expect(findContent(state, SAMPLE).map((m) => [m.kind, m.blocked ?? null])).toEqual([['text', null]]);
     });
   });
 
