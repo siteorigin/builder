@@ -495,8 +495,10 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     // Each word finds designs alone, never both together: each is offered, the last word first, with what it finds.
     await search.fill('wedding photographer');
     await expect.poll(cards).toEqual([]);
-    await expect.poll(offered).toEqual(['Search for “photographer” 1 design', 'Search for “wedding” 1 design']);
-    expect(await page.getByRole('button', { name: 'Search for “wedding” 1 design', exact: true }).count()).toBe(1);
+    await expect
+      .poll(offered)
+      .toEqual(['Search for “photographer” 1 design, without “wedding”', 'Search for “wedding” 1 design, without “photographer”']);
+    expect(await page.getByRole('button', { name: 'Search for “wedding” 1 design, without “photographer”', exact: true }).count()).toBe(1);
     expect(await hint()).toBe('Fewer of the words find designs.');
     // Said aloud with the count as they arrive, not only shown.
     await expect.poll(status).toContain('Fewer of the words find designs.');

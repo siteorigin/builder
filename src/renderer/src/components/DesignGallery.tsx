@@ -1150,7 +1150,9 @@ export function DesignGallery({
                     }}
                   >
                     Search for “{s.query}”{shorter.length > 1 && ' '}
-                    {shorter.length > 1 && <span className="np-empty-count">{designCount(s.count)}</span>}
+                    {shorter.length > 1 && (
+                      <span className="np-empty-count">{`${designCount(s.count)}, without ${quoted(s.dropped)}`}</span>
+                    )}
                   </button>
                 ))}
               </div>

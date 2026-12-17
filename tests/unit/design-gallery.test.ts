@@ -889,7 +889,8 @@ describe('a shorter search when every word together finds nothing (#6818)', () =
   });
 
   it('finds the words a design shares however many others each find a design alone', () => {
-    // Twelve words that each find a design by its name, and one design that holds the first and the last together.
+    // Twelve words that each find a design by its name, the last instead by a listing, and one design that holds the
+    // first and the last together.
     const words = Array.from({ length: 12 }, (_, i) => `word${String.fromCharCode(97 + i)}`);
     const finds = (...keys: string[]) => ({ ranks: new Map(keys.map((k) => [k, 0])), themes: new Set<string>() });
     const matched = words.map((_, i) => finds(many[i].key));
