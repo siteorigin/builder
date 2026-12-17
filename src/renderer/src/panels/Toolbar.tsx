@@ -1555,6 +1555,8 @@ export function Toolbar() {
                   className={`icon-btn comment-pins-btn${pinCount > 0 && roomForDetail ? ' counted' : ''}`}
                   aria-pressed={pinsOn}
                   aria-label={pinCount ? `Comment pins, ${pinCount === 1 ? '1 pin' : `${pinCount} pins`} on this page` : 'Comment pins'}
+                  // The tooltip's count is in the name already.
+                  aria-description={pinCount ? 'Comments for the AI' : undefined}
                   onClick={toggleCommentMode}
                 >
                   <CommentSparkle aria-hidden="true" />

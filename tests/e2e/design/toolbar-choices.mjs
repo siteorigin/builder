@@ -266,8 +266,8 @@ await offer.waitFor();
 await shot('laptop', ['.status-bar .page-room', '#dock-panel-inspect'], { themes: ['light'], area: ['.editor'] });
 await offer.hover();
 await pause(900);
-await shot('laptop-offer-tip', ['[role="tooltip"]'], {
-  area: ['.status-bar .page-room', '[role="tooltip"]'],
+await shot('laptop-offer-tip', ['.tip'], {
+  area: ['.status-bar .page-room', '.tip'],
   pad: 24,
   scale: 2,
   keepPointer: true

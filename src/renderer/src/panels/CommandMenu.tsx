@@ -1300,7 +1300,7 @@ export function CommandMenu() {
                     label: pageRoomShown(useStore.getState())
                       ? `Show ${roomListName(useStore.getState().pageRoom?.leftTab)} again`
                       : 'Hide sidebar and fit page',
-                    keywords: 'canvas zoom bigger larger more room focus layers laptop legible read',
+                    keywords: 'canvas zoom bigger larger more room fit page focus layers laptop legible read',
                     group: 'View',
                     icon: <Scan />,
                     run: () => void runCanvasCommand('page-room')

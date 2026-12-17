@@ -1277,17 +1277,18 @@
     --text-3: var(--text);
   }
   .segmented button:is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']):is(:disabled, [aria-disabled='true']) {
-    background: var(--raised);
+    --seg-chosen: var(--raised);
+    background: var(--seg-chosen);
     font-weight: 600;
   }
   /* A tray whose options are things with a body to fill (Segmented's `solid`: the screen sizes, Edit and Preview): the
      chosen one's glyph is solid beside the others' outlines, so which is chosen reads from its shape at a glance and
      holds well past 3:1 where the face's step out of the tray does not (#6809). A mark inside the body (a tablet's
-     button, the eye's pupil) is cut out of it in the face's colour. */
+     button, the eye's pupil, the line between two columns) is cut out of it in the face's colour. */
   .segmented.solid button[aria-checked='true'] > svg > :first-child {
     fill: currentColor;
   }
-  .segmented.solid button[aria-checked='true'] > svg:is(.lucide-tablet, .lucide-smartphone, .lucide-eye) > :last-child {
+  .segmented.solid button[aria-checked='true'] > svg:is(.lucide-tablet, .lucide-smartphone, .lucide-eye, .lucide-columns-2) > :last-child {
     stroke: var(--seg-chosen);
   }
   /* A narrowed choice (Segmented's `narrowed`, the Style section's size tray): the chosen option is one size of
@@ -1424,8 +1425,10 @@
      (as specific as the rules they replace, so they win), and a chosen but unavailable one a GrayText edge. */
   @media (forced-colors: active) {
     .segmented button:is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true']),
+    .segmented.cards button[aria-checked='true']:not(:disabled, [aria-disabled='true']),
     :is(.icon-btn, .btn-ghost)[aria-pressed='true']:not(:disabled, [aria-disabled='true']),
     :is(.icon-btn, .btn-ghost)[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
+      --seg-chosen: SelectedItem;
       forced-color-adjust: none;
       background: SelectedItem;
       color: SelectedItemText;
@@ -1437,9 +1440,6 @@
     }
     .segmented button:is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']):is(:disabled, [aria-disabled='true']) {
       border: 1px solid GrayText;
-    }
-    .segmented button:is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']) {
-      --seg-chosen: SelectedItem;
     }
     /* The narrowed face is more specific than the rules above: the system's colours win over its tint and ink too. */
     .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']),

@@ -58,6 +58,17 @@ const BODY =
           .join('')}</div>`
     )
     .join('') +
+  // A glyph whose mark is a line across it, and the chosen size unavailable, whose face is the flat one.
+  [
+    ['columns', 'lucide-columns-2', '<rect width="18" height="18" x="3" y="3"/><path d="M12 3v18"/>', ''],
+    ['unavailable', 'lucide-smartphone', '<rect width="14" height="20" x="5" y="2"/><path d="M12 18h.01"/>', ' disabled']
+  ]
+    .map(
+      ([name, icon, shapes, off]) =>
+        `<div class="segmented solid" data-cut="${name}" role="radiogroup"><button role="radio" aria-checked="true"${off}><svg class="lucide ${icon}" viewBox="0 0 24 24" fill="none" stroke="currentColor">${shapes}</svg></button></div>`
+    )
+    .join('') +
+  `<div class="segmented cards" id="card" role="radiogroup"><button role="radio" aria-checked="true"><span class="seg-card-head">One</span><span class="seg-card-detail">Why</span></button></div>` +
   `<div id="ref-selected" style="forced-color-adjust: none; background: SelectedItem; color: SelectedItemText"></div>`;
 
 /** Resolves any computed colour (rgb, color(), oklab, …) to sRGB 0–255 by painting it. */
@@ -233,6 +244,30 @@ describe.skipIf(!browserInstalled)('A segmented control’s chosen option', { ti
       expect(t.contrast, t.tray).toBeGreaterThanOrEqual(3);
       expect(t.ring, t.tray).toBe(false);
     }
+  });
+
+  it.each(['light', 'dark', 'forced'] as const)('cuts a glyph’s mark out in the face it is on, in %s', async (look) => {
+    await page.emulateMedia({ forcedColors: look === 'forced' ? 'active' : 'none' });
+    await open(look === 'dark' ? 'dark' : 'light');
+    const cuts = await page.evaluate<Record<string, boolean>>(`(() => {
+      ${COLOUR}
+      return Object.fromEntries([...document.querySelectorAll('[data-cut]')].map((tray) => {
+        const b = tray.querySelector('button');
+        return [tray.dataset.cut, ratio(rgba(getComputedStyle(b.querySelector('path')).stroke), rgba(getComputedStyle(b).backgroundColor)) < 1.02];
+      }));
+    })()`);
+    expect(cuts).toEqual({ columns: true, unavailable: true });
+  });
+
+  it('draws a chosen card’s words in the system’s selected colours in forced colours', async () => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await open('light');
+    const card = await page.evaluate<string[][]>(`(() => {
+      const ref = getComputedStyle(document.getElementById('ref-selected'));
+      const of = (s) => getComputedStyle(document.querySelector('#card ' + s));
+      return [[of('button').backgroundColor, of('.seg-card-head').color, of('.seg-card-detail').color], [ref.backgroundColor, ref.color, ref.color]];
+    })()`);
+    expect(card[0]).toEqual(card[1]);
   });
 
   it('takes the system’s selected colours in forced colours, and a GrayText edge when unavailable', async () => {

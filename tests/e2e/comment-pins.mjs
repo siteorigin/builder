@@ -81,6 +81,7 @@ try {
   const assetsBefore = Object.keys((await win.evaluate(() => window.builder.project.snapshot())).state.assets.assets).length;
 
   step('the toolbar button turns the mode on, with its bar at the canvas’s foot');
+  assert.equal(await toggle().getAttribute('aria-label'), 'Comment pins');
   assert.equal(await toggle().getAttribute('aria-pressed'), 'false');
   await toggle().click();
   assert.equal(await toggle().getAttribute('aria-pressed'), 'true');
@@ -90,6 +91,7 @@ try {
   step('a click on the hero heading drops pin 1 there, takes its crop and opens its editor');
   await clickPreview(win, frame.locator('h1').first());
   await eventually(async () => assert.equal(await markers().count(), 1));
+  assert.equal(await toggle().getAttribute('aria-label'), 'Comment pins, 1 pin on this page');
   assert.equal((await markers().first().textContent()).trim(), '1');
   await editor().waitFor();
   assert.match(await editor().locator('.comment-pin-title').textContent(), /^Pin 1 on /);
