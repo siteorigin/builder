@@ -1,5 +1,20 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Bold, Code, Heading3, Heading4, Italic, Link, List, ListOrdered, Minus, Plus, Quote, Unlink } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Bold,
+  Code,
+  Heading3,
+  Heading4,
+  Italic,
+  Link,
+  List,
+  ListOrdered,
+  Minus,
+  Plus,
+  Quote,
+  Unlink
+} from 'lucide-react';
 import type { RichListType, RichPages } from '@shared/richtext';
 import type { LinkCount, LinkRel, LinkValue } from '@shared/types';
 import { countable, countProblem, sameCount } from '@shared/link-count';
@@ -424,7 +439,21 @@ export function RichTextField({
   const offAt = (a: TextAt): Record<Command, boolean> => {
     const l = listState(a);
     // Locked (read-only): nothing is on, so no button looks like it would work.
-    if (locked) return { bold: true, italic: true, link: true, h3: true, h4: true, blockquote: true, ul: true, ol: true, add: true, remove: true, up: true, down: true };
+    if (locked)
+      return {
+        bold: true,
+        italic: true,
+        link: true,
+        h3: true,
+        h4: true,
+        blockquote: true,
+        ul: true,
+        ol: true,
+        add: true,
+        remove: true,
+        up: true,
+        down: true
+      };
     return {
       bold: !toggleMark(a, 'bold', pages),
       italic: !toggleMark(a, 'italic', pages),
@@ -870,7 +899,11 @@ export function RichTextField({
     }
     const land = landAt.current;
     landAt.current = null;
-    const run = land && [...(box.current?.querySelectorAll<HTMLElement>('.rich-paint [data-from]') ?? [])].findLast((r) => Number(r.dataset.from) <= land.offset);
+    const run =
+      land &&
+      [...(box.current?.querySelectorAll<HTMLElement>('.rich-paint [data-from]') ?? [])].findLast(
+        (r) => Number(r.dataset.from) <= land.offset
+      );
     const textNode = run?.firstChild;
     const moved = box.current?.querySelector<HTMLElement>('.rich-paint-text');
     if (!land || !textNode || !moved) return;
@@ -1035,7 +1068,8 @@ export function RichTextField({
         <div className="rich-link-at" role="status">
           <Link aria-hidden="true" />
           <span>
-            <span className="rich-link-at-words">{quoted(linkHere.words)}</span> goes to <span className="rich-link-at-to">{linkHere.to}</span>
+            <span className="rich-link-at-words">{quoted(linkHere.words)}</span> goes to{' '}
+            <span className="rich-link-at-to">{linkHere.to}</span>
           </span>
         </div>
       )}

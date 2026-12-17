@@ -204,7 +204,9 @@ const resize = win.getByRole('separator', { name: 'Resize sidebar' });
 await resize.focus();
 for (let i = 0; i < 20; i++) await win.keyboard.press('ArrowLeft');
 await pause(400);
-const sideWidth = await win.locator('.get-started').evaluate((el) => el.closest('aside, .sidebar, .side-panel-view')?.getBoundingClientRect().width ?? 0);
+const sideWidth = await win
+  .locator('.get-started')
+  .evaluate((el) => el.closest('aside, .sidebar, .side-panel-view')?.getBoundingClientRect().width ?? 0);
 if (sideWidth > 220) throw new Error(`the sidebar did not narrow (${sideWidth}px)`);
 if (!(await win.locator('.gs-count-slash').isVisible())) throw new Error('the count did not shorten to "5/5" at the narrowest sidebar');
 await shot('narrowest-done', list, { crop: true, themes: LIGHT, text: '5' });

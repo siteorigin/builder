@@ -1,6 +1,6 @@
 import { useContext, useId, useState, useEffect, useRef, useMemo, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Search, Check } from 'lucide-react';
-import type { LinkValue, ProjectState, LinkRel } from '@shared/types';
+import type { LinkValue, ProjectState } from '@shared/types';
 import { hasStorefront } from '@engine/storefront-templates';
 import { storefrontPath } from '@shared/storefront/routes';
 import { checkPaymentLink, PAYMENT_PRICE_MAX, PAYMENT_PROVIDERS, paymentLinkCaution, priceText, providerList } from '@shared/payment-links';

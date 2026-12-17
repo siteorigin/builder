@@ -335,7 +335,11 @@ export function installEditMode() {
         }
         // A tap on a shop section's way to its store (#4224), or on an empty media section's button (#6771), is let through
         // to the click it makes: a cancelled touch makes none.
-        if (t === 'touchstart' && e.target.closest && e.target.closest('[data-so-shopify-settings], [data-so-shop-view], [data-so-media-action]'))
+        if (
+          t === 'touchstart' &&
+          e.target.closest &&
+          e.target.closest('[data-so-shopify-settings], [data-so-shop-view], [data-so-media-action]')
+        )
           return;
         if (bridge.mode === 'edit' && !(bridge.editing && bridge.editing.el.contains(e.target))) e.preventDefault();
       },

@@ -121,7 +121,11 @@ async function apply(operations, label) {
 }
 const warned = async (n) => {
   for (let i = 0; i < 40; i++) {
-    const t = (await win.locator('.status-bar button.problems').textContent().catch(() => '')) ?? '';
+    const t =
+      (await win
+        .locator('.status-bar button.problems')
+        .textContent()
+        .catch(() => '')) ?? '';
     if (n === 0 ? !/warning/i.test(t) : new RegExp(`${n} warning`).test(t)) return;
     await pause(500);
   }

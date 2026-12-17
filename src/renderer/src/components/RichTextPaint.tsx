@@ -9,13 +9,7 @@ import type { PaintLine, PaintRun } from '../lib/rich-paint';
  */
 
 const runClass = (r: PaintRun, extra = '') =>
-  [
-    `rp-${r.kind}`,
-    r.bold ? 'rp-b' : '',
-    r.italic ? 'rp-i' : '',
-    r.link !== undefined && r.kind === 'text' ? 'rp-link' : '',
-    extra
-  ]
+  [`rp-${r.kind}`, r.bold ? 'rp-b' : '', r.italic ? 'rp-i' : '', r.link !== undefined && r.kind === 'text' ? 'rp-link' : '', extra]
     .filter(Boolean)
     .join(' ');
 
@@ -108,11 +102,7 @@ export function RichPaint({
     <span className="rich-paint" ref={clip} aria-hidden="true" data-composing={composing || undefined}>
       <span className="rich-paint-text" ref={moved}>
         {lines.map((l, i) => (
-          <span
-            key={l.from}
-            className={`rp-line${band && i >= band[0] && i <= band[1] ? ' rp-active' : ''}`}
-            data-block={l.block}
-          >
+          <span key={l.from} className={`rp-line${band && i >= band[0] && i <= band[1] ? ' rp-active' : ''}`} data-block={l.block}>
             {l.runs.length ? l.runs.map((r) => <Fragment key={r.from}>{pieces(text, r, sel)}</Fragment>) : '​'}
           </span>
         ))}
@@ -130,8 +120,7 @@ const words = (text: string, l: PaintLine, target: [number, number] | null) =>
     .filter((r) => r.kind === 'text')
     .flatMap((r) => {
       const cuts = [r.from, r.to];
-      if (target)
-        for (const c of target) if (c > r.from && c < r.to) cuts.push(c);
+      if (target) for (const c of target) if (c > r.from && c < r.to) cuts.push(c);
       cuts.sort((a, b) => a - b);
       return cuts.slice(0, -1).map((a, i) => {
         const b = cuts[i + 1];
@@ -180,9 +169,15 @@ export function RichReading({
     // A block that begins with a break keeps it; empty lines inside it are its breaks.
     blocks.push(b);
   }
-  const body = (b: Block) => b.lines.map((l, i) => <Fragment key={l.from}>{i > 0 && <br />}{words(text, l, target)}</Fragment>);
+  const body = (b: Block) =>
+    b.lines.map((l, i) => (
+      <Fragment key={l.from}>
+        {i > 0 && <br />}
+        {words(text, l, target)}
+      </Fragment>
+    ));
   const out: ReactNode[] = [];
-  for (let i = 0; i < blocks.length; ) {
+  for (let i = 0; i < blocks.length;) {
     const b = blocks[i];
     const kind = b.first.block;
     if (kind === 'ul' || kind === 'ol' || kind === 'check') {
@@ -232,7 +227,9 @@ export function readingNodeOffset(root: HTMLElement, node: Node | null, offset: 
   const runs = [...root.querySelectorAll<HTMLElement>('[data-from]')];
   const before = runs.filter((r) => {
     const child = el.childNodes[offset];
-    return child ? !!(child.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_PRECEDING) : el.contains(r) || !!(el.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_PRECEDING);
+    return child
+      ? !!(child.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_PRECEDING)
+      : el.contains(r) || !!(el.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_PRECEDING);
   });
   const last = before.at(-1);
   if (last) return Number(last.dataset.from) + (last.textContent?.length ?? 0);

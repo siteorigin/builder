@@ -81,7 +81,8 @@ function readability(results: readonly PairResult[]): { icon: 'pass' | 'fail' | 
   const failing = results.filter(isFailing).length;
   const unknown = results.filter((r) => r.status === 'unknown').length;
   const unchecked = unknown ? `${unknown} can’t be checked` : '';
-  if (failing) return { icon: 'fail', text: `Hard to read in ${failing} ${failing === 1 ? 'place' : 'places'}${unchecked ? `; ${unchecked}` : ''}` };
+  if (failing)
+    return { icon: 'fail', text: `Hard to read in ${failing} ${failing === 1 ? 'place' : 'places'}${unchecked ? `; ${unchecked}` : ''}` };
   if (!results.length) return { icon: 'unknown', text: 'Nothing to check' };
   if (unknown === results.length) return { icon: 'unknown', text: 'Can’t be checked' };
   // Readable only where it was checked: said with the question mark, never the check, while some pairs went unchecked.
@@ -170,7 +171,19 @@ function Example({
 }
 
 /** Colours as they are now and as they would be: `old → new`, each a swatch, its values said to a screen reader. */
-function Changes({ ids, from, to, label, names }: { ids: string[]; from: Palette; to: Palette; label: string; names: (id: string) => string }) {
+function Changes({
+  ids,
+  from,
+  to,
+  label,
+  names
+}: {
+  ids: string[];
+  from: Palette;
+  to: Palette;
+  label: string;
+  names: (id: string) => string;
+}) {
   return (
     <ul className="ss-harmony-diff" aria-label={label}>
       {ids.map((id) => (
@@ -288,7 +301,14 @@ export function PaletteHarmony({
   const changes = useMemo(() => (lightMoves ? paletteChanges(tokens, palette!.values) : []), [lightMoves, palette, tokens]);
   const lightAfter = useMemo(() => apply(tokens, changes), [tokens, changes]);
   const pins = useMemo(
-    () => (dual && scope === 'light' ? darkPins(tokens, darkOverrides, changes.map(([id]) => id)) : []),
+    () =>
+      dual && scope === 'light'
+        ? darkPins(
+            tokens,
+            darkOverrides,
+            changes.map(([id]) => id)
+          )
+        : [],
     [dual, scope, tokens, darkOverrides, changes]
   );
   // The dark palette the step leaves, and the other one beside it: made to match, or the site's own now.
@@ -309,7 +329,12 @@ export function PaletteHarmony({
   const otherResults = useMemo(() => (darkOther ? evaluatePairs([...darkOther], pairs) : []), [darkOther, pairs]);
   const moodLooks = useMemo(
     () =>
-      made ? (Object.fromEntries(PALETTE_MOODS.map((m) => [m, apply(tokens, paletteChanges(tokens, made[m].values))])) as Record<PaletteMood, TokenDef[]>) : null,
+      made
+        ? (Object.fromEntries(PALETTE_MOODS.map((m) => [m, apply(tokens, paletteChanges(tokens, made[m].values))])) as Record<
+            PaletteMood,
+            TokenDef[]
+          >)
+        : null,
     [made, tokens]
   );
   const names = (id: string) => SHOWN.find(([r]) => r === id)?.[1] ?? tokens.find((t) => t.id === id)?.label ?? id;
@@ -365,7 +390,12 @@ export function PaletteHarmony({
         : 'Remake dark colors';
   const run = () => {
     if (held || inUse) return;
-    void commitOps(ops, dual && scope === 'dark' ? 'Remake dark colors' : `Use the ${lower} palette from the brand`, undefined, revision).then(
+    void commitOps(
+      ops,
+      dual && scope === 'dark' ? 'Remake dark colors' : `Use the ${lower} palette from the brand`,
+      undefined,
+      revision
+    ).then(
       (r) =>
         r?.ok &&
         toast(
@@ -387,7 +417,8 @@ export function PaletteHarmony({
   // words say what is true of them, not who set them.
   const losing = darkMoves && darkNow && darkAfter ? ownDark.filter((id) => differing(darkNow, darkAfter).includes(id)) : [];
   const own = losing.length;
-  const yours = own === 1 ? '1 dark color that doesn’t follow your light colors now' : `${own} dark colors that don’t follow your light colors now`;
+  const yours =
+    own === 1 ? '1 dark color that doesn’t follow your light colors now' : `${own} dark colors that don’t follow your light colors now`;
   const impact = inUse
     ? !dual
       ? 'Your site uses this palette.'
@@ -429,7 +460,12 @@ export function PaletteHarmony({
             ringed
             value={scope}
             options={[
-              { value: 'light', label: 'Light colors', disabled: !made, title: made ? undefined : 'Needs a brand color to make a palette from' },
+              {
+                value: 'light',
+                label: 'Light colors',
+                disabled: !made,
+                title: made ? undefined : 'Needs a brand color to make a palette from'
+              },
               { value: 'both', label: 'Both', disabled: !made, title: made ? undefined : 'Needs a brand color to make a palette from' },
               { value: 'dark', label: 'Dark colors' }
             ]}
@@ -452,7 +488,9 @@ export function PaletteHarmony({
               const p = made[m];
               const info = PALETTE_MOOD_INFO[m];
               const words =
-                p.page === 'dark' ? `${info.label} on dark backgrounds: with this brand, the theme’s colors are readable only on dark ones.` : info.description;
+                p.page === 'dark'
+                  ? `${info.label} on dark backgrounds: with this brand, the theme’s colors are readable only on dark ones.`
+                  : info.description;
               return {
                 value: m,
                 label: info.label,
@@ -477,9 +515,7 @@ export function PaletteHarmony({
           </p>
         </div>
       ) : (
-        <p className="ss-palette-note">
-          Made from your light colors as they are now.
-        </p>
+        <p className="ss-palette-note">Made from your light colors as they are now.</p>
       )}
       <div className={`ss-harmony-pair${dual ? '' : ' single'}`}>
         <Example

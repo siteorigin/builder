@@ -1535,7 +1535,14 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             mode: 'edit',
             rightTab: 'inspect',
             dockOpen: true,
-            inspectorFocus: inspectorFocusRequest({ opening, owner: at.owner, nodeId: at.nodeId, prop, control, label: schema.label ?? prop })
+            inspectorFocus: inspectorFocusRequest({
+              opening,
+              owner: at.owner,
+              nodeId: at.nodeId,
+              prop,
+              control,
+              label: schema.label ?? prop
+            })
           });
           break;
         }

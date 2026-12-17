@@ -31,7 +31,7 @@ function markSpans(text: string, from = 0, to = text.length, depth = 0): StarSpa
   const out: StarSpan[] = [];
   // A run with no closer from here has none later either, so long text stays linear.
   const unclosed = new Set<number>();
-  for (let i = from; i < to; ) {
+  for (let i = from; i < to;) {
     if (text[i] !== '*') {
       i++;
       continue;
@@ -55,7 +55,7 @@ function markSpans(text: string, from = 0, to = text.length, depth = 0): StarSpa
 /** Where a run of `n` stars opened at `from` closes, before `to`, or -1 (shared/richtext findClose). */
 function closeOf(text: string, from: number, to: number, n: number): number {
   let stars = 0;
-  for (let i = from; i < to; ) {
+  for (let i = from; i < to;) {
     if (text[i] !== '*') {
       i++;
       continue;
@@ -235,7 +235,9 @@ export function paintText(text: string, pages: RichPages, plainAs?: RichListType
       while (j > 0 && pos[j] < 0) j--;
       return pos[j] + 1;
     };
-    for (const g of found) if (pos[g.from] >= 0 && pos[g.open] >= 0) groups.push({ from: pos[g.from], open: pos[g.open], close: endOf(g.close), to: endOf(g.to) });
+    for (const g of found)
+      if (pos[g.from] >= 0 && pos[g.open] >= 0)
+        groups.push({ from: pos[g.from], open: pos[g.open], close: endOf(g.close), to: endOf(g.to) });
     for (const p of pending) {
       const runs: PaintRun[] = [];
       chars.forEach((c, i) => {
@@ -296,7 +298,16 @@ export function paintText(text: string, pages: RichPages, plainAs?: RichListType
       tail.push({ from: bodyTo, to: bodyTo + 1, kind: 'escape' });
       if (to > bodyTo + 1) tail.push({ from: bodyTo + 1, to, kind: 'prefix' });
     }
-    const made: PaintLine = { from, to, block, runs, goesOn, rest: !!open, ...(number ? { number } : {}), ...(checked !== undefined ? { checked } : {}) };
+    const made: PaintLine = {
+      from,
+      to,
+      block,
+      runs,
+      goesOn,
+      rest: !!open,
+      ...(number ? { number } : {}),
+      ...(checked !== undefined ? { checked } : {})
+    };
     lines.push(made);
     if (!open) flush();
     pending.push({ line: made, from: bodyFrom, to: bodyTo, tail });
@@ -314,7 +325,7 @@ export function paintText(text: string, pages: RichPages, plainAs?: RichListType
  */
 export function wholeSelection(groups: PaintGroup[], start: number, end: number): [number, number] {
   if (start === end) return [start, end];
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     for (const g of groups) {
       // Run on from before the words to their end: the closing writing goes with them.

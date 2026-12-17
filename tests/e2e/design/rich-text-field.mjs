@@ -170,7 +170,13 @@ console.log(
         s.remove();
         return w;
       };
-      return { font: cs.font, upright: probe(''), bold: probe('font-weight:600'), italic: probe('font-style:italic'), oblique: probe('font-style:oblique 10deg;font-synthesis:style') };
+      return {
+        font: cs.font,
+        upright: probe(''),
+        bold: probe('font-weight:600'),
+        italic: probe('font-style:italic'),
+        oblique: probe('font-style:oblique 10deg;font-synthesis:style')
+      };
     })
   )
 );
@@ -189,18 +195,21 @@ const reading = rich.locator('.rich-reading');
 if (await reading.count()) {
   // A drag across words being read selects them, and the same words are selected in the text once it is edited.
   const from = await reading.getByText('people you meet', { exact: false }).first().boundingBox();
-  const line = await reading.locator('p').first().evaluate((p) => {
-    const r = document.createRange();
-    const t = [...p.querySelectorAll('[data-from]')].map((n) => n.firstChild).find((n) => n.textContent.includes('people you meet'));
-    const i = t.textContent.indexOf('people you meet');
-    r.setStart(t, i);
-    r.setEnd(t, i + 1);
-    const a = r.getBoundingClientRect();
-    r.setStart(t, i + 'people you meet'.length - 1);
-    r.setEnd(t, i + 'people you meet'.length);
-    const b = r.getBoundingClientRect();
-    return { ax: a.left + 1, ay: a.top + a.height / 2, bx: b.right - 1, by: b.top + b.height / 2 };
-  });
+  const line = await reading
+    .locator('p')
+    .first()
+    .evaluate((p) => {
+      const r = document.createRange();
+      const t = [...p.querySelectorAll('[data-from]')].map((n) => n.firstChild).find((n) => n.textContent.includes('people you meet'));
+      const i = t.textContent.indexOf('people you meet');
+      r.setStart(t, i);
+      r.setEnd(t, i + 1);
+      const a = r.getBoundingClientRect();
+      r.setStart(t, i + 'people you meet'.length - 1);
+      r.setEnd(t, i + 'people you meet'.length);
+      const b = r.getBoundingClientRect();
+      return { ax: a.left + 1, ay: a.top + a.height / 2, bx: b.right - 1, by: b.top + b.height / 2 };
+    });
   await win.mouse.move(line.ax, line.ay);
   await win.mouse.down();
   await win.mouse.move((line.ax + line.bx) / 2, line.ay, { steps: 4 });
