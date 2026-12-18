@@ -529,7 +529,11 @@ describe.skipIf(!browserInstalled)('Back and Forward on a smoothly scrolling sit
       document.getElementById('to-section').click();
     })`);
     const hours = await page.evaluate<number>("Math.round(document.getElementById('hours').getBoundingClientRect().top + scrollY)");
-    expect((await page.evaluate<Array<{ to: string; at: number; behavior: string }>>('window.links'))[1]).toEqual({ to: '/third/#hours', at: hours, behavior: 'auto' });
+    expect((await page.evaluate<Array<{ to: string; at: number; behavior: string }>>('window.links'))[1]).toEqual({
+      to: '/third/#hours',
+      at: hours,
+      behavior: 'auto'
+    });
     expect(await frames()).toEqual([hours, hours, hours, hours]);
   });
 
