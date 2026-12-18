@@ -108,7 +108,7 @@ describe('Text color in a text element’s Style', () => {
       createElement(DefinitionNodeInspector, { state, def: state.components[def.id], node, tokens: effectiveTokens(state) });
     expect(rows(render(inspector(made), made), 'typography')).toContain('color');
 
-    const look = addVariantGroupOp(made, def, 'Mood', 'Dark')!;
+    const look = addVariantGroupOp(made, def, 'Mood', 'Dark') as EditOperation & { axis: string; variant: string };
     const looked = run(made, look).state;
     const markup = render(inspector(looked), looked, {
       variantStyle: { definitionId: def.id, axis: look.axis, variant: look.variant }
