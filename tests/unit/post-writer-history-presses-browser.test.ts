@@ -413,6 +413,58 @@ describe.skipIf(!browserInstalled)('Undo pressed while the post writer saves (#4
     expect(await page.locator('#writer .post-problem').count()).toBe(0);
   });
 
+  /** Post 1 open, its text a heading and a paragraph under it. */
+  const headed = () =>
+    page.evaluate(
+      (state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state),
+      run(start, {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_one',
+        body: [
+          { type: 'h2', spans: [{ text: 'Listening first' }] },
+          { type: 'p', spans: [{ text: 'We start by listening.' }] }
+        ]
+      }) as unknown
+    );
+
+  it('saves words typed over a body that opens with a heading as a paragraph, a step after the typing before it (#6921)', async () => {
+    await headed();
+    await page.locator('#writer .post-body p').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Still.');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Fresh words');
+    await expect.poll(() => so('blocks')).toBe('p');
+    expect(await so('body')).toBe('Fresh words');
+    // The body as it stood when it was selected is a step of its own, for one Undo to bring back.
+    expect(await so('sent')).toEqual(['Listening first|We start by listening. Still.', 'Fresh words']);
+  });
+
+  it('saves words composed over a body that opens with a heading as a paragraph (#6921)', async () => {
+    await headed();
+    await page.locator('#writer .post-body p').first().click();
+    await page.keyboard.press('ControlOrMeta+a');
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: '日本', selectionStart: 2, selectionEnd: 2 });
+    await cdp.send('Input.insertText', { text: '日本' });
+    await expect.poll(() => so('blocks')).toBe('p');
+    expect(await so('body')).toBe('日本');
+    expect(await page.evaluate<string>(`document.querySelector('#writer .post-body').innerHTML`)).toBe('<p>日本</p>');
+  });
+
+  it('saves words composed over a body that opens with a heading as a paragraph when leaving the text ends them (#6921)', async () => {
+    await headed();
+    await page.locator('#writer .post-body p').first().click();
+    await page.keyboard.press('ControlOrMeta+a');
+    const cdp = await context.newCDPSession(page);
+    // Part of what is being composed is selected as the text is left, which finishes it.
+    await cdp.send('Input.imeSetComposition', { text: '日本', selectionStart: 0, selectionEnd: 1 });
+    await page.evaluate(`document.activeElement.blur()`);
+    await expect.poll(() => so('blocks')).toBe('p');
+    expect(await so('body')).toBe('日本');
+  });
+
   it('drops the Undo waiting its turn once Replace saved text starts the author’s save', async () => {
     await typed(' Mine.');
     await so('elsewhere', 'Their text.');

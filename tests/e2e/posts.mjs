@@ -238,9 +238,11 @@ await win.keyboard.type('On the mudflats');
 await textStyle('Heading 2');
 await body.getByRole('heading', { level: 2, name: 'On the mudflats' }).waitFor();
 assert.equal(await body.locator('hr').count(), 0, 'the words replaced the rule');
+// Everything deleted, a heading first, leaves an empty paragraph and the writer's blank prompt (#6921).
 await win.keyboard.press(`${MOD}+a`);
 await win.keyboard.press('Backspace');
-await textStyle('Paragraph');
+await eventually(async () => assert.equal(await body.evaluate((el) => el.innerHTML), '<p><br></p>', 'an empty paragraph is left'));
+assert.equal(await body.getAttribute('data-empty'), '', 'the blank prompt shows');
 await body.click();
 await win.keyboard.type('The first firing of the year.');
 await win.keyboard.press('Enter');
