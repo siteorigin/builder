@@ -28,7 +28,7 @@ import {
   type Spot
 } from '@engine/business-details';
 import { formDestinationLookup } from '@engine/form-destinations';
-import { allTrees, enclosingRepeatProp } from '@engine/tree';
+import { allTrees, itemLinkPairs, propLinkPairs } from '@engine/tree';
 
 /** A call or email link that goes to a number or address of its own, whatever Site details says (#6856). */
 export interface OwnContactLink {
@@ -98,26 +98,27 @@ export function ownContactLinks(state: ProjectState): OwnContactLink[] {
       } else if (node.kind === 'instance') {
         const kept = keptOf(node);
         const links: Spot[] = [];
-        const wordsOf = new Map<string, unknown>();
+        const texts = new Map<string, unknown>();
         visitNode(
           state,
           owner,
           node,
           (spot) => {
-            if (spot.kind === 'link') links.push(spot);
-            else if (spot.linkAt) wordsOf.set(spot.linkAt.key, spot.value);
+            if (spot.kind === 'text') texts.set(textKey(spot), spot.value);
+            else if (isLink(spot.value) && ownTarget(spot.value)) links.push(spot);
             return undefined;
           },
           routing,
           pairs
         );
-        for (const { key, prop, itemId, field, value } of links) {
-          if (wordsOf.has(key) && blankText(wordsOf.get(key)) && !drawnWithIcon(state, node, prop, itemId !== undefined, field)) continue;
+        for (const link of links) {
+          const { key, prop, itemId, field, value } = link;
           const moves = (['telephone', 'email'] as const).some(
             (d) => shows(d, 'link', value, SAMPLES[d]) || (!!site[d] && shows(d, 'link', value, site[d]!) && !kept.has(keepKey(d, key)))
           );
-          if (!moves)
-            add(value, wordsOf.get(key), { prop, ...(itemId !== undefined ? { itemId } : {}), ...(field !== undefined ? { field } : {}) });
+          const words = moves ? undefined : wordsOn(state, node, link, texts);
+          if (moves || words === '') continue;
+          add(value, words, { prop, ...(itemId !== undefined ? { itemId } : {}), ...(field !== undefined ? { field } : {}) });
         }
         for (const { value, ...at } of richValues(state, node)) addRich(value, at);
       }
@@ -132,15 +133,25 @@ export function ownContactLinks(state: ProjectState): OwnContactLink[] {
   return out;
 }
 
-/** Whether a placement's design always draws a link with an icon of its own, which shows it without any words. */
-function drawnWithIcon(state: ProjectState, node: InstanceNode, prop: string, inList: boolean, field?: string): boolean {
+/**
+ * The words a placement's design shows on one of its links, of the texts it shows (`texts`, by textKey): undefined when
+ * the design names none for it, '' when every one it names is empty.
+ */
+function wordsOn(state: ProjectState, node: InstanceNode, link: Spot, texts: ReadonlyMap<string, unknown>): string | undefined {
   const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
-  return Object.values(def?.tree?.nodes ?? {}).some((n) => {
-    if (n.kind !== 'link' || typeof n.icon !== 'string' || !n.icon || n.when || !isBinding(n.link)) return false;
-    if (inList) return '$item' in n.link && n.link.$item === field && enclosingRepeatProp(def!, n.id) === prop;
-    return '$prop' in n.link && n.link.$prop === prop && n.link.field === field;
-  });
+  if (!def) return undefined;
+  const { prop, itemId, field } = link;
+  const pairs =
+    itemId !== undefined
+      ? itemLinkPairs(def, prop, true)
+      : propLinkPairs(def, { ...(field !== undefined ? { object: prop } : {}), every: true });
+  const words = pairs
+    .filter((p) => p.link === (field ?? prop))
+    .map((p) => texts.get(field === undefined ? textKey({ prop: p.text }) : textKey({ prop, itemId, field: p.text })))
+    .filter((t): t is string => typeof t === 'string');
+  return words.length ? (words.find((t) => !blankText(t)) ?? '') : undefined;
 }
+const textKey = ({ prop, itemId, field }: Pick<Spot, 'prop' | 'itemId' | 'field'>) => JSON.stringify([prop, itemId ?? null, field ?? null]);
 
 /** The number a link dials or the address it writes to; null for any other link, or one that holds none. */
 function ownTarget(link: LinkValue): Pick<OwnContactLink, 'detail' | 'opens'> | null {

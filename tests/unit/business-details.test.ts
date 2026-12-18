@@ -1344,7 +1344,7 @@ describe('what Telephone and Email say of links with their own number or address
     expect(ownNote(hero(blank(), '', tel('+27215550146')), 'telephone')).toBeUndefined();
     const s = hero(blank(), '  ', tel('+27215550146'));
     expect(ownNote(s, 'telephone')).toBeUndefined();
-    // A design that draws it with an icon still shows it.
+    // So too in a design that leaves the button out by its words, which it then reads twice.
     const def = s.components[(s.pages[s.site.homePageId].nodes.n_hero as InstanceNode).definitionId];
     def.kind = 'managed';
     def.tree = {
@@ -1355,18 +1355,14 @@ describe('what Telephone and Email say of links with their own number or address
           kind: 'link',
           label: { $prop: 'primaryLabel' },
           link: { $prop: 'primaryLink' },
-          appearance: 'primary'
+          appearance: 'primary',
+          when: { $prop: 'primaryLabel' }
         } as GraphNode
       }
     };
     expect(ownNote(s, 'telephone')).toBeUndefined();
-    // An icon on another link, or on one the design may leave out, says nothing of this one.
-    def.tree.nodes.n_other = { ...def.tree.nodes.n_call, id: 'n_other', link: { $prop: 'secondaryLink' }, icon: 'phone' } as GraphNode;
-    expect(ownNote(s, 'telephone')).toBeUndefined();
-    Object.assign(def.tree.nodes.n_call, { icon: 'phone', when: { $prop: 'primaryLabel' } });
-    expect(ownNote(s, 'telephone')).toBeUndefined();
-    delete def.tree.nodes.n_call.when;
-    expect(ownNote(s, 'telephone')).toBe('A call link on “Home” dials +27215550146. Changing Telephone here won’t change that link.');
+    (s.pages[s.site.homePageId].nodes.n_hero as InstanceNode).props.primaryLabel = 'Call to book';
+    expect(ownNote(s, 'telephone')).toBe('“Call to book” on “Home” dials +27215550146. Changing Telephone here won’t change that link.');
   });
 
   it('names a link in a section’s rich text, before the site has a number', () => {
