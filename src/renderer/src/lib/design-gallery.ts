@@ -310,6 +310,28 @@ export function galleryDesigns(themes: readonly DesignTheme[]): Design[] {
   return themes.flatMap((theme) => theme.kits.map((kit) => ({ key: designKey(theme.id, kit.id), theme, kit })));
 }
 
+/** Where a design previewed stands among the results it was opened from, and the ones either side of it (#6988). */
+export interface DesignSteps {
+  /** Its place among them, from 1. */
+  position: number;
+  count: number;
+  previous: Design | null;
+  next: Design | null;
+}
+
+/**
+ * The steps from design `current` through `results`, the keys of the designs the gallery showed, in its order, as one of
+ * them was opened. The order stays the one that was seen however the catalogue changes meanwhile; a design no longer on
+ * offer (`designs`) is passed over. Null with nowhere to go: a lone result, or a design that is none of them.
+ */
+export function designSteps(results: readonly string[], designs: readonly Design[], current: string): DesignSteps | null {
+  const offered = new Map(designs.map((d) => [d.key, d]));
+  const shown = results.flatMap((key) => offered.get(key) ?? []);
+  const at = shown.findIndex((d) => d.key === current);
+  if (at < 0 || shown.length < 2) return null;
+  return { position: at + 1, count: shown.length, previous: shown[at - 1] ?? null, next: shown[at + 1] ?? null };
+}
+
 /** The kinds of site the designs are for, in the shared list's order. */
 export function gallerySiteTypes(designs: readonly Design[]): SiteType[] {
   const present = new Set(designs.flatMap((d) => d.kit.siteTypes));

@@ -1176,6 +1176,40 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* The steps through the results a design was opened from (#6988). The position keeps the room of the widest there is,
+     so Next stays under the pointer from one design to the next. */
+  /* With the steps beside it, the name still gets the room of a short one before the page and devices wrap under it. */
+  .np-stage-start:has(> .np-stage-steps) {
+    flex-basis: 340px;
+  }
+  .np-stage-steps {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    /* Its first glyph, not the empty room round it, stands on the stage's edge. */
+    margin-inline-start: -8px;
+  }
+  .np-stage-steps > .icon-btn:dir(rtl) > svg {
+    scale: -1 1;
+  }
+  .np-stage-position {
+    display: inline-grid;
+    justify-items: center;
+    font-size: 13px;
+    line-height: 18px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--text-2);
+  }
+  .np-stage-position::before {
+    content: attr(data-most);
+    visibility: hidden;
+  }
+  .np-stage-position::before,
+  .np-stage-position > span {
+    grid-area: 1 / 1;
+  }
   .np-stage-controls {
     display: flex;
     flex-wrap: wrap;

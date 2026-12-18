@@ -29,6 +29,8 @@ import {
 import {
   ArrowRight,
   Check,
+  ChevronLeft,
+  ChevronRight,
   CloudOff,
   Columns2,
   FileArchive,
@@ -68,6 +70,7 @@ import type { DesignSort } from '../lib/design-order';
 import type { StyleFont } from '@catalogue/site-look';
 import { formatBytes } from '../lib/storage';
 import { useNearView } from '../lib/near-view';
+import { rowStep } from '../lib/row-keys';
 import { useI18n } from '../lib/i18n';
 import { DesignGrid, useDesignGrid } from './DesignGrid';
 import { DisclosureMark } from './Disclosure';
@@ -82,6 +85,7 @@ import {
   type ShownVariation
 } from './KitCoverPreview';
 import { StarterPicture } from './StarterPicture';
+import { Tooltip } from './Tooltip';
 import { findTheme } from '@catalogue/index';
 import { openingSections } from '@catalogue/opening-sections';
 import { Facts, Segmented, Spinner, type SegmentedOption } from './ui';
@@ -1395,7 +1399,8 @@ export function DesignPreview({
   blankAs,
   place,
   onPlace,
-  openOn
+  openOn,
+  steps
 }: {
   theme: DesignTheme;
   starter: StarterId;
@@ -1445,6 +1450,9 @@ export function DesignPreview({
    *  page and device it was left on. Without them the preview keeps its own. */
   place?: PreviewPlace;
   onPlace?: (place: PreviewPlace) => void;
+  /** Where the design stands among the results it was opened from, and the way to the ones either side (#6988): absent,
+   *  there are no others to go to. */
+  steps?: { position: number; count: number; onPrevious?: () => void; onNext?: () => void };
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const { t } = useI18n('welcome');
@@ -1963,6 +1971,51 @@ export function DesignPreview({
     const style = was.style ? styleGroup.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') : null;
     (style ?? headingRef.current)?.focus();
   }, [aside, headingRef]);
+  // Said once a step has been taken, whichever control the focus is on: not as a preview opens, whose name is read then.
+  const [stepped, setStepped] = useState(false);
+  const step = (by: 1 | -1) => {
+    const go = by > 0 ? steps?.onNext : steps?.onPrevious;
+    if (!go) return;
+    setStepped(true);
+    go();
+  };
+  // Arrows step from the design's name, where a preview opens, and from the steps themselves. Everywhere else in the
+  // preview they are another control's: the page, the device, the styles, a page that scrolls.
+  const stepsRef = useRef<HTMLDivElement>(null);
+  const onStepKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!steps || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.target !== headingRef.current && !stepsRef.current?.contains(e.target as Node)) return;
+    const by = rowStep(e.key, e.currentTarget);
+    if (!by) return;
+    e.preventDefault();
+    if (!e.repeat) step(by);
+  };
+  // The steps gone (the other results no longer on offer) under the focus: it goes to the design's name.
+  const stepping = !!steps;
+  useLayoutEffect(() => {
+    if (stepping) return;
+    const was = held.current?.el;
+    const doc = rootRef.current?.ownerDocument;
+    if (was && !was.isConnected && doc && (!doc.activeElement || doc.activeElement === doc.body)) headingRef.current?.focus();
+  }, [stepping, headingRef]);
+  const stepButton = (label: string, by: 1 | -1, go: (() => void) | undefined) => (
+    <Tooltip label={label}>
+      {/* At either end it stays in place and focusable, unavailable (Tooltip.tsx), so the focus keeps its place. */}
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label={label}
+        disabled={!go}
+        // A key held down takes one step.
+        onKeyDown={(e) => {
+          if (e.repeat && e.key === 'Enter') e.preventDefault();
+        }}
+        onClick={() => step(by)}
+      >
+        {by > 0 ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}
+      </button>
+    </Tooltip>
+  );
   return (
     <div
       className="np-preview"
@@ -1971,6 +2024,7 @@ export function DesignPreview({
       onFocus={(e) => {
         held.current = { el: e.target, style: !!styleGroup.current?.contains(e.target) };
       }}
+      onKeyDown={onStepKey}
     >
       <div
         ref={barRef}
@@ -1980,8 +2034,38 @@ export function DesignPreview({
       >
         <div className="np-stage-start">
           {actions?.leading && <span className="np-stage-actions no-drag">{actions.leading}</span>}
+          {/* Before the name, so a longer name or another design's pages never move them from under the pointer. */}
+          {steps && (
+            <div
+              ref={stepsRef}
+              id={`${uid}-steps`}
+              className="np-stage-steps no-drag"
+              role="group"
+              aria-label={t('designs.position', { position: steps.position, total: steps.count })}
+            >
+              {stepButton(t('designs.previous'), -1, steps.onPrevious)}
+              <span
+                className="np-stage-position"
+                aria-hidden="true"
+                data-most={t('designs.place', { position: steps.count, total: steps.count })}
+              >
+                <span>{t('designs.place', { position: steps.position, total: steps.count })}</span>
+              </span>
+              {stepButton(t('designs.next'), 1, steps.onNext)}
+            </div>
+          )}
+          {steps && (
+            <span className="sr-only" role="status">
+              {stepped ? t('designs.stepped', { design: name, theme: theme.name, position: steps.position, total: steps.count }) : ''}
+            </span>
+          )}
           <div className="np-stage-name">
-            <h3 ref={headingRef} tabIndex={-1} className="np-preview-title" aria-describedby={blankSaid ? `${uid}-blank-said` : undefined}>
+            <h3
+              ref={headingRef}
+              tabIndex={-1}
+              className="np-preview-title"
+              aria-describedby={blankSaid ? `${uid}-blank-said` : steps ? `${uid}-steps` : undefined}
+            >
               {name}
             </h3>
             {/* Beside the panel, whether the theme is installed is said in its section there. */}
