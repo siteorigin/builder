@@ -39,6 +39,7 @@ import type {
   ProjectState,
   PropSchema,
   ResponsiveStyles,
+  StyleProps,
   ScalarPropSchema,
   StyleTokenRef,
   StyleValue
@@ -46,10 +47,14 @@ import type {
 import {
   STYLE_PROP_MAP,
   containerStyleError,
+  isPositiveLength,
   isStateStyleProp,
   isStylePropRef,
+  isTokenLength,
   linkShapeError,
   linkedValueError,
+  parseCustomCss,
+  splitTop,
   stateStyleError,
   styleBindingProblem,
   validateStyleValue
@@ -3377,6 +3382,55 @@ const nodeLabel = (n: GraphNode) =>
   n.name ? `“${n.name}”` : n.kind === 'link' ? 'a button' : n.kind === 'instance' ? 'a nested component' : `a ${n.kind} element`;
 
 /**
+ * A width or flex basis in custom CSS that is room of its own: a length above zero, or math on lengths. A site
+ * token's variable stands for a length. Never a keyword (auto, max-content), which leaves the width to the content.
+ */
+function givesRoom(value: string): boolean {
+  const length = value.toLowerCase().replace(/var\([^)]*\)/g, '1px');
+  return isPositiveLength(length) || (length.includes('(') && isTokenLength(length));
+}
+
+/** What a `flex` shorthand sets: whether it grows the box, and whether its basis is room (null: auto, the width's). */
+function flexParts(value: string): { grow: boolean; basis: boolean | null } {
+  const word = value.toLowerCase();
+  if (word === 'auto') return { grow: true, basis: null };
+  if (/^(none|initial|inherit|unset|revert|revert-layer)$/.test(word)) return { grow: false, basis: null };
+  const parts = splitTop(value, (ch) => ch === ' ');
+  // Unitless numbers are grow, then shrink, then a basis of 0; anything else is the basis. Left out: grow 1, basis 0.
+  const numbers = parts.filter((p) => /^\+?(\d*\.)?\d+$/.test(p));
+  const basis = parts.find((p) => !numbers.includes(p)) ?? numbers[2] ?? '0';
+  return { grow: !numbers.length || Number(numbers[0]) > 0, basis: basis.toLowerCase() === 'auto' ? null : givesRoom(basis) };
+}
+
+/**
+ * What holds one style rule's box open, as its declarations end up: its custom CSS is written after its style
+ * properties, and a later declaration replaces an earlier one.
+ */
+function roomOf(r: StyleProps) {
+  const zero = (v: unknown) => ['0', '0px'].includes(String(v).trim());
+  const room = {
+    fit: r.width === 'fit',
+    width: r.width !== undefined && r.width !== 'auto' && r.width !== 'fit',
+    minWidth: r.minWidth !== undefined && r.minWidth !== 'auto' && !zero(r.minWidth),
+    grow: Number(r.flexGrow) > 0,
+    basis: null as boolean | null
+  };
+  for (const decl of typeof r.customCss === 'string' ? parseCustomCss(r.customCss).decls : []) {
+    const at = decl.indexOf(': ');
+    const prop = decl.slice(0, at);
+    const value = decl.slice(at + 2);
+    if (prop === 'width') {
+      room.width = givesRoom(value);
+      room.fit = /^(min-content|max-content|fit-content)/i.test(value);
+    } else if (prop === 'min-width') room.minWidth = givesRoom(value);
+    else if (prop === 'flex-grow') room.grow = Number(value) > 0 || /\(/.test(value);
+    else if (prop === 'flex-basis') room.basis = value.toLowerCase() === 'auto' ? null : givesRoom(value);
+    else if (prop === 'flex') Object.assign(room, flexParts(value));
+  }
+  return room;
+}
+
+/**
  * Why an element that is a query container (`containerType: inline-size`) at some size may get no width, or null. A
  * query container's content never widens it, so it is as narrow as its padding wherever its width comes from its
  * content: its own width fits its content; it sits in a horizontal stack with no grow or width of its own, or in a
@@ -3389,18 +3443,18 @@ function queryContainerCollapse(n: GraphNode & { kind: 'element' }, parentOf: Ma
     Object.entries(styles ?? {}).flatMap(([k, v]) => (parseStyleScopeKey(k)?.state || !v || typeof v !== 'object' ? [] : [v]));
   const own = resting(n.styles);
   if (!own.some((r) => r.containerType === 'inline-size')) return null;
-  if (own.some((r) => r.width === 'fit')) return 'that fits its content';
+  const rooms = own.map(roomOf);
   let parent = parentOf.get(n.id);
   for (let hops = 0; parent?.kind === 'repeat' && hops < 50; hops++) parent = parentOf.get(parent.id);
+  const around = parent?.kind === 'element' ? resting(parent.styles) : [];
+  const row = around.some((r) => r.layout === 'row');
+  // A minimum width holds a box that fits its content open anywhere; grow or a basis does in a horizontal stack.
+  const minimum = rooms.some((r) => r.minWidth);
+  if (rooms.some((r) => r.fit) && !minimum && !(row && rooms.some((r) => r.grow || r.basis))) return 'that fits its content';
   if (parent?.kind !== 'element') return null;
-  const around = resting(parent.styles);
-  const width = own.some(
-    (r) =>
-      (r.width !== undefined && r.width !== 'auto' && r.width !== 'fit') ||
-      (r.minWidth !== undefined && r.minWidth !== 'auto' && String(r.minWidth).trim() !== '0' && String(r.minWidth).trim() !== '0px')
-  );
-  if (around.some((r) => r.layout === 'row') && !width && !own.some((r) => Number(r.flexGrow) > 0))
-    return 'in a horizontal stack that sizes it to its content';
+  const width = minimum || rooms.some((r) => r.width);
+  // Flex sizes the width in a horizontal stack only (in a vertical one, the height), where a basis replaces the width.
+  if (row && !minimum && !rooms.some((r) => r.grow || (r.basis ?? r.width))) return 'in a horizontal stack that sizes it to its content';
   if (
     around.some((r) => r.layout === 'stack') &&
     around.some((r) => typeof r.align === 'string' && r.align !== 'stretch') &&
