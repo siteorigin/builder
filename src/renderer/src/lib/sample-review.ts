@@ -240,6 +240,8 @@ export interface SampleItem {
   what: string;
   /** The words, or the photo's name, it still shows; empty for nothing to quote. */
   words: string;
+  /** What else of the same sample a list item written over in part still shows, kept with it (#6851); empty for nothing. */
+  also: ReadonlyArray<{ label: string; words: string }>;
   /** For a sample photo, its ID in the library; null for words. */
   photo: string | null;
 }
@@ -376,7 +378,7 @@ export function sampleInventory(state: ProjectState, diagnostics: readonly Diagn
       section = { section: { key: sKey || `none:${built.sections.size}`, name: sName, items: [] }, rank: sRank };
       built.sections.set(sKey, section);
     }
-    section.section.items.push({ d, what, words: d.sample?.words ?? '', photo: d.sample?.photo ?? null });
+    section.section.items.push({ d, what, words: d.sample?.words ?? '', also: d.sample?.also ?? [], photo: d.sample?.photo ?? null });
     built.area.count++;
   }
   // Only a page that shares its name with another place says its address.

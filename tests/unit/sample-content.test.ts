@@ -27,6 +27,7 @@ import { freshKeeper } from '@engine/validation-cache';
 import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/definition-hash';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
+import { diagnosticHandoff } from '@shared/seoHandoff';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 import { ProjectSession } from '../../src/main/project/session';
@@ -519,6 +520,148 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
     // A price that is the item's only sample field is named while it is the new item's.
     const lonePrice = design('project.lone', { name: P.str('Name', ''), price: P.sample(P.str('Price', '$0')) }, ['name', 'price']);
     expect(place(lonePrice, { name: 'Solo', price: '$0' })).toEqual(['price']);
+  });
+
+  describe('a sample item written over in part (#6851)', () => {
+    /** A section with its list cut to the rows at `keep`, each written over as `writes` says. */
+    const partly = (componentId: string, prop: string, keep: number[], ...writes: Array<Record<string, unknown>>) => {
+      const { s, placed } = withFoundation(componentId);
+      const node = placed[componentId];
+      const all = node.props[prop] as ListItem[];
+      const rows = keep.map((k, i) => ({ ...structuredClone(all[k]), ...writes[i] }));
+      const st = setProps(s, node.id, { [prop]: rows });
+      return { st, node, rows, all, write: (next: unknown[]) => setProps(st, node.id, { [prop]: next }) };
+    };
+    const inRows = (st: ProjectState) => samples(st).filter((d) => (placeOf(d) as { itemId?: string }).itemId);
+
+    it('names what is left of a renamed service, its price with it, leading to its description', () => {
+      const whole = partly('pricing.menu', 'items', [0]);
+      expect(inRows(whole.st)).toHaveLength(1);
+      const { st, rows, node } = partly('pricing.menu', 'items', [0], { name: 'Puncture repair' });
+      const found = inRows(st);
+      expect(found).toHaveLength(1);
+      expect(found[0].code).toBe('SAMPLE_DEFAULT');
+      expect(placeOf(found[0])).toEqual({ kind: 'prop', nodeId: node.id, prop: 'items', itemId: rows[0].id, field: 'description' });
+      expect(found[0].sample).toEqual({
+        what: 'Item 1 → Description',
+        words: 'Two hours in your home to talk through ideas, priorities and budget, with a written summary afterwards.',
+        also: [
+          { label: 'Price', words: '$350' },
+          { label: 'Course or category', words: 'Consultations' },
+          { label: 'Badges', words: '2 hours' }
+        ]
+      });
+      expect(found[0].message).toMatch(
+        /Description “Two hours in your home.*, Price “\$350”, Course or category “Consultations” and Badges “2 hours”\. /
+      );
+      // What the AI is asked to replace says all of it.
+      expect(diagnosticHandoff(st, found[0])?.text).toMatch(
+        /”, Price “\$350”, Course or category “Consultations”, Badges “2 hours” \(Item 1 → Description\) in /
+      );
+    });
+
+    it('leaves out what is written over or hidden, and says nothing once the sample’s own words are gone', () => {
+      const { st, rows, node, write } = partly('pricing.menu', 'items', [0], { name: 'Puncture repair' });
+      const labels = (s: ProjectState) => inRows(s).map((d) => (d.sample?.also ?? []).map((a) => a.label));
+      expect(labels(write([{ ...rows[0], price: 'R180' }]))).toEqual([['Course or category', 'Badges']]);
+      const hide = (s: ProjectState, partId: string) =>
+        run(s, { type: 'node.setStyle', owner: home(s), nodeId: node.id, partId, scope: 'base', property: 'hidden', value: true });
+      expect(labels(hide(st, 'price'))).toEqual([['Course or category', 'Badges']]);
+      expect(labels(hide(st, 'category'))).toEqual([['Price', 'Badges']]);
+      expect(labels(hide(st, 'item'))).toEqual([]);
+      // The same price, category and badge on a service of the author's own are coincidence (#3153).
+      expect(labels(write([{ ...rows[0], description: 'We patch or swap the tube while you wait.' }]))).toEqual([]);
+      expect(labels(write([]))).toEqual([]);
+    });
+
+    it('keeps what is left as it is, wherever the row moves and whatever else of it changes, until its sample details do', () => {
+      const { st, rows, all, write } = partly('pricing.menu', 'items', [0], { name: 'Puncture repair' });
+      const kept = new Set(inRows(st).map(keptSampleKey));
+      const left = (s: ProjectState) => {
+        // Still found, so what is gone was kept.
+        expect(inRows(s).length).toBeGreaterThan(0);
+        return withoutKeptSamples(inRows(s), kept, new Set());
+      };
+      expect(left(st)).toEqual([]);
+      expect(left(write([{ ...rows[0], name: 'Wheel truing' }]))).toEqual([]);
+      const own = { ...all[1], name: 'Brakes', price: 'R90', description: 'Pads and cables.' };
+      expect(left(write([own, rows[0]]))).toEqual([]);
+      expect(left(write([{ ...rows[0], price: 'R180' }]))).toHaveLength(1);
+      expect(left(write([rows[0], { ...rows[0], id: 'i_other' }]))).toHaveLength(1);
+    });
+
+    it('reads a plan’s rich text, and each sample a row mixes, but not a price from a sample it shows no words of', () => {
+      const one = partly('pricing.plans', 'plans', [0], { name: 'Tune-up', description: 'Ours.' });
+      expect(inRows(one.st).map((d) => [(placeOf(d) as { field: string }).field, d.sample?.also?.some((a) => a.words === '$350')])).toEqual(
+        [['features', true]]
+      );
+      const [consultation, design] = one.all;
+      const mixed = { ...consultation, name: 'Tune-up', description: design.description };
+      const details = (row: unknown) =>
+        inRows(one.write([row])).map((d) => [d.sample!.words, ...(d.sample!.also ?? []).map((a) => a.words)]);
+      const features = expect.stringContaining('Two-hour site visit');
+      expect(details(mixed)).toEqual([[design.description, features, '$350', 'one visit', 'Book a visit']]);
+      expect(details({ ...design, name: 'Tune-up', price: '$350' })).toEqual([
+        [design.description, expect.stringContaining('Drawings for tender'), 'fixed fee', 'Recommended', 'Start a project']
+      ]);
+    });
+
+    it('takes a question answered anew, and a whole sample item’s second copy, for the author’s', () => {
+      const faq = partly('faq.list', 'items', [3], { answer: ['Only within the city.'] });
+      expect(inRows(faq.st)).toEqual([]);
+      const asked = partly('faq.list', 'items', [3], { question: 'How far do you travel?' });
+      expect(inRows(asked.st).map((d) => (placeOf(d) as { field: string }).field)).toEqual(['answer']);
+      const menu = partly('pricing.menu', 'items', [0]);
+      expect(inRows(menu.write([menu.rows[0], { ...menu.rows[0], id: 'i_copy' }]))).toHaveLength(1);
+    });
+
+    it('goes by six words or more, of any language, in a list marked as samples', () => {
+      const left = (blurb: string, change: (plans: Record<string, unknown>) => void = () => {}) => {
+        const { s, def, node } = withSamples();
+        const plans = s.components[def.id].properties.plans as unknown as Record<string, unknown>;
+        plans.default = [{ id: 'item-1', name: 'Starter', blurb }];
+        node.props.plans = [{ id: 'i_1', name: 'Ours', blurb }];
+        change(plans);
+        return inRows(s).map((d) => d.sample!.words);
+      };
+      const six = 'Beds planted to flower all year';
+      expect(left(six)).toEqual([six]);
+      expect(left('Beds that flower all year')).toEqual([]);
+      expect(left('10 20 30 40 50 60 70')).toEqual([]);
+      const chinese = '我们上门两小时讨论您的想法和预算';
+      expect(left(chinese)).toEqual([chinese]);
+      expect(left(six, (plans) => delete plans.sampleDefault)).toEqual([]);
+      // A default damaged by hand says nothing, and stops none of the other checks.
+      expect(left(six, (plans) => (plans.default = {}))).toEqual([]);
+    });
+
+    it('goes by text another finding names, without naming it twice', () => {
+      const { st, rows, node } = partly('pricing.menu', 'items', [0], { name: 'Puncture repair' });
+      const def = structuredClone(st.components[(node as InstanceNode).definitionId]);
+      const items = def.properties.items as unknown as { fields: Record<string, object> };
+      items.fields.description = { ...items.fields.description, sampleDefault: true, default: rows[0].description };
+      st.components[def.id] = def;
+      expect(inRows(st).map((d) => [(placeOf(d) as { field: string }).field, d.sample!.words, d.sample!.also])).toEqual([
+        ['description', rows[0].description, undefined],
+        ['price', '$350', undefined]
+      ]);
+    });
+
+    it('reads the category and badges only of the price list as Foundation ships it', () => {
+      const { st, node } = partly('pricing.menu', 'items', [0], { name: 'Puncture repair' });
+      const def = st.components[(node as InstanceNode).definitionId];
+      st.components[def.id] = { ...def, source: `${def.source}\n<!-- changed -->` } as ComponentDefinition;
+      expect(inRows(st).map((d) => d.sample!.also)).toEqual([[{ label: 'Price', words: '$350' }]]);
+    });
+
+    it('names a price the AI made up once, by itself', () => {
+      const { st, rows, node } = partly('pricing.menu', 'items', [0], { name: 'Puncture repair' });
+      const at = st.pages[st.site.homePageId].nodes[node.id] as InstanceNode;
+      at.samplePrices = [{ prop: 'items', itemId: rows[0].id, field: 'price', value: '$350' }];
+      const found = inRows(st);
+      expect(found.map((d) => d.code).sort()).toEqual(['SAMPLE_DEFAULT', 'SAMPLE_PRICE']);
+      expect(found.find((d) => d.code === 'SAMPLE_DEFAULT')!.sample!.also!.map((a) => a.label)).toEqual(['Course or category', 'Badges']);
+    });
   });
 
   it('names none of the reusable words of search, a contact form’s fields and button, or a feed', () => {
