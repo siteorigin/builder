@@ -162,11 +162,14 @@ export type BuilderProjectPublishingApi = {
   pinVersion(id: string, pinned: boolean, workspaceKey: string): Promise<{ ok: boolean; message?: string }>;
   /** Delete saved version `id`, freeing what only it held. A pinned one is refused. */
   deleteVersion(id: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; freed?: number }>;
-  /** `notes`: its author asked for the brief or to-do list to go too. With `publishedOnly`, only what the website publishes (#2140). */
+  /**
+   * `notes`: its author asked for the brief or to-do list to go too. With `publishedOnly`, only what the website publishes
+   * (#2140). With `lockDesign`, the copy opens in Content mode, the open project's own mode unchanged (#6992).
+   */
   exportSource(
     format?: ExportFormat,
     notes?: ExportNotesConsent,
-    options?: { publishedOnly?: boolean; designSeen?: number }
+    options?: { publishedOnly?: boolean; lockDesign?: boolean; designSeen?: number }
   ): Promise<ExportResult>;
   /**
    * Build the website. `published` is the IDs of the pages the author was shown as published: an export whose

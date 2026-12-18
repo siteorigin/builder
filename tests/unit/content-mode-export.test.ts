@@ -122,4 +122,109 @@ describe('Content mode in an editable export', () => {
       await client.close();
     }
   });
+
+  describe('locked for the copy alone (#6992)', () => {
+    const openProject = async () => {
+      const dir = temp('project');
+      mkdirSync(dir, { recursive: true });
+      await (await ProjectSession.create(dir, createStarterState('business', 'Handoff', false))).close();
+      const c = new Controller(() => null);
+      c.send = () => undefined;
+      controllers.push(c);
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      // A change in History, so a lock that went through History would show.
+      const at = heading(c.snapshot()!.state);
+      expect(
+        (await c.apply({ operations: [{ type: 'instance.setProp', ...at, value: 'Spring hours' }] }, { label: 'Edit heading' }))?.ok
+      ).toBe(true);
+      return { c, dir };
+    };
+    const manifestOf = (dir: string) => JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8')) as { editingMode?: string };
+    const unchanged = (c: InstanceType<typeof Controller>, dir: string, history: unknown) => {
+      const snap = c.snapshot()!;
+      expect(snap.state.manifest.editingMode).toBeUndefined();
+      expect(manifestOf(dir).editingMode).toBeUndefined();
+      expect(snap.history).toEqual(history);
+    };
+    const exported = async (dest: string, format: 'folder' | 'zip') => {
+      if (format === 'folder') return dest;
+      const found = await readProjectZip(dest);
+      if (found.kind !== 'project') throw new Error('not a project ZIP');
+      return unpackProject(dest, found, temp('client'), 'handoff');
+    };
+
+    for (const format of ['folder', 'zip'] as const)
+      for (const publishedOnly of [false, true])
+        it(`opens the ${format} copy${publishedOnly ? ' of published content only' : ''} locked, the open project unlocked`, async () => {
+          const { c, dir } = await openProject();
+          const history = c.snapshot()!.history;
+          const dest = join(temp('out'), format === 'zip' ? 'handoff.zip' : 'handoff');
+          const r = await c.exportSourceTo(dest, format, undefined, { lockDesign: true, ...(publishedOnly ? { publishedOnly } : {}) });
+          expect(r).toMatchObject({ ok: true });
+          // The receipt says how the copy opens.
+          expect(r.contents?.[0]).toBe('It opens with its design locked, so only words, pictures, SEO and posts can change.');
+          unchanged(c, dir, history);
+          const copy = await exported(dest, format);
+          expect(manifestOf(copy).editingMode).toBe('content');
+          const client = await ProjectSession.open(copy, 'client');
+          try {
+            expect(contentModeOn(client.state)).toBe(true);
+            expect(
+              (
+                await client.apply(
+                  { operations: [{ type: 'instance.setProp', ...heading(client.state), value: 'Summer hours' }] },
+                  { label: 'Edit' }
+                )
+              ).ok
+            ).toBe(true);
+            expect(
+              (await client.apply({ operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#ff0000' }] }, { label: 'Brand' })).ok
+            ).toBe(false);
+            // Whoever receives it can still unlock it on purpose.
+            expect((await client.setEditingMode('full')).ok).toBe(true);
+            expect(contentModeOn(client.state)).toBe(false);
+          } finally {
+            await client.close();
+          }
+        });
+
+    it('keeps the project’s own mode without the choice: unlocked stays unlocked, locked stays locked', async () => {
+      const { c } = await openProject();
+      for (const options of [{}, { publishedOnly: true }, { lockDesign: false }]) {
+        const open = join(temp('out'), 'open');
+        const unlocked = await c.exportSourceTo(open, 'folder', undefined, options);
+        expect(unlocked).toMatchObject({ ok: true });
+        expect(unlocked.contents?.join(' ')).not.toContain('design locked');
+        expect(manifestOf(open).editingMode).toBeUndefined();
+      }
+      expect(await c.setEditingMode(c.openingKey!, 'content')).toEqual({ ok: true });
+      for (const options of [{}, { publishedOnly: true }]) {
+        const locked = join(temp('out'), 'locked');
+        const r = await c.exportSourceTo(locked, 'folder', undefined, options);
+        expect(r).toMatchObject({ ok: true });
+        expect(r.contents?.[0]).toBe('It opens with its design locked, so only words, pictures, SEO and posts can change.');
+        expect(manifestOf(locked).editingMode).toBe('content');
+      }
+    });
+
+    it('leaves the open project as it was when the export is cancelled or fails', async () => {
+      const { c, dir } = await openProject();
+      const history = c.snapshot()!.history;
+      // Cancelled at the file chooser.
+      expect(await c.exportSource('zip', undefined, { lockDesign: true })).toMatchObject({ ok: false });
+      unchanged(c, dir, history);
+      // Refused: the folder chosen is the project's own.
+      expect((await c.exportSourceTo(join(dir, 'inside'), 'folder', undefined, { lockDesign: true })).ok).toBe(false);
+      unchanged(c, dir, history);
+      // Failed once the copy was locked: it could not be put in place.
+      const internals = (c as unknown as { exports: { publish: () => Promise<string | null> } }).exports;
+      vi.spyOn(internals, 'publish').mockResolvedValueOnce('Your disk is full.');
+      const dest = join(temp('out'), 'handoff.zip');
+      expect(await c.exportSourceTo(dest, 'zip', undefined, { lockDesign: true })).toMatchObject({
+        ok: false,
+        message: 'Your disk is full.'
+      });
+      unchanged(c, dir, history);
+    });
+  });
 });

@@ -368,6 +368,9 @@ import { figmaTokens } from '../figma';
 /** Said with every editable project export: a statement, never a note to review, since nothing needs doing about it. */
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
 
+/** What an editable export opening in Content mode (#6992) says under its file, whether it was asked for or the project is locked. */
+const DESIGN_LOCKED_COPY = 'It opens with its design locked, so only words, pictures, SEO and posts can change.';
+
 /** What a published-only editable export (#2140) says it left out, under its Published content only mark. */
 const PUBLISHED_ONLY_LEFT_OUT =
   'Drafts, unused library files and the originals of cropped or rotated images were left out, and photos no longer say where they were taken.';
@@ -375,6 +378,8 @@ const PUBLISHED_ONLY_LEFT_OUT =
 /** How an editable project is exported: with `publishedOnly`, only what the website publishes (#2140). */
 export interface SourceExportOptions {
   publishedOnly?: boolean;
+  /** The copy opens in Content mode (#6992), its design locked, whatever the open project's own mode. */
+  lockDesign?: boolean;
   /** The snapshot's designPuts as it was asked for (#5406). */
   designSeen?: number;
 }
@@ -387,10 +392,15 @@ export const BAD_SOURCE_EXPORT_OPTIONS =
 export function sourceExportOptions(value: unknown): SourceExportOptions | null {
   if (value === undefined || value === null) return {};
   if (typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return null;
-  const { publishedOnly, designSeen: seen, ...rest } = value as Record<string, unknown>;
-  if (Object.keys(rest).length || (publishedOnly !== undefined && typeof publishedOnly !== 'boolean')) return null;
+  const { publishedOnly, lockDesign, designSeen: seen, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length) return null;
+  if ([publishedOnly, lockDesign].some((v) => v !== undefined && typeof v !== 'boolean')) return null;
   if (seen !== undefined && designSeen(seen) === -1) return null;
-  return { ...(publishedOnly ? { publishedOnly: true } : {}), ...(seen !== undefined ? { designSeen: seen as number } : {}) };
+  return {
+    ...(publishedOnly ? { publishedOnly: true } : {}),
+    ...(lockDesign ? { lockDesign: true } : {}),
+    ...(seen !== undefined ? { designSeen: seen as number } : {})
+  };
 }
 
 /** The automatic versions a delivered export is listed as (#1156). */
@@ -1327,7 +1337,8 @@ export class ExportCoordinator {
       // The state the handed-over project's documents hold.
       const handed = clean?.state ?? snap.state;
       // Named after the site as it is called now, however it began (#2755).
-      await nameExportedProject(folder, handed);
+      // Whether it opens with its design locked: asked for, or the project's own lock, as the copy's manifest holds it.
+      const locked = await nameExportedProject(folder, handed, { lockDesign: options.lockDesign });
       // The exported source is the published site; its drafts are kept to edit but not built.
       const live = publishedState(snap.state);
       // The project handed over knows the addresses this export publishes, as this one does once it records them: added
@@ -1436,7 +1447,9 @@ export class ExportCoordinator {
         // The verdict alone: what the copy holds and leaves out is said under its file (#6865).
         // The file under it says whether it is a ZIP file (#6865).
         message: 'Editable project exported.',
-        contents: [clean ? PUBLISHED_ONLY_LEFT_OUT : null, PRIVATE_FILES_LEFT_OUT, included].filter((line): line is string => !!line),
+        contents: [locked ? DESIGN_LOCKED_COPY : null, clean ? PUBLISHED_ONLY_LEFT_OUT : null, PRIVATE_FILES_LEFT_OUT, included].filter(
+          (line): line is string => !!line
+        ),
         ...(clean ? { publishedOnly: true as const } : {}),
         warnings: notes.map((n) => n.message),
         notes,

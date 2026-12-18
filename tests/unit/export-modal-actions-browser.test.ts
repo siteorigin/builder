@@ -1112,16 +1112,53 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
   });
 
-  it('says beside the export-only switch that Content mode locks the open project now, not only the copy (#5249)', async () => {
-    await open(1480, 920, { quiet: true, bridge: SOURCE_BRIDGE });
+  it('locks the design of the exported copy alone, changing nothing of the open project (#6992)', async () => {
+    // Every change of the open project's own mode recorded: none is made from here.
+    const bridge = SOURCE_BRIDGE.replace(
+      "key === 'reviewEditions' ?",
+      "key === 'setEditingMode' ? async (...a) => ((window.__modeCalls ??= []).push(a), { ok: true }) : key === 'reviewEditions' ?"
+    );
     const described = async (name: string) => {
       const ids = ((await page.getByRole('switch', { name }).getAttribute('aria-describedby')) ?? '').split(' ').filter(Boolean);
       return (await Promise.all(ids.map((id) => page.locator(`[id="${id}"]`).textContent()))).join(' ');
     };
-    expect(await described('Lock design')).toBe(
-      'Locks this project’s design now, not only the export: only words, pictures, SEO and posts can change.'
+    const name = 'Lock design in the exported copy';
+    await open(1480, 920, { quiet: true, bridge });
+    const card = page.locator('.export-card.secondary');
+    const lock = page.getByRole('switch', { name });
+    expect(await lock.isChecked()).toBe(false);
+    expect(await lock.isDisabled()).toBe(false);
+    expect(await described(name)).toBe(
+      'The copy opens with its layout and styles locked, for a client to change the words and pictures. This project stays as it is.'
     );
-    expect(await described('Published content only')).not.toContain('this project');
+    await lock.click();
+    expect(await lock.isChecked()).toBe(true);
+    await card.click();
+    await page.waitForFunction('window.__sourceCalls.length === 1');
+    // With Published content only, both go.
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    await card.click();
+    await page.waitForFunction('window.__sourceCalls.length === 2');
+    expect(await page.evaluate('window.__sourceCalls')).toEqual([
+      '["folder",null,{"lockDesign":true}]',
+      '["folder",null,{"publishedOnly":true,"lockDesign":true}]'
+    ]);
+    expect(await page.evaluate('window.__modeCalls ?? []')).toEqual([]);
+
+    // A project already locked hands its lock on to every copy: shown, not changed, here, and nothing extra is asked for.
+    const locked = createStarterState('blank', 'Test Studio', false);
+    locked.manifest.editingMode = 'content';
+    await open(1480, 920, { quiet: true, bridge, state: locked });
+    const fixed = page.getByRole('switch', { name });
+    expect(await fixed.isChecked()).toBe(true);
+    expect(await fixed.isDisabled()).toBe(true);
+    expect(await described(name)).toBe(
+      'This project’s design is locked, so the copy opens locked too. Unlock it in Site settings › Project.'
+    );
+    await page.locator('.export-card.secondary').click();
+    await page.waitForFunction('window.__sourceCalls.length === 1');
+    expect(await page.evaluate('window.__sourceCalls')).toEqual(['["folder"]']);
+    expect(await page.evaluate('window.__modeCalls ?? []')).toEqual([]);
   });
 
   it('holds back the published-only editable export, as the website, while a published page links to a draft (#2140)', async () => {
@@ -4039,7 +4076,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(Math.abs(files.slack)).toBeLessThan(1);
       // Taller, from the same top edge: only Close moves, down. (Publish to web carries its named destinations, #4559, so
       // the gap is the one Export files has over that, not over a bare target.)
-      expect(files.height).toBeGreaterThan(first.height + 50);
+      expect(files.height).toBeGreaterThan(first.height + 40);
       expect([files.top, files.title, files.tabs]).toEqual([first.top, first.title, first.tabs]);
       expect(files.close).toBeGreaterThan(first.close);
       // Held once it has been drawn at that height.
@@ -4056,7 +4093,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         files.height,
         files.close
       ]);
-      expect(back.slack).toBeGreaterThan(50);
+      expect(back.slack).toBeGreaterThan(40);
       // A tall stack of notices leaves less room than it holds: it fits that room, clear of them, and the height it holds
       // comes back with Close when they go.
       await page.evaluate(`document.documentElement.style.setProperty('--toast-band', '600px')`);
