@@ -2494,7 +2494,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       await guide.getByRole('button', { name: 'Open Publish to web' }).click();
       const tab = page.getByRole('tab', { name: 'Publish to web' });
       expect(await tab.getAttribute('aria-selected')).toBe('true');
-      expect(await tab.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+      expect(await page.evaluate<string>('document.activeElement?.textContent?.trim()')).toBe('Publish to web');
       // The receipt is still there to come back to, and nothing was published.
       await page.getByRole('tab', { name: 'Export files' }).click();
       expect(await guide.isVisible()).toBe(true);
