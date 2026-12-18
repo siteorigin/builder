@@ -413,14 +413,19 @@ function finishedAt(iso: string): string {
 }
 
 /** Where a website export is now, and the ways to get a link to it (#6840): the files alone are not online. */
-function onlineLead({ nodeServer, pagesWorker }: { nodeServer?: boolean; pagesWorker?: true }, zip: boolean): string {
+function onlineLead({ path, nodeServer, pagesWorker, passwordUnchecked }: ExportResult): string {
+  // Read off the file delivered: the export's history can arrive after its result.
+  const zip = !!path?.endsWith('.zip');
   const unzip = zip ? 'extract the ZIP file and ' : '';
   const yourself = nodeServer
     ? `${unzip}run this server on your own host`
     : pagesWorker
       ? `${unzip}upload the whole folder to a Cloudflare Pages project, since these files are made for it`
       : `${unzip}upload what is inside ${zip ? 'it' : 'the folder'} to your web host`;
-  return `These files are on your computer. To get a link for customers, use Publish to web, or ${yourself}. Without a web host, Publish to web offers free hosting services.`;
+  const password = passwordUnchecked
+    ? ' These files check no password, so turn on your host’s own password protection before you upload them.'
+    : '';
+  return `These files are on your computer. To get a link for customers, use Publish to web, or ${yourself}. Without a web host, Publish to web offers free hosting services.${password}`;
 }
 
 function PageList({ title, pages }: { title: string; pages: PageDoc[] }) {
@@ -2005,7 +2010,7 @@ export function ExportModal() {
   // From the export's receipt (#6840): the tab is chosen as if pressed, and the focus goes with it.
   const openPublishTab = () => {
     flushSync(() => chooseTab('publish'));
-    document.getElementById(`${tabsId}-tab-publish`)?.focus({ preventScroll: true });
+    document.getElementById(`${tabsId}-tab-publish`)?.focus();
   };
   useLayoutEffect(() => {
     const top = tabScrollTo.current;
@@ -3297,7 +3302,7 @@ export function ExportModal() {
           <Info aria-hidden />
           <div className="export-note-body">
             <strong>Put it online</strong>
-            <span id={`${hostingId}-lead`}>{onlineLead(shown, receipt?.format === 'zip')}</span>
+            <span id={`${hostingId}-lead`}>{onlineLead(shown)}</span>
             <button type="button" className="btn btn-sm export-hosting-publish" disabled={locked} onClick={openPublishTab}>
               Open Publish to web
             </button>
@@ -3305,7 +3310,7 @@ export function ExportModal() {
             {shown.nodeServer ? (
               <span>{shown.hosting}</span>
             ) : (
-              <Disclosure summary="Not-found page and cPanel upload steps" className="export-hosting-steps">
+              <Disclosure summary="cPanel, subfolder and not-found page steps" className="export-hosting-steps">
                 <span>{shown.hosting}</span>
               </Disclosure>
             )}

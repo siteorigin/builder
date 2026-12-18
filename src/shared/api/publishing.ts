@@ -104,6 +104,8 @@ export interface ExportResult {
   hosting?: string;
   /** A website export for Cloudflare Pages: its files carry a _worker.js that only Pages runs (#6840). */
   pagesWorker?: true;
+  /** A static website export of a password protected site or pages whose files check no password (#6840). */
+  passwordUnchecked?: true;
   /** The library image the export stopped for, so the author can open it in Assets. */
   assetId?: string;
   /** The page a failed website build was working on, so the author can open it to fix it. */
