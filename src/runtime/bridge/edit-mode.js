@@ -3,7 +3,21 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { chainFrom, commandHeld, eventTarget, pinChain, pointedAt, sameDesc, send, textBindAt, typeableRichAt } from './dom.js';
+import {
+  chainFrom,
+  commandHeld,
+  eventTarget,
+  followPointer,
+  frameAt,
+  pinChain,
+  pointedAt,
+  pointerLeft,
+  reachAgain,
+  sameDesc,
+  send,
+  textBindAt,
+  typeableRichAt
+} from './dom.js';
 import { scheduleRects } from './rects.js';
 import { toggleOverlayShown } from './overlays.js';
 import { declineHidden } from './hidden-reveal.js';
@@ -45,12 +59,14 @@ export function installEditMode() {
   document.addEventListener(
     'mousemove',
     (e) => {
+      // Text covered by another text's link is reached before it is pressed, while text is edited too.
+      const target = followPointer(e);
       if (bridge.mode !== 'edit' || bridge.editing) return;
       // Report what is under the pointer; the editor decides what that hover means (what a click would
       // select) and sends it back with `track`, which is what gets outlined. While the pointer stays on the
       // same element nothing is reported, so the elements around it are only looked at once it reaches another.
       // A part a code component's author marked counts as an element of its own, so moving between two parts is news.
-      const at = pointedAt(eventTarget(e));
+      const at = pointedAt(frameAt(target, e.clientX, e.clientY));
       const el = at ? at.el : null;
       const next = at ? at.desc : null;
       // Another element with the same descriptor is news too: the same part of a component placed in another list item
@@ -66,7 +82,24 @@ export function installEditMode() {
     },
     true
   );
+  // So it is where the pointer stayed put: let go after a drag, over text the page rendered again under it (the browser
+  // tells of the element now there, with no move), or over a page that scrolled.
+  // Presses are read as pointer events: Edit cancels those, so the browser sends no mousedown or mouseup for them.
+  for (const t of ['pointerdown', 'pointerup', 'mouseover'])
+    document.addEventListener(t, (e) => void (e.pointerType !== 'touch' && followPointer(e)), true);
+  let scrolled = 0;
+  document.addEventListener(
+    'scroll',
+    () => {
+      scrolled ||= requestAnimationFrame(() => {
+        scrolled = 0;
+        reachAgain();
+      });
+    },
+    { capture: true, passive: true }
+  );
   document.documentElement.addEventListener('mouseleave', () => {
+    pointerLeft();
     bridge.pointerAt = null;
     bridge.pointerEl = null;
     bridge.hovered = null;

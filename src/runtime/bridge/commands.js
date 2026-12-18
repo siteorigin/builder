@@ -6,6 +6,7 @@ import { bridge, measuring, parentWin, PROTOCOL, sessionId } from './state.js';
 import { ASKED_KEY, askedFor, leftBehind, shownPath, shownAddress, showsErrorPage } from './navigation.js';
 import {
   chainFrom,
+  endPassing,
   findAll,
   frameAt,
   pictureAround,
@@ -16,6 +17,8 @@ import {
   layoutItem,
   ownOrder,
   plainText,
+  reachAgain,
+  reachCovered,
   rectOf,
   sameDesc,
   send,
@@ -141,6 +144,9 @@ export function installCommands() {
             if (bridge.editing) commitEdit();
             if (bridge.mode !== 'edit') dropGhost();
             document.documentElement.toggleAttribute('data-so-editing', bridge.mode === 'edit');
+            // Preview's links take the pointer over their whole box, as the website's do; Edit reaches what they cover.
+            endPassing();
+            reachAgain();
             // A button that copies or calls the site's endpoint runs only in the canvas's Preview, as a visitor's click
             // would (generator/button-action.ts): never in Edit, nor in a frame the editor only shows the page in.
             document.documentElement.toggleAttribute('data-so-live-actions', bridge.mode === 'preview' && bridge.canvasFrame);
@@ -561,10 +567,12 @@ export function installCommands() {
             const y = Number(m.payload.y);
             // An embedded frame shown at the point is what is there, as a click on it picks it (frameAt).
             const at = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y) : null;
-            const hit = at ? frameAt(at, x, y) : null;
+            // A pick and a comment pin reach text another text's link is laid over, as the pointer does in Edit.
+            const asPick = m.payload.parts === true;
+            const reaches = asPick || m.payload.pin === true;
+            const hit = at ? frameAt(reaches ? reachCovered(at, x, y) : at, x, y) : null;
             // What a drag is over: a picture under a card's stretched title link is what is there, its elements included. A
             // pick and a comment pin keep to what was hit.
-            const asPick = m.payload.parts === true;
             const under = hit && !asPick && m.payload.pin !== true && !pictureAround(hit) ? pictureUnder(hit, x, y) : null;
             const target = under || hit;
             const el = target ? innermost(target) : null;
@@ -592,6 +600,11 @@ export function installCommands() {
             const els = [];
             const chain = target ? chainFrom(target, asPick, els) : [];
             const word = asPick && hit ? textAt(x, y) : null;
+            // Only for this point: the pointer, if it is on the page, has its own text again.
+            if (reaches) {
+              endPassing();
+              reachAgain();
+            }
             const bind = asPick && hit ? textBindAt(hit) : null;
             // The copy of the marked text pressed: the innermost one the point is in, where a copy sits inside another.
             const copies = bind ? findAll(bind) : [];
