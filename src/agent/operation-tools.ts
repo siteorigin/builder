@@ -109,6 +109,9 @@ export async function applyOperations(
     return toolError('INVALID_ARGUMENT', 'page.create does not take a liveAddress.');
   if (ops.some((o) => o.type === 'page.update' && o.liveAddress !== undefined))
     return toolError('INVALID_ARGUMENT', 'page.update does not take a liveAddress.');
+  // Links pointed elsewhere as a page becomes a draft reach the whole site: the author chooses that in Make draft (#6928).
+  if (ops.some((o) => o.type === 'page.update' && (o.linksTo !== undefined || o.dropMenuItems !== undefined)))
+    return toolError('INVALID_ARGUMENT', 'page.update does not take linksTo or dropMenuItems.');
   // Nor does anything else know the whole address an old site had.
   if (ops.some((o) => o.type === 'redirect.add' && o.oldUrl !== undefined))
     return toolError('INVALID_ARGUMENT', 'redirect.add does not take an oldUrl.');

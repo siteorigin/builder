@@ -8,13 +8,15 @@ import { isDraftPage } from '@engine/published-state';
 import { newId } from '@shared/ids';
 import { redirectsToPage, redirectTargetKey, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
 import { refuseSyncedHolders } from '@engine/collections';
+import { findEntry, isDraftEntry, isSyncedCollection } from '@shared/collections';
 import { pageIds, NO_SHELL_IDS } from '@generator/checks';
 import { createSectionCheck } from '@generator/redirect-sections';
 import { copySubtree, leaveTranslations, linkTranslation } from '@engine/apply-pages';
-import { type PageLinkUse, pageLinkUses } from '@engine/page-links';
+import { type PageLinkUse, pageLinkUses, pageLinkUsesInPlace } from '@engine/page-links';
+import { lockedAt } from '@engine/locks';
 import type { ReviewBaseline } from '@engine/translation-review';
 import { followsPageOrder, dropOwnMenuLinks, dropHeaderLinks } from '@engine/header-order';
-import { fail, EngineError } from '@engine/tree';
+import { fail, EngineError, shellMenus } from '@engine/tree';
 import { clone } from '@engine/install';
 import type { OpResult } from '@engine/apply-types';
 import { autoRoute, canKeepAddress, claimRoute, dropAddress, keptPublishedAt, own } from '@engine/apply-helpers';
@@ -128,6 +130,57 @@ function sectionsOnReplacement(
     chosen.set(from, to);
   }
   return (anchor) => (ids.has(anchor) ? anchor : (chosen.get(anchor) ?? ''));
+}
+/**
+ * Making a page a draft with its links pointed elsewhere (#6928): `op.linksTo` takes every link to the page held
+ * outside drafts, and `op.dropMenuItems` takes its header and footer menu items out first, as deleting it would. Links
+ * on draft pages and in draft or scheduled entries never stop the export, so they stay. So do those the author has to
+ * change elsewhere: in an entry synced from an external source, or inside a locked node. A section is kept only where
+ * the chosen page has it, and a page list's card for the page stays, opening the chosen page. Runs once the page is a
+ * draft (pageUpdate).
+ */
+export function pointDraftLinks(state: ProjectState, op: Op<'page.update'>, review?: ReviewBaseline): void {
+  if (op.linksTo === undefined && !op.dropMenuItems) return;
+  const page = own(state.pages, op.pageId) ?? fail(`Page "${op.pageId}" does not exist.`);
+  if (op.draft !== true) fail('Links are pointed elsewhere, or menu items taken out, only when the page is made a draft.');
+  const to = op.linksTo;
+  if (to !== undefined) {
+    const dest = own(state.pages, to) ?? fail('The page for its links does not exist.');
+    if (dest.id === page.id) fail('Its links need another page to go to.');
+    if (isDraftPage(state, dest)) fail(`"${dest.title}" is a draft too: choose a published page for its links.`);
+  }
+  // A locked menu keeps its items: they are pointed elsewhere with the rest, or left for the author when locked.
+  const locked = (s: ProjectState, owner: PageLinkUse['owner'], nodeId: string | undefined) => {
+    const tree = owner.kind === 'page' ? own(s.pages, owner.id) : owner.kind === 'shell' ? s.site.shell[owner.id] : undefined;
+    return !!tree && nodeId !== undefined && Object.hasOwn(tree.nodes, nodeId) && !!lockedAt(tree, nodeId);
+  };
+  const menuLocked = (['header', 'footer'] as const).some((part) =>
+    shellMenus(state, part).some((m) => locked(state, { kind: 'shell', id: part }, m.node.id))
+  );
+  if (op.dropMenuItems && !menuLocked) dropOwnMenuLinks(state, page.id);
+  if (to === undefined) return;
+  const movable = (s: ProjectState) => (u: PageLinkUse) => {
+    if (locked(s, u.owner, u.nodeId)) return false;
+    if (u.owner.kind === 'page') return !!own(s.pages, u.owner.id) && !isDraftPage(s, s.pages[u.owner.id]);
+    if (u.owner.kind !== 'entry') return true;
+    const found = findEntry(s, u.owner.id);
+    return !!found && !isDraftEntry(found.entry) && !isSyncedCollection(own(s.collections, u.owner.collectionId)?.settings);
+  };
+  const ids = pageIds(state, to);
+  const follow = (links: PageLinkUse[]) => {
+    for (const { link } of links) {
+      link.target = to;
+      if (link.anchor && !ids.has(link.anchor)) delete link.anchor;
+    }
+  };
+  const uses = pageLinkUsesInPlace(state, page.id).filter(movable(state));
+  follow(uses);
+  // Not an edit of the pages that held them: their translations' review stays as it was.
+  review?.repeat(
+    uses,
+    (s) => pageLinkUsesInPlace(s, page.id).filter(movable(s)),
+    (held) => follow(held)
+  );
 }
 /** Takes each card out of the page list that holds it. */
 function dropCards(cards: PageLinkUse[]) {

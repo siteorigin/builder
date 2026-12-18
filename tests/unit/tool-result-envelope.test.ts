@@ -2539,6 +2539,19 @@ describe('failures every tool shares (#744)', () => {
         })
       )
     ).toMatchObject({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT' } });
+    // Pointing a page's links elsewhere as it becomes a draft is the author's choice in Make draft (#6928).
+    const about = session.state.site.pageOrder.find((id) => id !== session.state.site.homePageId)!;
+    for (const extra of [{ linksTo: session.state.site.homePageId }, { dropMenuItems: true }])
+      expect(
+        await refused(
+          'apply_operations',
+          JSON.stringify({ expectedRevision: 1, operations: [{ type: 'page.update', pageId: about, draft: true, ...extra }] })
+        )
+      ).toEqual({
+        ok: false,
+        revision: 1,
+        error: { code: 'INVALID_ARGUMENT', message: 'page.update does not take linksTo or dropMenuItems.', recoverable: true }
+      });
     expect(session.revision).toBe(1);
   });
 

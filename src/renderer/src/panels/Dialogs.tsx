@@ -40,7 +40,7 @@ import {
 } from 'lucide-react';
 import type { ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import type { AiTurnReview, ProjectSnapshot } from '@shared/api';
-import type { ApplyResult } from '@shared/ops';
+import type { ApplyResult, EditOperation } from '@shared/ops';
 import { newId } from '@shared/ids';
 import { displayName, placesOf } from '@engine/tree';
 import { planHomeChange } from '@pipeline/apply';
@@ -50,7 +50,7 @@ import { uniqueCopyName } from '@engine/definitions';
 import { placementRole } from '@engine/insert-role';
 import { planSwap, type SwapCarry, type SwapPlan } from '@engine/swap';
 import type { LinkHolder, PageLinkUse } from '@engine/page-links';
-import { draftLinkPlace, shellPageLinks, type ShellPageLink } from '@generator/checks';
+import { draftLinkPlace, shellPageLinks, type DraftLink, type ShellPageLink } from '@generator/checks';
 import { isDraftPage } from '@engine/published-state';
 import { TurnPictures } from '../components/TurnPictures';
 import {
@@ -108,7 +108,7 @@ import {
   type PageReplacement
 } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
-import { draftBlockers } from '../lib/draft-page';
+import { draftBlockers, planDraftLinks, sameBlockers } from '../lib/draft-page';
 import { HistoryNote, historyLock, SavedVersionsPanel } from './SavedVersions';
 import { clock, clockSeconds, dayKey, dayName, fullWhen } from '../lib/when';
 import { appliedCount, historyRuns, historyStep, publishedBoundary, runStep, type HistoryRun } from '../lib/history-steps';
@@ -3029,9 +3029,21 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
   );
 }
 
+/** A link that would stop the website export, as Make draft lists it: where it is and what it says. */
+function DraftLinkRow({ st, link: l }: { st: ProjectState; link: DraftLink }) {
+  return (
+    <li>
+      {l.owner.kind === 'template' || l.owner.kind === 'archive' ? <LayoutTemplate /> : holderIcon(l.owner as LinkHolder)}
+      <span className="page-dialog-where">{draftLinkPlace(st, l)}</span>
+      <span className="page-dialog-label">{l.label ? `“${l.label}”` : l.inText ? 'A link in the text' : 'A link'}</span>
+    </li>
+  );
+}
+
 /**
  * Make draft for a page the website links to (#6500): the links that would stop the website export, before the choice.
- * The page can stay published, or become a draft with every link left as it is.
+ * The page can stay published, or become a draft with those links pointed at a published page (Home unless another is
+ * chosen) and its menu items taken out, as one change (#6928), or with every link left as it is.
  */
 export function DraftPageModal({ pageId, label, opening }: { pageId: string; label: string; opening: string }) {
   const snap = useStore((s) => s.snapshot);
@@ -3042,6 +3054,19 @@ export function DraftPageModal({ pageId, label, opening }: { pageId: string; lab
   const links = useMemo(() => draftBlockers(st, pageId), [st, pageId, read]);
   const [busy, setBusy] = useState(false);
   const hold = useProjectBlock('make this page a draft');
+  // Where the links go: a published page, Home unless another is chosen; or nowhere, when they are left as they are.
+  const [leave, setLeave] = useState(false);
+  const choices = bulkReplacementChoices(st, [pageId]);
+  const [picked, setPicked] = useState<string>(st.site.homePageId);
+  // A page chosen that has gone or become a draft since (an undo, the assistant) is never swapped for another without asking.
+  const linksTo = choices.includes(picked) ? picked : undefined;
+  const [dropMenu, setDropMenu] = useState(true);
+  const pointing = !leave && links.length > 0;
+  const plan = useMemo(
+    () => (pointing && linksTo ? planDraftLinks(st, pageId, linksTo, dropMenu) : null),
+    [st, pageId, pointing, linksTo, dropMenu, read]
+  );
+  const choiceId = useId();
   // Nothing left to ask once the page is gone, is a draft or is Home (an undo, the assistant).
   const settled = !page || isDraftPage(st, page) || st.site.homePageId === pageId || snap?.workspaceKey !== opening;
   useEffect(() => {
@@ -3050,48 +3075,114 @@ export function DraftPageModal({ pageId, label, opening }: { pageId: string; lab
   }, [settled, busy, pageId]);
   const close = () => !busy && setState({ modal: null });
   if (settled) return null;
+  const ready = !pointing || !!plan;
   const draft = async () => {
-    if (busy || hold) return;
+    if (busy || hold || !ready) return;
     // A list that has changed is shown before it is agreed to.
-    if (draftBlockers(st, pageId).length !== links.length) return setRead(read + 1);
+    if (!sameBlockers(draftBlockers(st, pageId), links)) return setRead(read + 1);
     setBusy(true);
     let done: Awaited<ReturnType<typeof applyOps>> = null;
     try {
       // Only the project whose links are listed: after another change the list is read again first.
-      done = await applyOps([{ type: 'page.update', pageId, draft: true }], label, undefined, snap?.revision);
+      const op: EditOperation = plan ? plan.operation : { type: 'page.update', pageId, draft: true };
+      done = await applyOps([op], label, undefined, snap?.revision);
     } finally {
       setBusy(false);
     }
     const now = getState().modal;
     if (done && now?.kind === 'draft-page' && now.pageId === pageId) setState({ modal: null });
   };
-  const one = links.length === 1;
-  const details: Detail[] = [
-    links.length
-      ? {
-          kind: 'risk',
-          icon: <TriangleAlert />,
-          text: (
-            <>
-              <span id="draft-page-links">
-                {one ? '1 link' : `${links.length} links`} to it will stop the website export until {one ? 'it is' : 'they are'} changed or
-                the page is published again. {one ? 'The link stays as it is.' : 'The links stay as they are.'}
+  const count = (n: number) => (n === 1 ? '1 link' : `${n} links`);
+  const target = linksTo ? st.pages[linksTo] : undefined;
+  const details: Detail[] = [];
+  if (!links.length) details.push({ kind: 'keep', icon: <ShieldCheck />, text: 'No link the website shows goes to it now.' });
+  else if (!pointing || !plan) {
+    const one = links.length === 1;
+    details.push({
+      kind: 'risk',
+      icon: <TriangleAlert />,
+      text: (
+        <>
+          <span id="draft-page-links">
+            {count(links.length)} to it will stop the website export until {one ? 'it is' : 'they are'} changed or the page is published
+            again.{' '}
+            {pointing
+              ? target
+                ? `${one ? 'It' : 'They'} can’t be pointed at “${target.title}”.`
+                : `Choose the page ${one ? 'it opens' : 'they open'} instead.`
+              : one
+                ? 'The link stays as it is.'
+                : 'The links stay as they are.'}
+          </span>
+          <ScrollList className="page-dialog-list" labelledBy="draft-page-links">
+            {links.map((l, i) => (
+              <DraftLinkRow key={i} st={st} link={l} />
+            ))}
+          </ScrollList>
+        </>
+      )
+    });
+  } else {
+    if (plan.moved.length)
+      details.push({
+        kind: 'change',
+        icon: <CornerDownRight />,
+        text: (
+          <>
+            <span id="draft-page-moved">
+              {count(plan.moved.length)} will open <strong>“{target!.title}”</strong> instead.{' '}
+              <span className="page-dialog-quiet">
+                {plan.moved.length === 1 ? 'Its' : 'Their'} words stay as they are. A section {target!.title} doesn’t have opens the top of
+                the page.
               </span>
-              <ScrollList className="page-dialog-list" labelledBy="draft-page-links">
-                {links.map((l, i) => (
-                  <li key={i}>
-                    {l.owner.kind === 'template' || l.owner.kind === 'archive' ? <LayoutTemplate /> : holderIcon(l.owner as LinkHolder)}
-                    <span className="page-dialog-where">{draftLinkPlace(st, l)}</span>
-                    <span className="page-dialog-label">{l.label ? `“${l.label}”` : l.inText ? 'A link in the text' : 'A link'}</span>
-                  </li>
-                ))}
-              </ScrollList>
-            </>
-          )
-        }
-      : { kind: 'keep', icon: <ShieldCheck />, text: 'No link the website shows goes to it now.' },
-    { kind: 'note', icon: <Undo2 />, text: 'You can undo this.' }
-  ];
+            </span>
+            <ScrollList className="page-dialog-list" labelledBy="draft-page-moved">
+              {plan.moved.map((l, i) => (
+                <DraftLinkRow key={i} st={st} link={l} />
+              ))}
+            </ScrollList>
+          </>
+        )
+      });
+    if (plan.removed.length)
+      details.push({
+        kind: 'lose',
+        icon: <CircleMinus />,
+        text: (
+          <>
+            <span id="draft-page-menu">
+              {plan.removed.length === 1 ? 'Its menu item is taken out.' : `Its ${plan.removed.length} menu items are taken out.`}
+            </span>
+            <ScrollList className="page-dialog-list" labelledBy="draft-page-menu">
+              {plan.removed.map((l, i) => (
+                <DraftLinkRow key={i} st={st} link={l} />
+              ))}
+            </ScrollList>
+          </>
+        )
+      });
+    if (plan.remaining.length) {
+      const one = plan.remaining.length === 1;
+      details.push({
+        kind: 'risk',
+        icon: <TriangleAlert />,
+        text: (
+          <>
+            <span id="draft-page-links">
+              {count(plan.remaining.length)} can’t be changed here, so {one ? 'it stops' : 'they stop'} the website export until{' '}
+              {one ? 'it is' : 'they are'} changed or the page is published again.
+            </span>
+            <ScrollList className="page-dialog-list" labelledBy="draft-page-links">
+              {plan.remaining.map((l, i) => (
+                <DraftLinkRow key={i} st={st} link={l} />
+              ))}
+            </ScrollList>
+          </>
+        )
+      });
+    }
+  }
+  details.push({ kind: 'note', icon: <Undo2 />, text: 'You can undo this.' });
   return (
     <Modal
       title={`Make “${page.title}” a draft?`}
@@ -3108,7 +3199,7 @@ export function DraftPageModal({ pageId, label, opening }: { pageId: string; lab
           </SafeButton>
           <button
             className="btn btn-primary"
-            disabled={busy || !!hold}
+            disabled={busy || !!hold || !ready}
             aria-describedby={hold ? 'draft-page-held' : undefined}
             onClick={() => void draft()}
           >
@@ -3122,6 +3213,65 @@ export function DraftPageModal({ pageId, label, opening }: { pageId: string; lab
           The page is left out of your website until you publish it.
         </p>
         <Subject icon={<FileText />} name={page.title} note={<span className="page-dialog-address">{page.route}</span>} />
+        {links.length > 0 && (
+          <div className="page-dialog-home" role="radiogroup" aria-labelledby={`${choiceId}-label`}>
+            <div className="page-dialog-heading" id={`${choiceId}-label`}>
+              Links to it
+            </div>
+            <label className="page-dialog-choice">
+              <input type="radio" name={choiceId} checked={!leave} disabled={busy} onChange={() => setLeave(false)} /> Open another page
+              instead
+            </label>
+            <label className="page-dialog-choice">
+              <input
+                type="radio"
+                name={choiceId}
+                checked={leave}
+                disabled={busy}
+                aria-describedby={`${choiceId}-leave`}
+                onChange={() => setLeave(true)}
+              />{' '}
+              Leave them as they are
+            </label>
+            <p className="page-dialog-block-note" id={`${choiceId}-leave`}>
+              For a page you’ll publish again soon. Until then your site can’t be exported.
+            </p>
+          </div>
+        )}
+        {pointing && (
+          <Field label={`Send its ${count(links.length)} to`}>
+            <select
+              className="select"
+              aria-required="true"
+              data-unset={!linksTo || undefined}
+              value={linksTo ?? NO_PAGE}
+              disabled={busy}
+              onChange={(e) => setPicked(e.target.value)}
+            >
+              {!linksTo && (
+                <option value={NO_PAGE} disabled>
+                  Choose a page…
+                </option>
+              )}
+              {choices.map((id) => {
+                // Pages that share a title are told apart by their address.
+                const p = st.pages[id];
+                const shared = choices.some((o) => o !== id && st.pages[o].title.trim().toLowerCase() === p.title.trim().toLowerCase());
+                return (
+                  <option key={id} value={id}>
+                    {shared ? `${p.title} (${p.route})` : p.title}
+                  </option>
+                );
+              })}
+            </select>
+          </Field>
+        )}
+        {pointing && plan?.hasMenuItems && (
+          <label className="page-dialog-choice">
+            <input type="checkbox" checked={dropMenu} disabled={busy} onChange={(e) => setDropMenu(e.target.checked)} /> Take its header and
+            footer menu items out
+          </label>
+        )}
         <Details items={details} />
       </div>
     </Modal>
