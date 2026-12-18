@@ -56,6 +56,28 @@ async function openSection(name) {
     .click();
   await preview().getByRole('heading', { name, exact: true }).waitFor();
 }
+/**
+ * Make it my own for the section previewed (#6838), where the editor offers it as the right side stands: in the
+ * Inspector's Your own version (opened, as it starts folded) while the Inspector is beside the preview, else in the
+ * preview bar's Your own version menu. Whether it is held, what it says, and a way to choose it.
+ */
+async function rebuildOffer() {
+  const own = page().locator('#dock-panel-inspect .insp-component-preview [data-section="preview-own"]');
+  if (await own.isVisible()) {
+    const head = own.locator('.section-head');
+    if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
+    const button = own.locator('[data-preview-rebuild]');
+    const says = await page()
+      .locator(`[id="${await button.getAttribute('aria-describedby')}"]`)
+      .textContent();
+    return { held: (await button.getAttribute('aria-disabled')) === 'true', says, choose: () => button.click() };
+  }
+  await preview().getByRole('button', { name: 'Your own version' }).click();
+  const item = page().getByRole('menuitem', { name: /^Make it my own…/ });
+  const offer = { held: (await item.getAttribute('aria-disabled')) === 'true', says: await item.textContent(), choose: () => item.click() };
+  if (offer.held) await page().keyboard.press('Escape');
+  return offer;
+}
 /** Ask for `change` in the dialog that is open, and wait for the run it starts to be kept. */
 async function makeItMine(design, change) {
   await ok('assistant.script', {
@@ -80,7 +102,10 @@ async function makeItMine(design, change) {
   assert.ok(def, `${design.name} was kept`);
   return def;
 }
-/** A component shown on its own at the width the editor shows: its words, and where its picture is from its headline. */
+/**
+ * A component shown on its own at the width the editor shows, by its frame's name: its words, and where its picture is
+ * from its headline.
+ */
 async function shownAs(name) {
   const frame = preview().frameLocator(`iframe[title="${name}, live preview"]`);
   const heading = frame.getByRole('heading', { level: 1 });
@@ -120,7 +145,8 @@ async function compared(design, shot) {
   ]) {
     await setWidth(width);
     await eventually(async () => {
-      const [was, now] = [await shownAs('Split hero'), await shownAs(design)];
+      // Each frame named for which it is (#6838).
+      const [was, now] = [await shownAs('Theme original: Split hero'), await shownAs(`Your design: ${design}`)];
       for (const s of [was, now]) {
         assert.equal(s.width, width);
         assert.equal(s.words, HEADING);
@@ -160,14 +186,9 @@ try {
 
   step('a section of this theme no one reviewed says so, and can’t be made one’s own');
   await openSection('Centered hero');
-  const held = preview().locator('[data-preview-rebuild]');
-  assert.equal(await held.getAttribute('aria-disabled'), 'true');
-  assert.match(
-    await preview()
-      .locator(`[id="${await held.getAttribute('aria-describedby')}"]`)
-      .textContent(),
-    /hasn’t been checked/
-  );
+  const held = await rebuildOffer();
+  assert.equal(held.held, true);
+  assert.match(held.says, /hasn’t been checked/);
 
   step('the reviewed hero, placed on the page from its preview');
   await openSection('Split hero');
@@ -190,9 +211,9 @@ try {
   // switch, when picking the card again would just close its preview.
   await page().getByRole('button', { name: 'More actions for Split hero' }).waitFor();
   await openSection('Split hero');
-  const offer = preview().locator('[data-preview-rebuild]');
-  assert.equal(await offer.getAttribute('aria-disabled'), null);
-  await offer.click();
+  const offer = await rebuildOffer();
+  assert.equal(offer.held, false);
+  await offer.choose();
   const first = await makeItMine(withPicture, 'Put the picture first');
   assert.equal(first.kind, 'managed');
   assert.deepEqual(
@@ -207,6 +228,10 @@ try {
 
   step('and again from the Inspector of the hero on the page');
   await preview().getByRole('button', { name: 'Back to page' }).click();
+  // Put away once focus is back on its card, before the page under it is clicked.
+  await eventually(async () =>
+    assert.equal(await page().evaluate(() => document.activeElement?.closest('.cmp-card')?.getAttribute('data-key') ?? null), `def:${HERO}`)
+  );
   await clickPreview(page(), page().frameLocator('.frame-box iframe').getByRole('heading', { level: 1 }));
   await page().locator('.rail-right [data-rail="inspect"]').click();
   // The click picks the headline in it; Escape goes up to the section.

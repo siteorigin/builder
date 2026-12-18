@@ -1,8 +1,9 @@
 /**
  * The Inspector beside a theme component opened from the Components tab (#5236): the preview covers the canvas, so the
  * Inspector shows that component, read-only (what it offers and where the site uses it), never live controls for the
- * page's selection out of sight under it. Back to page puts the preview away and the selection's own fields return.
- * The real Inspector and store run in a real browser, over a project the engine made.
+ * page's selection out of sight under it. Its only controls are the options to try on the preview (#6838), which change
+ * the preview and nothing in the project. Putting the preview away (Back to page, Escape) gives the selection's own
+ * fields back. The real Inspector and store run in a real browser, over a project the engine made.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -25,10 +26,13 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Inspector } from ${renderer('panels/Inspector')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { closeComponentPreview } from ${renderer('lib/component-open')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'window.packs = (list) => registerPacks(list);',
   'window.preview = () => useStore.getState().componentPreview;',
   'window.selection = () => useStore.getState().selection;',
+  // What Back to page in the preview's bar, and Escape, do.
+  'window.back = () => closeComponentPreview();',
   "const root = createRoot(document.getElementById('root'));",
   'window.show = (state, patch) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', state }, pageId: state.site.homePageId, selection: null, leftTab: 'pages', mode: 'edit', componentPreview: null, ...patch }));",
@@ -121,7 +125,13 @@ describe.skipIf(!browserInstalled)('the Inspector beside a theme component previ
     expect(errors).toEqual([]);
   });
 
-  type Win = { show: (a: unknown, b: unknown) => void; preview: () => unknown; selection: () => unknown; sent: string[] };
+  type Win = {
+    show: (a: unknown, b: unknown) => void;
+    preview: () => unknown;
+    selection: () => unknown;
+    back: () => void;
+    sent: string[];
+  };
   const show = async (patch: Record<string, unknown>) => {
     await page.evaluate(([st, p]) => (globalThis as unknown as Win).show(st, p), [s, { selection, ...patch }] as const);
     await page.locator('#dock-panel-inspect .panel-body.insp').waitFor();
@@ -131,6 +141,12 @@ describe.skipIf(!browserInstalled)('the Inspector beside a theme component previ
   const head = () => inspector().locator('.insp-head').first().innerText();
   /** Every control in the Inspector that could change something: fields, switches and editable text. */
   const editors = () => inspector().locator('input, textarea, select, [contenteditable="true"], [role="switch"], [role="slider"]');
+  /** The options a theme component offers to try on its preview, as radios: one per option of each axis with a choice. */
+  const options = () => inspector().locator('[data-preview-axis] input[type="radio"]');
+  const offered = (def: (typeof theme)[number]) =>
+    axesOf(def)
+      .filter(([, a]) => Object.keys(a.options).length > 1)
+      .reduce((n, [, a]) => n + Object.keys(a.options).length, 0);
 
   /** The selected section's own Inspector, as it shows with no preview: its header, and how many fields it has. */
   const own = async () => {
@@ -145,16 +161,23 @@ describe.skipIf(!browserInstalled)('the Inspector beside a theme component previ
     expect(shown).not.toMatch(/^Page/);
   });
 
-  it('shows the previewed theme component read-only, never the hidden selection’s fields, and gives them back on Back to page', async () => {
+  it('shows the previewed theme component read-only, never the hidden selection’s fields, and gives them back as it is put away', async () => {
     const before = await own();
     await show({ leftTab: 'components', componentPreview: { opening: 'w', id: catalogue.id } });
     await expect.poll(() => inspector().innerText()).toContain(catalogue.name);
     expect(await inspector().innerText()).toContain('Theme component');
     expect(await inspector().innerText()).toContain('Not on this site yet');
-    expect(await editors().count()).toBe(0);
+    // Its only controls are the options to try.
+    expect(await options().count()).toBe(offered(catalogue));
+    expect(await editors().count()).toBe(offered(catalogue));
     for (const [, a] of axesOf(catalogue)) expect(await inspector().innerText()).toContain(a.label);
-    // Back to page puts the preview away; the selection’s fields come back, and nothing reached the project meanwhile.
-    await inspector().getByRole('button', { name: 'Back to page', exact: true }).click();
+    // One tried changes the preview, and nothing in the project.
+    const [axis, a] = axesOf(catalogue).find(([, x]) => Object.keys(x.options).length > 1)!;
+    const other = Object.keys(a.options).find((o) => o !== a.default)!;
+    await inspector().locator(`[data-preview-axis="${axis}"] input[value="${other}"]`).check();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).preview())).toMatchObject({ variants: { [axis]: other } });
+    // Put away, the selection’s fields come back, and nothing reached the project meanwhile.
+    await page.evaluate(() => (globalThis as unknown as Win).back());
     expect(await page.evaluate(() => (globalThis as unknown as Win).preview())).toBeNull();
     await expect.poll(() => head()).toBe(before.head);
     expect(await editors().count()).toBe(before.fields);
@@ -171,7 +194,7 @@ describe.skipIf(!browserInstalled)('the Inspector beside a theme component previ
     expect(placed).toBeDefined();
     expect(await inspector().innerText()).toContain(placed!.label);
     expect(await inspector().innerText()).not.toMatch(/Not on this site yet|Not used anywhere yet/);
-    expect(await editors().count()).toBe(0);
+    expect(await editors().count()).toBe(offered(installed));
   });
 
   it('keeps the selection’s fields when the preview is not shown: another tab, or another project', async () => {

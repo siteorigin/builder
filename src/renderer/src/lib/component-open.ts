@@ -198,6 +198,26 @@ export function openComponentEntry(entry: LibraryEntry): void {
   }
 }
 
+/**
+ * Show the theme component previewed with `option` on `axis`, the other options it is shown with kept. Only the
+ * preview changes: nothing reaches the project until Insert here adds it with what is chosen.
+ */
+export function choosePreviewVariant(axis: string, option: string): void {
+  const s = getState();
+  const now = s.componentPreview;
+  const subject = now && s.snapshot ? previewSubject(s.snapshot.state, now.id) : null;
+  if (!now || !subject) return;
+  setState({ componentPreview: { ...now, variants: { ...(previewVariants(subject.def, now.variants) ?? {}), [axis]: option } } });
+}
+
+/** Show a design of the author's own (#3478) beside the theme component previewed, or none (`''`). */
+export function comparePreviewWith(id: string): void {
+  const now = getState().componentPreview;
+  if (!now) return;
+  const { compare: _, ...rest } = now;
+  setState({ componentPreview: id ? { ...rest, compare: id } : rest });
+}
+
 /** Put away the theme component shown, keeping its card chosen. */
 export function closeComponentPreview(): void {
   if (getState().componentPreview) setState({ componentPreview: null });

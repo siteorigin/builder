@@ -910,15 +910,124 @@
     width: 14px;
     height: 14px;
   }
-  /* A theme component previewed over the canvas (#5236): what it offers, read-only. */
+  /* A theme component previewed over the canvas (#5236, #6838): the place to try it. What it is for, its first sentence
+     until asked for the rest; its options as radio rows, every one in view, the one shown chosen in bold; then the
+     folded ways to a version of one's own, where it is used and what it is made of. */
   .insp-component-preview > .insp-note {
     padding: 10px 14px 0;
   }
+  .insp-preview-desc {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 10px 14px 4px;
+  }
+  .insp-preview-desc > p[data-clamped] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    overflow: hidden;
+  }
+  .insp-preview-desc > .link-btn {
+    font-size: 12px;
+  }
+  .insp-preview-axis {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .insp-preview-axis > legend {
+    margin-bottom: 2px;
+    padding: 0;
+  }
+  /* A row as tall as a control, the whole of it the radio's target, its hover the list rows' wash. */
+  .insp-preview-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 28px;
+    margin-inline: -6px;
+    padding: 5px 6px;
+    border-radius: var(--r-sm);
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text);
+  }
+  .insp-preview-option:hover {
+    background: var(--hover);
+  }
+  .insp-preview-option > input {
+    margin-block: 1px;
+  }
+  .insp-preview-option:has(> input:checked) {
+    font-weight: 600;
+  }
+  /* Each label as wide as it is chosen, so choosing never moves its words or wraps them anew. */
+  .insp-preview-option-label {
+    display: inline-grid;
+  }
+  .insp-preview-option-label::after {
+    content: attr(data-label);
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 600;
+    user-select: none;
+    speak: never;
+  }
+  .insp-preview-route {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .insp-preview-route .btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .insp-preview-places {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .insp-preview-places .insp-mini {
+    margin-inline-start: -6px;
+    font-size: 12px;
+  }
+  .insp-preview-coded {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .insp-preview-coded svg {
+    width: 12px;
+    height: 12px;
+  }
+  .insp-preview-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .insp-preview-group > h5 {
+    margin: 0;
+  }
   .insp-preview-list {
     margin: 0;
-    padding-inline-start: 18px;
+    padding: 0;
+    list-style: none;
     font-size: 12px;
-    line-height: 1.6;
+    line-height: 20px;
+    color: var(--text);
   }
   /* Component Studio's overview of the component as a whole (#3462): Edit with AI, then where it is used (a way to each
      placement), its variants shown in the preview, and where it came from. */

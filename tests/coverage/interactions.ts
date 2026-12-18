@@ -3275,7 +3275,7 @@ export const INTERACTIONS: Interaction[] = [
     start: 'Business site Home, the Components tab showing',
     routes: ['tab:components'],
     outcome:
-      'Your components (copies nested under their originals), the header and footer, the theme’s whole catalogue and the personal library, each card with its picture, one badge at most and its reach; search and the filters narrow them; opening a card (#3470) opens one of the author’s own in Component Studio with the list beside it and Done back on its card, selects the header or footer where a page shows it, and shows a theme component on its own over the canvas, read-only and live, with its variants, where it is used, Insert here and Make an editable copy, let go of as another card opens, the tab closes or the project changes; a saved card is only chosen; with none of its own the site is offered New component and Ask the AI',
+      'Your components (copies nested under their originals), the header and footer, the theme’s whole catalogue and the personal library, each card with its picture, one badge at most and its reach; search and the filters narrow them; opening a card (#3470) opens one of the author’s own in Component Studio with the list beside it and Done back on its card, selects the header or footer where a page shows it, and shows a theme component on its own over the canvas, read-only and live, with Insert here and where it goes, and beside it in the Inspector (or in its bar, without one) its options to try, the ways to a version of the author’s own and where it is used (#6838), let go of as another card opens, the tab closes or the project changes; a saved card is only chosen; with none of its own the site is offered New component and Ask the AI',
     scenario: 'Business starter · none',
     proof: [
       {
@@ -3304,6 +3304,20 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/components-panel-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/component-open.test.ts', kind: 'unit' },
       { test: 'tests/unit/component-preview-pane-browser.test.ts', kind: 'unit' }
+    ]
+  },
+  {
+    id: 'components.preview-own',
+    area: 'components',
+    intent: 'Make a theme component I am previewing my own, or compare a design of mine with it, while the Inspector isn’t beside it',
+    start: 'Business site, a theme component previewed from the Components tab with the right panel hidden or the AI in its place',
+    routes: ['item:ComponentPreviewPane:<data>', 'item:ComponentPreviewPane:Nothing', 'item:ComponentPreviewPane:Your design: *'],
+    outcome:
+      'Your own version in the preview’s bar lists Make an editable copy (or how to, without Developer mode) and Make it my own, each saying what it does or why it can’t be had, Switch placements where it offers it, and Compare with each design made from it; choosing one opens the copy’s dialog, the AI’s, or shows that design beside the original until Nothing or Stop comparing',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/component-preview-pane-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/theme-rebuild-browser.test.ts', kind: 'unit' }
     ]
   },
   {

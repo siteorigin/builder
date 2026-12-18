@@ -121,8 +121,10 @@ await catalogueCard.click();
 const preview = win.getByTestId('component-preview');
 await preview.waitFor();
 assert.equal(await preview.getByRole('heading', { level: 2 }).textContent(), catalogueName, 'the preview names it');
-assert.equal(await preview.locator('.cmp-preview-kind').textContent(), 'Read-only preview of a theme component');
-assert.equal(await preview.locator('.cmp-preview-where').textContent(), 'Not on this site yet');
+assert.equal(
+  await preview.locator('.cmp-preview-kind').textContent(),
+  'Read-only preview of a theme component. Choosing its options changes only this preview.'
+);
 // Live: its isolated preview loads at the editor's width, and the page under it is out of reach.
 await eventually(
   async () =>

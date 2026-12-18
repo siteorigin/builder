@@ -14,63 +14,99 @@
   .cmp-preview:focus-visible {
     box-shadow: inset 0 0 0 2px var(--focus);
   }
-  /* Its bar: on the panel's ground with a divider, as the canvas's other bars are, so its words never sit on the dots. */
+  /* Its bar: on the panel's ground with a divider, as the canvas's other bars are, so its words never sit on the dots.
+     One row (#6838): the way back, what it is, its size, and Insert here with where it goes under it. Its height never
+     depends on the component shown, so the sample stays put as one card replaces another. */
   .cmp-preview-top {
     flex: none;
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding-block: 10px;
+    padding-block: 8px;
     padding-inline: 16px 12px;
     background: var(--panel);
     border-bottom: 1px solid var(--border);
   }
+  /* The controls on one line; under them a line of its own (cmp-preview-sub), spanning the bar so its words never take
+     the width the name needs: where Insert here goes, ending where the button ends, and at its start what the bar
+     holds only now and then (the ways to a version of one's own, Stop comparing). */
   .cmp-preview-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 3px 12px;
+  }
+  .cmp-preview-head > .cmp-preview-close {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .cmp-preview-head > .cmp-preview-title {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .cmp-preview-head > .cmp-preview-size {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .cmp-preview-head > .cmp-preview-insert {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  .cmp-preview-sub {
+    grid-column: 1 / -1;
+    grid-row: 2;
     display: flex;
     align-items: flex-start;
-    gap: 8px 12px;
-    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
   }
+  .cmp-preview-sub:not(:has(> :not(:empty))) {
+    display: none;
+  }
+  /* Ghost buttons, their words lined up with Back to page's. */
+  .cmp-preview-sub > .btn {
+    flex: none;
+  }
+  .cmp-preview-sub > .btn:first-child {
+    margin-inline-start: -8px;
+  }
+  .cmp-preview-sub > .cmp-preview-landing {
+    margin-inline-start: auto;
+    max-width: 320px;
+  }
+  /* The name, cut short before anything wraps, and its Read-only badge, parted from the way back by a hairline. */
   .cmp-preview-title {
-    flex: 1 1 200px;
+    flex: 1 1 auto;
     min-width: 0;
     display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 2px 10px;
-    padding-top: 3px;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+    padding-inline-start: 12px;
+    border-inline-start: 1px solid var(--border);
   }
   .cmp-preview-title h2 {
+    min-width: 0;
     margin: 0;
     font-size: 14px;
     font-weight: 600;
     line-height: 20px;
     color: var(--text);
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .cmp-preview-kind {
-    font-size: 12px;
-    color: var(--text-2);
-  }
-  .cmp-preview-actions {
-    margin-inline-start: auto;
+    flex: none;
     display: inline-flex;
-    align-items: flex-start;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 6px 10px;
   }
-  .cmp-preview-actions .btn svg {
+  .cmp-preview-size {
+    display: inline-flex;
+  }
+  .cmp-preview-head .btn svg {
     width: 14px;
     height: 14px;
-  }
-  /* An action, and under it what it needs or where it goes, ending where the button ends. */
-  .cmp-preview-act {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 3px;
-    max-width: 280px;
   }
   .cmp-preview-note {
     font-size: 12px;
@@ -79,15 +115,20 @@
     text-align: end;
     overflow-wrap: anywhere;
   }
+  /* Why Insert here can't be used now, said in the text's own colour rather than the hint's: it is why the button is
+     off, not where it goes. */
+  .cmp-preview-landing[data-refused] {
+    color: var(--text);
+  }
   .cmp-preview-note:empty {
     display: none;
   }
+  /* The options and the ways to a version of one's own, while the Inspector is not beside the preview to hold them. */
   .cmp-preview-bar {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 6px 16px;
-    min-height: 26px;
     font-size: 12px;
     line-height: 16px;
     color: var(--text-2);
@@ -100,62 +141,127 @@
   .cmp-preview-axis > span {
     white-space: nowrap;
   }
-  .cmp-preview-where {
-    min-width: 0;
-    overflow-wrap: anywhere;
+  /* A narrow centre (the AI column or Site styles beside it): each option's name over its picker, each picker as wide
+     as its options, so the row never wraps into a stack and a short one gives its room to a long one. */
+  @container (max-width: 760px) {
+    .cmp-preview-bar {
+      display: grid;
+      grid-template-columns: repeat(var(--axes, 1), minmax(0, max-content));
+      align-items: end;
+      gap: 0 10px;
+      /* Apart from the line above, so its menu doesn't read as the first picker's heading. */
+      margin-top: 4px;
+    }
+    .cmp-preview-axis {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 3px;
+      min-width: 0;
+    }
+    .cmp-preview-axis > .select {
+      width: 100%;
+      min-width: 0;
+    }
   }
-  .cmp-preview-size {
-    margin-inline-start: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .cmp-preview-size .select {
-    width: auto;
-  }
-  /* The way back leads the bar, its arrow lined up with the words under it, and a hairline parts it from the title. */
+  /* The way back leads the bar, its arrow lined up with the words under it. */
   .cmp-preview-close {
     flex: none;
     margin-inline-start: -8px;
   }
-  .cmp-preview-close svg {
-    width: 14px;
-    height: 14px;
-  }
-  .cmp-preview-head > .cmp-preview-close + .cmp-preview-title {
-    padding-inline-start: 12px;
-    border-inline-start: 1px solid var(--border);
-  }
   /* Centred in the room when smaller than it; from the top left, and scrolling, when it is larger. */
+  /* Its top edge kept put as options are tried, so only what changes moves. */
+  /* The stage and, at actual size, the scroll strip under it. */
+  .cmp-preview-stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
   .cmp-preview-body {
     flex: 1;
     min-height: 0;
     display: flex;
     justify-content: safe center;
-    align-items: safe center;
+    align-items: flex-start;
     overflow: auto;
+  }
+  /* Wider than the stage: a strip under it, outside the sample, its thumb as wide as the part in view. */
+  .cmp-preview-scroll {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 16px 8px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .cmp-preview-scroll > input {
+    flex: 1;
+    min-width: 0;
+    height: 24px;
+    margin: 0;
+    background: transparent;
+    appearance: none;
+  }
+  .cmp-preview-scroll > input::-webkit-slider-runnable-track {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--active);
+    /* A control's edge, so the length of the track (how much more there is) reads at 3:1 on the canvas. */
+    box-shadow: inset 0 0 0 1px var(--border-control-tinted);
+  }
+  .cmp-preview-scroll > input::-webkit-slider-thumb {
+    width: var(--cmp-thumb, 32px);
+    height: 8px;
+    border-radius: 4px;
+    background: var(--text-3);
+    appearance: none;
+  }
+  .cmp-preview-scroll > input:hover::-webkit-slider-thumb {
+    background: var(--text-2);
+  }
+  .cmp-preview-scroll > input:focus-visible {
+    outline: none;
+  }
+  .cmp-preview-scroll > input:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .cmp-preview-sheets {
     flex: none;
     display: flex;
     align-items: flex-start;
   }
+  /* Compared in a room too narrow for both side by side at a readable scale: one above the other. */
+  .cmp-preview-sheets[data-stacked] {
+    flex-direction: column;
+  }
   .cmp-preview-sheet {
     flex: none;
     margin: 0;
   }
-  /* Which is which, when a design of the author's own is shown beside the original (#3478). */
+  /* Which is which, when a design of the author's own is shown beside the original (#3478). Its words stay at the
+     stage's edge as a frame wider than the stage scrolls sideways, so which one it is never scrolls away. */
   .cmp-preview-caption {
     height: 24px;
-    display: flex;
-    align-items: center;
+    line-height: 24px;
     font-size: 12px;
     font-weight: 500;
     color: var(--text-2);
     white-space: nowrap;
+  }
+  .cmp-preview-caption > span {
+    position: sticky;
+    inset-inline-start: 0;
+    display: inline-block;
+    max-width: var(--cmp-room, 100%);
     overflow: hidden;
     text-overflow: ellipsis;
+    vertical-align: top;
   }
+
   .cmp-preview-frame {
     position: relative;
     overflow: hidden;
