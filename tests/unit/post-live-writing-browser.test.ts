@@ -467,6 +467,8 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
   });
 
   it('keeps a title changed somewhere else while it was typed on the page', async () => {
+    // Its address chosen, so the other title does not move the post, and the page it is shown on, to another (#6936).
+    await so('land', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', slug: 'post-1' }]);
     await goLive();
     await fake('press', ctx, nodeOf('title'));
     await expect.poll(opened).not.toBeNull();
