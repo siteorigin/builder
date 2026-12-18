@@ -189,7 +189,8 @@ try {
   const draft = 'An unsent message';
   await win.fill('.composer textarea', draft);
   await install('local-0.8b', 'set_selected_text', { field: 'heading', text: 'Unused' });
-  const paused = win.getByText('Studio One 2B isn’t loaded. Wait for it or choose another model.');
+  // What it says depends on this computer's downloads: always the size by name, and never to wait for nothing.
+  const paused = win.locator('.chat-connect [role="status"]').filter({ hasText: /^Studio One 2B (needs a download|isn’t|can’t)/ });
   await paused.waitFor();
   assert.equal(await win.locator('.composer textarea').count(), 0);
   assert.ok(await win.getByRole('button', { name: 'New conversation', exact: true }).isEnabled());
@@ -205,6 +206,16 @@ try {
   assert.equal(server.requests.length, 0);
   await app.evaluate(() => globalThis.releaseTestStudent());
   assert.equal((await status()).state, 'unavailable');
+  await paused.waitFor();
+  assert.equal(server.requests.length, 0);
+  step('the same weights come back to the same chat, with the draft still unsent');
+  await install('local-2b', 'set_selected_text', { field: 'heading', text: 'Unused' });
+  await win.getByRole('button', { name: /^This chat: Studio One 2B on this computer/ }).waitFor();
+  await win.locator('.composer .send-btn').waitFor();
+  assert.equal(await win.inputValue('.composer textarea'), draft);
+  assert.equal(await paused.count(), 0);
+  assert.deepEqual(await app.evaluate(() => globalThis.studentRequests), []);
+  await app.evaluate(() => globalThis.releaseTestStudent());
   await paused.waitFor();
   assert.equal(server.requests.length, 0);
   await win.getByRole('button', { name: 'Choose another model' }).click();
