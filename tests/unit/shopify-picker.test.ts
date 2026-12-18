@@ -1,7 +1,9 @@
 /**
  * The Inspector's list of the store's products and collections (#3220), as the main process reads it: only the open
- * project's own connection, through the client's own documents, whatever the editor sends; what comes back; a demo
- * store's words looked for here; failures in plain words; and a listing stopped, or outlived by its project or connection.
+ * project's own connection, through the client's own documents, whatever the editor sends; what comes back (a small
+ * picture from Shopify's CDN alone, a product's lowest price and whether it is sold out, #6870); the chosen ones looked
+ * up by ID, a demo store's from its listing; a demo store's words looked for here; failures in plain words; and a
+ * listing stopped, or outlived by its project or connection.
  */
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -66,7 +68,28 @@ describe('a listing of the store', () => {
     expect(sent[0].body.variables).toMatchObject({ first: 25, after: 'fixture-cursor', query: 'soy* men* s* can*' });
     expect(r).toMatchObject({ ok: true, connectionId: 'store', cursor: 'fixture-products-after-page-1' });
     if (!r.ok) throw new Error(r.message);
-    expect(r.items[0]).toEqual({ id: 'gid://shopify/Product/4444', handle: 'deep-orange-soy-candle', title: 'Deep Orange Soy Candle' });
+    expect(r.items[0]).toEqual({
+      id: 'gid://shopify/Product/4444',
+      handle: 'deep-orange-soy-candle',
+      title: 'Deep Orange Soy Candle',
+      image: 'https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227&width=96',
+      price: { amount: '25.0', currencyCode: 'USD' }
+    });
+  });
+
+  it('gives a picture only from Shopify’s CDN, and says a product is sold out', async () => {
+    const page = structuredClone(productsPage1);
+    const [a, b, c] = page.data.products.nodes;
+    a.featuredImage!.url = 'https://tracker.example/pixel.png';
+    b.featuredImage!.url = 'http://cdn.shopify.com/s/files/plain.png';
+    c.availableForSale = false;
+    const r = await listShopifyCatalogue(LIVE, { kind: 'product' }, { fetch: store(page).fetch });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.items.slice(0, 3).map((x) => [x.image, x.soldOut])).toEqual([
+      [null, undefined],
+      [null, undefined],
+      [expect.stringMatching(/^https:\/\/cdn\.shopify\.com\/.*[?&]width=96$/), true]
+    ]);
   });
 
   it('lists collections the same way', async () => {
@@ -77,7 +100,7 @@ describe('a listing of the store', () => {
     expect(r).toMatchObject({
       ok: true,
       items: [
-        { id: 'gid://shopify/Collection/616', handle: 'earthen-glow-vessels', title: 'Earthen Glow Vessels' },
+        { id: 'gid://shopify/Collection/616', handle: 'earthen-glow-vessels', title: 'Earthen Glow Vessels', image: expect.anything() },
         ...listCollections.data.collections.nodes.slice(1).map((n) => ({ id: n.id }))
       ]
     });
@@ -117,7 +140,15 @@ describe('a listing of the store', () => {
       { kind: 'product', search: 7 },
       { kind: 'product', search: 'x'.repeat(101) },
       { kind: 'product', after: {} },
-      { kind: 'product', after: 'x'.repeat(2001) }
+      { kind: 'product', after: 'x'.repeat(2001) },
+      // The chosen ones, by ID: of the kind asked for, and few enough to ask for at once.
+      { kind: 'product', ids: [] },
+      { kind: 'product', ids: 'gid://shopify/Product/1' },
+      { kind: 'product', ids: ['gid://shopify/Collection/1'] },
+      { kind: 'collection', ids: ['gid://shopify/Product/1'] },
+      { kind: 'product', ids: [7] },
+      { kind: 'product', ids: [`gid://shopify/Product/${'1'.repeat(200)}`] },
+      { kind: 'product', ids: Array.from({ length: 51 }, (_, i) => `gid://shopify/Product/${i}`) }
     ])
       expect(await listShopifyCatalogue(LIVE, bad, { fetch })).toMatchObject({ ok: false });
     expect(await listShopifyCatalogue(LIVE, { kind: 'product', search: '":(' }, { fetch })).toMatchObject({ ok: true, items: [] });
@@ -133,8 +164,45 @@ describe('a listing of the store', () => {
     ).toEqual({ ok: false, message: 'The store refused the request. Check the connection’s public token.' });
     expect(await listShopifyCatalogue(LIVE, { kind: 'product' }, { fetch: store({ errors: [{ message: 'SENTINEL' }] }).fetch })).toEqual({
       ok: false,
-      message: 'The store could not answer. Try again.'
+      message: 'The store could not answer.'
     });
+  });
+});
+
+describe('the chosen ones, by ID (#6870)', () => {
+  const ids = ['gid://shopify/Product/4444', 'gid://shopify/Product/404', 'gid://shopify/Product/4444'];
+
+  it('asks a store for them by ID, and leaves out those it isn’t showing', async () => {
+    const [first] = productsPage1.data.products.nodes;
+    const { sent, fetch } = store({ data: { nodes: [first, null] } });
+    const r = await listShopifyCatalogue(LIVE, { kind: 'product', ids }, { fetch });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body.query).toBe(DOCUMENTS.getProductsById);
+    expect(sent[0].body.variables.ids).toEqual(['gid://shopify/Product/4444', 'gid://shopify/Product/404']);
+    expect(r).toMatchObject({
+      ok: true,
+      connectionId: 'store',
+      cursor: null,
+      items: [{ id: first.id, handle: first.handle, price: { amount: '25.0' } }]
+    });
+    expect(r.ok && r.items).toHaveLength(1);
+  });
+
+  it('takes a demo store’s from its listing, since it answers no lookup by ID', async () => {
+    const { sent, fetch } = store(productsPage1);
+    const wanted = productsPage1.data.products.nodes[2].id;
+    const r = await listShopifyCatalogue(MOCK, { kind: 'product', ids: [wanted, 'gid://shopify/Product/404'] }, { fetch });
+    expect(sent[0].body.query).toBe(DOCUMENTS.listProducts);
+    expect(sent[0].body.variables).toMatchObject({ first: 250 });
+    expect(r).toMatchObject({ ok: true, connectionId: 'demo', items: [{ id: wanted }] });
+    expect(r.ok && r.items).toHaveLength(1);
+  });
+
+  it('says what went wrong beside its own Try again, without telling the author to try again', async () => {
+    const r = await listShopifyCatalogue(LIVE, { kind: 'product', ids }, { fetch: store({ errors: [{ message: 'SENTINEL' }] }).fetch });
+    expect(r).toEqual({ ok: false, message: 'The store could not answer.' });
+    const refused = await listShopifyCatalogue(LIVE, { kind: 'product', ids }, { fetch: store({}, 401).fetch });
+    expect(refused).toEqual({ ok: false, message: 'The store refused the request. Check the connection’s public token.' });
   });
 });
 

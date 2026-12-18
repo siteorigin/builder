@@ -7,7 +7,7 @@ import { isShopifyConnection } from '@shared/shopify/connection';
 import { getState, useStore, toast } from '../../store';
 import type { ListPlace } from '../../lib/reveal';
 import { holdTooltipsForPointer, quietFocus, Tooltip } from '../../components/Tooltip';
-import { RequiredMark, missingNote, DisclosureMark, FieldHome } from '../../components/ui';
+import { RequiredMark, missingNote, DisclosureMark, FieldHome, Facts, Spinner } from '../../components/ui';
 import { ImagePlaceItem } from '../../components/AltWriter';
 import { refusedWithin } from '../../lib/pending';
 import { announcementText } from '../../lib/announce';
@@ -39,7 +39,9 @@ import { effectiveItem, teaserPage } from '@shared/page-teasers';
 import { listItemImage, listRowTitle, groupFields, listPreviewField, listFieldText, listItemEmphasis } from '@shared/fields';
 import { menuGroups, shownUnder, menuRoom } from '@engine/tree';
 import { ImagesPicker, missingKey } from '../ImagesPicker';
-import { ConnectStoreNote } from '../ShopifyBindingField';
+import { ConnectStoreNote, ShopifyPlacesContext } from '../ShopifyBindingField';
+import { StoreThumb } from '../../components/StoreThumb';
+import { useShopifyRows } from './shopify-rows';
 import {
   MOVE_PENDING_MS,
   pairedWords,
@@ -531,10 +533,15 @@ export function ListEditor({
   }, [compact, seqSlot, openId, ids]);
   // A page list names each card by the title it shows: the page's own while the card has none. A row without a
   // title is named by the image it shows.
+  // A list of a Shopify store's products (a Product grid's chosen ones) shows each by what the store says of it (#6870).
+  const shop = useShopifyRows(schema, items, state, everywhere);
+  const lookOf = (raw: ListItem) => shop?.look(raw);
   const imageOf = (raw: ListItem) => listItemImage(schema, effectiveItem(state, schema, raw), state.assets.assets);
-  const titleOf = (raw: ListItem, i: number) => listRowTitle(schema, effectiveItem(state, schema, raw), i, imageOf(raw)?.name);
+  const titleOf = (raw: ListItem, i: number) =>
+    lookOf(raw)?.title ?? listRowTitle(schema, effectiveItem(state, schema, raw), i, imageOf(raw)?.name);
   // A page list's cards that share a title are told apart by their page's address, seen and in their buttons' names.
-  // A page card's page, or a menu link's (#5926): two rows of the same name are told apart by its address.
+  // A page card's page, or a menu link's (#5926): two rows of the same name are told apart by its address; two products
+  // of the same name by their handles.
   const routeOf = (raw: ListItem) => {
     if (schema.pageTeaser) return teaserPage(state, schema.pageTeaser, raw)?.route;
     const link = menuGroups(schema) ? (raw.link as { type?: unknown; target?: unknown } | undefined) : undefined;
@@ -545,10 +552,18 @@ export function ListEditor({
   const titleCount = new Map<string, number>();
   if (schema.pageTeaser || menuGroups(schema))
     items.forEach((x, i) => titleCount.set(titleOf(x, i), (titleCount.get(titleOf(x, i)) ?? 0) + 1));
-  const twinRoute = (raw: ListItem, i: number) => ((titleCount.get(titleOf(raw, i)) ?? 0) > 1 ? routeOf(raw) : undefined);
-  const nameOf = (raw: ListItem, i: number) => (twinRoute(raw, i) ? `${titleOf(raw, i)} (${twinRoute(raw, i)})` : titleOf(raw, i));
+  // A store's products say for themselves which need their handles (shopify-rows.tsx: names alike, case aside).
+  const twinRoute = (raw: ListItem, i: number) =>
+    shop ? lookOf(raw)?.tellApart : (titleCount.get(titleOf(raw, i)) ?? 0) > 1 ? routeOf(raw) : undefined;
+  const twinName = (raw: ListItem, i: number) => (twinRoute(raw, i) ? `${titleOf(raw, i)} (${twinRoute(raw, i)})` : titleOf(raw, i));
+  // The same product chosen twice is still one name: its buttons say its place too, so each is told from the other.
+  const nameCount = new Map<string, number>();
+  if (shop) items.forEach((x, i) => nameCount.set(twinName(x, i), (nameCount.get(twinName(x, i)) ?? 0) + 1));
+  const nameOf = (raw: ListItem, i: number) =>
+    (nameCount.get(twinName(raw, i)) ?? 0) > 1 ? `${twinName(raw, i)} (${schema.itemLabel.toLowerCase()} ${i + 1})` : twinName(raw, i);
   // The text a row is named by when it has some (see listRowTitle), so a blank row is told from one titled "Card 4".
   const ownTitle = (x: ListItem) => {
+    if (shop) return lookOf(x)?.title ?? '';
     const t = schema.titleField ? x[schema.titleField] : Object.values(x).find((v) => typeof v === 'string' && v && v !== x.id);
     return typeof t === 'string' ? t.trim() : '';
   };
@@ -822,7 +837,7 @@ export function ListEditor({
     const key = mediaFields.find(([k, f]) => f.type === 'icon' && typeof raw[k] === 'string' && raw[k])?.[0];
     return key ? (raw[key] as string) : undefined;
   };
-  const mediaColumn = !board && !places && mediaFields.length > 0 && items.some((x) => imageOf(x) || iconOf(x));
+  const mediaColumn = !!shop || (!board && !places && mediaFields.length > 0 && items.some((x) => imageOf(x) || iconOf(x)));
   /** What a row says about its item: its name and picture, and what is wrong with it, in words. */
   const rowState = (it: ListItem, i: number) => {
     const notes = annotate?.(it, i);
@@ -849,9 +864,10 @@ export function ListEditor({
     // A contact link that opens something other than its text is a caution; the rest are problems to fix.
     const mismatch = linkPairs?.map((p) => contactMismatch(it[p.text], it[p.link])).find(Boolean);
     // Where the link goes, as the open row's note words it (ContactMismatch): the visible text is already the name.
+    const look = lookOf(it);
     const caution = mismatch
       ? `${/^mailto:/i.test(mismatch.opens) ? 'Link emails' : /^tel:/i.test(mismatch.opens) ? 'Link calls' : 'Link opens'} ${mismatch.opens.replace(/^(mailto|tel):/i, '')}.`
-      : undefined;
+      : look?.caution;
     const problem = refusedHere ?? notes?.fields.find((n) => n.error)?.error;
     const flag = problem ?? caution ?? incomplete;
     // What the closed row says under its name, in words: red as its field says it once open, amber for a caution.
@@ -873,8 +889,10 @@ export function ListEditor({
     // Heard whole; seen bounded, then fitted to its lines.
     const spoken = notes?.summary ? undefined : shown && shown !== title ? shown : fallback || undefined;
     const excerpt = spoken && clip(spoken);
-    const emphasis = listItemEmphasis(schema, it);
-    return { notes, noteOf, thumb, icon, title, untitled, flag, says, excerpt, spoken, emphasis };
+    const emphasis = listItemEmphasis(schema, it) ?? look?.badge;
+    // What a row with nothing to name it by says in its place.
+    const blank = look?.placeholder ?? `Untitled ${schema.itemLabel.toLowerCase()}`;
+    return { notes, noteOf, thumb, icon, title, untitled, flag, says, excerpt, spoken, emphasis, look, blank };
   };
   return (
     <div
@@ -916,7 +934,8 @@ export function ListEditor({
           {error}
         </div>
       )}
-      <div className="list-editor" data-drag={drag ? '' : undefined} data-previews={previewKey ? '' : undefined}>
+      <div className="list-editor" data-drag={drag ? '' : undefined} data-previews={previewKey || shop ? '' : undefined}>
+        {shop?.note}
         {order && (
           <div className="list-editor-order">
             {typeof order.control === 'function' ? order.control(locked ? lockedNoteId : undefined) : order.control}
@@ -949,7 +968,7 @@ export function ListEditor({
                   return {
                     id: it.id,
                     asset: st.thumb ?? null,
-                    name: st.untitled ? `Untitled ${schema.itemLabel.toLowerCase()}` : nameOf(it, i),
+                    name: st.untitled ? st.blank : nameOf(it, i),
                     fresh: fresh.includes(it.id),
                     missing: gone ? filesWrong(gone) : null,
                     problem: st.says.map((x) => x.text).join(' ') || undefined,
@@ -997,12 +1016,14 @@ export function ListEditor({
                 hidden
               />
             );
-          const { notes, noteOf, thumb, icon, title, untitled, flag, says, excerpt, spoken, emphasis } = rowState(it, i);
+          const { notes, noteOf, thumb, icon, title, untitled, flag, says, excerpt, spoken, emphasis, look, blank } = rowState(it, i);
           const isOpen = openId === it.id;
           // A closed row's lines under its name (what it is, the copy it shows, what is wrong) run across the whole row,
           // under its actions too (#5851, #6756): how many there are sets the room its name leaves them.
           const actions = (canDrag ? 2 : 0) + (addUnder && underId[i] === null ? 1 : 0) + 1;
-          const wide = !isOpen && (!!notes?.summary || !!excerpt || says.length > 0);
+          // A store's product runs its price, handle and where else it is under the buttons too (#6870), as every row of the
+          // list does, so rows of one list keep one layout.
+          const wide = !isOpen && (!!notes?.summary || !!excerpt || says.length > 0 || !!look);
           // The open item's place in the list, said in its held head: a menu link says its place in its submenu instead,
           // and a gallery's photograph its place in the sequence.
           const position = isOpen && !places && !board && items.length > 1 ? `${schema.itemLabel} ${i + 1} of ${items.length}` : null;
@@ -1088,7 +1109,14 @@ export function ListEditor({
                   }}
                 >
                   <DisclosureMark />
-                  {thumb && devUrl ? (
+                  {look?.pending ? (
+                    // Waiting for the store: its picture's place says so.
+                    <span className="list-editor-thumb list-editor-store-thumb is-blank is-pending">
+                      <Spinner decorative />
+                    </span>
+                  ) : look ? (
+                    <StoreThumb url={look.image} className="list-editor-thumb list-editor-store-thumb" />
+                  ) : thumb && devUrl ? (
                     <span className="list-editor-thumb" aria-hidden="true">
                       <AssetImage key={missingKey(snapshot, thumb.id)} asset={thumb} devUrl={devUrl} cover alt="" loading="lazy" />
                     </span>
@@ -1101,8 +1129,11 @@ export function ListEditor({
                   ) : null}
                   <span className="list-editor-text">
                     <span className="list-editor-line">
-                      <span className={`list-editor-name${untitled ? ' untitled' : ''}`} dir="auto">
-                        <span id={`list-name-${it.id}`}>{untitled ? `Untitled ${schema.itemLabel.toLowerCase()}` : title}</span>
+                      <span
+                        className={`list-editor-name${untitled ? ' untitled' : ''}${look?.code ? ' code' : ''}${look?.pending ? ' pending' : ''}`}
+                        dir="auto"
+                      >
+                        <span id={`list-name-${it.id}`}>{untitled ? blank : title}</span>
                         {/* Its place in the list, which its move and remove buttons are named by: heard after its name. */}
                         {untitled && (
                           <span className="sr-only" id={`list-ord-${it.id}`}>
@@ -1145,8 +1176,25 @@ export function ListEditor({
                             {places && `, ${places[i].position + 1} of ${places[i].count}`}
                           </span>
                         ))}
+                      {/* A product says what the page shows of it under its name (its price), and its handle when another row
+                        has its name. */}
+                      {look && (look.preview || look.also || (twinRoute(it, i) && !look.code && !isOpen)) && (
+                        <span className="list-editor-meta">
+                          <span className="sr-only">, </span>
+                          <Facts>
+                            {look.preview ?? ''}
+                            {/* Open, the Product button just under the head says it, at full width. */}
+                            {twinRoute(it, i) && !look.code && !isOpen ? (
+                              <span className="list-editor-handle">{twinRoute(it, i)}</span>
+                            ) : (
+                              ''
+                            )}
+                            {look.also ?? ''}
+                          </Facts>
+                        </span>
+                      )}
                       {/* A menu link says its page's address in its destination line instead (menu-links.ts). */}
-                      {!places && twinRoute(it, i) && (
+                      {!look && !places && twinRoute(it, i) && (
                         <span className="list-editor-meta">
                           <span className="sr-only">, </span>
                           {twinRoute(it, i)}
@@ -1352,43 +1400,45 @@ export function ListEditor({
                         const editor = (
                           <FieldHome key={key} part={`item:${it.id}:${key}`} alive={itemAlive?.(it.id, key)}>
                             <ImagePlaceItem.Provider value={{ id: it.id, text: rowWords(it, key) }}>
-                              <ScalarField
-                                schema={fs as ScalarPropSchema}
-                                label={(key === 'sub' && subWords(i).label) || label}
-                                value={Object.hasOwn(it, key) ? it[key] : (fs as { default?: unknown }).default}
-                                onChange={(v, edit) => {
-                                  // Once the gallery is worked on, the photographs just added stop saying New.
-                                  if (fresh.length) setFresh([]);
-                                  L({ kind: 'field', itemId: it.id, field: key, value: v, edit });
-                                }}
-                                read={read && (() => readItemField(read(), it.id, key))}
-                                state={state}
-                                hint={
-                                  // A page card's picture says where it comes from, and then that it has a focus point of its own.
-                                  note?.hint && teaser?.hint ? (
-                                    <>
-                                      {teaser.hint} {note.hint}
-                                    </>
-                                  ) : (
-                                    (note?.hint ?? teaser?.hint)
-                                  )
-                                }
-                                placeholder={teaser?.placeholder}
-                                error={refused?.({ itemId: it.id, field: key }) ?? note?.error}
-                                action={note?.action}
-                                onLive={fs.type === 'string' ? reveal.typed(key) : undefined}
-                                onRevert={fs.type === 'string' ? reveal.reverted(key) : undefined}
-                                notedBy={
-                                  subNote
-                                    ? `list-sub-${it.id}`
-                                    : linkPairs?.some((p) => p.link === key && contactMismatch(it[p.text], it[p.link]))
-                                      ? `contact-${it.id}-${key}`
-                                      : undefined
-                                }
-                                everywhere={everywhere}
-                                linkStart={linkStarts?.[key]}
-                                linkWords={pairedWords(linkPairs, schema.fields, it, key)}
-                              />
+                              <ShopifyPlacesContext.Provider value={shop ? shop.places(i) : null}>
+                                <ScalarField
+                                  schema={fs as ScalarPropSchema}
+                                  label={(key === 'sub' && subWords(i).label) || label}
+                                  value={Object.hasOwn(it, key) ? it[key] : (fs as { default?: unknown }).default}
+                                  onChange={(v, edit) => {
+                                    // Once the gallery is worked on, the photographs just added stop saying New.
+                                    if (fresh.length) setFresh([]);
+                                    L({ kind: 'field', itemId: it.id, field: key, value: v, edit });
+                                  }}
+                                  read={read && (() => readItemField(read(), it.id, key))}
+                                  state={state}
+                                  hint={
+                                    // A page card's picture says where it comes from, and then that it has a focus point of its own.
+                                    note?.hint && teaser?.hint ? (
+                                      <>
+                                        {teaser.hint} {note.hint}
+                                      </>
+                                    ) : (
+                                      (note?.hint ?? teaser?.hint)
+                                    )
+                                  }
+                                  placeholder={teaser?.placeholder}
+                                  error={refused?.({ itemId: it.id, field: key }) ?? note?.error}
+                                  action={note?.action}
+                                  onLive={fs.type === 'string' ? reveal.typed(key) : undefined}
+                                  onRevert={fs.type === 'string' ? reveal.reverted(key) : undefined}
+                                  notedBy={
+                                    subNote
+                                      ? `list-sub-${it.id}`
+                                      : linkPairs?.some((p) => p.link === key && contactMismatch(it[p.text], it[p.link]))
+                                        ? `contact-${it.id}-${key}`
+                                        : undefined
+                                  }
+                                  everywhere={everywhere}
+                                  linkStart={linkStarts?.[key]}
+                                  linkWords={pairedWords(linkPairs, schema.fields, it, key)}
+                                />
+                              </ShopifyPlacesContext.Provider>
                             </ImagePlaceItem.Provider>
                           </FieldHome>
                         );

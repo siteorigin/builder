@@ -1,18 +1,16 @@
 @layer components {
+  /* Room between the button, the search box and the results for the search box's focus ring. */
   .shopify-binding {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
   }
+  /* Clear keeps a button's height beside the picker, which grows to show the product's picture and handle. */
   .shopify-binding-row {
     display: flex;
-    align-items: stretch;
+    align-items: center;
     gap: 6px;
-  }
-  /* Clear is as tall as the picker, which grows when it names the store. */
-  .shopify-binding-row > .btn {
-    height: auto;
   }
   .shopify-binding-btn {
     display: flex;
@@ -25,16 +23,46 @@
     padding-block: 4px;
     text-align: start;
   }
+  .shopify-binding-btn:has(> .shopify-binding-thumb) {
+    padding-inline-start: 4px;
+  }
   .shopify-binding-text {
     display: flex;
     flex-direction: column;
     flex: 1;
     min-width: 0;
+    line-height: 17px;
   }
-  .shopify-binding-store {
-    font-size: 12px;
+  /* Whole, on as many lines as it takes: the end of a name or a handle ("-1") is often what tells it from another. */
+  .shopify-binding-name {
+    overflow-wrap: break-word;
+  }
+  /* The handle: an identifier, in code type, quiet under the title; it breaks only where it must. */
+  .shopify-binding-handle,
+  .shopify-catalog-handle {
+    font-family: var(--mono);
+    font-size: 11px;
     line-height: 16px;
     color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
+  .shopify-binding-text > .mono {
+    font-size: 12px;
+  }
+  /* A product's picture: the size of a list row's (PropEditors.css), square as shop pictures are. */
+  :is(.shopify-binding-thumb, .shopify-catalog-thumb) {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    object-fit: cover;
+    border-radius: var(--r-xs);
+    background: var(--canvas);
+    /* An outline, not an inset shadow: a shadow is painted under the picture and lost on a white product shot. */
+    outline: 1px solid var(--border);
+    outline-offset: -1px;
+  }
+  :is(.shopify-binding-thumb, .shopify-catalog-thumb).is-blank {
+    background: transparent;
   }
   /* Off with no store to choose from, as a disabled field looks, but kept focusable to say where to connect one. */
   .shopify-binding-btn[aria-disabled='true'],
@@ -52,6 +80,7 @@
   .shopify-binding > p {
     margin: 0;
   }
+  /* Site settings > Shopify store's sample of the catalogue (ShopifySettings.tsx) is framed by this rule. */
   .shopify-catalog {
     display: flex;
     flex-direction: column;
@@ -61,63 +90,132 @@
     border-radius: var(--r-md);
     background: var(--panel-2);
   }
-  .shopify-catalog-search {
+  /* The store's list opens under the picker, in the field's own room: no frame of its own. */
+  .shopify-picker {
     display: flex;
-    align-items: center;
-    gap: 6px;
+    flex-direction: column;
+    gap: 8px;
+  }
+  /* The search box's glass sits inside it, as the page picker's does (Inspector.css .insp-page-search). */
+  .shopify-catalog-search {
+    position: relative;
   }
   .shopify-catalog-search > svg {
-    flex: none;
+    position: absolute;
+    inset-inline-start: 8px;
+    top: 50%;
     width: 14px;
     height: 14px;
+    margin-top: -7px;
     color: var(--text-3);
+    pointer-events: none;
   }
   .shopify-catalog-search > .input {
-    flex: 1;
-    min-width: 0;
+    width: 100%;
+    padding-inline-start: 28px;
   }
+  /* The results: each product as Site settings shows it (picture, name, price). */
   .shopify-catalog-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
     list-style: none;
     margin: 0;
-    padding: 0;
-    max-height: 260px;
+    padding: 3px;
+    /* Six one-line results and the top of a seventh, so a longer answer shows it goes on. */
+    max-height: 312px;
     overflow-y: auto;
     border: 1px solid var(--border-control);
     border-radius: var(--r-sm);
-    background: var(--raised);
-  }
-  .shopify-catalog-list > li + li {
-    border-top: 1px solid var(--border);
+    /* More above or below what is in view shows as a soft shade at that edge, gone at the list's ends, as the source
+       panel's rows do (SourceModal.css .cps-scroll): the system's scrollbar can stay hidden until scrolled. Covers that
+       scroll with the results, over shades that stay with the box. */
+    --shade: color-mix(in srgb, var(--text) 22%, transparent);
+    background:
+      linear-gradient(var(--raised) 30%, transparent) 0 0 / 100% 28px no-repeat local,
+      linear-gradient(transparent, var(--raised) 70%) 0 100% / 100% 28px no-repeat local,
+      radial-gradient(farthest-side at 50% 0, var(--shade), transparent) 0 0 / 100% 10px no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%, var(--shade), transparent) 0 100% / 100% 10px no-repeat scroll,
+      var(--raised);
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
   }
   .shopify-catalog-item {
+    position: relative;
     display: flex;
-    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
     width: 100%;
-    padding: 6px 9px;
+    padding: 5px;
     border: 0;
+    border-radius: var(--r-sm);
     background: none;
     color: var(--text);
     font-size: 12px;
-    line-height: 17px;
+    line-height: 16px;
     text-align: start;
-    overflow-wrap: anywhere;
   }
-  .shopify-catalog-item:hover:enabled {
+  .shopify-catalog-item:hover:not([aria-disabled='true']) {
     background: var(--hover);
   }
-  .shopify-catalog-item:disabled {
+  .shopify-catalog-item[aria-disabled='true'] {
     color: var(--text-3);
     cursor: default;
   }
   .shopify-catalog-item:focus-visible {
     outline-offset: -2px;
   }
+  /* The one this place shows takes the house's selected face and a check, as the page picker's linked page does
+     (Inspector.css .insp-page-option.current). */
   .shopify-catalog-item[aria-current] {
+    background: var(--raised);
+    box-shadow:
+      inset 0 0 0 1px var(--border-control),
+      var(--shadow-sm);
+  }
+  /* Room for the check on the one result that has it. */
+  .shopify-catalog-item[aria-current] {
+    padding-inline-end: 26px;
+  }
+  .shopify-catalog-item[aria-current] .shopify-catalog-title {
     font-weight: 600;
   }
-  .shopify-catalog-handle {
-    font-weight: 400;
-    color: var(--text-3);
+  .shopify-catalog-check {
+    position: absolute;
+    inset-inline-end: 8px;
+    top: 7px;
+    width: 14px;
+    height: 14px;
+    color: var(--text);
+  }
+  .shopify-catalog-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    flex: 1;
+    min-width: 0;
+    padding-top: 1px;
+  }
+  .shopify-catalog-title {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+  /* The price, and after it whether the list already shows it and where, or that it is sold out: one line, as a row's
+     price and badge are. */
+  .shopify-catalog-facts {
+    color: var(--text-2);
+  }
+  .shopify-catalog-facts > .facts {
+    align-items: center;
+  }
+  .badge.shopify-catalog-badge {
+    height: 16px;
+    padding: 0 5px;
+    font-weight: 500;
+  }
+  /* A badge on the white list keeps an edge, so it reads as one in the light theme as on the panel. */
+  .shopify-catalog-list .badge.shopify-catalog-badge {
+    box-shadow: inset 0 0 0 1px var(--border);
   }
   .shopify-catalog-status {
     display: flex;
@@ -127,10 +225,15 @@
     color: var(--text-2);
   }
   /* Still there while it says nothing, so what it says next is announced. */
+  .shopify-catalog-problem {
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
   .shopify-catalog-status:empty {
     margin-top: -6px;
   }
-  .shopify-catalog > .btn {
+  .shopify-picker > .btn {
     align-self: flex-start;
   }
 }

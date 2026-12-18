@@ -607,6 +607,49 @@
     background: transparent;
     box-shadow: inset 0 0 0 1px var(--border);
   }
+  /* A store's product (#6870): square, as shop pictures are, and the height of its name and price together. An outline,
+     not the inset shadow, which an image paints over. With no picture, the same empty slot as any row's. */
+  .list-editor-item > .list-editor-head button.title > .list-editor-thumb.list-editor-store-thumb {
+    width: 32px;
+    height: 32px;
+    margin-block: -1px;
+    object-fit: cover;
+    box-shadow: none;
+    outline: 1px solid var(--border);
+    outline-offset: -1px;
+  }
+  .list-editor-thumb.list-editor-store-thumb.is-blank {
+    background: transparent;
+  }
+  .list-editor-thumb.list-editor-store-thumb.is-pending {
+    display: inline-grid;
+    place-items: center;
+  }
+  /* A product's handle, standing in for its title until the store gives it, or telling it from another of its name. */
+  .list-editor-name.code {
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .list-editor-handle {
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  /* A handle standing in while the store is read: quieter, until the product's title comes. */
+  .list-editor-name.pending {
+    color: var(--text-3);
+  }
+  /* Above a store's products: why they couldn't be read, with a way to read them again. Kept in the page while empty,
+     as the status it is, and takes no room then. */
+  .list-editor-store-note {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .list-editor-store-note:has(> p) {
+    margin-bottom: 6px;
+  }
+  .list-editor-store-note > p {
+    margin: 0;
+  }
   /* A nameless row's opening words are what tell it from others like it: a step louder than the metadata. */
   .list-editor-excerpt {
     color: var(--text-2);
