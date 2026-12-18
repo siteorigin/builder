@@ -1331,7 +1331,7 @@ describe('Studio One, chosen for the chat, is offered one small edit to what the
     const home = state.site.homePageId;
     const lead = heroOf(state, home).props.lead as string;
     expect(lead.length).toBeGreaterThan(120);
-    const seoFindings = runSeoAudit(state).findings;
+    const seoFindings = runSeoAudit(state);
     // Other models are offered the wider starters, as before.
     expect(starters(state, home, { seoFindings }).some((s) => s.kind !== 'page')).toBe(true);
     expect(focused(state, home, { seoFindings })).toEqual([
@@ -1339,9 +1339,30 @@ describe('Studio One, chosen for the chat, is offered one small edit to what the
     ]);
     // Another page is named as itself, never Home.
     const about = state.site.pageOrder.find((id) => id !== home)!;
-    const [other] = focused(state, about);
-    expect(other.kind).toBe('page');
-    expect(other.text).toContain(`on the “${state.pages[about].title}” page`);
+    expect(focused(state, about)).toEqual([
+      { kind: 'page', text: expect.stringContaining(`on the “${state.pages[about].title}” page, keeping its facts`) }
+    ]);
+    // A locked hero is the author's to unlock first: its words are not offered.
+    heroOf(state, home).locked = true;
+    expect(texts(focused(state, home)).join()).not.toContain(quoted(lead));
+  });
+
+  it('leaves out words a change may not make there, and tells pieces apart only by an opening that is theirs alone', () => {
+    const state = createStarterState('business', 'Harbour Lane', false);
+    const home = state.site.homePageId;
+    const lead = heroOf(state, home).props.lead as string;
+    expect(texts(focused(state, home))).toEqual([`Shorten the text that starts ${quoted(lead)} on the “Home” page, keeping its facts`]);
+    // In Content mode, a property that also says where a form sends is the site's setup.
+    state.manifest = { ...state.manifest, editingMode: 'content' };
+    expect(texts(focused(state, home, { formDestination: (_def, prop) => prop === 'lead' })).join()).not.toContain(quoted(lead));
+
+    const { state: site, home: siteHome } = lighthouse();
+    const opening = 'A long opening that runs on for quite a while before it says anything of its own, ';
+    const page = site.pages[siteHome];
+    const [first, second] = Object.values(page.nodes).filter((n) => n.kind === 'text');
+    (first as { text: string }).text = `${opening}then one thing.`.repeat(2);
+    (second as { text: string }).text = `${opening}then another.`.repeat(2);
+    expect(focused(site, siteHome)).toEqual([]);
   });
 
   it('stays with a selected heading, in its own words, whether a text or a section’s heading part', () => {
@@ -1369,9 +1390,10 @@ describe('Studio One, chosen for the chat, is offered one small edit to what the
     }));
     const text = parts.find((ref) => /specific to my business$/.test(starters(business, bHome, { selection: ref })[0]?.text ?? ''))!;
     expect(text).toBeDefined();
-    const list = texts(focused(business, bHome, { selection: text }));
-    expect(list[0]).toMatch(/^Shorten the .+ so it is easier to scan, keeping its facts$/);
-    for (const t of list) expect(t).not.toMatch(/my business|layout/);
+    const list = focused(business, bHome, { selection: text });
+    expect(list.map((s) => s.kind)).toEqual(['selection', 'selection']);
+    expect(list[0].text).toMatch(/^Shorten the .+ so it is easier to scan, keeping its facts$/);
+    for (const t of texts(list)) expect(t).not.toMatch(/my business|layout/);
     // A selected section keeps its words and adds nothing it would have to invent.
     expect(focused(business, bHome, { selection: { owner: { kind: 'page', id: bHome }, instancePath: [], nodeId: hero.id } })).toEqual([
       { kind: 'selection', text: 'Shorten the text in the Split hero so it is easier to scan, keeping its facts' }
@@ -1385,6 +1407,25 @@ describe('Studio One, chosen for the chat, is offered one small edit to what the
     expect(focused(state, home)).toEqual([
       { kind: 'page', text: 'Add a heading and a short paragraph to the “Home” page using the words I type below' }
     ]);
+    // Any blank page, not only Home; a page with sections but no words to change is offered nothing.
+    const added = applyOperations(state, [{ type: 'page.create', title: 'Visit', layoutId: 'intro', addToNavigation: true }]);
+    const visit = added.results[0].pageId as string;
+    added.state.pages[visit].rootIds = [];
+    expect(focused(added.state, visit)).toEqual([
+      { kind: 'page', text: 'Add a heading and a short paragraph to the “Visit” page using the words I type below' }
+    ]);
+    const image = installComponent(state, 'hero.split');
+    const words = Object.entries(state.components[image].properties).filter(([, f]) => f.type === 'string' || f.type === 'richtext');
+    const bare = makeInstance(state.components[image], {
+      ...Object.fromEntries(words.map(([k]) => [k, ''])),
+      image: { assetId: null, alt: '' }
+    });
+    state.pages[home].nodes[bare.id] = bare;
+    state.pages[home].rootIds.push(bare.id);
+    // A section with no words is offered no layout and no words it would have to invent, on the page or selected.
+    expect(focused(state, home)).toEqual([]);
+    expect(focused(state, home, { selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: bare.id } })).toEqual([]);
+    state.pages[home].rootIds = [];
     state.manifest = { ...state.manifest, editingMode: 'content' };
     expect(focused(state, home)).toEqual([]);
   });

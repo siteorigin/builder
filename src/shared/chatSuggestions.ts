@@ -20,6 +20,8 @@ import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { isParkedRedirect } from '@shared/redirects';
 import { cellWords } from '@shared/table-cells';
 import { childLists, headerMenuRoom } from '@engine/tree';
+import { hasLocks, lockedAt, parentMap } from '@engine/locks';
+import { bindingSites } from '@engine/schema';
 import { codePartTags, codePartTextPaths, codeTextValue, itemImageLabels } from '@shared/code-text';
 import { codeImageList, renderedContentKnown, soImageReads, unfilledImages, walkRendered } from '@generator/checks';
 import { rendersAsShipped } from '@engine/shipped-copy';
@@ -767,7 +769,16 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
   if (locked && !placed) return [];
   if (n.kind === 'text') {
     const t = resolved(r, ref, n.text);
-    if (writable(n.text)) out.push(...textStarters(the + where, t.known && !plainOf(t.value).trim(), focused));
+    // Studio One's edit stays with the selected text: a property it shows that another part shows too is not its own.
+    const shared =
+      focused &&
+      isBinding(n.text) &&
+      '$prop' in n.text &&
+      !!r.def &&
+      bindingSites(r.def).some(
+        (site) => '$prop' in site.binding && site.binding.$prop === (n.text as { $prop: string }).$prop && site.node.id !== n.id
+      );
+    if (writable(n.text) && !shared) out.push(...textStarters(the + where, t.known && !plainOf(t.value).trim(), focused));
   } else if (n.kind === 'link') {
     const link = resolved(r, ref, n.link);
     const target = link.known && link.value && typeof link.value === 'object' ? (link.value as { type?: string; target?: string }) : null;
@@ -808,7 +819,6 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
     // Studio One keeps a section's words and their facts, or adds the author's own: no layout, and no copy it must invent.
     if (focused) {
       if (locked ? holds.editable && !ref.instancePath.length : holds.units) out.push(`${shorten}, keeping its facts`);
-      else if (!locked && !holds.units) out.push(`Add a heading to ${the}${where} using the words I type below`);
     }
     // In Content mode only its words can change, and only those the page holds: a part inside a design is the design's.
     else if (locked) {
@@ -826,8 +836,8 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
         `Suggest a better layout for ${the}${where}`
       );
   }
-  // Something is always worth asking about a selected element, outside Content mode.
-  if (!out.length && !locked) out.push(`Suggest a better layout for ${the}${where}`);
+  // Something is always worth asking about a selected element, outside Content mode; Studio One is offered only an edit.
+  if (!out.length && !locked && !focused) out.push(`Suggest a better layout for ${the}${where}`);
   return out.slice(0, 3).map((text) => ({ kind: 'selection', text }));
 }
 
@@ -907,13 +917,15 @@ const LONG_CHARS = 120;
  */
 function focusedStarters(state: ProjectState, page: PageDoc, locked: boolean): ChatSuggestion[] {
   const on = pageName(state, page);
-  const pieces = focusPieces(state, page);
+  const pieces = focusPieces(state, page).map((text) => ({ text, opening: quoted(text) }));
   // Named by its opening words: two pieces that open alike could each be the one meant, so neither is offered.
-  const named = pieces.filter((t) => pieces.filter((o) => quoted(o) === quoted(t)).length === 1);
-  const long = named.find((t) => t.length >= LONG_CHARS);
+  const openings = new Map<string, number>();
+  for (const p of pieces) openings.set(p.opening, (openings.get(p.opening) ?? 0) + 1);
+  const named = pieces.filter((p) => openings.get(p.opening) === 1);
+  const long = named.find((p) => p.text.length >= LONG_CHARS);
   const out: string[] = [];
-  if (long) out.push(`Shorten the text that starts ${quoted(long)} on the ${on} page, keeping its facts`);
-  else if (named.length) out.push(`Make ${quoted(named[0])} on the ${on} page clearer, keeping its facts`);
+  if (long) out.push(`Shorten the text that starts ${long.opening} on the ${on} page, keeping its facts`);
+  else if (named.length) out.push(`Make ${named[0].opening} on the ${on} page clearer, keeping its facts`);
   // A blank page gets a heading and a paragraph in the author's words; Content mode adds no sections.
   else if (!page.rootIds.length && !locked) out.push(`Add a heading and a short paragraph to the ${on} page using the words I type below`);
   return out.map((text) => ({ kind: 'page', text }));
@@ -927,13 +939,20 @@ function focusedStarters(state: ProjectState, page: PageDoc, locked: boolean): C
  */
 function focusPieces(state: ProjectState, page: PageDoc): string[] {
   const { content, known } = renderedContentKnown(state, page);
+  // A locked node, or one inside a locked node, is the author's to unlock first.
+  const up = hasLocks(page) ? parentMap(page) : null;
   const out: string[] = [];
   for (const c of content) {
     if (c.kind !== 'text' || !known.has(c) || c.custom || c.computed || c.standby || c.inTable || c.alt || !c.source) continue;
+    if (up && lockedAt(page, c.nodeId, up)) continue;
     if (c.source.kind === 'prop') {
       const n = own(page.nodes, c.nodeId);
       const def = n?.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
       if (n?.kind !== 'instance' || !def || !writableProp(n, def, c.source.prop)) continue;
+      // Words, not a choice among options that shows its label (an enum), which is changed by choosing another.
+      const schema = own(def.properties, c.source.prop);
+      const field = schema?.type === 'list' && c.source.field ? own(schema.fields, c.source.field) : schema;
+      if (field?.type !== 'string' && field?.type !== 'richtext') continue;
     } else if (c.source.kind !== 'node') continue;
     const text = plainOf(c.value).replace(/\s+/g, ' ').trim();
     if (text) out.push(text);
