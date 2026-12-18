@@ -39,7 +39,7 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
     const request = nav.current.request;
     if (request && samePath(request.path, path)) request.unsent = false;
   };
-  /** The recovery that tried as often as it does with the page still not there, by its number in `recoverySeq`. */
+  /** The recovery that stopped with the page still not there, by its number in `recoverySeq`. */
   const gaveUp = useRef<number | null>(null);
   const recoverRoute = (route: string, revision: number, openingSession: string) => {
     const seq = ++recoverySeq.current;
@@ -54,9 +54,10 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
         const canServe = await api.project.previewRouteReady(route, revision).catch(() => false);
         if (seq !== recoverySeq.current || !canServe || frameRef.current !== frame) continue;
         if (samePath(route, frameAt.current) && !frameLoadFailed.current) return;
-        // A build error stands on this page: its loads are build recovery's, within its cap (#4509).
+        // A build error stands on this page: its loads are build recovery's, within its cap (#4509). Once that is over
+        // with the page still not there, the next change tries again here.
         const target = recovering() ? recoveryTarget() : null;
-        if (target && samePath(route, targetRoute(target))) return;
+        if (target && samePath(route, targetRoute(target))) break;
         frameLoadFailed.current = false;
         const now = getState();
         if (

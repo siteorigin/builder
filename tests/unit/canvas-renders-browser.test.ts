@@ -111,6 +111,8 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>Home</title><body><scr
   // Each document its own, as the bridge names them: a page loaded again is another.
   const doc = 'd' + Math.random().toString(36).slice(2);
   window.send = (type, payload, transfer = []) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: doc + '.0', revision: 1, type, payload }, '*', transfer);
+  // What the page says of a build error before its bridge is there.
+  window.early = (payload) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: 'early.0', revision: 1, type: 'runtimeError', payload }, '*');
   addEventListener('message', (e) => {
     window.got.push(e.data);
     if (e.data && e.data.type === 'firstScreen' && !window.holdFirstScreen) window.send('firstScreen', {});
@@ -989,6 +991,39 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
       expect(await reachable()).toBe('none');
       await expect.poll(() => new URL(frame.url()).pathname, { timeout: 5_000 }).toBe(to);
       await send('ready', { path: to, title: 'Opening the kiln', status: 200 });
+      await expect.poll(reachable).toBe('auto');
+    });
+
+    it('tries again with the next change once a build error on the new address is over', { timeout: 30_000 }, async () => {
+      await previewPost();
+      await served(true);
+      await land([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', slug: 'the-kiln-opens' }]);
+      const to = '/blog/the-kiln-opens/';
+      await expect.poll(navigates).toEqual(['/blog/opening-the-kiln/', to]);
+      // Raised as the new page loads, before its bridge is there: its loads are build recovery's from here.
+      await frame.evaluate((address) => (globalThis as unknown as { early(p: unknown): void }).early(address), {
+        build: true,
+        message: 'Unexpected token',
+        address: to
+      });
+      await expect.poll(() => page.evaluate('so.issue()')).toBe('Unexpected token');
+      await page.waitForTimeout(3_500);
+      // The error is gone, and the page with it still not there.
+      await send('ready', { path: to, title: 'Nothing here', status: 404 });
+      await expect.poll(() => page.evaluate('so.issue()')).toBeNull();
+      expect(await reachable()).toBe('none');
+      await frame.evaluate('window.old = true');
+      await land([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', title: 'Opening the new kiln' }]);
+      await expect.poll(() => frame.evaluate('window.old'), { timeout: 5_000 }).toBeUndefined();
+      expect(new URL(frame.url()).pathname).toBe(to);
+      await send('ready', { path: to, title: 'Opening the new kiln', status: 200 });
+      await expect.poll(reachable).toBe('auto');
+    });
+
+    it('shows what a post previewed for the first time answers, an error included', async () => {
+      await previewPost();
+      await page.evaluate("so.visit('/blog/never-written/')");
+      await send('ready', { path: '/blog/never-written/', title: 'Nothing here', status: 404 });
       await expect.poll(reachable).toBe('auto');
     });
 
