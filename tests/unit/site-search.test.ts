@@ -810,6 +810,26 @@ describe('site search as the website runs it', () => {
     expect(marked(a)).toEqual(['京都']);
   });
 
+  it('keeps separate fields visibly separate in a passage (#6926)', async () => {
+    const { searchPages } = await runtime('export default [];');
+    const excerpt = (text: string, q: string) => searchPages([{ route: '/a/', title: 'Home', text }], q).results[0].excerpt;
+    const home = ['What we fix', 'Tune-ups', 'Brakes, gears and wheels checked over.', 'Book a tune-up', 'Wheel truing'].join('\n');
+    expect(read(excerpt(home, 'tune-ups'))).toBe(
+      'What we fix · Tune-ups · Brakes, gears and wheels checked over. Book a tune-up · Wheel truing'
+    );
+    expect(marked(excerpt(home, 'tune-ups'))).toEqual(['Tune-ups']);
+    // A line that ends its own sentence needs no more than a space, in any script, closing quotes and all.
+    expect(read(excerpt('Ready today?\n“Same day.”\nOpening hours:\n診療時間。\nMore…\nneedle', 'needle'))).toBe(
+      'Ready today? “Same day.” Opening hours: 診療時間。 More… needle'
+    );
+    // The dot put between fields is never marked, and a phrase marks as one only within a field.
+    expect(marked(excerpt('Tune-ups\nBook · now', '·'))).toEqual(['·']);
+    expect(marked(excerpt('Tune-ups\nBook now', 'tune-ups book'))).toEqual(['Tune-ups', 'Book']);
+    expect(marked(excerpt('Tune-ups book now', 'tune-ups book'))).toEqual(['Tune-ups book']);
+    // A passage cut at the end of a line has no separator left hanging.
+    expect(read(excerpt(`needle ${'word '.repeat(34)}end\nNext heading`, 'needle'))).toMatch(/word end…$/);
+  });
+
   it('needs every word somewhere on the page, and puts a phrase before scattered words', async () => {
     const { searchPages } = await runtime('export default [];');
     const pages = [
