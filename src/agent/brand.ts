@@ -53,7 +53,7 @@ import { TYPE_SCALE_CHOICES, scaleRoles, typeScaleOps } from '@shared/type-scale
 import { normalizeLink } from '@engine/values';
 import { dialString } from '@shared/contact-links';
 import { checkEmail, checkTelephone } from '@shared/site-identity';
-import { detailPlaces } from '@engine/business-details';
+import { clearedDetailNotes, clearedPlaces, detailPlaces } from '@engine/business-details';
 import { isLanguageCode, siteLanguage, translationGroup } from '@shared/languages';
 import { NOT_FOUND_LIMITS, NOT_FOUND_TEXT_KEYS, ownVisitorText, ownVisitorTextFor } from '@shared/visitor-text';
 import { checkSiteUrl } from '@shared/public-url';
@@ -939,6 +939,18 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
           `The ${p.part} keeps its own name, “${brandLabel(p)}”, so it still shows that. Set its siteName with instance.setProp if it should change too.`
         );
   }
+  // A detail cleared before stays on the pages, which its new value leaves alone until they are asked to take it (#6841).
+  const cleared = clearedDetailNotes(state);
+  for (const [key, given] of [
+    ['email', args.contactEmail],
+    ['telephone', args.contactPhone]
+  ] as const) {
+    const places = given !== undefined && cleared[key]?.places.map((p) => p.words);
+    if (places)
+      warnings.push(
+        `The ${key} cleared from the site's details before is still on ${[...new Set(places)].join(' and ')}. Send site.update with reconnectDetails ["${key}"] if they should show the new one.`
+      );
+  }
   // Compared with what each footer shows (its own words, or its design's): writing the words it already shows would
   // release the mark that keeps an author's tagline through description changes (InstanceNode.keepsText).
   for (const p of taglines) {
@@ -961,6 +973,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
       // The rows whose link opens the site's email or number, or the sample, follow the site's new one (a deliberate
       // label such as "Call reception" keeps its words, and only the destination behind it changes).
       const owner = { kind: 'shell' as const, id: 'footer' };
+      const left = clearedPlaces(state).filter((p) => p.node === footer && p.kind === 'link');
       const following = detailPlaces(state, { owner, node: footer }).filter((p) => p.prop === 'contact' && p.kind === 'link' && !p.kept);
       for (const [link, label, detail] of [
         [email, args.contactEmail, 'email'],
@@ -968,7 +981,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
       ] as const) {
         if (!link) continue;
         if (list.some((i) => (i.link as LinkValue | undefined)?.type === link.type)) {
-          if (!following.some((p) => p.detail === detail))
+          if (!following.some((p) => p.detail === detail) && !left.some((p) => p.detail === detail))
             warnings.push(
               `The footer's ${detail === 'email' ? 'email link opens an address' : 'telephone link dials a number'} of the author's own, so it still does. Change its contact row with instance.setProp if it should open ${label!.trim()} too.`
             );

@@ -64,7 +64,6 @@ import type { DestinationRunView } from '../lib/destination-run';
 import type { PagePlaces } from '../lib/page-place';
 import type { TemplateMode } from '@shared/template-view';
 import type { DefinitionMode } from '@shared/studio';
-import type { ClearedHours } from '@engine/business-details';
 import type { ChatFocusRequest } from '../lib/page-start';
 import type { ChatCodeAdd, ChatCodeFocus } from '../lib/chatCodeHandoff';
 import type { RelayClock } from '../lib/live-session';
@@ -804,12 +803,6 @@ export interface State {
    * closes, so reopening Project health still offers it.
    */
   sampleKeep: { keys: string[]; text: string; workspaceKey: string; back?: SampleSpot; undone?: string } | null;
-  /**
-   * The opening hours cleared from Site details in this opening of the project, with the places that followed them
-   * (#6528): Site details goes on naming those that still say them. Each is looked for in the project as it is now, so
-   * hours put back, or edited away on the page, say nothing.
-   */
-  clearedHours: { cleared: ClearedHours[]; workspaceKey: string } | null;
   /**
    * The last change to Project health's rules made while it was open (#4553), for the Undo its footer offers in place of
    * a notice's, which can't be reached past the dialog: what it says, the History step its Undo takes back (none once

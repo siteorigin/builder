@@ -2985,6 +2985,13 @@ export const OPERATION_SCHEMAS = operationSchemas({
         .optional()
         .describe(
           'Who publishes the site, for search engines and AI answer engines. Only the fields given change; null clears one (so does "" for text, or [] for a list), and identity: null clears all of it. The address parts, service areas, opening hours, hoursNote, price range and geo belong to a LocalBusiness: another kind clears them.'
+        ),
+      reconnectDetails: z
+        .array(z.enum(['email', 'telephone', 'address', 'openingHours']))
+        .max(4)
+        .optional()
+        .describe(
+          'Clearing one of these identity details leaves it on the pages, and a later value does not replace it there. Naming the detail gives the places still showing the cleared one the value identity has now (or is given in this operation), and they follow it again. Text and links of their own stay.'
         )
     }),
   'redirect.add': () =>

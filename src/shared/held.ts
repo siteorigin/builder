@@ -363,6 +363,8 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       return found(read);
     }
     case 'site.update': {
+      // Giving the pages a detail's new value is a button's press, never typed: a gesture.
+      if (op.reconnectDetails !== undefined) return null;
       const keys = SITE_FIELDS.filter((k) => (op as Record<string, unknown>)[k] !== undefined);
       const fields: Record<string, unknown> = Object.fromEntries(
         keys.map((k) => [k, (state.site as unknown as Record<string, unknown>)[k]])

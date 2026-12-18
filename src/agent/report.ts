@@ -74,6 +74,7 @@ const SITE_FIELDS: Record<string, string> = {
   notFoundLinkText: 'not-found page recovery link label',
   visitorText: 'visitor text',
   identity: 'publisher details',
+  reconnectDetails: 'contact details on the pages',
   llmsTxt: 'llms.txt',
   llmsFull: 'llms-full.txt',
   markdownMirrors: 'Markdown copies',
@@ -1054,8 +1055,10 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const fields = Object.keys(SITE_FIELDS).filter((f) => (op as Record<string, unknown>)[f] !== undefined);
         if (!fields.length) return add(op, 'site', render);
         return fields.forEach((f) => {
-          if (isSiteDetailsField(f))
-            return add(op, 'site:details', render, view({ kind: 'siteSettings', group: 'details', field: f }), SITE_FIELDS[f]);
+          // The pages take the publisher's details from its fields there.
+          const details = f === 'reconnectDetails' ? 'identity' : f;
+          if (isSiteDetailsField(details))
+            return add(op, 'site:details', render, view({ kind: 'siteSettings', group: 'details', field: details }), SITE_FIELDS[f]);
           // Not-found wording is edited in the Not-found page section, the rest of the visitor text in Visitor text.
           const text = f === 'visitorText' ? (op as { visitorText?: { text?: Record<string, unknown> } }).visitorText?.text : undefined;
           const section =

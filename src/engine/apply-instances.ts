@@ -260,9 +260,11 @@ export function instanceResetProp(state: ProjectState, op: Op<'instance.resetPro
   if (schema.type === 'list') fail(`${schema.label} is a list: a placement keeps its own items. Edit, add or remove them instead.`);
   refuseBound(state, op.owner, node.props[op.prop], schema.label);
   if (!Object.hasOwn(node.props, op.prop)) return {};
+  const settleKeeps = watchDetailKeeps(node, op.prop, node.props[op.prop], schema);
   delete node.props[op.prop];
   releaseKept(node, op.prop);
-  dropDetailKeeps(node, op.prop);
+  settleKeeps(schema.default);
+  dropDetailKeeps(node, op.prop, { left: true });
   writeSamplePrices(node, def, new Set([op.prop]), undefined);
   return {};
 }

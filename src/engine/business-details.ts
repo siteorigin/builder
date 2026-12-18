@@ -11,8 +11,9 @@
  * the author's own that a change of the site's detail makes equal to it (a "press" address the site's email then
  * becomes): the placement keeps it through later changes (`InstanceNode.keepsText`, as `detail:`, the detail and its
  * field) until the author edits that field. Clearing a detail changes nothing on the pages: each place keeps what it
- * shows, as its own from then on. Site details says so of the opening hours, whose schedule and note are often changed
- * one after the other (clearingHoursNote, clearedHoursNote).
+ * shows, marked as left behind (`keepsText` again, as `cleared:`) until it is edited (#6841). A new value for the detail
+ * leaves it too: Site details names the places before and after (clearingDetailNote, clearedDetailNotes), and the
+ * author has them show the new value and follow again (`site.update`'s reconnectDetails).
  *
  * Only placements' fields follow: their properties, objects and list items, where the theme's sections and the
  * project's designs show contact details. A primitive text or button holds only what the author typed into it. A
@@ -32,9 +33,9 @@ import type {
   SiteDoc
 } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { openingHoursText, patchIdentity, sitePublisher, type IdentityPatch } from '@shared/site-identity';
+import { openingHoursText, patchIdentity, sitePublisher } from '@shared/site-identity';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
-import { dialString, numberAt } from '@shared/contact-links';
+import { contactInLink, contactInText, dialString, numberAt, numbersInText, sameContact } from '@shared/contact-links';
 import { siteLanguage } from '@shared/languages';
 import { isFormContract, sendsFormMessages } from '@shared/form-contract';
 import { MAP_PLACE_PROPS, MAX_LAT, coordinateText, isMapContract, parseCoordinate, type MapPlaceProp } from '@shared/map';
@@ -179,6 +180,8 @@ export interface DetailSwap {
   keepOwn: boolean;
   /** An email link opens `to` alone, leaving out the subject or copies it added (resetBusinessDetails). */
   fresh?: true;
+  /** Only the places left behind when the detail was cleared take `to`, whatever each shows; `from` is empty. */
+  left?: true;
 }
 
 /** One place that shows a detail: a text or a link, at a property, an object's field or a list item's field. */
@@ -227,8 +230,13 @@ interface Write {
 const KEEP = 'detail:';
 /** A kept value's name: the detail it matched, and the field that shows it (`items[i1].value`, `actionLink`). */
 export const keepKey = (detail: BusinessDetail, path: string) => `${KEEP}${detail}:${path}`;
-/** The field a kept value's name names. */
-const keptPath = (key: string) => key.slice(key.indexOf(':', KEEP.length) + 1);
+const LEFT = 'cleared:';
+/** The name of a value left behind when Site details cleared the detail it followed (#6841), as a kept value's. */
+export const leftKey = (detail: BusinessDetail, path: string) => `${LEFT}${detail}:${path}`;
+const isLeft = (key: string) => key.startsWith(LEFT);
+const isDetailMark = (key: string) => key.startsWith(KEEP) || isLeft(key);
+/** The field a kept value's name names, or that of one left behind. */
+const keptPath = (key: string) => key.slice(key.indexOf(':', key.indexOf(':') + 1) + 1);
 /** A list item's field, its ID written so no ID can be read as more of the path. */
 const itemPath = (prop: string, itemId: string, field: string) =>
   `${prop}[${itemId.replace(/[%[\]]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}].${field}`;
@@ -244,9 +252,9 @@ function parsePath(path: string): { prop: string; itemId?: string; field?: strin
   const dot = path.indexOf('.');
   return dot < 0 ? { prop: path } : { prop: path.slice(0, dot), field: path.slice(dot + 1) };
 }
-/** The property, and the list item and field, a kept value's name names; null for a name that is not a kept value's. */
+/** The property, and the list item and field, a name of this module's in `keepsText` names; null for any other name. */
 export const keptField = (key: string): { prop: string; itemId?: string; field?: string } | null =>
-  key.startsWith(KEEP) ? parsePath(keptPath(key)) : null;
+  isDetailMark(key) ? parsePath(keptPath(key)) : null;
 /** What a property's value shows at a path (a field it leaves out, its design's), as text to compare. */
 function valueAt(value: unknown, path: string, schema: PropSchema | undefined): string {
   const { itemId, field } = parsePath(path);
@@ -269,39 +277,86 @@ function valueAt(value: unknown, path: string, schema: PropSchema | undefined): 
   return JSON.stringify(v ?? null);
 }
 
-/** The detail values a placement keeps through changes of the site's details. */
+/** The detail values a placement keeps through changes of the site's details, and those left behind when one was cleared. */
 export const keptOf = (node: InstanceNode): Set<string> =>
-  new Set(Array.isArray(node.keepsText) ? node.keepsText.filter((k): k is string => typeof k === 'string' && k.startsWith(KEEP)) : []);
+  new Set(Array.isArray(node.keepsText) ? node.keepsText.filter((k): k is string => typeof k === 'string' && isDetailMark(k)) : []);
 
-/** Sets which detail values a placement keeps, leaving what it keeps through renames of the site (shared/site-name.ts). */
+/** Sets those values, leaving what the placement keeps through renames of the site (shared/site-name.ts). */
 function setKept(node: InstanceNode, keys: Set<string>) {
-  const others = Array.isArray(node.keepsText) ? node.keepsText.filter((k) => typeof k === 'string' && !k.startsWith(KEEP)) : [];
+  const others = Array.isArray(node.keepsText) ? node.keepsText.filter((k) => typeof k === 'string' && !isDetailMark(k)) : [];
   const list = [...others, ...[...keys].sort()];
   if (list.length) node.keepsText = list;
   else delete node.keepsText;
 }
 
+/** Whether two texts are the same detail, however each is written: a number for home and the same one from abroad, too. */
+function sameDetail(detail: BusinessDetail, a: string, b: string): boolean {
+  if (says(detail, a, b)) return true;
+  const [x, y] = detail === 'telephone' ? [contactInText(a), contactInText(b)] : [null, null];
+  return !!x && !!y && sameContact(x, y);
+}
+
+/** Whether a place with a mark of this module's shows the same detail after an edit, written another way; values as valueAt gives them. */
+function sameMarked(key: string, was: string, now: string): boolean {
+  const detail = key.split(':', 2)[1] as BusinessDetail;
+  const [value, next]: unknown[] = [JSON.parse(was), JSON.parse(now)];
+  const kind = isLink(value) ? 'link' : 'text';
+  const shown = shownDetail(detail, { kind, value });
+  if (shown === undefined) return false;
+  if (kind === 'text') return typeof next === 'string' && sameDetail(detail, next, shown);
+  const opened = shownDetail(detail, { kind, value: next });
+  if (opened === undefined) return false;
+  // A mail host may tell two mailboxes apart by their case, as `opens` does.
+  return detail === 'email' ? mailbox(opened) === mailbox(shown) : sameDetail(detail, opened, shown);
+}
+
 /**
- * Watches an edit of one property: call what it returns with the property's value after the edit. Each kept value the
- * edit changed (its text, its link, even a link that moved with its text) is the author's choice again, and follows
- * the site's details if it shows them; one it left as it was stays kept. `before` is the value the placement showed.
+ * Watches an edit of one property: call what it returns with the property's value after the edit (and its schema, when
+ * that changed too). Each kept value the edit changed (its text, its link, even a link that moved with its text) is the
+ * author's choice again, and follows the site's details if it shows them; one it left as it was stays kept, or left
+ * behind, as does one that shows the same number or address written another way: its words and link stay together.
+ * `before` is the value the placement showed.
  */
-export function watchDetailKeeps(node: InstanceNode, prop: string, before: unknown, schema?: PropSchema): (after: unknown) => void {
+export function watchDetailKeeps(
+  node: InstanceNode,
+  prop: string,
+  before: unknown,
+  schema?: PropSchema
+): (after: unknown, now?: PropSchema) => void {
   const mine = [...keptOf(node)].filter((k) => parsePath(keptPath(k)).prop === prop);
   if (!mine.length) return () => {};
   const was = new Map(mine.map((k) => [k, valueAt(before, keptPath(k), schema)]));
-  return (after) => {
+  return (after, now = schema) => {
     const kept = keptOf(node);
     let changed = false;
-    for (const [k, v] of was) if (valueAt(after, keptPath(k), schema) !== v && kept.delete(k)) changed = true;
+    for (const [k, v] of was) {
+      const next = valueAt(after, keptPath(k), now);
+      if (next !== v && !sameMarked(k, v, next) && kept.delete(k)) changed = true;
+    }
     if (changed) setKept(node, kept);
   };
 }
 
-/** A property removed from the design takes its kept values with it. */
-export function dropDetailKeeps(node: InstanceNode, prop: string): void {
+/** Watches a change to a design's property, its default included, as watchDetailKeeps does for each of its `placements`. */
+export function watchDesignKeeps(placements: readonly InstanceNode[], prop: string, schema?: PropSchema): (now: PropSchema) => void {
+  const shown = (node: InstanceNode, s?: PropSchema) => (Object.hasOwn(node.props, prop) ? node.props[prop] : s?.default);
+  const settle = placements.map((node) => watchDetailKeeps(node, prop, shown(node, schema), schema));
+  return (now) => placements.forEach((node, i) => settle[i](shown(node, now), now));
+}
+
+/** A placement leaving for another project takes no word of what this site cleared. */
+export function dropLeftBehind(node: InstanceNode): void {
   const kept = keptOf(node);
-  const mine = [...kept].filter((k) => parsePath(keptPath(k)).prop === prop);
+  const mine = [...kept].filter(isLeft);
+  if (!mine.length) return;
+  for (const k of mine) kept.delete(k);
+  setKept(node, kept);
+}
+
+/** A property removed from the design takes its kept values with it, but for those left behind by a clear when `but` says so. */
+export function dropDetailKeeps(node: InstanceNode, prop: string, but?: { left: true }): void {
+  const kept = keptOf(node);
+  const mine = [...kept].filter((k) => parsePath(keptPath(k)).prop === prop && !(but && isLeft(k)));
   if (!mine.length) return;
   for (const k of mine) kept.delete(k);
   setKept(node, kept);
@@ -404,6 +459,9 @@ function mapFollows(shown: Record<MapPlaceProp, unknown>, site: Texts): boolean 
 const MAP_KEEPS = MAP_PLACE_PROPS.map((k) => `${KEEP}address:${k}`);
 /** Whether a map keeps its place through changes of the site's (see `keepsText`): an edit of any place field ends it. */
 const keepsPlace = (kept: Set<string>) => MAP_KEEPS.every((k) => kept.has(k));
+/** The keys under which a map is left with the place it showed when the site's address was cleared (#6841), ended the same way. */
+const MAP_LEFT = MAP_PLACE_PROPS.map((k) => leftKey('address', k));
+const leftPlace = (kept: Set<string>) => MAP_LEFT.every((k) => kept.has(k));
 const hasPlace = (t: Texts) => !!(t.address || t.latitude);
 
 /** Whether the site's place differs between `a` and `b`: its address or its map position. */
@@ -448,6 +506,25 @@ function mapWrites(
   }
   return out.every((w) => takes(def, w.prop as MapPlaceProp, w.value as string)) ? out : [];
 }
+
+/** Whether a map shows `site`'s address, as part of the site's place. */
+const showsAddress = (shown: Record<MapPlaceProp, unknown>, site: Texts): boolean =>
+  !!site.address && typeof shown.address === 'string' && says('address', shown.address, site.address) && mapFollows(shown, site);
+
+/**
+ * The writes that give a map left behind the site's place now. None while it shows a position and the site has none: the
+ * new address would stand beside the old one's pin, so its place is the author's to set there.
+ */
+const leftMapWrites = (
+  def: ComponentDefinition,
+  owner: OwnerRef,
+  node: InstanceNode,
+  shown: Record<MapPlaceProp, unknown>,
+  after: Texts
+): Write[] =>
+  after.address && (after.latitude || (blankText(shown.latitude) && blankText(shown.longitude)))
+    ? mapWrites(def, owner, node, shown, after)
+    : [];
 
 /**
  * Visits every plain text and link a placement shows: its own properties, its objects' fields and each list item's
@@ -614,6 +691,32 @@ function* nodesOf(
   }
 }
 
+/**
+ * The detail a place left behind shows, as it writes it: a whole text, the number among a button's words, or what a
+ * link opens. Undefined when it shows none (its words or its link were changed beside it).
+ */
+function shownDetail(detail: BusinessDetail, spot: Pick<Spot, 'kind' | 'value' | 'link'>): string | undefined {
+  const { value, link } = spot;
+  if (spot.kind === 'link') {
+    if (!isLink(value) || value.type !== (detail === 'email' ? 'email' : 'tel')) return undefined;
+    return (detail === 'email' ? value.target.split('?')[0].trim() : value.target) || undefined;
+  }
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  if (detail !== 'telephone' || PHONE_TEXT.test(value.trim())) return value;
+  if (!isLink(link)) return undefined;
+  // As the link dials it, however short ("Call 116117"), or the same number written another way.
+  const opened = contactInLink(link);
+  const same = opened ? numbersInText(value).filter((n) => n.contact && sameContact(n.contact, opened)) : [];
+  const at = numberIn(value, link, link.target) ?? same.map((n) => numberAt(value, n.text)).find(Boolean);
+  return at ? value.slice(at.start, at.end) : undefined;
+}
+
+/** Whether a place shows an email address or a telephone number that isn't the catalogue's sample. */
+function showsAnother(detail: BusinessDetail, spot: Spot): boolean {
+  const contact = spot.kind === 'link' ? contactInLink(spot.value) : contactInText(spot.value);
+  return contact?.kind === (detail === 'telephone' ? 'tel' : detail) && !shows(detail, spot.kind, spot.value, SAMPLES[detail]);
+}
+
 /** A planned change: the writes, and the detail values each placement keeps after it. */
 interface Plan {
   writes: Write[];
@@ -656,9 +759,13 @@ function planSwaps(
     ...BUSINESS_DETAILS.flatMap((d) => [current[d], place?.before[d]].filter((v): v is string => !!v).map((v) => ({ d, v }))),
     ...[current.hoursNote, place?.before.hoursNote].filter((v): v is string => !!v).map((v) => ({ d: 'openingHours' as const, v }))
   ];
+  // The details cleared: the places that follow them stay as they are, left behind. One whose value is the sample leaves
+  // none, as its next value replaces the sample wherever it shows.
+  const gone = BUSINESS_DETAILS.filter((d) => !!place?.before[d] && !place.after[d] && !says(d, place.before[d]!, SAMPLES[d]));
+  const was = place?.before ?? {};
   if (place) place = { before: mapPlaceOf(place.before), after: mapPlaceOf(place.after) };
   const moved = !!place && placeChanged(place.before, place.after);
-  if (!swaps.length && !moved) return plan;
+  if (!swaps.length && !moved && !gone.length) return plan;
   const routing = formDestinationLookup(state);
   // Each design's pairing, read once for the whole change.
   const pairs = new Map<string, Pairing>();
@@ -671,7 +778,26 @@ function planSwaps(
     let keepsChanged = false;
     // A map showing the site's place moves with it (#2124).
     const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
-    if (moved && !cleared && def && isMap(def)) {
+    if (def && isMap(def) && leftPlace(kept)) {
+      const shown = mapShown(def, node);
+      // Left with the place the site had when its address was cleared: it follows again once it is given the site's, or
+      // the site's address is the one it shows again, with a position to move to or none to miss.
+      const back =
+        moved && !!place!.after.address && typeof shown.address === 'string' && says('address', shown.address, place!.after.address);
+      const given =
+        place && (back || swaps.some((s) => s.left && s.detail === 'address')) ? leftMapWrites(def, owner, node, shown, place.after) : [];
+      if (given.length || (back && mapFollows(shown, place!.after))) {
+        plan.writes.push(...given);
+        for (const k of MAP_LEFT) kept.delete(k);
+        keepsChanged = true;
+      }
+    } else if (gone.includes('address') && def && isMap(def)) {
+      const shown = mapShown(def, node);
+      if (!keepsPlace(kept) && showsAddress(shown, place!.before)) {
+        for (const k of MAP_LEFT) kept.add(k);
+        keepsChanged = true;
+      }
+    } else if (moved && !cleared && def && isMap(def)) {
       const shown = mapShown(def, node);
       const blank = MAP_PLACE_PROPS.every((k) => blankText(shown[k]));
       if (keepsPlace(kept)) {
@@ -687,7 +813,7 @@ function planSwaps(
         keepsChanged = true;
       }
     }
-    if (!swaps.length) {
+    if (!swaps.length && !gone.length) {
       if (keepsChanged) plan.keeps.push({ node, keys: kept });
       continue;
     }
@@ -706,11 +832,45 @@ function planSwaps(
           wholes.some(({ d, v }) => shows(d, found.kind, found.value, v));
         const spot =
           whole || (found.linkAt && keptLinks.has(keepKey('telephone', found.linkAt.key))) ? { ...found, link: undefined } : found;
-        for (const s of swaps) {
-          if (spot.kind === 'link' && !linkable(s.detail)) continue;
-          const k = keepKey(s.detail, spot.key);
-          const follows = s.from.some((f) => shows(s.detail, spot.kind, spot.value, f, spot.link));
-          const already = shows(s.detail, spot.kind, spot.value, s.to, spot.link);
+        for (const d of gone) {
+          if ((spot.kind === 'link' && !linkable(d)) || kept.has(keepKey(d, spot.key))) continue;
+          if (shows(d, spot.kind, spot.value, was[d]!, spot.link)) {
+            kept.add(leftKey(d, spot.key));
+            keepsChanged = true;
+            return undefined;
+          }
+          // Another number or address, the author's own, stays theirs even when the site takes that one next. The site's
+          // number written for home is no other: it goes with the link beside it.
+          const same = spot.kind === 'text' && typeof spot.value === 'string' && sameDetail(d, spot.value, was[d]!);
+          if (!same && !kept.has(leftKey(d, spot.key)) && showsAnother(d, spot)) {
+            kept.add(keepKey(d, spot.key));
+            keepsChanged = true;
+          }
+        }
+        // Words rewritten since beside a link left behind, which still show what it opens, go where the link goes.
+        const besideLeft = (d: BusinessDetail) => {
+          if (!found.linkAt || !linkable(d) || !keptLinks.has(leftKey(d, found.linkAt.key))) return false;
+          const opened = shownDetail(d, { kind: 'link', value: found.link });
+          const shown = shownDetail(d, found);
+          return opened !== undefined && shown !== undefined && sameDetail(d, shown, opened);
+        };
+        for (const swap of swaps) {
+          if (spot.kind === 'link' && !linkable(swap.detail)) continue;
+          const k = keepKey(swap.detail, spot.key);
+          const left = leftKey(swap.detail, spot.key);
+          let s = swap;
+          let at = spot;
+          if (kept.has(left) || (swap.left && besideLeft(swap.detail))) {
+            // Left behind when the detail was cleared: it takes a new value only when asked to, and follows again by
+            // itself once the site has the very one it shows.
+            const shown = shownDetail(swap.detail, spot);
+            if (shown === undefined || !(swap.left || sameDetail(swap.detail, shown, swap.to))) continue;
+            s = { ...swap, from: [shown], keepOwn: false };
+            // The number among its words, as they write it, whichever way the link beside them does.
+            if (spot.link !== undefined && swap.detail === 'telephone') at = { ...spot, link: { type: 'tel', target: shown } };
+          } else if (swap.left) continue;
+          const follows = s.from.some((f) => shows(s.detail, at.kind, at.value, f, at.link));
+          const already = shows(s.detail, at.kind, at.value, s.to, at.link);
           if (!follows && !already) continue;
           if (kept.delete(k)) {
             // Kept until now: it keeps its value, which differs from the site's from here on unless it still matches.
@@ -726,9 +886,16 @@ function planSwaps(
             }
             continue;
           }
-          const next = nextValue(s, spot);
+          const next = nextValue(s, at);
+          // It follows the site's again, unless its words have no room for the new number (below).
+          const back = () => {
+            if (kept.delete(left)) keepsChanged = true;
+          };
           // Already as this detail has it: another detail may still change it.
-          if (next === undefined) continue;
+          if (next === undefined) {
+            back();
+            continue;
+          }
           if (typeof next === 'string' && next.length > spot.max) {
             // Words around the number that would grow too long stay as they are, flagged beside the link that moves.
             if (!s.from.some((f) => says(s.detail, String(spot.value), f))) return undefined;
@@ -738,6 +905,7 @@ function planSwaps(
             refused.problem = `${placed} shows the site's ${name} in ${spot.label}, which holds at most ${spot.max} characters. Use a shorter ${name}, or give it its own text first.`;
             return undefined;
           }
+          back();
           return next;
         }
         return undefined;
@@ -789,6 +957,22 @@ export function carryBusinessDetails(state: ProjectState, before: Texts, samples
   return null;
 }
 
+/** The swaps that give the places left behind when each of `details` was cleared the value the site has for it now. */
+const leftSwaps = (site: Texts, details: Iterable<BusinessDetail>): DetailSwap[] =>
+  [...new Set(details)].filter((d) => site[d]).map((d) => ({ detail: d, from: [], to: site[d]!, keepOwn: false, left: true }));
+
+/**
+ * Has the places left behind when `details` were cleared (#6841) show the site's values now, and follow them from then
+ * on. Returns why it cannot be done, changing nothing, when a text would grow past what its field holds.
+ */
+export function reconnectBusinessDetails(state: ProjectState, details: Iterable<BusinessDetail>): string | null {
+  const site = detailTexts(state.site);
+  const plan = planSwaps(state, leftSwaps(site, details), undefined, { before: site, after: site });
+  if ('problem' in plan) return plan.problem;
+  commit(plan);
+  return null;
+}
+
 /**
  * Puts the catalogue's samples back wherever the site's own details show (#2133): a site started from this project for
  * someone else keeps none of its publisher's contact details on its pages, and the samples are what Project health and
@@ -804,9 +988,11 @@ export function resetBusinessDetails(state: ProjectState): string | null {
     to: SAMPLES[d],
     keepOwn: false
   }));
+  // A detail the publisher cleared earlier is theirs as well, wherever it was left behind.
+  const left = BUSINESS_DETAILS.map((d): DetailSwap => ({ detail: d, from: [], to: SAMPLES[d], keepOwn: false, left: true }));
   const plan = planSwaps(
     state,
-    swaps.map((s) => ({ ...s, fresh: true }))
+    [...swaps, ...left].map((s) => ({ ...s, fresh: true }))
   );
   if ('problem' in plan) return plan.problem;
   commit(plan);
@@ -814,13 +1000,19 @@ export function resetBusinessDetails(state: ProjectState): string | null {
 }
 
 /**
- * Where the site's details becoming `site`'s would change what visitors see: the trees whose texts or links change.
- * Empty when nothing shows a detail that changes, or when the change would be refused.
+ * Where the site's details becoming `site`'s would change what visitors see: the trees whose texts or links change, with
+ * those left behind when `reconnected` details were cleared. Empty when nothing shows a detail that changes, or when the
+ * change would be refused.
  */
-export function changedDetailOwners(state: ProjectState, site: SiteDoc, samples: Iterable<BusinessDetail> = []): OwnerRef[] {
+export function changedDetailOwners(
+  state: ProjectState,
+  site: SiteDoc,
+  samples: Iterable<BusinessDetail> = [],
+  reconnected: Iterable<BusinessDetail> = []
+): OwnerRef[] {
   const before = detailTexts(state.site);
   const after = detailTexts(site);
-  const plan = planSwaps(state, detailSwaps(before, after, samples), undefined, { before, after });
+  const plan = planSwaps(state, [...detailSwaps(before, after, samples), ...leftSwaps(after, reconnected)], undefined, { before, after });
   if ('problem' in plan) return [];
   const seen = new Map<string, OwnerRef>();
   for (const w of plan.writes) seen.set(`${w.owner.kind}:${w.owner.id}`, w.owner);
@@ -964,7 +1156,7 @@ export function detailPlaces(
  * "the footer and “Contact”": where places are, the shared parts first, then the rest by title. More than `most`
  * titles are only counted.
  */
-function whereList(places: readonly DetailPlace[], most = 3): string {
+function whereList(places: readonly Pick<DetailPlace, 'owner' | 'where'>[], most = 3): string {
   const shared = [...new Set(places.filter((p) => p.owner.kind === 'shell').map((p) => `the ${p.where.toLowerCase()}`))];
   const others = new Map<string, string>();
   for (const p of places) if (p.owner.kind !== 'shell') others.set(`${p.owner.kind}:${p.owner.id}`, p.where);
@@ -1015,77 +1207,205 @@ function readBy(state: ProjectState, detail: BusinessDetail): string {
 }
 
 /**
- * The opening hours the site would no longer have once `patch` is saved, as its pages show them: null when it has none
- * now, or still has some after it (a schedule left when the note goes, or a note when the schedule does).
+ * The places that follow a detail the site has, which clearing it leaves as they are. A value of the author's own is not
+ * one, nor is the sample, which the detail's next value replaces wherever it shows.
  */
-function hoursCleared(site: SiteDoc, patch: IdentityPatch): string | null {
-  const hours = detailTexts(site).openingHours;
-  if (!hours) return null;
-  const next = patchIdentity(site.identity, patch, () => true);
-  return next.ok && !detailTexts({ ...site, identity: next.value }).openingHours ? hours : null;
+function followers(state: ProjectState, detail: BusinessDetail): DetailPlace[] {
+  const value = detailTexts(state.site)[detail];
+  if (!value || says(detail, value, SAMPLES[detail])) return [];
+  return detailPlaces(state).filter((p) => p.detail === detail && p.shows === 'site' && !p.kept);
 }
+
+const onePlace = (places: readonly Pick<DetailPlace, 'owner'>[]) => new Set(places.map((p) => `${p.owner.kind}:${p.owner.id}`)).size === 1;
 
 /**
- * The places that show `hours` because they follow Site details, which clearing them there leaves as they are. A value
- * of the author's own is not one, nor is the sample, which the next hours replace wherever it shows.
+ * What emptying a field of Site details is about to do to the pages that follow its detail (#6528, #6841), said before it
+ * is saved: the places that would keep the old value, and how to have them follow the new one instead. Undefined when
+ * the site keeps hours of some kind (a schedule left when the note goes, or a note when the schedule does), or nothing
+ * follows the detail.
  */
-function hoursPlaces(state: ProjectState, hours: string): DetailPlace[] {
-  if (says('openingHours', hours, SAMPLES.openingHours)) return [];
-  return detailPlaces(state, undefined, { openingHours: hours }).filter(
-    (p) => p.detail === 'openingHours' && p.shows === 'site' && !p.kept
-  );
-}
-
-const onePlace = (places: readonly DetailPlace[]) => new Set(places.map((p) => `${p.owner.kind}:${p.owner.id}`)).size === 1;
-
-/**
- * What emptying a field of Site details is about to do to the pages that follow the opening hours (#6528), said before
- * it is saved: the places that would keep the old words for good, and how to have them follow the new ones instead.
- * Undefined when the site keeps hours of some kind, or nothing follows them.
- */
-export function clearingHoursNote(state: ProjectState, field: 'openingHours' | 'hoursNote'): string | undefined {
-  const hours = hoursCleared(state.site, { [field]: null });
-  const places = hours ? hoursPlaces(state, hours) : [];
-  if (!places.length) return undefined;
-  const instead =
-    field === 'hoursNote'
-      ? 'press Escape to keep the note, enter the opening hours, then clear the note'
-      : 'press Escape to keep these hours, then type the new ones over them or add an hours note before clearing them';
-  return `${capitalized(whereList(places, Infinity))} will go on saying “${hours}” and stop following Site details. To change ${onePlace(places) ? 'it' : 'them'} too, ${instead}.`;
-}
-
-/** Opening hours cleared from Site details, as the pages showed them, and the places that followed them until then. */
-export interface ClearedHours {
-  hours: string;
-  places: string[];
-}
-
-const placeKey = (p: DetailPlace) => JSON.stringify([p.owner.kind, p.owner.id, p.node.id, p.prop, p.itemId, p.field]);
-
-/** The opening hours a change from `before` to `after` cleared, with the places left saying them; null when it cleared none. */
-export function clearedHoursIn(before: ProjectState, after: ProjectState): ClearedHours | null {
-  const hours = detailTexts(before.site).openingHours;
-  if (!hours || detailTexts(after.site).openingHours) return null;
-  const places = hoursPlaces(before, hours).map(placeKey);
-  return places.length ? { hours, places } : null;
-}
-
-/**
- * What is left of opening hours cleared from Site details earlier (#6528): the places that followed them and still say
- * them, and how to have each follow Site details again. Undefined once none does, or the site has those hours again.
- */
-export function clearedHoursNote(state: ProjectState, { hours, places: followed }: ClearedHours): string | undefined {
-  const now = detailTexts(state.site).openingHours;
-  if (now && says('openingHours', now, hours)) return undefined;
-  const places = hoursPlaces(state, hours).filter((p) => followed.includes(placeKey(p)));
+export function clearingDetailNote(state: ProjectState, field: BusinessDetail | 'hoursNote'): string | undefined {
+  const detail = field === 'hoursNote' ? 'openingHours' : field;
+  const value = detailTexts(state.site)[detail];
+  if (!value) return undefined;
+  const next = patchIdentity(state.site.identity, { [field]: null }, () => true);
+  if (!next.ok || detailTexts({ ...state.site, identity: next.value })[detail]) return undefined;
+  const places = followers(state, detail);
   if (!places.length) return undefined;
   const one = onePlace(places);
-  const again = one ? 'it follows again' : 'they follow again';
-  const still = `${capitalized(whereList(places, Infinity))} still ${one ? 'says' : 'say'} “${hours}” and no longer ${one ? 'follows' : 'follow'} Site details.`;
-  if (now) return `${still} Change that text to “${now}” there, and ${again}.`;
-  return publishesLocalBusiness(state.site)
-    ? `${still} Enter the new hours here and change that text to match them, and ${again}.`
-    : `${still} Edit the text there if it is out of date.`;
+  const where = capitalized(whereList(places, Infinity));
+  if (detail === 'openingHours') {
+    const instead =
+      field === 'hoursNote'
+        ? 'press Escape to keep the note, enter the opening hours, then clear the note'
+        : 'press Escape to keep these hours, then type the new ones over them or add an hours note before clearing them';
+    return `${where} will go on saying “${value}” and stop following Site details. To change ${one ? 'it' : 'them'} too, ${instead}.`;
+  }
+  return `${where} will go on using “${value}” and stop following Site details. To change ${one ? 'it' : 'them'} too, type the new ${DETAIL_NAMES[detail]} over the old one. To take the old one off the website, clear it here and then remove it there.`;
+}
+
+/** A place that followed one of the site's details until Site details cleared it, and shows it still. */
+export interface ClearedPlace extends Pick<DetailPlace, 'owner' | 'where' | 'node' | 'prop' | 'itemId' | 'field' | 'detail' | 'kind'> {
+  /** The detail as this place writes it, or as its link opens it. */
+  value: string;
+}
+
+/** Every place left behind when Site details cleared the detail it followed (#6841), in the trees' order. */
+export function clearedPlaces(state: ProjectState): ClearedPlace[] {
+  const out: ClearedPlace[] = [];
+  const site = detailTexts(state.site);
+  let routing: FormDestinationLookup | undefined;
+  const pairs = new Map<string, Pairing>();
+  for (const { owner, where, node } of nodesOf(state)) {
+    if (![...keptOf(node)].some(isLeft)) continue;
+    for (const place of leftIn(state, owner, node, (routing ??= formDestinationLookup(state)), pairs))
+      // One that shows what the site has now is left with nothing old (a map's address, when only its position differs).
+      if (!site[place.detail] || !sameDetail(place.detail, place.value, site[place.detail]!)) out.push({ owner, where, node, ...place });
+  }
+  return out;
+}
+
+/** The places of one placement left behind when a detail was cleared, with what each shows; `named`: those with another mark. */
+type LeftPlace = Pick<ClearedPlace, 'prop' | 'itemId' | 'field' | 'detail' | 'kind' | 'value'>;
+function leftIn(
+  state: ProjectState,
+  owner: OwnerRef,
+  node: InstanceNode,
+  routing?: FormDestinationLookup,
+  pairs?: Map<string, Pairing>,
+  named = leftKey
+): LeftPlace[] {
+  const out: LeftPlace[] = [];
+  const kept = keptOf(node);
+  if (!kept.size) return out;
+  const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  if (def && isMap(def) && (named === leftKey ? leftPlace(kept) : keepsPlace(kept))) {
+    const { address } = mapShown(def, node);
+    if (typeof address === 'string' && address.trim()) out.push({ prop: 'address', detail: 'address', kind: 'text', value: address });
+  }
+  visitNode(
+    state,
+    owner,
+    node,
+    (spot) => {
+      for (const detail of BUSINESS_DETAILS) {
+        const value = kept.has(named(detail, spot.key)) ? shownDetail(detail, spot) : undefined;
+        if (value === undefined) continue;
+        out.push({
+          prop: spot.prop,
+          detail,
+          kind: spot.kind,
+          value,
+          ...(spot.itemId !== undefined ? { itemId: spot.itemId } : {}),
+          ...(spot.field !== undefined ? { field: spot.field } : {})
+        });
+        break;
+      }
+      return undefined;
+    },
+    routing,
+    pairs
+  );
+  return out;
+}
+
+/**
+ * Watches a placement becoming another design: call what it returns once it has, with where each of its values came from
+ * (SwapPlan.sources). One left behind when a detail was cleared is left behind in its new field, so Site details goes on
+ * naming it; the author's own, which may show the same, stays theirs until the site has the detail everywhere again.
+ */
+export function watchSwapKeeps(state: ProjectState, owner: OwnerRef, node: InstanceNode): (sources: ReadonlyMap<string, string>) => void {
+  const site = detailTexts(state.site);
+  const left = leftIn(state, owner, node);
+  const own = leftIn(state, owner, node, undefined, undefined, keepKey).filter(
+    (o) => !site[o.detail] || left.some((l) => l.detail === o.detail)
+  );
+  return (sources) => {
+    if (!left.length && !own.length) return;
+    const path = (prop: string, field?: string) => (field === undefined ? prop : `${prop}.${field}`);
+    const cameFrom = (places: LeftPlace[], { prop, itemId, field }: Pick<LeftPlace, 'prop' | 'itemId' | 'field'>) => {
+      // An object's fields keep their names, so it is carried whole.
+      const object = field !== undefined && sources.get(prop);
+      const from = sources.get(path(prop, field)) ?? (object ? path(object, field) : undefined);
+      return places.filter((p) => path(p.prop, p.field) === from && p.itemId === itemId);
+    };
+    const kept = keptOf(node);
+    const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    for (const [places, named, map] of [
+      [left, leftKey, MAP_LEFT],
+      [own, keepKey, MAP_KEEPS]
+    ] as const) {
+      if (def && isMap(def) && cameFrom(places, { prop: 'address' }).some((p) => p.detail === 'address')) for (const k of map) kept.add(k);
+      visitNode(state, owner, node, (spot) => {
+        const from = cameFrom(places, spot).find((p) => {
+          const shown = shownDetail(p.detail, spot);
+          return shown !== undefined && sameDetail(p.detail, shown, p.value);
+        });
+        if (from) kept.add(named(from.detail, spot.key));
+        return undefined;
+      });
+    }
+    setKept(node, kept);
+  };
+}
+
+/** What Site details says of a detail cleared earlier, once its pages still show it (#6841). */
+export interface ClearedDetailNote {
+  text: string;
+  /** Each page or shared part the text names, in its order, by the words that name it, and the first place there to change. */
+  places: Array<{ words: string; place: ClearedPlace }>;
+  /** What the site's new value can be given to those places as (`site.update`'s reconnectDetails); none until it has one. */
+  use?: string;
+}
+
+/**
+ * What is left of each detail cleared from Site details earlier (#6528, #6841): the old values the pages still show, where,
+ * and what to do about them. None for a detail no place was left with.
+ */
+export function clearedDetailNotes(state: ProjectState): Partial<Record<BusinessDetail, ClearedDetailNote>> {
+  const out: Partial<Record<BusinessDetail, ClearedDetailNote>> = {};
+  const all = clearedPlaces(state);
+  if (!all.length) return out;
+  const site = detailTexts(state.site);
+  for (const detail of BUSINESS_DETAILS) {
+    const places = all.filter((p) => p.detail === detail);
+    if (!places.length) continue;
+    // Each old value once, as its first place writes it, with everywhere it still is.
+    const values: Array<{ value: string; places: ClearedPlace[] }> = [];
+    for (const p of places) {
+      const same = values.find((v) => sameDetail(detail, p.value, v.value));
+      if (same) same.places.push(p);
+      else values.push({ value: p.value, places: [p] });
+    }
+    const still = values.map((v) => `“${v.value}” is still in ${whereList(v.places, Infinity)}.`).join(' ');
+    // Each time the words name one, in the order they do: two pages may share a title, or one page hold two old values.
+    const named = values.flatMap((v) => {
+      const once = new Map<string, { words: string; place: ClearedPlace }>();
+      for (const shared of [true, false])
+        for (const p of v.places) {
+          const words = whereList([p]);
+          const key = shared ? words : p.owner.kind + ':' + p.owner.id;
+          if ((p.owner.kind === 'shell') === shared && !once.has(key)) once.set(key, { words, place: p });
+        }
+      return [...once.values()];
+    });
+    const name = DETAIL_NAMES[detail];
+    const it = detail === 'openingHours' || values.length > 1 ? 'them' : 'it';
+    const note = { places: named };
+    if (site[detail]) {
+      const plan = planSwaps(state, leftSwaps(site, [detail]), undefined, { before: site, after: site });
+      // A change that would be refused is offered all the same: making it says which text has no room.
+      if ('problem' in plan || plan.keeps.length) out[detail] = { text: still, ...note, use: `Use the new ${name} there` };
+      else out[detail] = { text: `${still} Change ${it} there.`, ...note };
+    } else if (detail === 'openingHours' && !publishesLocalBusiness(state.site))
+      out[detail] = { text: `${still} Edit the text there if it is out of date.`, ...note };
+    else
+      out[detail] = {
+        text: `${still} Remove ${it} there, or enter the new ${name} here to use ${detail === 'openingHours' ? 'them' : 'it'} there instead.`,
+        ...note
+      };
+  }
+  return out;
 }
 
 /** Whether the site's publisher is a local business, the only kind whose Site details has an Opening hours field. */

@@ -451,6 +451,11 @@
     color: var(--amber);
     font-weight: 600;
   }
+  /* What puts right the thing a warning names: its own line under the words. */
+  .field-warning .field-warning-fix {
+    display: block;
+    margin-top: 6px;
+  }
   .field-hint .field-hint-note {
     display: block;
     margin-top: 4px;

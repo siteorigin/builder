@@ -75,7 +75,7 @@ import { REQUIRED_REFUSAL, isEmptyPropValue, optionalSchema, requiredGap, shownV
 import { normalizeProp, tableCell } from './values';
 import { editTable } from './table';
 import { releaseKept } from '@shared/site-name';
-import { dropDetailKeeps, renameDetailKeeps } from './business-details';
+import { dropDetailKeeps, renameDetailKeeps, watchDesignKeeps } from './business-details';
 import {
   MAX_UI_STATES,
   STATE_FIELDS,
@@ -353,7 +353,13 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
   // A computed list showed a collection's entries whatever a placement held for it: an empty list held there is not content.
   const fromFeed = prev?.type === 'list' && !!prev.feed;
   const placeholder = (v: unknown) => fromFeed && !isBinding(v) && (!Array.isArray(v) || !v.length);
-  for (const { node, label, owner } of instancesOf(state, def.id)) {
+  const placements = instancesOf(state, def.id);
+  const settleKeeps = watchDesignKeeps(
+    placements.map((p) => p.node),
+    name,
+    prev
+  );
+  for (const { node, label, owner } of placements) {
     if (!Object.hasOwn(node.props, name) || (startsList && placeholder(node.props[name]))) {
       if (startsList) node.props[name] = ownItems(owner, node);
       continue;
@@ -411,6 +417,7 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
     }
   }
   def.properties[name] = schema;
+  settleKeeps(schema);
 }
 
 /** A property's type as a message names it: a token property takes one group's tokens and no other, a Shopify one products or collections. */
@@ -595,6 +602,11 @@ export function setPropDefault(state: ProjectState, op: Op<'component.setPropDef
     return r.rowId ? { rowId: r.rowId } : r.columnId ? { columnId: r.columnId } : {};
   }
   if (op.value === undefined) fail(`${label}: setPropDefault needs the new default as its value.`);
+  const settleKeeps = watchDesignKeeps(
+    instancesOf(state, def.id).map((p) => p.node),
+    op.prop,
+    schema
+  );
   // An object's default can change one field at a time; the fields left out keep theirs.
   (schema as { default: unknown }).default = normalizeDefault(
     schema,
@@ -603,6 +615,7 @@ export function setPropDefault(state: ProjectState, op: Op<'component.setPropDef
     label,
     schema.type === 'object' ? schema.default : undefined
   );
+  settleKeeps(schema);
   return {};
 }
 
@@ -1489,6 +1502,7 @@ export function nodeSetBinding(state: ProjectState, op: Op<'node.setBinding'>): 
   if (problem) fail(`${describeNode(node)} ${problem}`);
   const before = holder[key];
   holder[key] = comparison ?? clone(b);
+  if (field === 'prop') dropDetailKeeps(inst, op.prop!);
   if (field === 'variant') inst.variants = holder as Record<string, string>;
   if (field === 'list') {
     // Everything inside the repeat that shows an item field must find it, with a fitting type, in the new list.

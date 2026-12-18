@@ -1199,8 +1199,10 @@ export interface InstanceNode extends NodeBase {
    * the site is renamed, although that text says the site's name. The author wrote it before the site took the same
    * name (see shared/site-name.ts). For any placement, `detail:` and a field (`detail:actionLink`,
    * `detail:items[i1].value`): a value of the author's own that keeps it when the site's business details change,
-   * although it shows the site's (see engine/business-details.ts). Editing the property gives it up. An editor that
-   * drops it only lets the text follow the next change, so it needs no new document version.
+   * although it shows the site's (see engine/business-details.ts). `cleared:` and a field: a value that followed a
+   * business detail until it was cleared from the site, which Site details offers the detail's next value. Editing the
+   * property gives either up. An editor that drops one only lets the text follow the next change, or leaves it out of
+   * that offer, so it needs no new document version.
    */
   keepsText?: string[];
   /**
