@@ -661,8 +661,8 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(layout.rows).toBeGreaterThan(1);
   });
 
-  it('keeps its 960px dialog’s card pictures a desktop screen’s 16:10, and a drawn preview as large as its stage fits it (#5142, #5147, #5152)', async () => {
-    await open();
+  it('keeps its 960px dialog’s card pictures a desktop screen’s 16:10, the blank page as large as its stage fits it, and the drawn showcase a card’s size (#5142, #5147, #5152, #6759)', async () => {
+    await open({ dev: true });
     const arts = await page.evaluate<{ width: number; height: number }[]>(
       `[...document.querySelectorAll('.design-card')].map((c) => { const r = c.firstElementChild.getBoundingClientRect(); return { width: r.width, height: r.height }; })`
     );
@@ -671,22 +671,25 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       expect(a.width).toBeGreaterThan(200);
       expect(Math.abs(a.height - (a.width * 10) / 16)).toBeLessThan(0.5);
     }
-    await page.getByRole('button', { name: 'Start from a blank site' }).click();
-    await page.getByRole('heading', { name: 'Blank site' }).waitFor();
-    const preview = await page.evaluate<{
-      width: number;
-      height: number;
-      stageWidth: number;
-      stageHeight: number;
-      above: number;
-      below: number;
-      sideways: boolean;
-    }>(`(() => {
+    const staged = () =>
+      page.evaluate<{
+        drawn: number;
+        width: number;
+        height: number;
+        stageWidth: number;
+        stageHeight: number;
+        above: number;
+        below: number;
+        sideways: boolean;
+      }>(`(() => {
       const stage = document.querySelector('.np-stage');
       const room = stage.getBoundingClientRect();
-      const box = stage.firstElementChild.getBoundingClientRect();
+      // The picture: the only thing on the stage but what it shows said in words, for a screen reader.
+      const drawn = [...stage.children].filter((c) => !c.classList.contains('sr-only'));
+      const box = drawn[0].getBoundingClientRect();
       const body = document.querySelector('.modal-body');
       return {
+        drawn: drawn.length,
         width: box.width,
         height: box.height,
         stageWidth: stage.clientWidth,
@@ -696,12 +699,27 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
         sideways: body.scrollWidth > body.clientWidth
       };
     })()`);
-    // A drawn page is a card's picture (#5209): a card's size, in the middle of the stage, never stretched over it.
-    expect(preview.width).toBeCloseTo(300, 0);
-    expect(Math.abs(preview.height - preview.width / 1.6)).toBeLessThanOrEqual(1);
-    expect(preview.height).toBeLessThanOrEqual(preview.stageHeight + 1);
-    expect(Math.abs(preview.above - preview.below)).toBeLessThanOrEqual(2);
-    expect(preview.sideways).toBe(false);
+    const fits = (preview: Awaited<ReturnType<typeof staged>>) => {
+      expect(preview.drawn).toBe(1);
+      expect(Math.abs(preview.height - preview.width / 1.6)).toBeLessThanOrEqual(1);
+      expect(preview.height).toBeLessThanOrEqual(preview.stageHeight + 1);
+      expect(Math.abs(preview.above - preview.below)).toBeLessThanOrEqual(2);
+      expect(preview.sideways).toBe(false);
+    };
+    await page.getByRole('button', { name: 'Start from a blank site' }).click();
+    await page.getByRole('heading', { name: 'Blank site' }).waitFor();
+    // The blank site's one page fills the stage, so the room its first section goes in reads (#6759).
+    const blank = await staged();
+    fits(blank);
+    expect(blank.width).toBeCloseTo(Math.min(blank.stageWidth, blank.stageHeight * 1.6), 0);
+    expect(blank.width).toBeGreaterThan(400);
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    await page.getByRole('button', { name: 'Component showcase' }).click();
+    await page.getByRole('heading', { name: 'Component showcase' }).waitFor();
+    // Any other drawn page is a card's picture (#5209): a card's size, in the middle of the stage, never stretched over it.
+    const showcase = await staged();
+    fits(showcase);
+    expect(showcase.width).toBeCloseTo(300, 0);
   });
 
   it('brings the design’s details into view as they are opened, under the bar that stays at the top (#5216)', async () => {
@@ -861,7 +879,10 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await style.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
     expect(await chosenStyle('Night').count()).toBe(1);
     await expect.poll(alts).toEqual(['Café home on a desktop in night', 'Café home on a phone in night']);
-    expect((await calls('app.catalogueImage')).map((c) => c[1])).toEqual(expect.arrayContaining([HASH(15), HASH(16), HASH(17), HASH(18)]));
+    // Home's two as they are shown, and Menu's fetched behind them once the stage has been laid out.
+    await expect
+      .poll(async () => (await calls('app.catalogueImage')).map((c) => c[1]))
+      .toEqual(expect.arrayContaining([HASH(15), HASH(16), HASH(17), HASH(18)]));
     // Another page chosen stays chosen as the style changes back, in the theme's own style again, drawn from what the
     // stage fetched as it opened: nothing is asked for again.
     const asked = (await calls('app.catalogueImage')).length;
