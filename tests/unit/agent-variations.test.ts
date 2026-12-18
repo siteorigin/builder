@@ -390,6 +390,39 @@ describe('Try variations (#5176)', () => {
     expect(await env.headingOf(kept.conversationId)).toBe('Kept');
   });
 
+  it('stops a variation and keeps its design so far on its own branch, offering no undo for it (#6943)', async () => {
+    const env = await setup();
+    const parent = (await env.orch.newConversation()).id;
+    const original = hero(env.session.state).props.heading;
+    const stuck = new Gate();
+    const home = env.session.state.site.homePageId;
+    const edit = call('c1', 'apply_operations', {
+      expectedRevision: 1,
+      scope: { kind: 'page', targetIds: [home] },
+      operations: [
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: home },
+          nodeId: hero(env.session.state).id,
+          prop: 'heading',
+          value: 'So far'
+        }
+      ]
+    });
+    env.adapters.push(new ScriptAdapter([edit, [stuck]]), takes(env.session.state, 'Other', null));
+    const [stopped] = (await env.orch.tryVariations('Rewrite the hero', env.ctx(), 2, parent)).variations!;
+    await until(() => stuck.reached, 'the variation to change its draft and wait');
+    expect(await env.orch.stopRun(stopped.runId!, 'keep')).toEqual({ stopped: true, status: 'partial' });
+    await until(() => !env.orch.busy, 'both variations to end');
+    const { result } = (await env.orch.readConversation(stopped.conversationId)).conversation.messages.at(-1)!;
+    expect(result).toMatchObject({ status: 'partial', incomplete: true, canUndo: false });
+    expect(result?.summary).toBe(
+      'This request was stopped before it finished. The changes so far are checked and kept. Reply "continue" to carry on.'
+    );
+    expect(await env.headingOf(stopped.conversationId)).toBe('So far');
+    expect(hero(env.session.state).props.heading).toBe(original);
+  });
+
   it('keeps a variation’s design off the site while it is tried: opened, it is read until its request ends', async () => {
     const env = await setup();
     const parent = (await env.orch.newConversation()).id;

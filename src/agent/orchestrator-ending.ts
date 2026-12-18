@@ -3,7 +3,8 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { emptyShopifyChoices } from '@engine/shopify-bindings';
 import type { EscalationReason } from '@shared/ai-routing';
-import type { ChatCheck, ChatGeneratedFile, ChatMessage, ChatReviewEdition, RunStatus } from '@shared/api';
+import type { Diagnostic } from '@pipeline/validate';
+import type { ChatChange, ChatCheck, ChatGeneratedFile, ChatMessage, ChatReviewEdition, RunStatus } from '@shared/api';
 import {
   type DownloadFormat,
   MAX_DOWNLOADS,
@@ -37,6 +38,7 @@ import {
   rebuildCheck,
   stillToDo,
   stoppedAt,
+  stoppedEarly,
   unfinishedPages
 } from './orchestrator-checks';
 import { privateFolder } from './orchestrator-conversations';
@@ -101,6 +103,13 @@ export function keepDownload(
 }
 
 /**
+ * Whether Stop and undo came while a run stopped to keep only the files it made (#6943) was ending, up to its result:
+ * then they are not kept either.
+ */
+const filesTakenBack = (attempt: RunAttempt, status: RunStatus) =>
+  status === 'no-changes' && attempt.endingAsAsked && attempt.signal.aborted;
+
+/**
  * The run's files written beside its conversation, when it is kept (#1926): its result names those written. Run in
  * turn with the conversation's other file changes, never into a conversation deleted, a project taken over or
  * closed meanwhile; a file that can't be written is said as a check, and the turn's outcome stays as it was.
@@ -116,7 +125,7 @@ async function publishDownloads(attempt: RunAttempt, status: RunStatus): Promise
     checks: made.map((d): ChatCheck => ({ status: 'issue', text: `The file “${d.file.name}” could not be kept: ${why}` }))
   });
   const target = join(dir, ...generatedFilesDir(conv.id));
-  const still = () => opening === attempt.owner.opening && !owner.readOnly && !deleted.has(conv.id);
+  const still = () => opening === attempt.owner.opening && !owner.readOnly && !deleted.has(conv.id) && !filesTakenBack(attempt, status);
   try {
     const wrote = await attempt.owner.queueFileChange(async () => {
       if (!still()) return false;
@@ -139,6 +148,7 @@ async function publishDownloads(attempt: RunAttempt, status: RunStatus): Promise
             await handle.close();
           }
         }
+        if (!still()) throw new Error('the project or the conversation changed while it was saved.');
       } catch (e) {
         await Promise.all(created.map((path) => fs.rm(path, { force: true }).catch(() => undefined)));
         throw e;
@@ -224,7 +234,13 @@ export async function finish(
       status === 'cancelled' ? 'the request was stopped.' : 'this request did not finish. Ask for it again once the changes are made.'
     );
   // A run that made no file ends exactly as before: nothing is waited on.
-  const kept = downloads.length ? await publishDownloads(attempt, status) : { files: [] as ChatGeneratedFile[], checks: [] as ChatCheck[] };
+  let kept = downloads.length ? await publishDownloads(attempt, status) : { files: [] as ChatGeneratedFile[], checks: [] as ChatCheck[] };
+  if (filesTakenBack(attempt, status)) {
+    status = 'cancelled';
+    summary = 'Stopped.';
+    extra = { usage: extra.usage, checks: extra.checks?.filter((c) => c !== stoppedEarly) };
+    kept = { files: [], checks: [] };
+  }
   const checks = [
     ...(extra.checks ?? []),
     ...reviewLeft,
@@ -308,7 +324,7 @@ export async function endBeforeWork(
  * the run is decided: one taken away while it finished leaves nothing of it.
  */
 export async function completeRun(attempt: RunAttempt, named: string, versions: string[] = []) {
-  const { run, signal, runHost, session, savedVersions, versionsQueued, versionChecks, noteStage, delegation, executedOps } = attempt;
+  const { run, work, runHost, session, savedVersions, versionsQueued, versionChecks, noteStage, delegation, executedOps } = attempt;
 
   // A run that changed only the brief is named for that, never with the request's (or the reply's) private words.
   const label = briefOnly(executedOps) ? BRIEF_RUN_LABEL : tasksOnly(executedOps) ? TASK_RUN_LABEL : named;
@@ -327,20 +343,20 @@ export async function completeRun(attempt: RunAttempt, named: string, versions: 
   // a request that changed notes keeps nothing of it: it is rolled back.
   // So is Make it my own (#3478): its design is kept only as the request it was checked for.
   // So is a variation's (#5176): stopped while its draft waits to be kept, its branch keeps the design it had.
-  const stillWanted =
+  // So is one the author asked to stop and keep (#6943), by then or as the step is decided: Stop and undo is offered
+  // until its changes are kept, and takes them back.
+  const undoable =
     attempt.reviewQueued ||
     versionsQueued.size ||
     attempt.stepped ||
     noteStage.changes().length ||
     attempt.rebuild ||
-    run.target === 'draft'
-      ? () => !run.abort.signal.aborted
-      : undefined;
-  if (!versions.length || !session.completeRunWithVersions)
-    return stillWanted ? session.completeRun(label, undefined, stillWanted, notes) : session.completeRun(label);
+    run.target === 'draft';
+  const stillWanted = () => !run.abort.signal.aborted || !(undoable || run.keep.signal.aborted);
+  if (!versions.length || !session.completeRunWithVersions) return session.completeRun(label, undefined, stillWanted, notes);
   // The versions are saved in the same turn of the project's queue as the commit: no edit of the author's lands
   // between the changes and the version that holds them. Stopped once the changes are kept, those not saved yet are not.
-  const r = await session.completeRunWithVersions(label, versions, stillWanted, () => signal.aborted, notes);
+  const r = await session.completeRunWithVersions(label, versions, stillWanted, () => work.aborted, notes);
   if (!r.committed)
     versionsNotSaved(
       attempt,
@@ -367,7 +383,7 @@ export async function captureReview(
   attempt: RunAttempt,
   unfinished: boolean
 ): Promise<{ checks: ChatCheck[]; reviewEdition?: ChatReviewEdition; outcome: 'none' | 'captured' | 'stopped' | 'failed' }> {
-  const { run, msg, runId, signal, runHost, owner } = attempt;
+  const { run, msg, runId, signal, work, runHost, owner } = attempt;
 
   const asked = attempt.reviewQueued;
   attempt.reviewQueued = null;
@@ -383,7 +399,7 @@ export async function captureReview(
       checks: not('a change this request tried was not made. Ask for it again once the pages are as the client should see them.'),
       outcome: 'failed'
     };
-  if (signal.aborted) return { checks: not('the request was stopped.'), outcome: 'stopped' };
+  if (work.aborted) return { checks: not('the request was stopped.'), outcome: 'stopped' };
   const step = addActivity(attempt, 'Capturing the client review edition', REVIEW_CAPTURE_STEP);
   // The editor learns its changes are kept, so Stop stops only the capture and says so (#1984).
   run.capturing = true;
@@ -432,16 +448,17 @@ export function reviewFields(review: Awaited<ReturnType<typeof captureReview>>, 
 /**
  * Whether this attempt may hand the request to a stronger tier (#3866): an edit routed automatically, with a tier to
  * go to, that has done nothing a rollback cannot take back (a History step, a version saved or restored, a component
- * saved to the library) and asked the author nothing, whose answer belongs to this exchange.
+ * saved to the library) and asked the author nothing, whose answer belongs to this exchange. Never once it was asked to
+ * stop, either way (#6943).
  */
 function mayHandOff(attempt: RunAttempt) {
-  const { msg, ctl, signal, ask, savedVersions, delegation } = attempt;
+  const { msg, ctl, work, ask, savedVersions, delegation } = attempt;
 
   return (
     !!ctl.next &&
     !ask &&
     !delegation &&
-    !signal.aborted &&
+    !work.aborted &&
     !attempt.stepped &&
     !attempt.restored &&
     !savedVersions.size &&
@@ -460,7 +477,7 @@ async function readyToHandOff(attempt: RunAttempt): Promise<boolean> {
     const opened = (await owner.offeredNow(ctl.next!)) ? await deps.adapter(signal, ctl.next!.recipient).catch(() => null) : null;
     attempt.nextAdapter = opened && !('error' in opened) ? opened : null;
   }
-  return !!attempt.nextAdapter && !signal.aborted;
+  return !!attempt.nextAdapter && !attempt.work.aborted;
 }
 
 /**
@@ -478,10 +495,12 @@ export async function revertAndFinish(
   evidence: ChatCheck[] = [],
   escalate?: EscalationReason
 ) {
-  const { run, msg, ctl, runId, signal, session, ask, drafts, opened, endRun, savedVersions, executedOps, opResults } = attempt;
+  const { run, msg, ctl, runId, signal, work, session, ask, drafts, opened, endRun, savedVersions, executedOps, opResults } = attempt;
 
   run.steerable = false;
   const handOff = escalate && status === 'failed' && (await readyToHandOff(attempt)) ? escalate : null;
+  // Asked to stop and keep (#6943) as it failed, or while the next tier was got ready: its work is still in place.
+  if (escalate && attempt.keepAsked && !attempt.endingAsAsked) return stopAsAsked(attempt);
   // A question holds nothing and changed nothing, so it just ends.
   if (ask) {
     await finish(attempt, status, summary, { error, usage: attempt.usage, ...sendAgain(repair) });
@@ -555,9 +574,11 @@ export async function revertAndFinish(
   let r: Awaited<ReturnType<typeof session.abortRun>>;
   // Whatever the rollback does, the code the run wrote is not what the project keeps: its copies are named.
   drafts.reverted = true;
+  // Stop and keep still has this attempt's work to keep until the rollback starts taking it back (#6943).
+  const wanted = escalate && !attempt.endingAsAsked ? () => !attempt.keepAsked : undefined;
   try {
     // A handoff takes the next attempt's checkpoint in the same step, so nothing reaches the project between them.
-    r = await session.abortRun(handOff ? runId : undefined);
+    r = await session.abortRun(handOff ? runId : undefined, wanted);
   } catch (e) {
     // The rollback itself failed: never reported as stopped or as a clean failure, whatever ended the run.
     const why = (e as Error).message;
@@ -567,9 +588,13 @@ export async function revertAndFinish(
     });
     return;
   }
+  if (r.calledOff) {
+    drafts.reverted = false;
+    return stopAsAsked(attempt);
+  }
   // Routed (#3866): with every change undone and nothing changed outside the app meanwhile, the next tier takes the
   // request from the project exactly as it was. Anything less ends the run here, as it would have ended unrouted.
-  if (handOff && r.restarted && r.restored && !signal.aborted && attempt.nextAdapter && msg.model && ctl.target && ctl.next) {
+  if (handOff && r.restarted && r.restored && !work.aborted && attempt.nextAdapter && msg.model && ctl.target && ctl.next) {
     const from: EscalatedFrom = {
       provider: msg.model.provider,
       id: msg.model.id,
@@ -589,6 +614,8 @@ export async function revertAndFinish(
       requests: attempt.requests,
       detail: failureDetail(error, evidence)
     };
+    // The next attempt starts from nothing: a Stop and keep before it changes anything has nothing to keep.
+    run.acted = false;
     endRun({ status: 'escalated' });
     return;
   }
@@ -644,6 +671,8 @@ export async function revertAndFinish(
   await finish(attempt, unconfirmed ? 'failed' : status, `${summary}${outcome}`, {
     error,
     usage: attempt.usage,
+    // One stopped to keep the files it made (#6943) can go on from there.
+    ...(status === 'no-changes' && attempt.endingAsAsked && !unconfirmed ? { incomplete: true } : {}),
     ...sendAgain(
       attempt.mutated && !r.restored
         ? undefined
@@ -674,6 +703,8 @@ export async function ended(end: Promise<void>): Promise<Round> {
 export function nextStep(attempt: RunAttempt): Round | Promise<Round> {
   const { run, signal, limitMs, timeLimit } = attempt;
   if (signal.aborted) throw new Error('Canceled');
+  // Asked to stop and keep what is finished (#6943): nothing more is asked of the model, to repair or to finish.
+  if (attempt.keepAsked) return ended(stopAsAsked(attempt));
   // Counted as the model's replies, not steps: the card's steps are the activity it lists, a different count (#6772).
   if (++attempt.turns > LIMITS.modelTurns)
     return ended(stopAtLimit(attempt, `the limit of ${LIMITS.modelTurns} model replies`, 'turn limit'));
@@ -688,30 +719,12 @@ export function nextStep(attempt: RunAttempt): Round | Promise<Round> {
 /** Leave a step as a part of it said to. */
 export const leave = (attempt: RunAttempt, how: Leave): Round | Promise<Round> => (how === 'again' ? nextStep(attempt) : ended(how));
 
-/**
- * The run reached a budget. Valid work so far is checked like a finished run's, the preview included, then kept as
- * one undoable step and the run ends partial, so the user can ask to continue. Work that does not validate, build
- * or show cleanly in the preview is rolled back with no repair pass: the budget is spent.
- */
+/** The run reached a budget: what it has finished is checked and kept (keepSoFar), so the user can ask to continue. */
 export async function stopAtLimit(attempt: RunAttempt, what: string, error: string) {
-  const {
-    run,
-    msg,
-    signal,
-    runHost,
-    session,
-    ask,
-    limitMs,
-    macros,
-    noteStage,
-    endpointHost,
-    shopifyHost,
-    requestRaw,
-    executedOps,
-    opResults,
-    owner
-  } = attempt;
+  const { run, ask } = attempt;
 
+  // The author asked for the same just before (#6943), and is told of that rather than of the limit.
+  if (attempt.keepAsked) return stopAsAsked(attempt);
   run.steerable = false;
   if (ask) {
     await finish(attempt, 'failed', `Stopped after ${what} before answering.`, { error, usage: attempt.usage });
@@ -724,6 +737,7 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
     await revertAndFinish(attempt, 'failed', `Stopped after ${what}.`, error, undefined, [], stall);
     return;
   }
+  if (attempt.keepAsked) return stopAsAsked(attempt);
   if (!changedHere(attempt)) {
     // A History step the run took is a change, which the card names (see revertAndFinish).
     await revertAndFinish(
@@ -734,6 +748,92 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
     );
     return;
   }
+  await keepSoFar(attempt, {
+    stopped: `Stopped after ${what}`,
+    early: `I reached ${what} before finishing`,
+    here: ', so I stopped here',
+    nothing: 'failed',
+    row: stoppedAt(what),
+    error
+  });
+}
+
+/**
+ * The author stopped the run and keeps what it finished (#6943): checked and kept just as at a limit (keepSoFar). One
+ * that has changed nothing has nothing to keep, and ends as any stopped run does, but for a file it made.
+ */
+export async function stopAsAsked(attempt: RunAttempt) {
+  const { run, msg, noteStage, host } = attempt;
+
+  attempt.endingAsAsked = true;
+  run.steerable = false;
+  // What the author saved while a question waited is theirs: the pages it reaches are measured again, never blamed on the run.
+  host.authorEdits?.();
+  if (!changedHere(attempt) && !noteStage.changes().length) {
+    if (attempt.downloads.length && !attempt.stepped && !attempt.restored)
+      await revertAndFinish(
+        attempt,
+        'no-changes',
+        'This request was stopped before it finished. Reply "continue" to carry on.',
+        undefined,
+        undefined,
+        [stoppedEarly]
+      );
+    else await revertAndFinish(attempt, 'cancelled', 'Stopped.');
+    return;
+  }
+  // A reply cut short says nothing the card needs, as at a limit.
+  msg.text = attempt.finalText;
+  await keepSoFar(attempt, AS_ASKED);
+}
+
+/** Why a run ends before it is finished, as its result says it. */
+interface EarlyEnd {
+  /** Opens the account of one that keeps nothing: "Stopped after the 10-minute time limit". */
+  stopped: string;
+  /** Opens the account of one that keeps its work: "I reached the 10-minute time limit before finishing". */
+  early: string;
+  /** Ends that sentence when the request can be continued. */
+  here: string;
+  /** How one that turns out to have changed nothing ends. */
+  nothing: 'failed' | 'cancelled';
+  row: ChatCheck;
+  /** The limit it reached. None for one the author stopped, which is no failure. */
+  error?: string;
+}
+
+/** How a run the author stopped to keep what it finished ends (#6943). */
+const AS_ASKED: EarlyEnd = {
+  stopped: 'This request was stopped',
+  early: 'This request was stopped before it finished',
+  here: '',
+  nothing: 'cancelled',
+  row: stoppedEarly
+};
+
+/** The work of a run that ends early, checked and, when it came to anything, kept. */
+interface KeptWork {
+  committed: boolean;
+  changes: ChatChange[];
+  links: Awaited<ReturnType<typeof connectLinks>>;
+  diags: Diagnostic[];
+  unresolved: Awaited<ReturnType<typeof previewCheck>>['unresolved'];
+  rebuilt: Awaited<ReturnType<typeof rebuildCheck>>;
+  motion: Awaited<ReturnType<typeof motionCheck>>;
+  /** Shop sections it placed that show nothing for want of a choice. */
+  unchosen: ReturnType<typeof emptyShopifyChoices>;
+}
+
+/**
+ * Valid work so far is checked like a finished run's, the preview included, then kept as one undoable step and the run
+ * ends partial, so the user can ask to continue. Work that does not validate, build or show cleanly in the preview is
+ * rolled back with no repair pass: the model is asked nothing more.
+ */
+async function keepSoFar(attempt: RunAttempt, end: EarlyEnd) {
+  const { stopped, error } = end;
+  const { run, signal, runHost, session, limitMs, noteStage, endpointHost, shopifyHost, requestRaw, executedOps, opResults, owner } =
+    attempt;
+
   owner.setStatus(run, 'validating');
   const v = addActivity(attempt, 'Checking the changes so far', 'validate');
   const links = await connectLinks(attempt);
@@ -744,7 +844,15 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
   if (fresh.length) {
     v.status = 'error';
     v.detail = fresh.map((d) => d.message).join(' ');
-    await revertAndFinish(attempt, 'failed', `Stopped after ${what}, and the changes so far had errors.`, error);
+    await revertAndFinish(
+      attempt,
+      'failed',
+      `${stopped}, and the changes so far had errors.`,
+      error ?? v.detail,
+      undefined,
+      // Each error, once: the changes it was in are gone, and the card says why.
+      [...new Set(fresh.map((d) => d.message))].map((text): ChatCheck => ({ status: 'issue', text }))
+    );
     return;
   }
   // The model's time is spent, but the preview check still gets its own: a page it could not measure is no proof
@@ -757,8 +865,8 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
     await revertAndFinish(
       attempt,
       'failed',
-      `Stopped after ${what}, and the changes so far caused problems in the preview.`,
-      error,
+      `${stopped}, and the changes so far caused problems in the preview.`,
+      error ?? v.detail,
       undefined,
       broke.map((b): ChatCheck => ({ status: 'issue', text: b.card }))
     );
@@ -771,8 +879,8 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
     await revertAndFinish(
       attempt,
       'failed',
-      `Stopped after ${what}, before the new design showed properly on its own at phone and desktop widths, so nothing was kept.`,
-      error,
+      `${stopped}, before the new design showed properly on its own at phone and desktop widths, so nothing was kept.`,
+      error ?? rebuilt.problems.join(' '),
       undefined,
       [rebuilt.row]
     );
@@ -790,21 +898,32 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
   // A shop section it placed with nothing chosen yet (#3604), read against the run's checkpoint before it is cleared.
   const unchosen = emptyShopifyChoices(session.runStartState?.() ?? attempt.startState, session.state);
   const committed = await completeRun(attempt, `AI (partial): ${cutAtWord(plainText(withoutCode(requestRaw)), 60)}`);
+  await endEarly(attempt, end, { committed, changes, links, diags, unresolved, rebuilt, motion, unchosen });
+}
+
+/** Give a run asked to stop and keep (#6943) as its checked changes were being kept the same end as one asked before. */
+export const endKeptAsAsked = (attempt: RunAttempt, work: KeptWork) => endEarly(attempt, AS_ASKED, work);
+
+/** Give the turn of a run that ended early its result, its work checked and kept. */
+async function endEarly(attempt: RunAttempt, { stopped, early, here, nothing, row, error }: EarlyEnd, work: KeptWork) {
+  const { run, msg, session, macros } = attempt;
+  const { committed, changes, links, diags, unresolved, rebuilt, motion, unchosen } = work;
+
   msg.text = '';
   // Connecting links can take the project back to how it was: then nothing is kept, and nothing is partial.
   if (!committed) {
     if (attempt.stepped)
-      await finish(attempt, 'partial', `${steppedText(attempt.stepped)}. Stopped after ${what} without making any other changes.`, {
+      await finish(attempt, 'partial', `${steppedText(attempt.stepped)}. ${stopped} without making any other changes.`, {
         error,
         usage: attempt.usage,
         changes: stepChanges(attempt),
-        checks: [stoppedAt(what)]
+        checks: [row]
       });
     else
-      await finish(attempt, 'failed', `Stopped after ${what} without making any changes.`, {
+      await finish(attempt, nothing, `${stopped} without making any changes.`, {
         error,
         usage: attempt.usage,
-        checks: [stoppedAt(what)]
+        checks: [row]
       });
     return;
   }
@@ -814,14 +933,16 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
     attempt.rebuildPin?.made && Object.hasOwn(session.state.components, attempt.rebuildPin.made)
       ? session.state.components[attempt.rebuildPin.made].name
       : null;
+  // A variation's changes are its branch's (#5176), never a step of the site's History: no undo is offered for them.
+  const undo = (it: string) => (run.target === 'draft' ? '' : `, and you can undo ${it} in one step`);
   if (attempt.rebuild && kept) {
     await finish(
       attempt,
       'partial',
-      `I reached ${what} before finishing. “${kept}” is built, shows at phone and desktop widths and is kept in Your components, and you can undo it in one step. Ask for any change still to make to it in a new request, or edit it in Component Studio.`,
+      `${early}. “${kept}” is built, shows at phone and desktop widths and is kept in Your components${undo('it')}. Ask for any change still to make to it in a new request, or edit it in Component Studio.`,
       {
         changes: [...stepChanges(attempt), ...changes],
-        checks: [...buildChecks(attempt, diags, unresolved), ...(rebuilt ? [rebuilt.row] : []), ...motion.rows, stoppedAt(what)],
+        checks: [...buildChecks(attempt, diags, unresolved), ...(rebuilt ? [rebuilt.row] : []), ...motion.rows, row],
         canUndo: committed,
         usage: attempt.usage,
         error
@@ -832,7 +953,7 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
   await finish(
     attempt,
     'partial',
-    `I reached ${what} before finishing, so I stopped here. The changes so far are checked and kept, and you can undo them in one step. Reply "continue" to carry on.`,
+    `${early}${here}. The changes so far are checked and kept${undo('them')}. Reply "continue" to carry on.`,
     {
       changes: [...stepChanges(attempt), ...changes],
       checks: [
@@ -842,7 +963,7 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
         ...links.missing.map((r) => stillToDo(`Links to ${r} do not go anywhere yet.`)),
         ...missing(attempt).map((w) => stillToDo(notCreated(w))),
         ...unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e, !!session.state.site.shopify) })),
-        stoppedAt(what)
+        row
       ],
       canUndo: committed,
       usage: attempt.usage,

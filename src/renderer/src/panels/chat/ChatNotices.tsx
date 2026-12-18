@@ -11,6 +11,7 @@ import type { ChatState } from './useChatState';
 import type { ChatModelState } from './useChatModel';
 import type { ChatRun } from './useChatRun';
 import type { ChatRecipient } from './useChatRecipient';
+import { StopAndKeep } from './StopAndKeep';
 import type { MessageTarget } from './messageTarget';
 import type { RunStripParts } from './runStripParts';
 import type { ModelMenu } from './useModelMenu';
@@ -35,8 +36,19 @@ export function ChatNotices(chat: {
   followUps: ChatQueueActions;
   moves: ConversationMoves;
 }) {
-  const { conversation, busy, asksRun, anyRunStatus, elsewhereCapturing, anyRunMode, runThreadId, anyRunId, sending, clearingHistory } =
-    chat.state;
+  const {
+    conversation,
+    busy,
+    asksRun,
+    anyRunStatus,
+    elsewhereCapturing,
+    elsewhereKeeping,
+    anyRunMode,
+    runThreadId,
+    anyRunId,
+    sending,
+    clearingHistory
+  } = chat.state;
   const { provider, configured } = chat.model;
   const { runHere, running, asking, reviewing } = chat.run;
   const { notice, noticeId, headroomId } = chat.recipient;
@@ -72,7 +84,7 @@ export function ChatNotices(chat: {
                 ? reviewing && !asksRun
                   ? 'The AI is waiting on the review that is open'
                   : 'The AI needs your answer in another conversation'
-                : anyRunStatus === 'stopping'
+                : anyRunStatus === 'stopping' || elsewhereKeeping
                   ? 'Stopping in another conversation'
                   : 'Working in another conversation'}
             </span>
@@ -88,6 +100,16 @@ export function ChatNotices(chat: {
               >
                 {anyRunStatus === 'awaiting-input' ? 'Answer' : 'Go to conversation'}
               </button>
+            )}
+            {anyRunStatus !== 'stopping' && anyRunMode !== 'ask' && !elsewhereCapturing && !elsewhereKeeping && (
+              <StopAndKeep
+                that
+                onStop={() => {
+                  const id = runThreadId;
+                  if (anyRunId) stopRun(anyRunId, 'keep');
+                  toRunThread(id);
+                }}
+              />
             )}
             {anyRunStatus !== 'stopping' && (
               <Tooltip

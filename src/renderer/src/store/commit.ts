@@ -562,12 +562,16 @@ function refuseWhileAiBusy(
     return HELD_MESSAGE;
   // With AI features off (#3385) the request is already stopping, its changes being undone: nothing to stop.
   const off = getState().settings?.ai?.enabled === false;
+  // Stopped already, what it finished being checked and kept (#6943): undoing that is for the chat's own button.
+  const keeping = getState().runKeeping;
   const message = off
     ? 'The AI’s last changes are being undone. Edit again in a moment.'
-    : 'The AI is making changes. Stop it to edit manually.';
-  // The notice outlives the request, so Stop AI is offered only for a request it can name, never a later one.
-  const stops = off ? undefined : getState().snapshot?.aiRunId;
-  toast(message, 'error', stops ? { label: 'Stop AI', stops, run: () => void stopAiRun(stops) } : undefined);
+    : keeping
+      ? 'The AI is stopping and its changes are being checked. Edit again in a moment.'
+      : 'The AI is making changes. To edit manually, stop it and undo them, or wait for it to finish.';
+  // The notice outlives the request, so its stop is offered only for a request it can name, never a later one.
+  const stops = off || keeping ? undefined : getState().snapshot?.aiRunId;
+  toast(message, 'error', stops ? { label: 'Stop and undo', stops, run: () => void stopAiRun(stops) } : undefined);
   return message;
 }
 /** The rename renamePage is committing, during its call to commitOps, which hands it to the typed edit it makes. */

@@ -626,11 +626,14 @@ export async function commitRun(
  * `restart`: a run that hands the request to another model (#3866) takes a fresh checkpoint for it in the same step,
  * once every change is back as it was, so no other command reaches the project between the two. `restarted` says it
  * did; a caller that then does not go on gives the project back with another abortRun.
+ * `wanted` is asked as the rollback is about to start (#6943): when it says no, the run keeps the project as it has it,
+ * and `calledOff` says so.
  */
 export function abortRun(
   session: AiRunsHost,
-  restart?: string
-): Promise<{ restored: boolean; conflict?: string; kept?: string[]; restarted?: true }> {
+  restart?: string,
+  wanted?: () => boolean
+): Promise<{ restored: boolean; conflict?: string; kept?: string[]; restarted?: true; calledOff?: true }> {
   return session.serialize(async () => {
     const run = session.activeRun;
     if (!run) return { restored: false };
@@ -642,6 +645,7 @@ export function abortRun(
       if (!session.readOnly) session.unsettled = true;
       return { restored: false };
     }
+    if (wanted && !wanted()) return { restored: false, calledOff: true };
     const touched = [...new Set([...run.before.keys(), ...session.docs.keys()])].filter((p) => run.before.get(p) !== session.docs.get(p));
     const changedOutside: string[] = [];
     let kept: string[] = [];

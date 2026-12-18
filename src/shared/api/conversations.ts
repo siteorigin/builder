@@ -108,6 +108,12 @@ export interface CompactedConversation {
   earlierSummary?: EarlierSummary;
 }
 
+/**
+ * What stopping a request does to its changes: `undo` takes them back; `keep` (#6943) keeps what it finished, once that
+ * is checked as the work of a request stopped at a limit is.
+ */
+export type StopMode = 'undo' | 'keep';
+
 /** A stored conversation as Earlier conversations lists it (see shared/conversations). */
 /**
  * A request still going in an opening of the project (#5167), as main and the editor track it: by its own ID and the
@@ -125,6 +131,8 @@ export interface RunState {
    * the author's answer and for its turn left out. Absent while it waits, or once it is stopping.
    */
   workingSince?: number;
+  /** The author stopped it and keeps what it finished (#6943): it checks its changes, then ends. */
+  keeping?: boolean;
   /** While `queued` (#5169): its place among the requests waiting, from 1 (the next to go in the lines it waits in). */
   position?: number;
   /**
@@ -213,6 +221,8 @@ export interface AiEvent {
   capturing?: boolean;
   /** With a status: while the request works, what its working time counts from (RunState.workingSince). */
   workingSince?: number;
+  /** With a status: the author stopped the request and keeps what it finished (#6943), which it is now checking. */
+  keeping?: boolean;
   /** With a `queued` status (#5169): its place among the requests waiting (see RunState). */
   position?: number;
   /** With a status: the request edits a variation's own draft (RunState.target, #5176), never the project. */

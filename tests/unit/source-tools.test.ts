@@ -191,6 +191,51 @@ const converterFile = (dir: string) => join(dir, 'siteorigin/sources/crew/conver
 const fp = (s: { state: { sources?: Record<string, unknown> } }) => sourceFingerprint(s.state.sources!.crew as never);
 
 describe('in an AI turn', () => {
+  it('stops reading a source at once when the run is stopped to keep its changes, and never calls off a sync for it (#6943)', async () => {
+    const { s, runner, secrets, approvals } = await setup();
+    const asked: AbortSignal[] = [];
+    const adapter = new FakeAdapter([() => [call('c1', 'inspect_source_sample', { sourceId: 'crew' })]]);
+    const ended: string[] = [];
+    const orch: InstanceType<typeof Orchestrator> = new Orchestrator({
+      session: () => s,
+      adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
+      emit: (e) => void (e.kind === 'message' && e.message?.result && ended.push(e.message.result.status)),
+      compileAll: async () => [],
+      inspectLayout: async () => ({ issues: [] }),
+      onBusyChange: () => undefined,
+      sources: (signal, _runId, reads) => {
+        asked.push(signal, reads);
+        const host = createAgentSources({ project: () => s, runner, stores: () => ({ secrets, approvals }) })(signal, undefined, reads);
+        return { ...host, inspect: (...args) => (void orch.stopRun(orch.runId!, 'keep'), host.inspect(...args)) };
+      }
+    });
+    const r = await orch.send('Map the Crew API into the Team collection', {
+      pageId: s.state.site.homePageId,
+      pageTitle: 'Home',
+      selection: null,
+      selectionLabel: null,
+      viewport: 1280,
+      scope: 'site'
+    });
+    expect(r.message).toBeUndefined();
+    while (orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(ended.at(-1)).toBe('cancelled');
+    // One host for the run, what it reads ended by this stop and its changes not.
+    expect(asked.map((a) => a.aborted)).toEqual([false, true]);
+
+    // What only reads or tests a source is called off by that signal alone, and a sync, a change, by the other.
+    const called: Record<string, AbortSignal> = {};
+    const host = createAgentSources({
+      project: () => s,
+      runner,
+      stores: () => ({ secrets, approvals }),
+      sync: async (_project, sourceId, _runId, signal) => ((called[sourceId] = signal), { ok: false, message: 'Not synced here.' })
+    } as Parameters<typeof createAgentSources>[0])(new AbortController().signal, 'r1', AbortSignal.abort());
+    expect(await host.inspect('crew', fp(s))).toMatchObject({ ok: false, code: 'stopped' });
+    expect(await host.sync!('crew')).toMatchObject({ ok: false, message: 'Not synced here.' });
+    expect(called.crew.aborted).toBe(false);
+  });
+
   it('reads the API’s records, has an unsafe and a broken converter refused, and saves a verified one, undone in one step', async () => {
     const env2 = await setup();
     const { s, dir } = env2;

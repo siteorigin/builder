@@ -74,6 +74,14 @@ export const stoppedAt = (what: string): ChatCheck => ({
   stop: true
 });
 
+/** The same of a run the author stopped, keeping what it had finished (#6943). */
+export const stoppedEarly: ChatCheck = {
+  status: 'issue',
+  text: 'Stopped before the request was finished, as asked.',
+  remaining: true,
+  stop: true
+};
+
 /** Links an earlier request left on other pages, which a run limited to one page may not connect. */
 export function leftWaiting(attempt: RunAttempt, route: string) {
   return `Links to ${route} on other pages are still waiting, because this request may change only ${attempt.authority.kind === 'page' ? attempt.authority.label : 'one page'}. To connect them, choose Whole site and reply "continue".`;
@@ -198,6 +206,8 @@ export function buildChecks(attempt: RunAttempt, diags: Diagnostic[], unchecked:
 export async function connectLinks(attempt: RunAttempt) {
   const { macros, executedOps, opResults, host } = attempt;
 
+  // The app's own change, made as a run ends too: a run the author stopped and keeps (#6943) still connects them.
+  attempt.callRevision = null;
   const links = await connectPendingLinks(host, macros, `links:${attempt.turns}`);
   if (links.outcome?.mutated) {
     attempt.mutated = true;

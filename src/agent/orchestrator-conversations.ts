@@ -825,6 +825,7 @@ export abstract class ConversationStore {
         ...(this.saveable(run) ? { saveable: true } : {}),
         ...(run.capturing ? { capturing: true } : {}),
         ...(run.workingSince !== undefined ? { workingSince: run.workingSince } : {}),
+        ...(run.keeping ? { keeping: true } : {}),
         ...(!run.dispatched && run.position !== undefined ? { position: run.position } : {}),
         ...(run.target ? { target: run.target } : {})
       }));

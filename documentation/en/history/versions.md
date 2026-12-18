@@ -21,7 +21,12 @@ Three controls sound alike and do different things. **New** starts a conversatio
 
 ## Stop an AI request or undo changes {#undo}
 
-While the assistant is editing, **Stop and undo** in chat or above the canvas stops the request and takes back its edits. Check the result for anything that stayed, such as a restored version or a file changed outside Studio. A read-only question has **Stop**. **Stop capture** ends a client review recording and keeps the edits.
+While the assistant is editing, chat and the notice above the canvas offer two ways to stop it:
+
+- **Stop and keep** stops the request and keeps the changes it has finished. Studio checks them first. If they have errors or break the preview, they are undone and the result says why. Otherwise the result lists what was kept, **Undo all** takes it back in one step, and **Continue** carries on with the request.
+- **Stop and undo** stops the request and takes back its edits. You can still choose it while Studio checks the changes you asked to keep.
+
+Check the result for anything that stayed, such as a restored version or a file changed outside Studio. A read-only question has **Stop**. **Stop capture** ends a client review recording and keeps the edits.
 
 After a request finishes, choose **Undo all** on its result card to take back the whole edit. To undo just one change, choose **Undo** beside it. If later changes depend on that one, History explains what would be affected. On an earlier result, **Review in history** opens its changes. The **Undo** button in the toolbar takes back the latest change.
 

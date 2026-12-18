@@ -598,7 +598,7 @@ describe('a project that changes while deleting', () => {
     await done;
     expect(sent).toEqual([]);
     expect(JSON.stringify(session.state)).toBe(before);
-    expect(lastToast()?.text).toBe('The AI is making changes. Stop it to edit manually.');
+    expect(lastToast()?.text).toBe('The AI is making changes. To edit manually, stop it and undo them, or wait for it to finish.');
   });
 
   it('in a project open read-only, the deletion it sends is refused there', async () => {

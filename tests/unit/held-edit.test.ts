@@ -492,6 +492,11 @@ describe('held edit row', () => {
   it('offers to stop the AI while it works, and to apply once it has finished', () => {
     expect(heldPrompt({ phase: 'waiting', text: 'x' }, true).actions).toEqual(['stop-apply', 'discard']);
     expect(heldPrompt({ phase: 'waiting', text: 'x' }, false).actions).toEqual(['apply', 'discard']);
+    // Stopped, its changes being checked and kept (#6943): applying this now would undo them, so it waits for the end.
+    expect(heldPrompt({ phase: 'waiting', text: 'x' }, true, 'keeping', true)).toEqual({
+      message: 'Not saved yet: the AI is stopping and its changes are being checked, then kept.',
+      actions: ['discard']
+    });
     expect(heldPrompt({ phase: 'applying', text: 'x', stopping: true }, true)).toEqual({
       message: 'Stopping the AI. Your edit is applied once its changes are undone.',
       actions: ['discard']

@@ -46,6 +46,7 @@ export function useComposerActions(chat: {
   const {
     conversation,
     runStatus,
+    keeping,
     draft,
     images,
     textFiles,
@@ -157,7 +158,7 @@ export function useComposerActions(chat: {
         )
       : null;
   /** Whether Enter and Steer send the message into the request running here, rather than queue it to go after. */
-  const canSteer = runHere && !waiting && !queuedHere && runStatus !== 'stopping' && !steerWhy;
+  const canSteer = runHere && !waiting && !queuedHere && runStatus !== 'stopping' && !keeping && !steerWhy;
   // In a narrow chat the buttons are icons, and the key hint no longer fits between them. Once Enter
   // changes meaning, give the hint a line of its own. A refusal already explains which key queues.
   const followUpKeys = runHere && !waiting && !steerWhy && !command && configured;

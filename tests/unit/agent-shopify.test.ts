@@ -1381,7 +1381,7 @@ describe('the Shopify tools’ host in the main process', () => {
   async function mainHost(
     s: ProjectSession,
     fetch: typeof globalThis.fetch,
-    over: { blocked?: string | null; signal?: AbortSignal; stillAllowed?: () => boolean } = {}
+    over: { blocked?: string | null; signal?: AbortSignal; reads?: AbortSignal; stillAllowed?: () => boolean } = {}
   ) {
     await s.beginRun('run_shop');
     const restarts: number[] = [];
@@ -1391,6 +1391,7 @@ describe('the Shopify tools’ host in the main process', () => {
       session: s,
       runId: 'run_shop',
       signal: over.signal ?? new AbortController().signal,
+      ...(over.reads ? { reads: over.reads } : {}),
       blocked: async () => over.blocked ?? null,
       stillAllowed: over.stillAllowed ?? (() => true),
       track: (a) => (tracked.add(a), made.push(a), () => tracked.delete(a)),
@@ -1609,6 +1610,25 @@ describe('the Shopify tools’ host in the main process', () => {
     expect(tracked.size).toBe(1);
     stop.abort();
     expect(await pending).toMatchObject({ ok: false, canceled: true });
+    expect(tracked.size).toBe(0);
+  });
+
+  it('calls off only what reads the store when the run stops and keeps its changes (#6943)', async () => {
+    const { s } = await project({ connection: CANDLES });
+    const reads = new AbortController();
+    const hung = shopifyFetch({ '*': hang });
+    const { h, tracked } = await mainHost(s, hung.fetch, { reads: reads.signal });
+    const asked = { connectionId: CANDLES.connectionId };
+    const pending = [
+      h.catalogue({ kind: 'product', first: 8, ...asked }),
+      h.lookup({ kind: 'product', handle: 'deep-orange-soy-candle', ...asked })
+    ];
+    const testing = h.testDemo('coffee.mock.shop');
+    await new Promise((res) => setTimeout(res, 20));
+    expect(tracked.size).toBe(3);
+    reads.abort();
+    for (const r of await Promise.all(pending)) expect(r).toEqual({ ok: false, message: 'Canceled.' });
+    expect(await testing).toMatchObject({ ok: false, canceled: true });
     expect(tracked.size).toBe(0);
   });
 

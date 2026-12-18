@@ -1347,6 +1347,7 @@ describe('runLabel', () => {
     expect(runLabel('a', { status: 'running', conversationId: 'a' })).toBe('Working');
     expect(runLabel('a', { status: 'awaiting-input', conversationId: 'a' })).toBe('Needs your answer');
     expect(runLabel('a', { status: 'stopping', conversationId: 'a' })).toBe('Stopping');
+    expect(runLabel('a', { status: 'validating', conversationId: 'a', keeping: true })).toBe('Stopping');
     expect(runLabel('b', { status: 'running', conversationId: 'a' })).toBeNull();
     expect(runLabel('a', { status: null, conversationId: null })).toBeNull();
     // Waiting its turn (#5169), with its place in line when known.

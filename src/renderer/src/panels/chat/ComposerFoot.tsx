@@ -40,6 +40,7 @@ export function ComposerFoot(chat: {
   const {
     conversation,
     runStatus,
+    keeping,
     draft,
     chatVariations,
     variationsMenu,
@@ -322,7 +323,7 @@ export function ComposerFoot(chat: {
                   ? 'Answer the question first'
                   : dropping
                     ? 'Available once the dropped files are added'
-                    : runStatus === 'stopping'
+                    : runStatus === 'stopping' || keeping
                       ? 'The request is stopping'
                       : queuedHere
                         ? 'Available once this request starts'

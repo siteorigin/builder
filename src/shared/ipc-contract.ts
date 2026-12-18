@@ -69,6 +69,9 @@ export function oneOf<const T extends readonly (string | number | boolean)[]>(..
   return arg(`one of ${values.map((v) => JSON.stringify(v)).join(', ')}`, (v): v is T[number] => allowed.has(v));
 }
 
+/** What stopping an AI request does to its changes (StopMode). */
+const stopMode = oneOf('undo', 'keep');
+
 /** `a`, or null. */
 export function nullable<T>(a: Arg<T, false>): Arg<T | null, false> {
   return arg(`${a.expects} or null`, (v): v is T | null => v === null || a.is(v));
@@ -1129,7 +1132,7 @@ export const IPC = {
   'ai:captureFrame': ch('ai.captureFrame', anything, str),
   'ai:keepFrames': ch('ai.keepFrames', anything, str),
   'ai:saveGeneratedFile': ch('ai.saveGeneratedFile', str, str, str),
-  'ai:stop': ch('ai.stop', str),
+  'ai:stop': ch('ai.stop', str, opt(stopMode)),
   'ai:answer': ch('ai.answer', str, str, either(str, shape({ assetId: str }))),
   'ai:steer': ch('ai.steer', str, str),
   'ai:undoTurn': ch('ai.undoTurn', str),
@@ -1196,7 +1199,7 @@ export const IPC = {
   'remote:elementLock': ch('remote.elementLock', str, obj),
   'remote:ai': ch('remote.ai', str),
   'remote:aiSend': ch('remote.aiSend', str, str, liveAiContext),
-  'remote:aiStop': ch('remote.aiStop', str, str),
+  'remote:aiStop': ch('remote.aiStop', str, str, opt(stopMode)),
   'remote:aiAnswer': ch('remote.aiAnswer', str, str, str, either(str, shape({ assetId: str }))),
   'remote:notes': ch('remote.notes', str),
   'remote:addNote': ch('remote.addNote', str, noteDraft),

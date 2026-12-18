@@ -83,13 +83,13 @@ const misfits = {
   // A method that doesn't answer with a promise, as a request does.
   notARequest: true
 } satisfies {
-  fits: Misfit<'ai.stop', [typeof str]>;
-  optionalForRequired: Misfit<'ai.stop', [typeof optional]>;
-  anythingForString: Misfit<'ai.stop', [typeof anything]>;
+  fits: Misfit<'projects.removeRecent', [typeof str]>;
+  optionalForRequired: Misfit<'projects.removeRecent', [typeof optional]>;
+  anythingForString: Misfit<'projects.removeRecent', [typeof anything]>;
   otherKind: Misfit<'projects.pinRecent', [typeof str, typeof num]>;
   anyWordForWords: Misfit<'project.stepHistory', [typeof str, typeof str, typeof anything, typeof str]>;
-  extraArgument: Misfit<'ai.stop', [typeof str, typeof str]>;
-  extraOptionalArgument: Misfit<'ai.stop', [typeof str, typeof optional]>;
+  extraArgument: Misfit<'projects.removeRecent', [typeof str, typeof str]>;
+  extraOptionalArgument: Misfit<'projects.removeRecent', [typeof str, typeof optional]>;
   missingArgument: Misfit<'projects.pinRecent', [typeof str]>;
   notARequest: Misfit<'on', [typeof str, typeof anything]>;
 };

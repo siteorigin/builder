@@ -266,21 +266,27 @@ describe('Chat explains how to stop a request and recover (#2751)', () => {
     ['a question to a constrained local model', 'ask', constrained, {}],
     ['an edit', 'edit', native, {}],
     ["a small local model's edit, offered neither editor tool", 'edit', constrained, { controlPreview: undefined }]
-  ] as const)('tells %s that Stop and undo reverts an edit, apart from recovery afterwards', async (_name, mode, capabilities, extra) => {
-    const session = await sessionFor();
-    const { adapter, run } = runner(session, [() => finish('Click Stop and undo while it runs.')], extra);
-    const base = adapter.capabilities.bind(adapter);
-    adapter.capabilities = () => ({ ...base(), ...capabilities });
-    await run('Explain how I can stop a running request and recover changes', { mode });
-    const system = adapter.requests[0].system.replace(/\s+/g, ' ');
-    expect(system).toContain('Stop and undo, which cancels it and reverts the changes it has already made');
-    expect(system).toContain('A question, which changes nothing on the site, has plain Stop');
-    expect(system).toMatch(
-      /Once a request has finished: Undo all .*Undo beside one of the changes.*Review in history.*Undo in the toolbar.*Saved versions/
-    );
-    expect(system).toContain('Stop capture, which keeps them');
-    expect(system).toContain('asking how is not asking you to undo');
-  });
+  ] as const)(
+    'tells %s that Stop and keep keeps an edit’s changes and Stop and undo reverts them, apart from recovery afterwards',
+    async (_name, mode, capabilities, extra) => {
+      const session = await sessionFor();
+      const { adapter, run } = runner(session, [() => finish('Click Stop and undo while it runs.')], extra);
+      const base = adapter.capabilities.bind(adapter);
+      adapter.capabilities = () => ({ ...base(), ...capabilities });
+      await run('Explain how I can stop a running request and recover changes', { mode });
+      const system = adapter.requests[0].system.replace(/\s+/g, ' ');
+      expect(system).toContain(
+        'Stop and keep, which ends it and keeps the changes it has finished as one step to undo, once they are checked'
+      );
+      expect(system).toContain('Stop and undo, which cancels it and reverts the changes it has already made');
+      expect(system).toContain('A question, which changes nothing on the site, has plain Stop');
+      expect(system).toMatch(
+        /Once a request has finished: Undo all .*Undo beside one of the changes.*Review in history.*Undo in the toolbar.*Saved versions/
+      );
+      expect(system).toContain('Stop capture, which keeps them');
+      expect(system).toContain('asking how is not asking you to undo');
+    }
+  );
 
   it.each([
     ['a focused edit that does not ask', 'edit', constrained, false],

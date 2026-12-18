@@ -863,6 +863,18 @@ describe('checking an AI call (#769)', () => {
       value: { method: 'ai.send', args: ['Hi', page] }
     });
     expect(checkRpcRequest('collaborator', 'ai.stop', ['run-1'])).toEqual({ ok: true, value: { method: 'ai.stop', args: ['run-1'] } });
+    // What becomes of its changes goes with it (#6943): nothing but the two it knows.
+    for (const how of ['keep', 'undo'])
+      expect(checkRpcRequest('collaborator', 'ai.stop', ['run-1', how])).toEqual({
+        ok: true,
+        value: { method: 'ai.stop', args: ['run-1', how] }
+      });
+    for (const args of [
+      ['run-1', 'later'],
+      ['run-1', true],
+      ['run-1', 'keep', 'x']
+    ])
+      expect(checkRpcRequest('collaborator', 'ai.stop', args)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', ' Yes '])).toEqual({
       ok: true,
       value: { method: 'ai.answer', args: ['run-1', 'q1', 'Yes'] }

@@ -13,6 +13,7 @@ import type {
   ConversationState,
   ConversationSummary,
   ForkConversationOptions,
+  StopMode,
   TryVariationsResult
 } from '../conversations';
 import type {
@@ -202,9 +203,11 @@ export type BuilderAiApi = {
    * main refuses any other.
    */
   saveGeneratedFile(conversationId: string, fileId: string, workspaceKey: string): Promise<GeneratedFileSaveResult>;
-  /** Stop the AI's request `runId`: resolves once it has ended and its changes are rolled back; `stopped` is false
-   *  when it had already ended (or another request is running). */
-  stop(runId: string): Promise<{ stopped: boolean; status?: RunStatus }>;
+  /**
+   * Stop the AI's request `runId`: resolves once it has ended and its changes are rolled back or, with `how` `keep`
+   * (#6943), checked and kept; `stopped` is false when it had already ended (or another request is running).
+   */
+  stop(runId: string, how?: StopMode): Promise<{ stopped: boolean; status?: RunStatus }>;
   /**
    * Answer the run's waiting question with text, or with one of the images it offered; false when that question is
    * no longer waiting, the answer is blank, or the image was not offered or is no longer in the project.

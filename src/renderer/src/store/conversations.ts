@@ -1,5 +1,5 @@
 /** The AI's requests and the conversations they run in: what each reports, and which conversation is on screen. */
-import type { AiEvent, ChatMessage, ChatMode, Conversation, ConversationCheckout, RunState, RunStatus } from '@shared/api';
+import type { AiEvent, ChatMessage, ChatMode, Conversation, ConversationCheckout, RunState, RunStatus, StopMode } from '@shared/api';
 import { openingInSite } from '@shared/editor-opening';
 import { waitingQuestion } from '../lib/chatQuestions';
 import { pauseQueuesAfter } from '../lib/chat-queue-state';
@@ -28,6 +28,8 @@ export interface ShownRun {
   mode: ChatMode;
   /** While it waits its turn (`queued`, #5169): its place in line. */
   position?: number;
+  /** Stopped, what it finished being checked and kept (#6943). */
+  keeping?: boolean;
 }
 
 /**
@@ -36,15 +38,24 @@ export interface ShownRun {
  * `runStatus`, whichever thread it is in: the one shown here may be a question beside it, or one still waiting.
  */
 export const shownRun = (
-  s: Pick<State, 'conversation' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId'> & Partial<Pick<State, 'aiRuns'>>
+  s: Pick<State, 'conversation' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId'> &
+    Partial<Pick<State, 'aiRuns' | 'runKeeping'>>
 ): ShownRun | null => {
   if (!s.conversation) return null;
   const id = s.conversation.id;
   if (s.runStatus && s.activeRunId && s.runConversationId === id)
-    return { runId: s.activeRunId, status: s.runStatus, mode: s.runMode ?? 'edit' };
+    return { runId: s.activeRunId, status: s.runStatus, mode: s.runMode ?? 'edit', ...(s.runKeeping ? { keeping: true } : {}) };
   // Each conversation takes one request at a time: the one filed here, when it is not the one holding the app.
   const run = Object.values(s.aiRuns ?? {}).find((r) => r.conversationId === id && r.runId !== s.activeRunId);
-  return run ? { runId: run.runId, status: run.status, mode: run.mode, ...(run.position ? { position: run.position } : {}) } : null;
+  return run
+    ? {
+        runId: run.runId,
+        status: run.status,
+        mode: run.mode,
+        ...(run.position ? { position: run.position } : {}),
+        ...(run.keeping ? { keeping: true } : {})
+      }
+    : null;
 };
 
 /**
@@ -61,7 +72,10 @@ export const questionShownInChat = (
   waitingQuestion(s.conversation, s.activeRunId, s.runStatus) !== null;
 
 /** The run fields of state `s` (see `aiRuns`). */
-type RunFields = Pick<State, 'aiRuns' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId' | 'runSaveable' | 'runCapturing'>;
+type RunFields = Pick<
+  State,
+  'aiRuns' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId' | 'runSaveable' | 'runCapturing' | 'runKeeping'
+>;
 
 /**
  * Mark the threads main says have something new to read (#5169), as a list of conversations reads them: kept across a
@@ -90,7 +104,8 @@ export function projectRuns(runs: Record<string, RunState>): RunFields {
       runMode: null,
       runConversationId: null,
       runSaveable: false,
-      runCapturing: false
+      runCapturing: false,
+      runKeeping: false
     };
   const ask = run.mode === 'ask';
   return {
@@ -100,7 +115,8 @@ export function projectRuns(runs: Record<string, RunState>): RunFields {
     runMode: ask ? 'ask' : 'edit',
     runConversationId: run.conversationId,
     runSaveable: !ask && run.status === 'awaiting-input' && !!run.saveable,
-    runCapturing: !ask && !!run.capturing
+    runCapturing: !ask && !!run.capturing,
+    runKeeping: !ask && !!run.keeping
   };
 }
 
@@ -109,7 +125,9 @@ export function projectRuns(runs: Record<string, RunState>): RunFields {
  * projectRuns, the two always agree; a state whose run fields were set on their own (a restored or seeded one) is
  * read by those fields: none named means none going.
  */
-function trackedRuns(s: Omit<RunFields, 'aiRuns' | 'runSaveable' | 'runCapturing'> & Partial<RunFields>): Record<string, RunState> {
+function trackedRuns(
+  s: Omit<RunFields, 'aiRuns' | 'runSaveable' | 'runCapturing' | 'runKeeping'> & Partial<RunFields>
+): Record<string, RunState> {
   const id = s.activeRunId;
   // None holding the app: only requests waiting their turn (#5169), which the run fields never show, may be tracked.
   if (!id || !s.runStatus)
@@ -123,7 +141,8 @@ function trackedRuns(s: Omit<RunFields, 'aiRuns' | 'runSaveable' | 'runCapturing
       conversationId: s.runConversationId ?? '',
       ...(s.aiRuns?.[id]?.workingSince !== undefined ? { workingSince: s.aiRuns[id].workingSince } : {}),
       ...(s.runSaveable ? { saveable: true } : {}),
-      ...(s.runCapturing ? { capturing: true } : {})
+      ...(s.runCapturing ? { capturing: true } : {}),
+      ...(s.runKeeping ? { keeping: true } : {})
     }
   };
 }
@@ -228,7 +247,7 @@ export function applyAiEvent(e: AiEvent) {
     const detached = e.conversationId === '' || was?.conversationId === '';
     // Follow-ups queued behind a request the author stops are theirs to send once they have seen how it ended: the
     // request can still finish cleanly after Stop is pressed (#1998, #4540).
-    const stopped = e.status === 'stopping' ? pauseQueuesAfter(s.chatQueue, e.runId, QUEUE_STOPPED) : s.chatQueue;
+    const stopped = e.status === 'stopping' || e.keeping ? pauseQueuesAfter(s.chatQueue, e.runId, QUEUE_STOPPED) : s.chatQueue;
     // A request that ended in a thread other than the one on screen has something new there to read (#4546); one the
     // author stopped has nothing they haven't seen.
     const unread =
@@ -245,6 +264,7 @@ export function applyAiEvent(e: AiEvent) {
         ...(e.workingSince !== undefined ? { workingSince: e.workingSince } : {}),
         ...(!ask && e.status === 'awaiting-input' && e.saveable ? { saveable: true } : {}),
         ...(!ask && e.capturing ? { capturing: true } : {}),
+        ...(!ask && e.keeping ? { keeping: true } : {}),
         ...(e.status === 'queued' && typeof e.position === 'number' ? { position: e.position } : {}),
         ...(draft ? { target: 'draft' as const } : {})
       };
@@ -309,6 +329,7 @@ export function applyAiEvent(e: AiEvent) {
         now.snapshot.workspaceKey === key &&
         now.conversation?.id === e.conversationId &&
         (trackedRun(now, e.runId)?.status ?? 'stopping') !== 'stopping' &&
+        !trackedRun(now, e.runId)?.keeping &&
         openingInSite(now.snapshot.state, opening)
       );
     };
@@ -441,6 +462,7 @@ const sameRun = (a: RunState | undefined, b: RunState) =>
   a.conversationId === b.conversationId &&
   !!a.saveable === !!b.saveable &&
   !!a.capturing === !!b.capturing &&
+  !!a.keeping === !!b.keeping &&
   a.target === b.target;
 
 /** Moves between conversations, counted: only the latest one asked for shows its conversation. */
@@ -704,14 +726,15 @@ const stoppedRuns = new Set<string>();
 /**
  * Stop a request, from wherever the author pressed Stop. A queue waiting for it is paused from the press (#4540): the
  * request may finish cleanly before main hears it, and the author has said they want to see how it ended first. A
- * queued message main has not yet started a request for is paused once it has (`stoppedRun`).
+ * queued message main has not yet started a request for is paused once it has (`stoppedRun`). Its changes are undone,
+ * or with `keep` (#6943) kept so far.
  */
-export function stopAiRun(runId: string): ReturnType<typeof api.ai.stop> {
+export function stopAiRun(runId: string, how: StopMode = 'undo'): ReturnType<typeof api.ai.stop> {
   stoppedRuns.add(runId);
   const s = getState();
   const paused = pauseQueuesAfter(s.chatQueue, runId, QUEUE_STOPPED);
   if (paused !== s.chatQueue) setState({ chatQueue: paused });
-  return api.ai.stop(runId);
+  return how === 'keep' ? api.ai.stop(runId, how) : api.ai.stop(runId);
 }
 /** Whether the author pressed Stop for the request. */
 export const stoppedRun = (runId: string): boolean => stoppedRuns.has(runId);

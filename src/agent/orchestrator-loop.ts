@@ -3,7 +3,7 @@ import { answerQuestion, judgeEdit } from './orchestrator-answers';
 import type { RunAttempt } from './orchestrator-attempt';
 import { runCalls } from './orchestrator-calls';
 import { hearSteers, readSteerBranches } from './orchestrator-context';
-import { type Round, ended, leave, nextStep, revertAndFinish } from './orchestrator-ending';
+import { type Round, ended, leave, nextStep, revertAndFinish, stopAsAsked } from './orchestrator-ending';
 import { routeFirstStep } from './orchestrator-groups';
 import { openAttempt } from './orchestrator-opening';
 import { type ModelReply, type StepReply, judgeFailure, streamStep, takeReply } from './orchestrator-stream';
@@ -26,10 +26,19 @@ async function runSteps(attempt: RunAttempt): Promise<void> {
     let at = nextStep(attempt);
     while (at === 'again') at = await runStep(attempt);
     await at;
-  } catch (e) {
-    const cancelled = attempt.signal.aborted || (e as Error).message === 'Canceled';
+  } catch (thrown) {
+    let e = thrown as Error;
+    // A step that Stop and keep (#6943) cut short: what the run had finished is checked and kept, as at any other point.
+    if (e.message === 'Canceled' && attempt.keepAsked && !attempt.endingAsAsked) {
+      try {
+        return await stopAsAsked(attempt);
+      } catch (again) {
+        e = again as Error;
+      }
+    }
+    const cancelled = attempt.signal.aborted || e.message === 'Canceled';
     if (cancelled) await revertAndFinish(attempt, 'cancelled', 'Stopped.');
-    else await revertAndFinish(attempt, 'failed', `Something went wrong: ${(e as Error).message}`, (e as Error).message);
+    else await revertAndFinish(attempt, 'failed', `Something went wrong: ${e.message}`, e.message);
   }
 }
 
@@ -39,6 +48,7 @@ async function runStep(attempt: RunAttempt): Promise<Round> {
   await readSteerBranches(attempt);
   // Stopped, or the project closed, while they were read: nothing more is sent.
   if (signal.aborted) throw new Error('Canceled');
+  if (attempt.keepAsked) return ended(stopAsAsked(attempt));
   hearSteers(attempt);
 
   const fitted = fitStep(attempt);

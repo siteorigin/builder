@@ -250,10 +250,9 @@ function readModel(attempt: RunAttempt) {
 
 /** The run's first tools, and what an unfinished request before this one still owes. */
 function startTools(attempt: RunAttempt) {
-  const { userMsg, earlier, start, request, signal, ask, steps, gateText, requestGate, masked, macros, delegation, capabilities, deps } =
-    attempt;
+  const { userMsg, earlier, start, request, ask, steps, gateText, requestGate, masked, macros, delegation, capabilities, deps } = attempt;
 
-  attempt.webPages = delegation ? null : (deps.webPages?.(signal) ?? null);
+  attempt.webPages = delegation ? null : (deps.webPages?.(attempt.work) ?? null);
   attempt.webRoom = newWebRoom(capabilities.contextWindowTokens);
   if (attempt.webPages) {
     const typed = (m: ChatMessage) => [
@@ -387,7 +386,7 @@ export async function setUpAttempt(attempt: RunAttempt) {
   attempt.imageLibrary = attempt.delegation || ask ? null : (runHost.images?.() ?? null);
   attempt.endpointHost =
     !attempt.delegation && attempt.codeEnabled && deps.codeEnabled && runHost.endpoints ? runHost.endpoints(session, runId, signal) : null;
-  attempt.shopifyHost = !attempt.delegation && runHost.shopify ? runHost.shopify(session, runId, signal) : null;
+  attempt.shopifyHost = !attempt.delegation && runHost.shopify ? runHost.shopify(session, runId, signal, attempt.work) : null;
   attempt.describer =
     !attempt.delegation && !teacher && !ad.onDevice && deps.describer && runHost.describeImage
       ? await deps

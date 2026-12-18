@@ -2512,6 +2512,16 @@
     width: 15px;
     height: 15px;
   }
+  /* Two stops and an answer are wider than a narrow canvas leaves beside the words: they go under them, and wrap there. */
+  .canvas-notice.ai-run {
+    flex-wrap: wrap;
+  }
+  .canvas-notice.ai-run .canvas-notice-text {
+    flex-basis: 200px;
+  }
+  .canvas-notice.ai-run .canvas-notice-actions {
+    flex: 0 1 auto;
+  }
   /* Stop's square, at the size the chat's run strip draws it. */
   .canvas-notice.ai-run .btn svg {
     width: 10px;

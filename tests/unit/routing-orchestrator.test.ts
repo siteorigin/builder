@@ -200,6 +200,39 @@ const landsThenFails = ({ session }: { session: ProjectSession }): Turn[] => {
 };
 
 describe('automatic routing through the orchestrator (#3866)', () => {
+  it('keeps a lower tier’s work when Stop and keep comes while the frontier model is got ready (#6943)', async () => {
+    const env: Awaited<ReturnType<typeof setup>> = await setup(landsThenFails, () => [() => finish('Never asked.')], {
+      onOpen: (want) => {
+        if (want?.provider === 'openai') void env.orch.stopRun(env.events.find((e) => e.kind === 'status')!.runId, 'keep');
+      }
+    });
+    const { result, turn } = await env.run('Rewrite the hero heading');
+    expect(env.opened).toEqual([HOSTED, FRONTIER]);
+    expect(env.top.requests).toEqual([]);
+    expect(result).toMatchObject({ status: 'partial', incomplete: true, canUndo: true });
+    expect(hero(env.session.state).props.heading).toBe('From the small model');
+    expect(turn?.escalatedFrom).toBeUndefined();
+  });
+
+  it('keeps it too when Stop and keep comes before the hand-off has begun to undo it (#6943)', async () => {
+    const env = await setup(landsThenFails, () => [() => finish('Never asked.')]);
+    const abort = env.session.abortRun.bind(env.session);
+    let asked = 0;
+    env.session.abortRun = (...args: Parameters<typeof abort>) => {
+      // It waits its turn among the project's changes as the author presses.
+      asked++;
+      const r = abort(...args);
+      void env.orch.stopRun(env.events.find((e) => e.kind === 'status')!.runId, 'keep');
+      return r;
+    };
+    const { result, turn } = await env.run('Rewrite the hero heading');
+    expect(asked).toBe(1);
+    expect(env.top.requests).toEqual([]);
+    expect(result).toMatchObject({ status: 'partial', incomplete: true, canUndo: true });
+    expect(hero(env.session.state).props.heading).toBe('From the small model');
+    expect(turn?.escalatedFrom).toBeUndefined();
+  });
+
   it('rolls a lower tier’s failing attempt back, then runs the same request on the frontier model as one turn', async () => {
     const env = await setup(landsThenFails, ({ session }) => [
       // The frontier model numbers its call as the smaller one did: it must still be applied, not answered from the

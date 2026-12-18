@@ -380,8 +380,12 @@ export interface RunSession {
   /**
    * `kept`: project files the run wrote besides its documents (#1974) that changed outside it since, left as they are.
    * `restart`: take a fresh checkpoint for a handed-off attempt in the same step, once everything is restored (#3866).
+   * `wanted`: asked as it is about to start; when it says no, nothing is undone and `calledOff` says so (#6943).
    */
-  abortRun(restart?: string): Promise<{ restored: boolean; conflict?: string; kept?: string[]; restarted?: true }>;
+  abortRun(
+    restart?: string,
+    wanted?: () => boolean
+  ): Promise<{ restored: boolean; conflict?: string; kept?: string[]; restarted?: true; calledOff?: true }>;
   /** Keep a source the run wrote or tried to write in the recovery folder; its project-relative path, or null. */
   keepSourceDraft(runId: string, definitionId: string, source: string, kind: 'rejected' | 'applied'): Promise<string | null>;
   /** Let go of the kept sources of patches that landed, once the run that made them is kept. */
@@ -658,9 +662,10 @@ export interface OrchestratorDeps {
   ): Promise<DescribeImageResult>;
   /**
    * The open project's external sources as the source tools read, test, connect and sync them (#680, #1964), ended
-   * with `signal`; a sync lands as a change of run `runId`. Without it the tools say they cannot run.
+   * with `signal`; a sync lands as a change of run `runId`, and all that changes nothing ends with `reads` (#6943).
+   * Without it the tools say they cannot run.
    */
-  sources?(signal: AbortSignal, runId: string): SourceToolHost;
+  sources?(signal: AbortSignal, runId: string, reads: AbortSignal): SourceToolHost;
   /**
    * The site's own API endpoints as the endpoint tools read, write and test them (#1974), for run `runId` in `session`
    * (the project it started in), ended with `signal`: null when that project is no longer open. Without it the tools
@@ -669,9 +674,10 @@ export interface OrchestratorDeps {
   endpoints?(session: RunSession, runId: string, signal: AbortSignal): EndpointToolHost | null;
   /**
    * The site's Shopify store as the Shopify tools connect, read and install it (#3222), for run `runId` in `session`,
-   * ended with `signal`: null when that project is no longer open. Without it the tools are never offered.
+   * ended with `signal`, and what only reads the store with `reads` (#6943): null when that project is no longer open.
+   * Without it the tools are never offered.
    */
-  shopify?(session: RunSession, runId: string, signal: AbortSignal): ShopifyToolHost | null;
+  shopify?(session: RunSession, runId: string, signal: AbortSignal, reads: AbortSignal): ShopifyToolHost | null;
   /** One run's reads of the web pages its author names (#3270), ended with `signal`; without it the tool is never offered. */
   webPages?(signal: AbortSignal): WebPageHost;
   /**
@@ -831,7 +837,20 @@ export interface ActiveRun {
   delegation: RunDelegation | null;
   /** ask: a read-only question, which never holds the project; edit: a request that may change it. */
   mode: ChatMode;
+  /** Stop and undo: everything the run does ends, and its changes are rolled back. */
   abort: AbortController;
+  /**
+   * Stop and keep (#6943): what changes nothing (the model, reads, questions) ends at once, a change in hand lands, and
+   * the run then ends as it would at a limit, what it finished checked and kept. `abort` can still follow it.
+   */
+  keep: AbortController;
+  /**
+   * A step that may change something has begun, so a Stop and keep may have something to keep. Before that, it ends the
+   * run as any other Stop does.
+   */
+  acted: boolean;
+  /** The author asked to stop it and keep what it finished, as its status says until it ends (RunState.keeping). */
+  keeping?: boolean;
   status: RunStatus;
   /**
    * How long it had worked when it last paused (#6942), and, while it works, the time that work counts from: waiting its

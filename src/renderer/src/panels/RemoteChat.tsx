@@ -30,7 +30,7 @@ import {
   type LiveAiLocation,
   type LiveAiTurn
 } from '@shared/live/ai';
-import { choiceDescription, type ChatChange, type ChatMode, type FieldLocation } from '@shared/api';
+import { choiceDescription, type ChatChange, type ChatMode, type FieldLocation, type StopMode } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import type { GuestRole } from '@shared/live/limits';
 import { isLocatedDestination } from '@engine/locate';
@@ -48,6 +48,7 @@ import { registerUnsent } from '../lib/pending';
 import { Spinner, useMenu } from '../components/ui';
 import { WorkingFor } from '../components/WorkingFor';
 import { Tooltip } from '../components/Tooltip';
+import { StopAndKeep } from './chat/StopAndKeep';
 import { CopyText } from '../components/CopyText';
 import { ImageChoices, MissingImageChoices } from '../components/ChatImages';
 import { QuestionChoice } from '../components/QuestionChoice';
@@ -94,6 +95,12 @@ function aboutOf(turn: LiveAiTurn): About | null {
   if (a.scope === 'page') return { text: turn.ask ? a.page : `This page: ${a.page}`, reach: '' };
   const where = a.shell === 'footer' ? 'Shared footer' : a.shell === 'header' ? 'Shared header' : a.page;
   return { text: `${where} → ${a.selection ?? 'Selection'}`, reach: a.shell && !turn.ask ? 'shared' : '' };
+}
+
+/** A Stop this guest pressed, and what it does to the request's changes. */
+interface StopAsked {
+  runId: string;
+  how: StopMode;
 }
 
 /**
@@ -163,10 +170,13 @@ export function RemoteChat() {
   const modeMenu = useMenu();
   /** The answer and the stop on their way to the host: a second press waits for the first, and the panel shows it. */
   const answering = useRef<string | null>(null);
-  const stopSent = useRef<string | null>(null);
+  const stopSent = useRef<StopAsked[]>([]);
   const [answerPending, setAnswerPending] = useState<string | null>(null);
-  /** The request this guest pressed Stop on: its question closes at once, rather than when the host's stop arrives. */
-  const [stopAsked, setStopAsked] = useState<string | null>(null);
+  /**
+   * The stops this guest pressed for a request, but for one that did not reach it: its question closes at once, rather
+   * than when the host's stop arrives. Stop and undo may follow Stop and keep, and either may fail alone.
+   */
+  const [stopsAsked, setStopsAsked] = useState<StopAsked[]>([]);
   const spentNote = useRef<HTMLDivElement>(null);
   const mine = ai && remote && ai.joinId === remote.joinId ? ai : null;
   const turns = mine?.turns ?? [];
@@ -185,8 +195,12 @@ export function RemoteChat() {
     }
   }, [sentTurns, mine?.joinId]);
   const running = mine?.activeRunId ? (turns.find((t) => t.runId === mine.activeRunId) ?? null) : null;
-  const stoppingNow = !!running && (running.status === 'stopping' || stopAsked === running.runId);
-  const asking = running && !running.result && running.question && !stoppingNow ? { turn: running, question: running.question } : null;
+  const pressed = (how: StopMode) => !!running && stopsAsked.some((s) => s.runId === running.runId && s.how === how);
+  const stoppingNow = !!running && (running.status === 'stopping' || pressed('undo'));
+  // Stopped, what it finished being checked and kept (#6943): only Stop and undo is left to press.
+  const keepingNow = !!running && !stoppingNow && (!!running.keeping || pressed('keep'));
+  const asking =
+    running && !running.result && running.question && !stoppingNow && !keepingNow ? { turn: running, question: running.question } : null;
   const answerKey = asking ? `${asking.turn.runId}:${asking.question.id}` : '';
   const answerText = answerDraft.key === answerKey ? answerDraft.text : '';
   // A page or whole-site choice holds while the guest stays where it was made; another page or another selection starts
@@ -229,6 +243,7 @@ export function RemoteChat() {
       );
     else if (stoppingNow)
       say(`${running.runId}:stopping`, running.ask ? 'Stopping the question.' : 'Stopping. Its changes are being undone.');
+    else if (keepingNow) say(`${running.runId}:keeping`, 'Stopping. Its changes so far are being checked, then kept.');
     // Answered, it goes back to work, and says how far it may now reach when the answer widened it.
     else if (running.answers?.length) {
       // How far it may reach is said when it widens, once; any later answer only says the work goes on.
@@ -239,7 +254,7 @@ export function RemoteChat() {
         widens ? 'Answer received. This request may now change the whole site.' : 'Answer received. The host’s AI is working again.'
       );
     } else say(`${running.runId}:start`, running.ask ? 'The host’s AI is reading the site.' : 'The host’s AI started on your request.');
-  }, [running?.runId, stoppingNow, asking?.question.id, running?.answers?.length, running?.widened, last?.result]);
+  }, [running?.runId, stoppingNow, keepingNow, asking?.question.id, running?.answers?.length, running?.widened, last?.result]);
   // The last request ending takes the box away when nothing is written in it: focus goes to the note that says so.
   const spentIdle = !!mine?.access.allowed && mine.access.turnsLeft === 0 && !running && !text.trim();
   useLayoutEffect(() => {
@@ -654,7 +669,12 @@ export function RemoteChat() {
         if (ok) return setAnswerDraft((d) => (d.key === key ? { key: '', text: '' } : d));
         // Worth trying again only while the question still waits: not once its request is stopping or has moved on.
         const now = getState().remoteAi?.turns.find((t) => t.runId === turn.runId);
-        const waits = now?.question?.id === question.id && !now.result && now.status !== 'stopping' && stopSent.current !== turn.runId;
+        const waits =
+          now?.question?.id === question.id &&
+          !now.result &&
+          now.status !== 'stopping' &&
+          !now.keeping &&
+          !stopSent.current.some((s) => s.runId === turn.runId);
         toast(
           waits ? 'Your answer couldn’t be sent. Try again.' : 'That question is no longer waiting for an answer.',
           waits ? 'error' : 'info'
@@ -663,32 +683,62 @@ export function RemoteChat() {
   };
 
   // ---- The request at work: what it is doing, what it may change, and Stop ----
+  const stop = (runId: string, how: StopMode) => {
+    focusComposer();
+    // A second press of the same Stop waits for the first; Stop and undo can still follow Stop and keep.
+    const before = stopSent.current.filter((s) => s.runId === runId);
+    if (before.some((s) => s.how === how || how === 'keep')) return;
+    const asked: StopAsked = { runId, how };
+    const stands = (stops: StopAsked[]) => {
+      stopSent.current = stops;
+      setStopsAsked(stops);
+    };
+    stands([...before, asked]);
+    void (how === 'keep' ? api.remote.aiStop(remote.joinId, runId, how) : api.remote.aiStop(remote.joinId, runId))
+      .catch(() => false)
+      .then((ok) => {
+        if (ok) return;
+        // Not stopped by this one: without another, its question, if it has one, can be answered again.
+        const others = stopSent.current.filter((s) => s !== asked);
+        if (others.length !== stopSent.current.length) stands(others);
+        if (getState().remoteAi?.activeRunId !== runId) return;
+        // A Stop and keep that failed says nothing once Stop and undo was pressed: that one says how it went.
+        if (others.some((s) => s.runId === runId && s.how === 'undo')) return;
+        toast(
+          others.some((s) => s.runId === runId) ? 'Its changes couldn’t be undone. Try again.' : 'It couldn’t be stopped. Try again.',
+          'error'
+        );
+      });
+  };
   let strip: ReactNode = null;
   if (running) {
     const runAsk = !!running.ask;
     const waiting = !!asking;
     const stopping = stoppingNow;
+    const keeping = keepingNow;
     const step = [...running.activities].reverse().find((a) => a.status === 'running')?.label;
     const phase = stopping
       ? runAsk
         ? 'Stopping'
         : 'Stopping and undoing changes'
-      : waiting
-        ? answerPending === answerKey
-          ? 'Sending your answer…'
-          : PHASE['awaiting-input']
-        : runAsk
-          ? (step ?? 'Reading the site')
-          : (step ?? PHASE[running.status ?? ''] ?? 'Thinking');
+      : keeping
+        ? 'Stopping and keeping changes'
+        : waiting
+          ? answerPending === answerKey
+            ? 'Sending your answer…'
+            : PHASE['awaiting-input']
+          : runAsk
+            ? (step ?? 'Reading the site')
+            : (step ?? PHASE[running.status ?? ''] ?? 'Thinking');
     const about = aboutOf(running);
     strip = (
-      <div className={`run-strip${waiting ? ' waiting' : ''}${stopping ? ' stopping' : ''}`}>
+      <div className={`run-strip${waiting ? ' waiting' : ''}${stopping ? ' stopping' : ''}${runAsk ? '' : ' two-stops'}`}>
         <span className="run-icon" aria-hidden="true">
           {waiting ? <CircleHelp /> : <Spinner key={stopping ? 'stopping' : 'working'} decorative />}
         </span>
         <span className="run-phase">
           {phase}
-          <WorkingFor since={stopping || waiting || hostAway ? undefined : ai?.workingSince} />
+          <WorkingFor since={stopping || keeping || waiting || hostAway ? undefined : ai?.workingSince} />
         </span>
         {about && (
           <span className={`run-target${about.reach ? ` ${about.reach}` : ''}`}>
@@ -718,27 +768,9 @@ export function RemoteChat() {
           </span>
         ) : (
           <span className="run-actions">
+            {!runAsk && !keeping && <StopAndKeep onStop={() => stop(running.runId, 'keep')} />}
             <Tooltip state={runAsk ? 'Stops this question' : 'Stops this request and undoes its changes'}>
-              <button
-                className="btn btn-sm btn-ghost run-stop"
-                onClick={() => {
-                  const id = running.runId;
-                  focusComposer();
-                  if (stopSent.current === id) return;
-                  stopSent.current = id;
-                  setStopAsked(id);
-                  void api.remote
-                    .aiStop(remote.joinId, id)
-                    .catch(() => false)
-                    .then((ok) => {
-                      stopSent.current = null;
-                      if (ok || getState().remoteAi?.activeRunId !== id) return;
-                      // Not stopped: its question, if it has one, can be answered again.
-                      setStopAsked((s) => (s === id ? null : s));
-                      toast('It couldn’t be stopped. Try again.', 'error');
-                    });
-                }}
-              >
+              <button className="btn btn-sm btn-ghost run-stop" onClick={() => stop(running.runId, 'undo')}>
                 <Square fill="currentColor" aria-hidden="true" /> {runAsk ? 'Stop' : 'Stop and undo'}
               </button>
             </Tooltip>

@@ -29,7 +29,7 @@ import {
 import type { ToolCall, ToolDefinition } from './types';
 import type { RunAttempt } from './orchestrator-attempt';
 import { owe } from './orchestrator-checks';
-import { type Round, nextStep, revertAndFinish, stopAtLimit } from './orchestrator-ending';
+import { type Round, nextStep, revertAndFinish, stopAsAsked, stopAtLimit } from './orchestrator-ending';
 import {
   addActivity,
   alreadyRead,
@@ -161,7 +161,7 @@ async function runCall(attempt: RunAttempt, call: ToolCall) {
  */
 function startReads(attempt: RunAttempt, batch: CallBatch, index: number) {
   const { done, tools, started, measuring } = batch;
-  const { signal, limitMs } = attempt;
+  const { work, limitMs } = attempt;
   for (let i = index, n = attempt.toolCalls - 1; i < done.toolCalls.length; i++) {
     const c = done.toolCalls[i];
     if (!OVERLAPPING_TOOLS.has(c.name) || !tools.some((t) => t.name === c.name) || ++n > LIMITS.toolCalls) break;
@@ -174,8 +174,8 @@ function startReads(attempt: RunAttempt, batch: CallBatch, index: number) {
     if (key && (seen || done.toolCalls.slice(0, i).some((e) => readKey(attempt, e) === key))) continue;
     // Nothing is started once the run is stopped or out of time: those calls are never reported. A page check
     // waiting for its slot looks again when it gets one.
-    if (signal.aborted || attempt.activeMs + Date.now() - attempt.lastResume > limitMs) break;
-    const stillOn = () => !signal.aborted && attempt.activeMs + Date.now() - attempt.lastResume <= limitMs;
+    if (work.aborted || attempt.activeMs + Date.now() - attempt.lastResume > limitMs) break;
+    const stillOn = () => !work.aborted && attempt.activeMs + Date.now() - attempt.lastResume <= limitMs;
     const p =
       c.name === 'inspect_layout'
         ? measuring(() =>
@@ -443,8 +443,9 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   // A subsequent mutation invalidates the receipt, and a different assignment can still proceed.
   if (assignmentKey && call.name === 'edit_section' && outcome.content.ok && outcome.content.changed === false)
     attempt.assignment = { key: assignmentKey, revision: readRevision(attempt), unchanged: true };
-  // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully.
-  if (outcome.ok && outcome.mutated) {
+  // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully. A call that failed
+  // part way may have left some (fonts added ahead of a refused batch), which are kept or undone with the rest.
+  if (outcome.mutated) {
     attempt.assignment = assignmentKey ? { key: assignmentKey, revision: readRevision(attempt) } : undefined;
     // Whatever comes later in this turn was planned against the revision this just moved.
     batch.mutationTried = true;
@@ -483,6 +484,17 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
       if (draftKey && (repair || sendsSections(args)))
         attempt.failedChanges.set(draftKey, repair ? [...(attempt.failedChanges.get(draftKey) ?? []), failed] : [failed]);
     }
+  }
+  // Asked to stop and keep what is finished (#6943), the run ends with this call, whatever became of it: a failure is no
+  // longer one to count or to fix. What it would have made is still to do.
+  if (attempt.keepAsked) {
+    if (!outcome.content.ok) {
+      const { code, author } = outcome.content.error;
+      activity.detail = code === 'CANCELLED' ? 'Stopped before it finished.' : (author ?? plainFailure(code));
+      if (mutating && offered && call.name === 'apply_operations')
+        for (const p of pageCreatesIn(args)) owe(attempt, { ...p, reason: 'skipped' });
+    }
+    return stopAsAsked(attempt);
   }
   // A page the author asked to go to opens now. The editor moves, the site does not: nothing is recorded as a change.
   // An attempt handed on (#3866) opens nothing the one before it already opened: the author may have moved since.
@@ -646,6 +658,10 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
   };
   for (const [index, call] of done.toolCalls.entries()) {
     if (signal.aborted) throw new Error('Canceled');
+    if (attempt.keepAsked) {
+      await stopAsAsked(attempt);
+      return 'ended';
+    }
     if (QUESTION_TOOLS.has(call.name)) batch.planned = readState(attempt);
     const mutating = mutatingCall(call);
     // Page and selection tools work from the current project, so several can safely run in one turn.
@@ -660,6 +676,9 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
       await held;
       return 'ended';
     }
+    // From here the run may have something to keep (haltKeeping), unless all this call does is read or ask.
+    if (!OVERLAPPING_TOOLS.has(call.name) && !QUESTION_TOOLS.has(call.name)) attempt.run.acted = true;
+    attempt.callRevision = session.revision;
     const activity = addActivity(
       attempt,
       activityLabel(

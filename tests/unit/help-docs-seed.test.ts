@@ -435,7 +435,7 @@ describe('the WordPress article', () => {
 describe('the history article', () => {
   it('can look up the controls for stopping or undoing a request separately from a saved version', () => {
     const help = compileHelp(corpus);
-    for (const text of ['undo changes earlier version history', 'stop and undo', 'undo AI edit']) {
+    for (const text of ['undo changes earlier version history', 'stop and undo', 'stop and keep', 'undo AI edit']) {
       const hits = searchHelp(help, { text, locale: 'en' });
       expect(
         hits.slice(0, 3).map((hit) => hit.ref),
@@ -443,7 +443,17 @@ describe('the history article', () => {
       ).toContain('history.versions#undo');
     }
     const undo = section('history.versions#undo').text;
-    for (const control of ['Stop and undo', 'Stop capture', 'Undo all', 'Review in history', 'toolbar', 'guest', 'host'])
+    for (const control of [
+      'Stop and keep',
+      'Stop and undo',
+      'Continue',
+      'Stop capture',
+      'Undo all',
+      'Review in history',
+      'toolbar',
+      'guest',
+      'host'
+    ])
       expect(undo).toContain(control);
   });
 

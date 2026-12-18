@@ -58,12 +58,16 @@ interface Landed {
   image?: ToolImage;
 }
 
+/** What a call that failed changed before it did, and left in the project: the fonts added ahead of a refused batch. */
+type LeftBehind = Pick<Landed, 'mutated' | 'ops' | 'results'>;
+
 /**
  * What a tool's handler returns. `content` is the tool's own fields on success, or the failure; either may name the
  * revision it reflects (a change names the one it made), and executeTool gives the rest the revision the call read.
  */
 export type ToolOutcome =
-  ({ ok: true; content: Record<string, unknown> } & Landed) | { ok: false; content: { revision?: number; error: ToolError } };
+  | ({ ok: true; content: Record<string, unknown> } & Landed)
+  | ({ ok: false; content: { revision?: number; error: ToolError } } & LeftBehind);
 
 /** An outcome whose content is the whole result the model sees; its `ok` is always the result's. */
 export interface ResultOutcome extends Landed {
@@ -115,11 +119,18 @@ export function applyFailure(res: { revision: number; error?: ToolError }, also?
   return { ok: false, content: { revision: res.revision, error: also ? { ...error, message: `${error.message} ${also}` } : error } };
 }
 
+/** The failure `outcome` of a call whose changes `ops` had landed by then and stay: the run answers for them too. */
+export const leaving = (outcome: ToolOutcome, ops: EditOperation[]): ToolOutcome =>
+  ops.length ? { ...outcome, mutated: true, ops, results: ops.map(() => ({})) } : outcome;
+
 /** The outcome with its whole result: `revision` is the one the call read, where the outcome does not name its own. */
 export function stamp(outcome: ToolOutcome | ResultOutcome, revision: number): ResultOutcome {
   const { ok: _ok, revision: own, error, ...fields } = outcome.content as Record<string, unknown> & { error?: ToolError };
   const at = typeof own === 'number' ? own : revision;
-  if (!outcome.ok) return { ok: false, content: { ok: false, revision: at, error: error! } };
+  if (!outcome.ok) {
+    const left = outcome.mutated ? { mutated: true, ops: outcome.ops ?? [], results: outcome.results ?? [] } : {};
+    return { ok: false, content: { ok: false, revision: at, error: error! }, ...left };
+  }
   // The envelope's own fields are never a tool's: a tool's `error` or `ok` would contradict it.
   return { ...outcome, ok: true, content: { ok: true, revision: at, ...fields } };
 }

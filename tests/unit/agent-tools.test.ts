@@ -2422,7 +2422,7 @@ describe('update_site_brand', () => {
     });
 
     it('says which family landed when the next one fails to download, and applies nothing else', async () => {
-      const { session, before, result } = await brand(
+      const { session, before, result, out } = await brand(
         { headingFont: 'Montserrat', bodyFont: 'Poppins', siteName: 'Renamed' },
         { fails: { poppins: 'Fontsource could not send poppins-latin-400-normal.woff2 (error 503). Try again later.' } }
       );
@@ -2433,6 +2433,8 @@ describe('update_site_brand', () => {
       expect(fontAssets(session.state)).toEqual(['Montserrat']);
       expect(session.state.tokens).toEqual(before.tokens);
       expect(session.state.site.name).toBe(before.site.name);
+      // Kept with the request, so its card lists it (#6943).
+      expect(out.result?.changes.map((c) => c.label).join('\n')).toMatch(/Montserrat/);
     });
 
     it('adds a static family through the same path, passing on what it arrived without', async () => {

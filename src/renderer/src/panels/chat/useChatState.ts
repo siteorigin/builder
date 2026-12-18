@@ -17,6 +17,8 @@ export function useChatState() {
   // the app all the same (nothing is sent meanwhile), and is shown there.
   const runStatus = useStore((s) => shownRun(s)?.status ?? null);
   const activeRunId = useStore((s) => shownRun(s)?.runId ?? null);
+  // Stopped, what it finished being checked and kept (#6943): its status still says what is going on.
+  const keeping = useStore((s) => !!shownRun(s)?.keeping);
   const busy = useStore((s) => !!s.runStatus);
   // The request as it runs, whichever thread it is in: one in another thread is shown, stopped and answered from
   // here too, each of which goes back to that thread (#1125).
@@ -44,6 +46,8 @@ export function useChatState() {
   // Capturing a client review edition, as the request that strip stops is.
   const appCapturing = useStore((s) => s.runCapturing);
   const elsewhereCapturing = asksRun ? !!asksRun.capturing : appCapturing;
+  const appKeeping = useStore((s) => s.runKeeping);
+  const elsewhereKeeping = asksRun ? !!asksRun.keeping : appKeeping;
   const appRunMode = useStore((s) => s.runMode);
   const anyRunMode = asksRun?.mode ?? appRunMode;
   const appRunThread = useStore((s) => s.runConversationId);
@@ -263,6 +267,8 @@ export function useChatState() {
     asksElsewhereAll,
     anyRunStatus,
     elsewhereCapturing,
+    elsewhereKeeping,
+    keeping,
     anyRunMode,
     runThreadId,
     anyRunId,

@@ -5803,16 +5803,17 @@ export const INTERACTIONS: Interaction[] = [
     id: 'assistant.control',
     area: 'assistant',
     intent: 'Stay in control of a run: approve or decline a wider change, stop it, or undo it',
-    start: 'Business site, a run asking to go beyond the selection, or one that made two changes',
+    start: 'Business site, a run asking to go beyond the selection, or one that has made a change',
     routes: [
       'chat:Yes, allow changes across the whole site',
       'chat:No, only change the selection',
       'chat:Undo all',
+      'chat:Stop and keep',
       'chat:Stop and undo',
       'chat:Stop'
     ],
     outcome:
-      'Declined, the run stays within the selection and still edits it; approved, the wider change lands; Undo all reverts both changes and the card says so; Stop ends the run stopped and its change is gone',
+      'Declined, the run stays within the selection and still edits it; approved, the wider change lands; Undo all reverts both changes and the card says so; Stop and undo ends the run stopped and its change is gone; Stop and keep ends it partial, its change kept as one step to undo',
     scenario: 'business-v1 · scripted',
     proof: [
       {
@@ -5824,6 +5825,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/composer-scope.test.ts', kind: 'unit' },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'Undo all reverts both changes, and the card says so' },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'Stop and undo: the run ends stopped, and its change is gone' },
+      { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'Stop and keep: the run ends partial, and its change is one step to undo' },
+      { test: 'tests/unit/agent-stop-keep.test.ts', kind: 'unit' },
       { test: 'tests/unit/ai-turn-review.test.ts', kind: 'unit' }
     ],
     gaps: [{ missing: 'Stop on a question in Ask mode (the control is named Stop there) is not driven', owner: 'assistant' }]

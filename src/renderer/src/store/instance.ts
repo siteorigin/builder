@@ -261,6 +261,7 @@ const live = create<State>((set) => ({
   runConversationId: null,
   runSaveable: false,
   runCapturing: false,
+  runKeeping: false,
   chatDrafts: {},
   chatDraftSettings: {},
   chatDraftScopes: {},

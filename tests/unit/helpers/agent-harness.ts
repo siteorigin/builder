@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
-import { Orchestrator, type AgentImages, type AgentLibrary } from '@agent/orchestrator';
+import { Orchestrator, type AgentFontLibrary, type AgentImages, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import type { PerformanceStatus } from '@shared/performance';
@@ -117,6 +117,8 @@ export interface SetupOptions {
   library?: AgentLibrary;
   /** The asset library, as the main process lets a request add an image from the web to it (#3272). */
   images?: (session: ProjectSession) => AgentImages;
+  /** The font library, as the main process lets a request add a family from it (#2284, #5569). */
+  fontLibrary?: (session: ProjectSession) => AgentFontLibrary;
   /** The preview check of a changed code component's motion, as the main process runs it in a hidden window (#3512). */
   checkMotion?: ConstructorParameters<typeof Orchestrator>[0]['checkMotion'];
   /** A component shown on its own in the isolated preview, as the main process measures it (#3478). */
@@ -159,6 +161,7 @@ export async function setup(turns: Turn[], opts: SetupOptions = {}) {
     ...opts.review,
     ...(opts.library ? { library: () => opts.library! } : {}),
     ...(opts.images ? { images: () => opts.images!(session) } : {}),
+    ...(opts.fontLibrary ? { fontLibrary: () => opts.fontLibrary!(session) } : {}),
     ...(opts.checkMotion ? { checkMotion: opts.checkMotion } : {}),
     ...(opts.inspectComponent ? { inspectComponent: opts.inspectComponent } : {}),
     ...(opts.takeStartupBrief ? { takeStartupBrief: opts.takeStartupBrief } : {}),

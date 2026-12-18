@@ -604,8 +604,8 @@ export interface ShownChat {
     choices: string[];
     images: string[];
   } | null;
-  /** The live run's strip: its phase, what it is about, the model, and its Stop button. */
-  run: { runId: string | null; phase: string; target?: string; model?: string; stop?: string } | null;
+  /** The live run's strip: its phase, what it is about, the model, its Stop button, and Stop and keep while an edit offers it. */
+  run: { runId: string | null; phase: string; target?: string; model?: string; stop?: string; keep?: string } | null;
   /** The composer: what the next message does, the scope chip, the text in it and the images attached. Display text
    *  goes under names of its own, never a protocol word (mode, scope), so a credential in it is always scrubbed. */
   composer: {
@@ -748,7 +748,8 @@ export function readChat(): ShownChat {
         phase: text(strip.querySelector('.run-phase')),
         ...(strip.querySelector('.run-target') ? { target: text(strip.querySelector('.run-target')) } : {}),
         ...(strip.querySelector('.run-model') ? { model: text(strip.querySelector('.run-model')) } : {}),
-        ...(strip.querySelector('.run-stop') ? { stop: text(strip.querySelector('.run-stop')) } : {})
+        ...(strip.querySelector('.run-stop') ? { stop: text(strip.querySelector('.run-stop')) } : {}),
+        ...(strip.querySelector('.run-keep') ? { keep: text(strip.querySelector('.run-keep')) } : {})
       }
     : null;
   const box = chat.querySelector('.composer');

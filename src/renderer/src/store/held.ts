@@ -246,7 +246,7 @@ export function discardHeld(id: number) {
 }
 
 /**
- * Apply a held edit: "Stop AI and apply my edit" (`stopRunId`: the request the author chose to stop),
+ * Apply a held edit: "Undo the AI’s changes and apply my edit" (`stopRunId`: the request the author chose to stop),
  * "Apply my edit" after the AI ended, or with `replace`, the author's choice to replace what a changed
  * field holds now. Only the named request is stopped, and the edit applies after its changes are rolled
  * back, and only while every field it writes still holds what the author edited (or, with `replace`,

@@ -561,12 +561,12 @@ export class ShopifyCoordinator {
   }
 
   /**
-   * The assistant's Shopify tools (#3222) for run `runId` in `session`, the project it started in, ended with `signal`:
-   * null when that is no longer the open project. Each call asks again that it still is, in the same opening; the
+   * The assistant's Shopify tools (#3222) for run `runId` in `session`, the project it started in, ended with `signal`
+   * (what only reads the store, with `reads`): null when that is no longer the open project. Each call asks again that it still is, in the same opening; the
    * endpoints' install also that Developer mode is still on, as it was when the run started. A store test or catalogue
    * read under way is ended with the project, as Site settings' own are.
    */
-  agentShopify(session: unknown, runId: string, signal: AbortSignal): ShopifyToolHost | null {
+  agentShopify(session: unknown, runId: string, signal: AbortSignal, reads: AbortSignal = signal): ShopifyToolHost | null {
     const s = this.context.session;
     if (!s || s !== session || this.context.closing) return null;
     const opening = this.context.workspaceKey;
@@ -576,6 +576,7 @@ export class ShopifyCoordinator {
       session: s,
       runId,
       signal,
+      reads,
       blocked: async (opts = {}) => {
         if (signal.aborted) return 'Canceled';
         if (!current()) return 'The project was closed.';
