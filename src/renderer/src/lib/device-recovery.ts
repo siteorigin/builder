@@ -48,6 +48,8 @@ export function deviceRecovery(
     case 'loading':
     case 'ready':
       return wait(`Starting ${name}… You can continue this chat when it’s ready.`);
+    default:
+      break;
   }
   // Settings works on one size at a time, so this one's buttons wait for the other. It can be watched or paused there.
   const ahead = status.models.find((m) => m.target !== target && ['downloading', 'verifying', 'loading'].includes(m.phase));
