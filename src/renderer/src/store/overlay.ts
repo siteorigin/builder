@@ -44,8 +44,6 @@ export interface OverlayState {
   slots: SlotBox[];
   marks: Record<string, Rect>;
   empty: FrameEmptyArea | null;
-  /** How far down the page in the frame is scrolled, as it last reported: what is measured on it moves with it. */
-  pageScrollY: number | null;
   /** Every box of the selected code placement's part its Style edits (the store's `stylePart`, #4179), under the key
    *  of what it was measured for (stylePartKey), so a report for an earlier selection or part is never drawn. */
   stylePart: { key: string; boxes: Rect[] } | null;
@@ -86,15 +84,11 @@ export interface TreeDrop {
 /** Whether two tree drops name the same place, drawn the same way. */
 export const sameTreeDrop = (a: TreeDrop | null, b: TreeDrop | null): boolean => JSON.stringify(a) === JSON.stringify(b);
 /** What the page measures besides its outlines, as it is before the page says anything. */
-export const NO_MEASURES: Pick<
-  OverlayState,
-  'spacing' | 'slots' | 'marks' | 'empty' | 'pageScrollY' | 'stylePart' | 'handleParts' | 'queryWidth'
-> = {
+export const NO_MEASURES: Pick<OverlayState, 'spacing' | 'slots' | 'marks' | 'empty' | 'stylePart' | 'handleParts' | 'queryWidth'> = {
   spacing: null,
   slots: [],
   marks: {},
   empty: null,
-  pageScrollY: null,
   stylePart: null,
   handleParts: null,
   queryWidth: null

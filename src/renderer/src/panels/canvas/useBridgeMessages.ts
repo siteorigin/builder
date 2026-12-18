@@ -126,6 +126,7 @@ import { commentModeOn } from '../../lib/comment-pins';
 import { switchShopView } from '../../lib/shop-view';
 import { isShopView } from '@shared/shop-view';
 import { VIEWPORT_PRESETS } from '@shared/styles';
+import { pageReported } from '../../lib/page-reports';
 
 /** No text or pictures reported around the hovered element. */
 const NO_NEARBY: ReturnType<typeof rectList> = [];
@@ -1130,10 +1131,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             setArrival({ key: refKey(s.selection), n: ++arrivals.current });
           const area = emptyAreaOf(p.empty);
           if (JSON.stringify(area) !== JSON.stringify(getOverlay().empty)) measured.empty = area;
-          // Where the page is scrolled to, for what was measured on it by request (Insert's click destination, #6828).
-          const scrollY = (p.viewport as { scrollY?: unknown } | undefined)?.scrollY;
-          if (typeof scrollY === 'number' && Number.isFinite(scrollY) && scrollY !== getOverlay().pageScrollY)
-            measured.pageScrollY = scrollY;
+          // What was measured on the page by request (Insert's click destination, #6828) may have moved with it.
+          pageReported();
           // Kept only when it changes: the page reports every frame while it scrolls.
           const sp = spacingOf(p.spacing);
           const seen = JSON.stringify(sp);

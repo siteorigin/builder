@@ -16,6 +16,7 @@ import {
   treeListSpec
 } from '../../lib/insert-drop';
 import { setInsertDropTarget, type InsertDrag } from '../../lib/insert-drag';
+import { onPageReport } from '../../lib/page-reports';
 import { insertHere } from '../../lib/actions';
 import { quietFocus } from '../../components/Tooltip';
 import { offeredAt, resolvePoint, type AddPoint, type QuickItem } from '../../lib/inline-insert';
@@ -219,14 +220,24 @@ export function useInsertDrag(canvas: {
   ]);
   // The page now shows a newer version: what a drag measured on it is measured again.
   useEffect(() => insertDrag.current?.remeasure(), [applied]);
-  // Insert's click destination stays with the page as it scrolls inside its frame (#6828): measured again once the page
-  // has stopped moving, not for every frame it reports, and once a blank page says where its first section would go.
-  const scrolled = useOverlay((o) => (treeDrop?.lineOnly ? o.pageScrollY : null));
-  const [pageMoved, setPageMoved] = useState(scrolled);
+  // Insert's click destination stays with the page as it moves inside its frame (#6828): while it shows, each report
+  // the page sends (as it scrolls, or a box in it moves) is heard, and once they stop for a moment it is measured again.
+  // Counted, so a page that comes back to where it was is measured again too; nothing is drawn again meanwhile.
+  const lineOnly = !!treeDrop?.lineOnly;
+  const [pageMoved, setPageMoved] = useState(0);
   useEffect(() => {
-    const t = setTimeout(() => setPageMoved(scrolled), 120);
-    return () => clearTimeout(t);
-  }, [scrolled]);
+    if (!lineOnly) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const settle = () => {
+      clearTimeout(t);
+      t = setTimeout(() => setPageMoved((n) => n + 1), 120);
+    };
+    const stop = onPageReport(settle);
+    return () => {
+      stop();
+      clearTimeout(t);
+    };
+  }, [lineOnly]);
   const emptyTop = useOverlay((o) =>
     treeDrop?.lineOnly && treeDrop.parentId === null && o.empty ? Math.max(o.empty.top, o.empty.headerBottom) : null
   );

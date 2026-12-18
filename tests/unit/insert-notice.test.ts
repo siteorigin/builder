@@ -9,6 +9,7 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import { insertAt } from '@shared/insert-at';
 import { insertSpot } from '../../src/renderer/src/lib/insert-drop';
 import { addedText, landedAt } from '../../src/renderer/src/lib/insert-landed';
+import { onPageReport, pageReported } from '../../src/renderer/src/lib/page-reports';
 
 function withSections(n: number): { state: ProjectState; ids: string[]; home: { kind: 'page'; id: string } } {
   let state = createStarterState('business', 'Acme', false);
@@ -78,5 +79,17 @@ describe('landedAt', () => {
   });
   it('names what was added', () => {
     expect(addedText('Pricing')).toBe('Pricing added');
+  });
+});
+
+describe('page reports', () => {
+  it('reach each listener until it stops listening', () => {
+    let heard = 0;
+    const stop = onPageReport(() => heard++);
+    pageReported();
+    pageReported();
+    stop();
+    pageReported();
+    expect(heard).toBe(2);
   });
 });
