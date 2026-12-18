@@ -231,7 +231,7 @@ export const TOOL_ARGS = {
       .min(1)
       .max(MAX_LAYOUT_TARGETS)
       .optional()
-      .describe("Findings' refs: measure only those elements. Omit for the whole page."),
+      .describe("Findings' refs, or elements by owner and nodeId: measure only those. Omit for the whole page."),
     scheme: z
       .enum(['light', 'dark'])
       .optional()

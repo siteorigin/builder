@@ -453,15 +453,10 @@ function relationOf(r, el, other, side) {
 }
 
 /**
- * The larger margin one of `el`'s own vertical margins collapses into (CSS 2.1 §8.3.1), or null when it does not:
- * all the margins that meet it, through its neighbours, containers and children in turn, collapse into one as big as
- * the largest, so a smaller one there changes nothing on the page. Only a positive margin of a block in its
- * container's flow is ever marked, and only when the page lays the boxes out that way. The winner is named by how it
- * stands to the box, its size and side, and the element the editor knows it as, when it is one.
+ * Every margin that meets `el`'s margin on `side`, itself first, each as [element, side], with those it meets directly
+ * (`direct`); null when the walk cannot tell.
  */
-function collapsedInto(r, el, side) {
-  const own = marginOf(r, el, side);
-  if (own <= NEAR) return null;
+function adjoining(r, el, side) {
   const seen = new Map([[el, new Set([side])]]);
   const queue = [[el, side]];
   const all = [];
@@ -481,6 +476,33 @@ function collapsedInto(r, el, side) {
       queue.push([n, ns]);
     }
   }
+  return { all, direct };
+}
+
+/**
+ * The margins that collapse into one with `el`'s margin on `side` (its own first), each as { el, side, px }, for saying
+ * which one makes a space. Null for a box whose margins never collapse, `'unknown'` when the walk cannot tell.
+ */
+export function margins(el, side) {
+  const r = reader();
+  if (!inFlowBlock(r, el)) return r.unknown ? 'unknown' : null;
+  const walked = adjoining(r, el, side);
+  return walked ? walked.all.map(([e, sd]) => ({ el: e, side: sd, px: marginOf(r, e, sd) })) : 'unknown';
+}
+
+/**
+ * The larger margin one of `el`'s own vertical margins collapses into (CSS 2.1 §8.3.1), or null when it does not:
+ * all the margins that meet it, through its neighbours, containers and children in turn, collapse into one as big as
+ * the largest, so a smaller one there changes nothing on the page. Only a positive margin of a block in its
+ * container's flow is ever marked, and only when the page lays the boxes out that way. The winner is named by how it
+ * stands to the box, its size and side, and the element the editor knows it as, when it is one.
+ */
+function collapsedInto(r, el, side) {
+  const own = marginOf(r, el, side);
+  if (own <= NEAR) return null;
+  const walked = adjoining(r, el, side);
+  if (!walked) return null;
+  const { all, direct } = walked;
   // The largest of the others, the nearest on a tie; it wins only when larger than this one by more than rounding.
   let winner = null;
   let most = -Infinity;
