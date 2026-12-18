@@ -8,9 +8,12 @@ import {
   diffCaption,
   fixLines,
   lineDiff,
+  duplicateMembers,
   mergeDiff,
+  mergedRows,
   mergedText,
   mergeHunkLines,
+  mergeHunks,
   sameVersions,
   savedCopyDay,
   savedCopyLabel,
@@ -263,5 +266,92 @@ describe('merging a conflict difference by difference (#4624)', () => {
     // Too long to match line by line: only the whole files can be chosen.
     const long = (tag: string) => Array.from({ length: 3000 }, (_, i) => `${tag}${i}`).join('\n');
     expect(mergeDiff('canonical', { builder: text(long('a')), disk: text(long('b')) })).toBeNull();
+  });
+});
+
+describe('showing a merge in the editor’s terms (#6862)', () => {
+  const text = (t: string) => ({ state: 'text' as const, text: t });
+  const merge = (a: string, b: string) => mergeDiff('canonical', { builder: text(a), disk: text(b) })!;
+  const doc = (...l: string[]) => l.join('\n') + '\n';
+
+  it('names each difference by the field it sets, shows its words, and takes off the indentation both sides share', () => {
+    const d = merge(
+      doc('{', '  "title": "About",', '  "seo": {', '    "description": "Meet the team"', '  },', '  "props": {', '    "heading": "Fifteen years"', '  }', '}'),
+      doc('{', '  "title": "About the studio",', '  "seo": {', '    "description": "London architects"', '  },', '  "props": {', '    "heading": "Your first meeting"', '  }', '}')
+    );
+    const hunks = mergeHunks(d);
+    expect(hunks.map((h) => h.name)).toEqual(['Title', 'Search description', 'Heading']);
+    expect(hunks.map((h) => h.values)).toEqual([
+      { builder: 'About', disk: 'About the studio' },
+      { builder: 'Meet the team', disk: 'London architects' },
+      { builder: 'Fifteen years', disk: 'Your first meeting' }
+    ]);
+    expect(hunks[1].builder).toEqual(['"description": "Meet the team"']);
+    expect(hunks[1].disk).toEqual(['"description": "London architects"']);
+  });
+
+  it('offers Both only where each side sets something the other does not', () => {
+    // One title on each side: both lines would leave the page one title, the last, so Both is not offered.
+    expect(mergeHunks(merge(doc('{', '  "title": "A",', '  "x": 1', '}'), doc('{', '  "title": "B",', '  "x": 1', '}')))[0].both).toBe(false);
+    // Different fields: both can be kept, and each side's are named with their words.
+    const fields = mergeHunks(
+      merge(doc('{', '  "heading": "H",', '  "secondaryLabel": "",', '  "x": 1', '}'), doc('{', '  "heading": "H",', '  "lead": "We reply",', '  "x": 1', '}'))
+    )[0];
+    expect(fields.both).toBe(true);
+    expect(fields.name).toBe('Secondary label and lead');
+    expect(fields.values).toBeNull();
+    expect(fields.fields).toEqual({ builder: [{ name: 'Secondary label', value: '' }], disk: [{ name: 'Lead', value: 'We reply' }] });
+    // A side with nothing: Both is the other side, so it is not offered.
+    expect(mergeHunks(merge(doc('{', '  "x": 1', '}'), doc('{', '  "lead": "New",', '  "x": 1', '}')))[0].both).toBe(false);
+    // A new item added whole on each side: their members belong to the new items, not to one object, so both can be
+    // kept (written by hand, so its lines are indented differently and no line matches).
+    const items = mergeHunks(
+      merge(
+        doc('{', '  "people": [', '    "Hannah",', '    {', '      "name": "Marcus"', '    }', '  ]', '}'),
+        doc('{', '  "people": [', '    "Hannah",', '      {', '        "name": "Sofia"', '      }', '  ]', '}')
+      )
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0].both).toBe(true);
+  });
+
+  it('lays out the merged file line by line with the difference and side each changed line came from', () => {
+    const d = merge(doc('a', 'B1', 'c', 'D1', 'e'), doc('a', 'B2', 'c', 'e'));
+    expect(mergedRows(d, ['both', 'builder'])).toEqual([
+      { text: 'a', hunk: null, side: null },
+      { text: 'B1', hunk: 0, side: 'builder' },
+      { text: 'B2', hunk: 0, side: 'disk' },
+      { text: 'c', hunk: null, side: null },
+      { text: 'D1', hunk: 1, side: 'builder' },
+      { text: 'e', hunk: null, side: null }
+    ]);
+    // A pick that keeps no lines still has its place, marked, and it is not a line of the file.
+    const rows = mergedRows(d, ['disk', 'disk']);
+    expect(rows).toEqual([
+      { text: 'a', hunk: null, side: null },
+      { text: 'B2', hunk: 0, side: 'disk' },
+      { text: 'c', hunk: null, side: null },
+      { text: '', hunk: 1, side: null, empty: true },
+      { text: 'e', hunk: null, side: null }
+    ]);
+    expect(
+      rows
+        .filter((r) => !r.empty)
+        .map((r) => r.text)
+        .join('\n') + '\n'
+    ).toBe(mergedText(d, ['disk', 'disk']));
+  });
+
+  it('finds a field set twice in one object, with the lines that set it', () => {
+    expect(duplicateMembers('{\n  "title": "About",\n  "route": "/",\n  "title": "About the studio"\n}\n')).toEqual([
+      { key: 'title', name: 'Title', path: '', lines: [1, 3] }
+    ]);
+    // Where the object is, by keys and item numbers, so the same one is found in another text; a key may end its line
+    // before its colon, and keeps its own line.
+    expect(duplicateMembers('{\n  "sections": [\n    {},\n    { "props": {\n      "lead": "A",\n      "lead"\n        : "B"\n    } }\n  ]\n}')).toEqual([
+      { key: 'lead', name: 'Lead', path: '/sections/1/props', lines: [4, 5] }
+    ]);
+    // The same key in two objects, or in an array's items, or inside a string, is not set twice.
+    expect(duplicateMembers('{\n  "a": { "title": "x" },\n  "b": { "title": "y" },\n  "c": [{ "k": 1 }, { "k": 2 }],\n  "d": "\\"title\\": 1"\n}')).toEqual([]);
   });
 });

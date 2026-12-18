@@ -528,8 +528,8 @@ await shot('conflict-compare', '.modal .version-pane', {
   area: '.modal [data-group="problems"] .health-place .health-row:has(.version-pane)'
 });
 // Merged difference by difference (#4624): the fold under the two choices, opened, with a difference taken from disk.
-await row('About page').getByText('Merge the two, difference by difference').click();
-await row('About page').getByRole('radio', { name: 'The file on disk’s' }).first().check();
+await row('About page').getByText('Merge the two versions of the About page, difference by difference').click();
+await row('About page').getByRole('radio', { name: 'The file on disk' }).first().check();
 await pause(300);
 await shot('conflict-merge', '.modal .conflict-merge', {
   area: '.modal [data-group="problems"] .health-place .health-row:has(.conflict-merge)',
