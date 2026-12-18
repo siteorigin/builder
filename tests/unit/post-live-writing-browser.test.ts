@@ -1003,6 +1003,8 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     });
 
     it('waits for a page behind the project, and drops that press once the page is pressed again', async () => {
+      // Its address chosen, so the titles saved do not move the post, and the page it is shown on, to another (#6936).
+      await so('land', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', slug: 'post-1' }]);
       await page.evaluate(() => (globalThis as unknown as { mountInspector(): void }).mountInspector());
       await goLive();
       await detailsHead().waitFor({ state: 'attached' });
