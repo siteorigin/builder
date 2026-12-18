@@ -108,7 +108,7 @@ import {
   type PageReplacement
 } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
-import { draftBlockers, planDraftLinks, sameBlockers } from '../lib/draft-page';
+import { draftBlockers, draftMenuProbe, planDraftLinks, sameBlockers } from '../lib/draft-page';
 import { HistoryNote, historyLock, SavedVersionsPanel } from './SavedVersions';
 import { clock, clockSeconds, dayKey, dayName, fullWhen } from '../lib/when';
 import { appliedCount, historyRuns, historyStep, publishedBoundary, runStep, type HistoryRun } from '../lib/history-steps';
@@ -3051,7 +3051,8 @@ export function DraftPageModal({ pageId, label, opening }: { pageId: string; lab
   const page = st.pages[pageId];
   // Read again on Make draft: a scheduled post going live adds its links with no change to the project.
   const [read, setRead] = useState(0);
-  const links = useMemo(() => draftBlockers(st, pageId), [st, pageId, read]);
+  const probe = useMemo(() => draftMenuProbe(st, pageId), [st, pageId, read]);
+  const links = probe.blockers;
   const [busy, setBusy] = useState(false);
   const hold = useProjectBlock('make this page a draft');
   // Where the links go: a published page, Home unless another is chosen; or nowhere, when they are left as they are.
@@ -3063,8 +3064,8 @@ export function DraftPageModal({ pageId, label, opening }: { pageId: string; lab
   const [dropMenu, setDropMenu] = useState(true);
   const pointing = !leave && links.length > 0;
   const plan = useMemo(
-    () => (pointing && linksTo ? planDraftLinks(st, pageId, linksTo, dropMenu) : null),
-    [st, pageId, pointing, linksTo, dropMenu, read]
+    () => (pointing && linksTo ? planDraftLinks(st, pageId, linksTo, dropMenu, probe) : null),
+    [st, pageId, pointing, linksTo, dropMenu, probe]
   );
   const choiceId = useId();
   // Nothing left to ask once the page is gone, is a draft or is Home (an undo, the assistant).

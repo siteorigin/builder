@@ -48,9 +48,10 @@ export function pageLinkUses(state: ProjectState, pageId: string): PageLinkUse[]
 /**
  * Every stored link to `pageId` from the rest of the site, each with the node that holds it in a tree, a page list's
  * cards read as any other row: every link to the page inside a card is its own row, for a card that stays (#6928).
+ * `also` takes other stored links too (a typed address of the page's).
  */
-export function pageLinkUsesInPlace(state: ProjectState, pageId: string): PageLinkUse[] {
-  return storedLinks(state, (v) => v.type === 'page' && v.target === pageId, { skipPage: pageId, nodes: true });
+export function pageLinkUsesInPlace(state: ProjectState, pageId: string, also?: (v: LinkValue) => boolean): PageLinkUse[] {
+  return storedLinks(state, (v) => (v.type === 'page' && v.target === pageId) || !!also?.(v), { skipPage: pageId, nodes: true });
 }
 
 /** Every stored link to any of `pageIds` from anywhere in the project, in one walk: pages of another site a redesign left links to (#5933). */

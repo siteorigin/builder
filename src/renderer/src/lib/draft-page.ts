@@ -28,8 +28,12 @@ export function draftBlockers(state: ProjectState, pageId: string): DraftLink[] 
   return publicationPlan(drafted).draftLinks.filter((l) => l.pageId === pageId);
 }
 
-/** A link to the draft told apart from every other the export reports. */
-const linkKey = (l: DraftLink) => JSON.stringify([l.owner, l.nodeId, l.key, l.shownOn ?? null, l.anchor ?? null, l.label]);
+/**
+ * A link to the draft told apart from every other the export reports, before a change and after it: one in text by
+ * its words, since a link before it that changes can renumber it (as Project health tells them apart, draftLinkSite).
+ */
+const linkKey = (l: DraftLink) =>
+  JSON.stringify([l.owner, l.nodeId, ...(l.inText ? [l.key.replace(/:\d+$/, ''), l.label] : [l.key]), l.shownOn ?? null, l.anchor ?? null]);
 
 /** What making page `pageId` a draft with its links pointed at another page does (#6928), as the dialog shows it. */
 export interface DraftLinksPlan {
@@ -55,15 +59,32 @@ function blockersAfter(state: ProjectState, pageId: string, ops: EditOperation[]
 }
 
 /**
+ * What planDraftLinks reads whatever page is chosen: the links that would stop the export, and those left once the
+ * page's menu items are taken out (null when that is refused). A dialog reads them once, not on every choice.
+ */
+export function draftMenuProbe(state: ProjectState, pageId: string): { blockers: DraftLink[]; menuless: DraftLink[] | null } {
+  const blockers = draftBlockers(state, pageId);
+  return {
+    blockers,
+    menuless: blockers.length ? blockersAfter(state, pageId, [{ type: 'page.update', pageId, draft: true, dropMenuItems: true }]) : []
+  };
+}
+
+/**
  * Making page `pageId` a draft with every link that would stop the export pointed at `linksTo`, its menu items taken
  * out first when `dropMenu` says so, tried on a copy so what the dialog lists is what the change does. Null when there
  * is nothing to point elsewhere, or the change is refused.
  */
-export function planDraftLinks(state: ProjectState, pageId: string, linksTo: string, dropMenu: boolean): DraftLinksPlan | null {
-  const blockers = draftBlockers(state, pageId);
+export function planDraftLinks(
+  state: ProjectState,
+  pageId: string,
+  linksTo: string,
+  dropMenu: boolean,
+  known: { blockers: DraftLink[]; menuless: DraftLink[] | null } = draftMenuProbe(state, pageId)
+): DraftLinksPlan | null {
+  const { blockers, menuless } = known;
   if (!blockers.length) return null;
   const draft: EditOperation = { type: 'page.update', pageId, draft: true };
-  const menuless = blockersAfter(state, pageId, [{ ...draft, dropMenuItems: true }]);
   const hasMenuItems = !!menuless && menuless.length < blockers.length;
   const drop = dropMenu && hasMenuItems;
   const operation: EditOperation = { ...draft, linksTo, ...(drop ? { dropMenuItems: true as const } : {}) };

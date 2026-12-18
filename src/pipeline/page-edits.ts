@@ -8,15 +8,16 @@ import { isDraftPage } from '@engine/published-state';
 import { newId } from '@shared/ids';
 import { redirectsToPage, redirectTargetKey, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
 import { refuseSyncedHolders } from '@engine/collections';
-import { findEntry, isDraftEntry, isSyncedCollection } from '@shared/collections';
-import { pageIds, NO_SHELL_IDS } from '@generator/checks';
+import { isSyncedCollection } from '@shared/collections';
+import { publicUrl } from '@shared/public-url';
+import { pageIds, NO_SHELL_IDS, ownSiteAddress, publicationPlan, redirectKey } from '@generator/checks';
 import { createSectionCheck } from '@generator/redirect-sections';
 import { copySubtree, leaveTranslations, linkTranslation } from '@engine/apply-pages';
 import { type PageLinkUse, pageLinkUses, pageLinkUsesInPlace } from '@engine/page-links';
 import { lockedAt } from '@engine/locks';
 import type { ReviewBaseline } from '@engine/translation-review';
 import { followsPageOrder, dropOwnMenuLinks, dropHeaderLinks } from '@engine/header-order';
-import { fail, EngineError, shellMenus } from '@engine/tree';
+import { fail, EngineError } from '@engine/tree';
 import { clone } from '@engine/install';
 import type { OpResult } from '@engine/apply-types';
 import { autoRoute, canKeepAddress, claimRoute, dropAddress, keptPublishedAt, own } from '@engine/apply-helpers';
@@ -131,54 +132,98 @@ function sectionsOnReplacement(
   }
   return (anchor) => (ids.has(anchor) ? anchor : (chosen.get(anchor) ?? ''));
 }
+/** Page IDs a link is pointed at while pointDraftLinks asks which ones the website export reports: never a page's own (pg_). */
+const PROBE = 'so-draft-probe-';
+
 /**
- * Making a page a draft with its links pointed elsewhere (#6928): `op.linksTo` takes every link to the page held
- * outside drafts, and `op.dropMenuItems` takes its header and footer menu items out first, as deleting it would. Links
- * on draft pages and in draft or scheduled entries never stop the export, so they stay. So do those the author has to
- * change elsewhere: in an entry synced from an external source, or inside a locked node. A section is kept only where
- * the chosen page has it, and a page list's card for the page stays, opening the chosen page. Runs once the page is a
- * draft (pageUpdate).
+ * Making a page a draft with its links pointed elsewhere (#6928): `op.linksTo` takes every link to the page that would
+ * stop the website export, a typed address of the page's on the site's own public URL included, and `op.dropMenuItems`
+ * takes its header and footer menu items out first, as deleting it would. Which links stop the export is asked of the
+ * export itself (publicationPlan): each is pointed at a draft of its own, a probe, and only those it reports move, so
+ * links on drafts, in a design nothing published shows or in a default no one uses stay as they are. So do those the
+ * author has to change elsewhere: in an entry synced from an external source, or inside a locked node. A section is
+ * kept only where the chosen page has it, and a page list's card for the page stays, opening the chosen page. Runs
+ * once the page is a draft (pageUpdate).
  */
 export function pointDraftLinks(state: ProjectState, op: Op<'page.update'>, review?: ReviewBaseline): void {
   if (op.linksTo === undefined && !op.dropMenuItems) return;
   const page = own(state.pages, op.pageId) ?? fail(`Page "${op.pageId}" does not exist.`);
   if (op.draft !== true) fail('Links are pointed elsewhere, or menu items taken out, only when the page is made a draft.');
   const to = op.linksTo;
-  if (to !== undefined) {
-    const dest = own(state.pages, to) ?? fail('The page for its links does not exist.');
-    if (dest.id === page.id) fail('Its links need another page to go to.');
-    if (isDraftPage(state, dest)) fail(`"${dest.title}" is a draft too: choose a published page for its links.`);
-  }
-  // A locked menu keeps its items: they are pointed elsewhere with the rest, or left for the author when locked.
+  const dest = to === undefined ? undefined : (own(state.pages, to) ?? fail('The page for its links does not exist.'));
+  if (dest?.id === page.id) fail('Its links need another page to go to.');
+  if (dest && isDraftPage(state, dest)) fail(`"${dest.title}" is a draft too: choose a published page for its links.`);
   const locked = (s: ProjectState, owner: PageLinkUse['owner'], nodeId: string | undefined) => {
     const tree = owner.kind === 'page' ? own(s.pages, owner.id) : owner.kind === 'shell' ? own(s.site.shell, owner.id) : undefined;
     return !!tree && nodeId !== undefined && Object.hasOwn(tree.nodes, nodeId) && !!lockedAt(tree, nodeId);
   };
-  const menuLocked = (['header', 'footer'] as const).some((part) =>
-    shellMenus(state, part).some((m) => locked(state, { kind: 'shell', id: part }, m.node.id))
-  );
-  if (op.dropMenuItems && !menuLocked) dropOwnMenuLinks(state, page.id);
-  if (to === undefined) return;
-  const movable = (s: ProjectState) => (u: PageLinkUse) => {
-    if (locked(s, u.owner, u.nodeId)) return false;
-    if (u.owner.kind === 'page') return !!own(s.pages, u.owner.id) && !isDraftPage(s, s.pages[u.owner.id]);
-    if (u.owner.kind !== 'entry') return true;
-    const found = findEntry(s, u.owner.id);
-    return !!found && !isDraftEntry(found.entry) && !isSyncedCollection(own(s.collections, u.owner.collectionId)?.settings);
+  // A locked menu keeps its items: they are left for the author with the rest of what is locked.
+  if (op.dropMenuItems) dropOwnMenuLinks(state, page.id, (menu, part) => locked(state, { kind: 'shell', id: part }, menu.node.id));
+  if (!dest) return;
+  // The page's own address and the old addresses that lead to it, as a typed link on the site's public URL names them.
+  const scan = (s: ProjectState) => {
+    const routes = new Set([redirectKey(page.route), ...redirectsToPage(s, page.id).map((r) => redirectKey(r.from))]);
+    return pageLinkUsesInPlace(s, page.id, (v) => v.type === 'url' && routes.has(ownSiteAddress(s, v.target)?.route.toLowerCase() ?? ''));
   };
-  const ids = pageIds(state, to);
+  const all = scan(state);
+  const editable = all.filter(
+    (u) =>
+      !locked(state, u.owner, u.nodeId) &&
+      (u.owner.kind !== 'entry' || !isSyncedCollection(own(state.collections, u.owner.collectionId)?.settings))
+  );
+  if (!editable.length) return;
+  // Each link pointed at a probe of its own, a draft copy of the page at an address of its own, and the export asked once.
+  const base = publicUrl(state.site);
+  const atPath = (target: string, route: string, hash: string) => {
+    const url = new URL(target);
+    url.pathname = `${new URL(base!).pathname.replace(/\/+$/, '')}${route}`;
+    url.hash = hash;
+    return url.href;
+  };
+  const was = editable.map(({ link }) => ({ target: link.target, anchor: link.anchor }));
+  const probes: Record<string, PageDoc> = {};
+  editable.forEach(({ link }, i) => {
+    const id = `${PROBE}${i}`;
+    probes[id] = { ...page, id, route: `/so-draft-probe-${i}/`, draft: true };
+    link.target = link.type === 'page' ? id : atPath(link.target, `/so-draft-probe-${i}/`, new URL(link.target).hash);
+  });
+  const view = {
+    ...state,
+    pages: { ...state.pages, ...probes },
+    site: { ...state.site, pageOrder: [...state.site.pageOrder, ...Object.keys(probes)] }
+  };
+  const reported = new Set(publicationPlan(view).draftLinks.flatMap((l) => l.pageId ?? []));
+  editable.forEach(({ link }, i) => {
+    link.target = was[i].target;
+    if (was[i].anchor !== undefined) link.anchor = was[i].anchor;
+  });
+  const moving = editable.filter((_, i) => reported.has(`${PROBE}${i}`));
+  const ids = pageIds(state, dest.id);
   const follow = (links: PageLinkUse[]) => {
     for (const { link } of links) {
-      link.target = to;
+      if (link.type === 'url') {
+        const hash = new URL(link.target).hash;
+        link.target = atPath(link.target, dest.route, ids.has(decodeURIComponent(hash.slice(1))) ? hash : '');
+        continue;
+      }
+      link.target = dest.id;
       if (link.anchor && !ids.has(link.anchor)) delete link.anchor;
     }
   };
-  const uses = pageLinkUsesInPlace(state, page.id).filter(movable(state));
-  follow(uses);
-  // Not an edit of the pages that held them: their translations' review stays as it was.
+  follow(moving);
+  // Not an edit of the pages that held them: their translations' review stays as it was. The links each page held
+  // that moved are found again by their place among the page's links, which the baseline holds as the batch began.
+  const picked = new Map<string, Set<number>>();
+  const onPage = (uses: PageLinkUse[]) => {
+    const out = new Map<string, PageLinkUse[]>();
+    for (const u of uses) if (u.owner.kind === 'page') out.set(u.owner.id, [...(out.get(u.owner.id) ?? []), u]);
+    return out;
+  };
+  const moved = new Set(moving);
+  for (const [id, list] of onPage(all)) picked.set(id, new Set(list.flatMap((u, i) => (moved.has(u) ? [i] : []))));
   review?.repeat(
-    uses,
-    (s) => pageLinkUsesInPlace(s, page.id).filter(movable(s)),
+    moving,
+    (s) => [...onPage(scan(s))].flatMap(([id, list]) => list.filter((_, i) => picked.get(id)?.has(i))),
     (held) => follow(held)
   );
 }

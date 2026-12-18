@@ -12,6 +12,7 @@ import { pageIds, publicationPlan } from '@generator/checks';
 import { pageLinkUses } from '@engine/page-links';
 import { shellMenus } from '@engine/tree';
 import { menuItems } from '@engine/header-order';
+import { parentMap } from '@engine/locks';
 import { draftBlockers, planDraftLinks } from '../../src/renderer/src/lib/draft-page';
 
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -81,6 +82,19 @@ describe('making a page a draft with its links pointed elsewhere (#6928)', () =>
     expect(linkOf(after, 'pg_linker01', 'n_link0003')).toEqual({ type: 'page', target: home });
   });
 
+  it('keeps a locked menu’s items, and still takes the rest out', () => {
+    const { s: base, about, home } = site();
+    const footer = shellMenus(base, 'footer')[0].node.id;
+    const s = apply(base, [{ type: 'node.setLocked', owner: { kind: 'shell', id: 'footer' }, nodeId: footer, locked: true }]);
+    const after = apply(s, [{ type: 'page.update', pageId: about, draft: true, linksTo: home, dropMenuItems: true }]);
+    const targets = (part: 'header' | 'footer') =>
+      shellMenus(after, part).flatMap((m) => (menuItems(m) ?? []).map((it) => (it?.link as LinkValue | undefined)?.target));
+    expect(targets('header')).not.toContain(about);
+    expect(targets('header')).toHaveLength(shellMenus(s, 'header').flatMap((m) => menuItems(m) ?? []).length - 1);
+    expect(targets('footer')).toContain(about);
+    expect(toPage(after, about).every((l) => l.owner.kind === 'shell')).toBe(true);
+  });
+
   it('takes the page’s menu items out instead of pointing them elsewhere', () => {
     const { s, about, home } = site();
     expect(menuTargets(s)).toContain(about);
@@ -93,14 +107,19 @@ describe('making a page a draft with its links pointed elsewhere (#6928)', () =>
 
   it('leaves a link inside a locked section for the author, and still makes the draft', () => {
     const { s: base, about, home } = site();
+    // The section that holds the button is locked, not the button itself.
+    const owner = { kind: 'page' as const, id: 'pg_linker01' };
     const s = apply(base, [
-      setLink('pg_linker01', 'n_link0001', { type: 'page', target: about }),
-      { type: 'node.setLocked', owner: { kind: 'page', id: 'pg_linker01' }, nodeId: 'n_link0001', locked: true }
+      { type: 'node.insert', owner, newNodeId: 'n_stack001', primitive: 'stack' },
+      { type: 'node.insert', owner, parentId: 'n_stack001', newNodeId: 'n_link0005', primitive: 'button', text: 'Our story' },
+      setLink('pg_linker01', 'n_link0005', { type: 'page', target: about }),
+      { type: 'node.setLocked', owner, nodeId: 'n_stack001', locked: true }
     ]);
+    expect(parentMap(s.pages.pg_linker01).get('n_link0005')).toBe('n_stack001');
     const after = apply(s, [{ type: 'page.update', pageId: about, draft: true, linksTo: home }]);
     expect(after.pages[about].draft).toBe(true);
-    expect(linkOf(after, 'pg_linker01', 'n_link0001')).toEqual({ type: 'page', target: about });
-    expect(toPage(after, about).map((l) => l.nodeId)).toEqual(['n_link0001']);
+    expect(linkOf(after, 'pg_linker01', 'n_link0005')).toEqual({ type: 'page', target: about });
+    expect(toPage(after, about).map((l) => l.nodeId)).toEqual(['n_link0005']);
   });
 
   it('points a page list’s card at the chosen page, with every link to the page inside it', () => {
@@ -109,6 +128,21 @@ describe('making a page a draft with its links pointed elsewhere (#6928)', () =>
     expect(draftBlockers(s, id).some((l) => l.owner.kind === 'page')).toBe(true);
     const after = apply(s, [{ type: 'page.update', pageId: id, draft: true, linksTo: s.site.homePageId }]);
     expect(toPage(after, id)).toEqual([]);
+    // The card stays in its list, opening Home.
+    const cards = (st: ProjectState, to: string) => pageLinkUses(st, to).filter((u) => u.card).length;
+    expect(cards(after, s.site.homePageId)).toBe(cards(s, s.site.homePageId) + cards(s, id));
+  });
+
+  it('points a typed address of the page on the site’s own public URL at the chosen page’s', () => {
+    const { s: base, about, home } = site();
+    const s = apply(base, [
+      { type: 'site.update', baseUrl: 'https://example.com/studio' },
+      setLink('pg_linker01', 'n_link0001', { type: 'url', target: `https://example.com/studio${base.pages[about].route}?ref=1#nowhere` })
+    ]);
+    expect(draftBlockers(s, about).some((l) => l.nodeId === 'n_link0001')).toBe(true);
+    const after = apply(s, [{ type: 'page.update', pageId: about, draft: true, linksTo: home }]);
+    expect(linkOf(after, 'pg_linker01', 'n_link0001')).toEqual({ type: 'url', target: 'https://example.com/studio/?ref=1' });
+    expect(toPage(after, about)).toEqual([]);
   });
 
   it('is refused without making the page a draft, or with no published page to take the links', () => {
@@ -150,6 +184,7 @@ describe('what Make draft lists before pointing the links elsewhere (#6928)', ()
     const plan = planDraftLinks(s, about, home, true)!;
     expect(plan.remaining.map((l) => l.nodeId)).toEqual(['n_link0001']);
     expect(plan.moved.some((l) => l.nodeId === 'n_link0001')).toBe(false);
+    expect(plan.removed.some((l) => l.nodeId === 'n_link0001')).toBe(false);
   });
 
   it('is nothing for a page no link stops, or a choice the project refuses', () => {
