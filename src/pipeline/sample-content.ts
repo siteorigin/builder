@@ -997,9 +997,10 @@ function starterLeft(live: ProjectState, collection: Collection, entry: EntryDoc
     const tells = shown.find((p) => {
       if (p.kind === 'picture') return kits(p) && (!unseen || !!p.row);
       if (unseen) return false;
-      if (kits(p)) return distinctive(p.value) && !(p.kind === 'words' && f.titles(p) && isQuestion(p.value));
+      const says = (words: string) => distinctive(words) && !(p.kind === 'words' && f.titles(p) && isQuestion(words));
+      if (kits(p)) return says(p.value);
       // A text rewritten in part still tells by a line of it long enough to be the kit's own.
-      return !!p.lines?.some((value) => distinctive(value) && written(f.mark, { ...p, value }));
+      return !!p.lines?.some((value) => says(value) && written(f.mark, { ...p, value }));
     });
     // A short field rides along only while all it says is the kit's, and its own rather than its collection's default.
     if (!tells && (unseen || !left.length || left.length < shown.length || f.preset)) continue;

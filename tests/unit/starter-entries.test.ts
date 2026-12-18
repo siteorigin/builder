@@ -493,6 +493,20 @@ describe('an entry written over in part (#6931)', () => {
     expect(offered(only(s, { scope: short.join('\n'), questions, deliverables }))).toEqual([]);
   });
 
+  it('reads a list’s cell line by line too, and leaves out a question any answer can follow', () => {
+    const s = services();
+    const [ask, answer] = ['Can you work with the brand we already have?', 'Two of us, for a day, at your table.'];
+    const cell = (label: string) => ({ type: 'string', label, multiline: true });
+    Object.assign(s.collections.offers.settings.fields!.questions, { fields: { ask: cell('Question'), answer: cell('Answer') } });
+    const entry = s.collections.offers.entries.en_strategy1;
+    entry.values.questions = [{ id: 'i_one', ask, answer: `${answer}\nMore.` }];
+    s.manifest.starterEntries = starterEntryMarks(s);
+    const asked = (row: object) => only(s, { timescale: '', year: null, questions: [{ id: 'i_one', ask, answer: 'Yes.', ...row }] });
+    expect(left(asked({ answer: `Ours.\n${answer}` }), 'Tune-ups')).toEqual(['Questions']);
+    expect(offered(asked({}))).toEqual([]);
+    expect(offered(asked({ ask: `${ask}\nCan you also update our packaging?` }))).toEqual([]);
+  });
+
   it('reads a heading with an anchor as the words it is', () => {
     const heading = 'How we make brands work for neighbourhood businesses';
     const bodied = (markdown: string) => {
