@@ -1701,7 +1701,7 @@ describe('a contact detail the author changes in one place on a page (#6839)', (
     const s = apply(after, ...offer.operations);
     expect(action(s)).toEqual([`Call ${offer.to} today`, { type: 'tel', target: '+27215550111' }]);
     expect(action(apply(s, identity({ telephone: '+27 21 555 0122' })))[0]).toBe('Call +27 21 555 0122 today');
-    expect(footerRows(s)[1][0]).toBe(offer.to);
+    expect(footerRows(s)[1]).toEqual([offer.to, { type: 'tel', target: '+27215550111' }]);
     // Words that showed another number, the catalogue's sample even, never followed the site's.
     const other = apply(start, ...callAction(start, `Call ${SAMPLE_CONTACT.phone}`, '+27215550199'));
     const moved = edited(other, callAction(other, '', '+27215550111')[1]);
@@ -1723,7 +1723,9 @@ describe('a contact detail the author changes in one place on a page (#6839)', (
     const offer = detailOffer(link.after, joined)!;
     expect(offer.to).toBe('repairs@fernfield.co.za');
     expect(detailOffer(link.after, { ...joined, spots: [...joined.spots].reverse() })!.to).toBe('repairs@fernfield.co.za');
-    expect(details(apply(link.after, ...offer.operations))[0]).toEqual(['Email', mail('repairs@fernfield.co.za')]);
+    const s = apply(link.after, ...offer.operations);
+    expect(details(s)[0]).toEqual(['Email', mail('repairs@fernfield.co.za')]);
+    expect(details(apply(s, identity({ email: 'later@fernfield.co.za' })))[0]).toEqual(['Email', mail('later@fernfield.co.za')]);
   });
 
   it('notices a value put back to a design default that shows another address', () => {
@@ -1773,9 +1775,11 @@ describe('a contact detail the author changes in one place on a page (#6839)', (
     expect(detailOffer(half, departed[0])).toMatchObject({ to: null, operations: [] });
     // Nor the address typed before it, which the link beside it still opens.
     const whole = edited(before, row(before, 0, 'first@fernfield.co.za'));
-    const again = apply(whole.after, row(whole.after, 0, 'second@'));
-    expect(details(again)[0][1]).toEqual(mail('first@fernfield.co.za'));
-    expect(detailOffer(again, whole.departed[0])).toMatchObject({ to: null, operations: [] });
+    for (const text of ['second@', 'second@fernfield', '']) {
+      const again = apply(whole.after, row(whole.after, 0, text));
+      expect(details(again)[0]).toEqual([text, mail('first@fernfield.co.za')]);
+      expect(detailOffer(again, whole.departed[0]), text).toMatchObject({ to: null, operations: [] });
+    }
     const next = edited(half, row(half, 0, 'repairs@fernfield.co.za'));
     // The row had stopped following already: the first edit's departure still tells what to offer.
     expect(next.departed).toEqual([]);

@@ -1550,9 +1550,9 @@ function detailGiven(detail: DetailDeparture['detail'], spot: Spot): string | nu
   return null;
 }
 
-/** Whether a text reads as an address or number not finished yet ("repairs@", "+27 21"), rather than as a label ("Email"). */
+/** Whether a text is empty, or reads as an address or number not finished yet ("repairs@", "+27 21"), rather than as a label ("Email"). */
 const halfTyped = (detail: DetailDeparture['detail'], { value }: Spot) =>
-  typeof value === 'string' && (detail === 'email' ? /^\S*@\S*$/.test(value.trim()) : PHONE_TEXT.test(value.trim()));
+  typeof value === 'string' && (!value.trim() || (detail === 'email' ? /^\S*@\S*$/ : PHONE_TEXT).test(value.trim()));
 
 /** What an author who gave a place a contact detail of its own is offered (detailOffer). */
 export interface DetailOffer {
