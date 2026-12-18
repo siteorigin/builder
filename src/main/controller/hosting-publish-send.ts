@@ -109,7 +109,7 @@ export class PublishSending extends HostingReleases {
       say,
       outcome
     } = t;
-    const { out, state, revision, notes, warn, pagesForms, pagesRouteGate } = website;
+    const { out, state, revision, notes, warn, sent, pagesForms, pagesRouteGate } = website;
     const { pages, pagesChecked, renewed } = plan;
     const p = await deployBuilt({
       root: out,
@@ -189,6 +189,12 @@ export class PublishSending extends HostingReleases {
       warn(
         'The host has the preview, but the project could not keep it, so it can’t be published live or discarded from here. Publish the preview again.'
       );
+    // With what it was built from, so a change saved since is said beside it (#6977).
+    else {
+      const { deployId: delivery, url, createdAt: publishedAt } = made;
+      await this.exports.recordPreview(s, { bindingId: bound.id, url, delivery, publishedAt }, sent);
+      await this.exports.refreshPublishing(s);
+    }
     // The preview it replaced is no longer offered here: it is removed at the host too, as far as the host lets it.
     if (kept.replaced) {
       const discard = access.adapter.discardPreview?.bind(access.adapter);

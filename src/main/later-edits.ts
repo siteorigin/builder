@@ -1,11 +1,12 @@
-import { entryAuthorIds, entryByline } from '@shared/authors';
+import { entryAuthorIds, entryByline, projectAuthors } from '@shared/authors';
 import { createHash } from 'node:crypto';
 import { publishedState, websiteRedirects } from '@engine/published-state';
-import { eachStateDay } from '@shared/generation-day';
+import { eachStateDay, inGenerationDay } from '@shared/generation-day';
 import { holderName } from '@shared/redirects';
 import { holdingMode } from '@shared/site-visibility';
+import { runsOnNode } from '@shared/deploy-target';
 import type { UnexportedChanges, WebsiteChanges } from '@shared/api';
-import type { AssetRecord, CollectionDoc, ComponentDefinition, ProjectState } from '@shared/types';
+import type { AssetRecord, AuthorProfile, CollectionDoc, ComponentDefinition, EntryDoc, ProjectState } from '@shared/types';
 import type { EndpointDigest } from './project/endpoints';
 
 /**
@@ -90,12 +91,35 @@ const assetPart = ({
 /** A collection's settings as their part: without who new posts are credited to (#4327), which no page shows. */
 const settingsPart = ({ defaultAuthorId: _defaultAuthorId, ...own }: CollectionDoc) => (void _defaultAuthorId, own);
 
+/** What an entry's pages and its author's archive say of an author it credits besides the name, which its byline has. */
+const creditPart = ({ name: _name, retired: _retired, imported: _imported, ...shown }: AuthorProfile) => (
+  void [_name, _retired, _imported],
+  shown
+);
+
+/** The authors of the directory `entry` credits, as its pages show them (creditPart). */
+function creditParts(state: ProjectState, entry: EntryDoc): unknown[] {
+  const authors = projectAuthors(state);
+  return entryAuthorIds(entry).flatMap((id) => (Object.hasOwn(authors, id) ? [creditPart(authors[id])] : []));
+}
+
 /** Kept for each state on one day, while its scheduled entries stay as they are on the website (#5504): one whose time comes is in it. */
 const prints = eachStateDay<WebsitePrint>();
 
 /** The print of the website `state` would build now (see WebsitePrint). */
 export function websitePrint(state: ProjectState): WebsitePrint {
   return prints(state, () => printOf(state));
+}
+
+/** Each state's print for the last day and moment asked (websitePrintFor), so asking again never puts out the one for now. */
+const printsThen = new WeakMap<ProjectState, { day: string; at: number; print: WebsitePrint }>();
+
+/** The print of the website `state` would build for `day` and the moment `at`: a preview's (#6977), as publishing it live builds it. */
+export function websitePrintFor(state: ProjectState, day: string, at: number): WebsitePrint {
+  let hit = printsThen.get(state);
+  if (hit?.day !== day || hit.at !== at)
+    printsThen.set(state, (hit = { day, at, print: inGenerationDay(day, () => websitePrint(state), at) }));
+  return hit.print;
 }
 
 function printOf(state: ProjectState): WebsitePrint {
@@ -115,8 +139,11 @@ function printOf(state: ProjectState): WebsitePrint {
     };
     for (const [eid, entry] of Object.entries(entries ?? {}))
       print[`entry:${eid}`] = {
-        // An entry crediting an author of the directory reads their name now (#4327): renamed, its page reads otherwise.
-        h: entryAuthorIds(entry).length ? digest(JSON.stringify([entry, entryByline(live, entry)])) : digest(entry),
+        // An entry crediting an author of the directory reads their name and profile now (#4327, #4333): either changed,
+        // its page or their archive reads otherwise.
+        h: entryAuthorIds(entry).length
+          ? digest(JSON.stringify([entry, entryByline(live, entry), creditParts(live, entry)]))
+          : digest(entry),
         n: typeof entry?.title === 'string' ? entry.title : eid,
         c: cid
       };
@@ -128,13 +155,16 @@ function printOf(state: ProjectState): WebsitePrint {
   // publishedState works them out only once the site has a draft, so a first draft made meanwhile would otherwise
   // change how the same ones read.
   // Nor the sample shop (#5045), which only the editor shows: changing it changes nothing of the website's.
-  const { shell, redirects: _redirects, shopSamples: _samples, ...site } = live.site;
+  // A site made static again says so where it once said nothing, and builds the same: only Node.js is told apart.
+  const { shell, redirects: _redirects, shopSamples: _samples, deployTarget: _target, ...site } = live.site;
   void _redirects;
   void _samples;
+  void _target;
   print.header = { h: digest(shell.header) };
   print.footer = { h: digest(shell.footer) };
+  const target = runsOnNode(live.site) ? { deployTarget: 'node' } : {};
   print.site = {
-    h: digest(JSON.stringify({ ...site, redirects: state.site.redirects ?? [] })),
+    h: digest(JSON.stringify({ ...site, ...target, redirects: state.site.redirects ?? [] })),
     ...(holdingMode(state.site) ? { held: true as const } : {})
   };
   print.styles = { h: digest(JSON.stringify({ tokens: live.tokens, themeLock: live.themeLock })) };

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { VERSION_NAME_MAX } from '@shared/version-review';
 import {
+  previewStatus,
   publishSlot,
   publishStatus,
   publishVersionName,
@@ -78,7 +79,8 @@ describe('publishStatus', () => {
 
   it('carries the preview kept at the host, before a first publish live, beside a live address, and after a newer Git publish (#6991)', () => {
     const preview = { url: 'https://dpl_2--bookshop.netlify.app/', createdAt: '2026-05-05T09:00:00.000Z' };
-    const withPreview: PublishTargets = { ...targets, host: { ...targets.host!, preview } };
+    const built = { deployId: 'dpl_2', day: '2026-05-05', at: 1_777_971_600_000 };
+    const withPreview: PublishTargets = { ...targets, host: { ...targets.host!, preview: { ...preview, ...built } } };
     expect(status(withPreview, {})?.hostTarget).toEqual({
       bindingId: 'hb_1',
       host: 'Cloudflare',
@@ -315,6 +317,61 @@ describe('publishStatus', () => {
       const git = record({ history: null });
       expect(await writePublishRecords(path, { host, git })).toBe(true);
       expect((await readPublishRecords(path)).records).toEqual({ host, git });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('previewStatus (#6977)', () => {
+  const at = {
+    url: 'https://dpl_9--bookshop.netlify.app/',
+    createdAt: '2026-05-02T10:00:00.000Z',
+    deployId: 'dpl_9',
+    day: '2026-05-02',
+    at: 1_777_716_000_000
+  };
+  const host = { ...targets.host!, preview: at };
+  const made = record({ bindingId: 'hb_1', delivery: 'dpl_9' });
+  const since = (records: Parameters<typeof previewStatus>[1], now: typeof print = print, authored: string | null = 'x', dir = '/p') =>
+    previewStatus(host, records, dir, () => now, authored);
+
+  it('compares the preview the target keeps with its own record, as of the day and moment it was built for', () => {
+    expect(since({ preview: made })).toEqual({ deployId: 'dpl_9', state: 'same' });
+    expect(since({ preview: made }, { site: { h: 'two' } })).toEqual({ deployId: 'dpl_9', state: 'changes' });
+    expect(since({ preview: made }, print, 'y')).toEqual({ deployId: 'dpl_9', state: 'changes' });
+    const asked: unknown[] = [];
+    previewStatus(host, { preview: made }, '/p', (p) => (asked.push(p), print), 'x');
+    expect(asked).toEqual([at]);
+  });
+
+  it('never claims a match it can’t see, nor a change from another preview’s record', () => {
+    const unknown = { deployId: 'dpl_9', state: 'unknown' };
+    const other = { site: { h: 'two' } };
+    expect(since({}, other)).toEqual(unknown);
+    // A publish to the live site says nothing of the preview.
+    expect(since({ host: made }, other)).toEqual(unknown);
+    expect(since({ preview: { ...made, delivery: 'dpl_8' } }, other)).toEqual(unknown);
+    expect(since({ preview: { ...made, bindingId: 'hb_2' } }, other)).toEqual(unknown);
+    expect(since({ preview: made }, other, 'x', '/copy')).toEqual(unknown);
+    // Hand-written files that can't be read leave a match unknown, and a change seen elsewhere a change.
+    expect(since({ preview: made }, print, null)).toEqual(unknown);
+    expect(since({ preview: { ...made, authored: null } })).toEqual(unknown);
+    expect(since({ preview: made }, other, null)).toEqual({ deployId: 'dpl_9', state: 'changes' });
+    expect(since({ preview: { ...made, authored: null } }, other)).toEqual({ deployId: 'dpl_9', state: 'changes' });
+    expect(since({ preview: { ...made, authored: null } }, other, null)).toEqual({ deployId: 'dpl_9', state: 'changes' });
+  });
+
+  it('is nothing without a preview, and its record is kept with the others', async () => {
+    expect(previewStatus(targets.host, { preview: made }, '/p', () => print, 'x')).toBeUndefined();
+    expect(previewStatus(null, { preview: made }, '/p', () => print, 'x')).toBeUndefined();
+    const dir = mkdtempSync(join(tmpdir(), 'preview-record-'));
+    try {
+      const path = join(dir, 'publish-history.json');
+      expect(await writePublishRecords(path, { git: record(), preview: made })).toBe(true);
+      expect(await readPublishRecords(path)).toEqual({ records: { git: record(), preview: made } });
+      expect(await writePublishRecords(path, { git: record(), preview: { ...made, delivery: '' } })).toBe(true);
+      expect(await readPublishRecords(path)).toEqual({ records: { git: record() } });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

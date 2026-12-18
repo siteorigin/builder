@@ -2,7 +2,7 @@ import { dirname } from 'node:path';
 import { promises as fs } from 'node:fs';
 import { z } from 'zod';
 import type { PublishedSince, PublishStatus } from '@shared/api';
-import type { HostingProviderId } from '@shared/hosting';
+import type { HostingPreview, HostingProviderId } from '@shared/hosting';
 import { VERSION_NAME_MAX } from '@shared/version-review';
 import { changedParts, unexportedChanges, type WebsitePrint } from './later-edits';
 import { readRegularFile } from './packs/files';
@@ -58,6 +58,8 @@ export interface PublishRecord {
 export type PublishRecords = Partial<Record<PublishSlot, PublishRecord>> & {
   /** Each named destination's (#4559), by its ID: its own record, which `bindingId` names it by. */
   destinations?: Record<string, PublishRecord>;
+  /** The preview the static site's target keeps (#6977): what it was built from, `delivery` its deployment. */
+  preview?: PublishRecord;
 };
 
 /** A named destination as its status is worked out (#4559): what it is, and what it says of its last publish. */
@@ -74,8 +76,11 @@ export interface DestinationTarget {
 
 /** The project's targets as the app has them bound, and what each binding itself says of its last publish. */
 export interface PublishTargets {
-  /** `checkFailed`: the check at the host after its last publish there didn't pass (smoke.ts): live, not as it should be. */
-  /** `preview`: the preview the target keeps (#3882), its address and when the host made it, to share (#6991). */
+  /**
+   * `checkFailed`: the check at the host after its last publish there didn't pass (smoke.ts): live, not as it should be.
+   * `preview`: the preview the target keeps (#3882): its address and when the host made it, to share (#6991), and its
+   * deployment with the day and the moment it was built for, to say what changed since (#6977).
+   */
   host:
     | (BoundTarget & {
         provider: HostingProviderId;
@@ -83,7 +88,7 @@ export interface PublishTargets {
         siteName: string;
         url: string | null;
         checkFailed?: string;
-        preview?: { url: string; createdAt: string };
+        preview?: Pick<HostingPreview, 'url' | 'createdAt' | 'deployId' | 'day' | 'at'>;
       })
     | null;
   git: (BoundTarget & { url: string; branch: string }) | null;
@@ -153,6 +158,8 @@ export async function readPublishRecords(path: string): Promise<{ records: Publi
     }
     if (Object.keys(kept).length) records.destinations = kept;
   }
+  const preview = RECORD.safeParse((raw as { preview?: unknown } | null)?.preview);
+  if (preview.success) records.preview = preview.data as PublishRecord;
   return { records };
 }
 
@@ -327,6 +334,31 @@ export function publishStatus(
     ...liveVersion,
     ...since
   };
+}
+
+/**
+ * Whether the website has changed since the preview the host's target keeps was built (#6977), from the record of that
+ * very preview: never from revisions, which say nothing across openings. `printThen` is the website as it would be
+ * built now for the preview's own day and moment, which publishing it live builds for, so time passing alone is no
+ * change. `unknown` when it can't be compared: no record of it here, or hand-written files that can't be read. `same`
+ * is only what this sees: whether the build is the very one previewed is for publishing it live to check.
+ */
+export function previewStatus(
+  host: PublishTargets['host'],
+  records: PublishRecords,
+  dir: string,
+  printThen: (preview: { day: string; at: number }) => WebsitePrint,
+  authored: string | null
+): { deployId: string; state: 'same' | 'changes' | 'unknown' } | undefined {
+  const preview = host?.preview;
+  if (!host || !preview) return undefined;
+  const { deployId } = preview;
+  const record = records.preview;
+  if (!record || record.dir !== dir || record.bindingId !== host.bindingId || record.delivery !== deployId)
+    return { deployId, state: 'unknown' };
+  if (changedParts(record.print, printThen(preview)).length > 0) return { deployId, state: 'changes' };
+  if (record.authored === null || authored === null) return { deployId, state: 'unknown' };
+  return { deployId, state: record.authored === authored ? 'same' : 'changes' };
 }
 
 /**

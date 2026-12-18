@@ -434,6 +434,10 @@ describe('the published site’s authors', () => {
       print['entry:en_live']
     );
     expect(websitePrint(apply(s, [update('en_live', { title: 'Retitled' })]))['entry:en_live']).not.toEqual(print['entry:en_live']);
+    // So is their bio, which their archive shows (#6977), though what an import keeps of them is not.
+    const told = apply(s, [{ type: 'author.update', authorId: A, bio: 'Fires the kiln on Fridays.' }]);
+    expect(websitePrint(told)['entry:en_live']).not.toEqual(print['entry:en_live']);
+    expect(websitePrint(apply(s, [{ type: 'author.update', authorId: A, retired: true }]))).toEqual(print);
     // Nor does anything of an author no published post credits, nor who new posts are credited to.
     expect(websitePrint(apply(s, [{ type: 'author.update', authorId: C, name: 'Cy Park-Lee' }]))).toEqual(print);
     expect(websitePrint(apply(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: B }]))).toEqual(print);

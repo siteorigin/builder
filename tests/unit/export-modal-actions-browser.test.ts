@@ -427,7 +427,7 @@ const HOSTING_BRIDGE = `
   };
   const base = new Proxy({}, { get: (_, key) =>
     // Browser sign-in (#2636) switched on for the hosts in window.__signIn; an account connected as window.__methods says.
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: [...['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: window.__methods?.[provider] ?? 'token' }]) : [], ...((window.__signIn ?? []).includes(provider) ? { browserSignIn: true, ...(provider === 'netlify' ? { browserSignInNotice: 'Reaches your whole account.' } : {}) } : {}), capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: !!window.__domainsOn } } } })), { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: window.__webServerTargets ?? { folder: { modes: ['static'], env: false, domains: false } } } }] })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: [...['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: window.__methods?.[provider] ?? 'token' }]) : [], ...((window.__signIn ?? []).includes(provider) ? { browserSignIn: true, ...(provider === 'netlify' ? { browserSignInNotice: 'Reaches your whole account.' } : {}) } : {}), capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: !!window.__domainsOn, ...(window.__previews ? { previews: true } : {}) } } } })), { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: window.__webServerTargets ?? { folder: { modes: ['static'], env: false, domains: false } } } }] })
     // A target for each way of publishing (#2530): window.__binding, the one chosen last, and window.__other, the other way's.
     : key === 'hostingBinding' ? async (mode) => ({ ok: true, binding: [window.__binding, window.__other].find((b) => b && (!mode || b.mode === mode)) ?? null })
     // Named destinations (#4559): none, unless a test sets window.__destinations.
@@ -8025,6 +8025,91 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await pointer.allInnerTexts()).toEqual(
         count ? ['To use your own domain, publish the website live first. You can then add the domain here.'] : []
       );
+    });
+
+    it('says beside the kept preview that the website has changed since, or that it can’t tell, before it is shared or published live (#6977)', async () => {
+      const kept = (deployId: string) => ({
+        deployId,
+        url: `https://${deployId}--test-studio.netlify.app/`,
+        digest: 'a'.repeat(64),
+        revision: 1,
+        createdAt: RECEIPT.publishedAt,
+        day: '2026-11-29',
+        at: 1
+      });
+      await open({
+        setup: `window.__previews = true; window.__binding = { ...window.__binding, preview: ${JSON.stringify(kept('dpl-1'))} };`
+      });
+      await page.getByTestId('publish-preview-card').waitFor();
+      const said = page.getByTestId('publish-preview-since');
+      const tell = (since: { deployId: string; state: string }, bindingId = 'hb_0123456789abcdef01234567') => {
+        const preview = { url: 'https://preview.example/', createdAt: '2026-05-05T09:00:00.000Z', ...since };
+        const hostTarget = { bindingId, host: 'Netlify', site: 'x', provider: 'netlify', state: 'never', preview };
+        const publishStatus = { state: 'never', by: 'host', host: 'Netlify', site: 'x', address: 'x', hostTarget };
+        return page.evaluate(
+          `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: ${JSON.stringify(publishStatus)} } }))`
+        );
+      };
+      // Nothing is said before it is read, nor of a match, which only publishing it live finds.
+      expect(await said.count()).toBe(0);
+      await tell({ deployId: 'dpl-1', state: 'changes' });
+      await said.waitFor();
+      const CHANGED =
+        'The website has changed since this preview was built. The preview may be missing your latest edits. Publish a new preview to include them.';
+      expect(await said.innerText()).toBe(CHANGED);
+      // Heard with the buttons that share it or publish it live, which stay ready: publishing it live checks for itself.
+      const promote = page.getByTestId('publish-preview-promote');
+      const heard = async (note: Locator) => {
+        for (const button of [promote, page.getByTestId('publish-preview-card').getByRole('button', { name: 'Copy address' })]) {
+          const ids = (await button.getAttribute('aria-describedby'))!.split(' ');
+          expect(ids).toContain(await note.getAttribute('id'));
+          expect(await button.getAttribute('aria-disabled')).toBeNull();
+        }
+      };
+      await heard(said);
+      await tell({ deployId: 'dpl-1', state: 'same' });
+      await expect.poll(() => said.count()).toBe(0);
+      await tell({ deployId: 'dpl-1', state: 'unknown' });
+      expect(await said.innerText()).toBe('SiteOrigin Studio can’t tell whether the website has changed since this preview was built.');
+      await heard(said);
+      // What was read of another preview is never said of this one.
+      await tell({ deployId: 'dpl-0', state: 'changes' });
+      await expect.poll(() => said.count()).toBe(0);
+      await tell({ deployId: 'dpl-1', state: 'changes' });
+      await said.waitFor();
+      await tell({ deployId: 'dpl-1', state: 'changes' }, 'hb_fedcba9876543210fedcba98');
+      await expect.poll(() => said.count()).toBe(0);
+      // Password protected since: no new preview can be made, so none is asked for.
+      const visibility = (to: string) =>
+        page.evaluate(
+          `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, visibility: '${to}' } } } }))`
+        );
+      await visibility('password');
+      await tell({ deployId: 'dpl-1', state: 'changes' });
+      await page.getByTestId('publish-preview-protected').waitFor();
+      expect(await said.innerText()).toBe(CHANGED.replace(' Publish a new preview to include them.', ''));
+      await visibility('public');
+      // Edits saved while a new one was built are said once, by its result, until the website is as it was built from.
+      await page.getByTestId('publish-preview-again').click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      const next = kept('dpl-2');
+      await page.evaluate(`window.__binding = { ...window.__binding, preview: ${JSON.stringify(next)} }`);
+      await tell({ deployId: 'dpl-2', state: 'changes' });
+      await page.evaluate(
+        `window.__settlePublish(${JSON.stringify({ ok: true, preview: next, previewSaved: true, warnings: [], notes: [], laterEdits: true })})`
+      );
+      const later = page.getByTestId('publish-later-edits');
+      await later.waitFor();
+      await expect.poll(() => page.getByTestId('publish-preview-url').innerText()).toContain('dpl-2');
+      expect(await said.count()).toBe(0);
+      await heard(later);
+      // One that can’t be compared any more says so too.
+      await tell({ deployId: 'dpl-2', state: 'unknown' });
+      await said.waitFor();
+      await heard(said);
+      await tell({ deployId: 'dpl-2', state: 'same' });
+      await expect.poll(() => later.count()).toBe(0);
+      expect(await said.count()).toBe(0);
     });
 
     it('waits for the site type to settle, so a static folder is never set up for a site that needs a server', async () => {
