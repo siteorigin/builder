@@ -4,7 +4,7 @@
  * makes the same change to the same targets: what a call changes is read from its arguments, its new values left out,
  * since a retry usually corrects the value that was refused. Anything but giving named things new values (adding,
  * moving, removing) has to be the same whole call. A retry missed leaves a step marked as it was, while one wrongly
- * found would hide a missing change. A page repaired from its refused draft is told by that draft, when all the repair
+ * found would hide a missing change. A new page repaired from its refused draft is told by that draft, when all the repair
  * changes is values its sections were given.
  */
 import type { ChatActivity } from '@shared/api';
@@ -129,29 +129,21 @@ export interface RetryCall {
   drafts?: { before: readonly object[]; after: readonly object[] };
 }
 
-/**
- * Whether one value has the parts another had, whatever each is now. A list item is told by its ID. On a page that
- * exists (`stored`), one without an ID is matched to a stored item by what it says (withStoredFields), so it has to
- * say the same.
- */
-function sameParts(was: unknown, now: unknown, stored: boolean): boolean {
-  if (Array.isArray(was)) {
-    const same = (w: unknown, n: unknown) =>
-      stored && isRecord(w) && w.id === undefined ? sorted([w]) === sorted([n]) : sameParts(w, n, stored);
-    return Array.isArray(now) && now.length === was.length && was.every((w, i) => same(w, now[i]));
-  }
+/** Whether one value has the parts another had, whatever each is now. */
+function sameParts(was: unknown, now: unknown): boolean {
+  if (Array.isArray(was)) return Array.isArray(now) && now.length === was.length && was.every((w, i) => sameParts(w, now[i]));
   if (!isRecord(was)) return !Array.isArray(now) && !isRecord(now) && now !== undefined;
-  if (!isRecord(now) || was.id !== now.id || sorted(parts(was)) !== sorted(parts(now))) return false;
-  return Object.entries(was).every(([k, w]) => sameParts(w, now[k], stored));
+  return isRecord(now) && sorted(parts(was)) === sorted(parts(now)) && Object.entries(was).every(([k, w]) => sameParts(w, now[k]));
 }
 /**
  * Whether a repair changes nothing of its draft but the values in its sections' props. Each section it sends again
- * replaces the held one whole, but for the placement and sample prices the draft keeps (macros.ts).
+ * replaces the held one whole, but for the placement and sample prices the draft keeps (macros.ts). Only a new page's
+ * can be told: on one that exists, what a section changes depends on what is stored there (its items, its locks).
  */
 function onlyCorrects(draft: Args, repair: Args): boolean {
   const { sections, ...rest } = without(repair, 'repair', 'slug');
   const held = draft.sections;
-  if (!Array.isArray(held) || !Array.isArray(sections)) return false;
+  if (draft.pageId !== null || !Array.isArray(held) || !Array.isArray(sections)) return false;
   if (Object.entries(rest).some(([k, v]) => sorted([v]) !== sorted([draft[k]]))) return false;
   return sections.every((section) => {
     const was: unknown = isRecord(section) ? held[Number(section.index)] : undefined;
@@ -159,10 +151,7 @@ function onlyCorrects(draft: Args, repair: Args): boolean {
     const kept = ['props', 'placement', 'samplePrices'];
     const placed = isRecord(was.placement) ? was.placement : {};
     if (Object.entries(section.placement ?? {}).some(([k, v]) => sorted([v]) !== sorted([placed[k]]))) return false;
-    return (
-      sorted(without(section, 'index', ...kept)) === sorted(without(was, ...kept)) &&
-      sameParts(was.props ?? {}, section.props ?? {}, typeof draft.pageId === 'string')
-    );
+    return sorted(without(section, 'index', ...kept)) === sorted(without(was, ...kept)) && sameParts(was.props ?? {}, section.props ?? {});
   });
 }
 

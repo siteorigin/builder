@@ -105,7 +105,7 @@ describe('which later call makes a refused one good', () => {
       asked('upsert_page_with_sections', args, { drafts: { before, after } });
     const whole = { slug: '/about/', sections: [{ componentId: 'hero.split' }, { componentId: 'features.grid' }] };
     const repair = { slug: 'about', repair: true, sections: [{ index: 1, componentId: 'features.grid' }] };
-    const held = () => ({ sections: [{ componentId: 'hero.split' }, { componentId: 'features.grid' }] });
+    const held = () => ({ pageId: null, sections: [{ componentId: 'hero.split' }, { componentId: 'features.grid' }] });
     const [d1, d2, d3] = [held(), held(), held()];
     const [first, metadata, second, third] = ['a', 'b', 'c', 'd'].map(step);
     const retries = new RetryRecovery();
@@ -124,7 +124,7 @@ describe('which later call makes a refused one good', () => {
       asked('upsert_page_with_sections', args, { drafts: { before, after } });
     const whole = { slug: '/about/', sections: [{ componentId: 'features.grid' }] };
     const repair = { slug: '/about/', repair: true, sections: [{ index: 0, componentId: 'features.grid' }] };
-    const held = () => ({ sections: [{ componentId: 'features.grid' }] });
+    const held = () => ({ pageId: null, sections: [{ componentId: 'features.grid' }] });
     const [d1, d2, d3] = [held(), held(), held()];
     const [first, repaired, second] = [step(), step(), step()];
     const replaced = new RetryRecovery();
@@ -151,6 +151,7 @@ describe('which later call makes a refused one good', () => {
     };
     const grid = { componentId: 'features.grid', variant: 'inverse' };
     const page = {
+      pageId: null,
       slug: 'a-propos',
       title: 'About',
       translationOf: '/about/',
@@ -175,17 +176,10 @@ describe('which later call makes a refused one good', () => {
       expect(fix({ ...grid, props })).toBe(false);
     expect(fix({ ...good, placement: { anchor: 'care' } })).toBe(true);
     expect(fix({ ...good, placement: { anchor: 'services' } })).toBe(false);
-    // On a page that exists, an item without its ID is matched to a stored one by what it says.
-    const listed = (was: object, now: object, pageId: string | null = 'pg_a') =>
-      repaired(
-        { pageId, sections: [{ ...grid, props: { items: [was] } }] },
-        { sections: [{ index: 0, ...grid, props: { items: [now] } }] }
-      );
-    expect(listed({ id: 'i_1', icon: 'nope' }, { id: 'i_1', icon: 'leaf' })).toBe(true);
-    expect(listed({ id: 'i_1', icon: 'nope' }, { id: 'i_2', icon: 'leaf' })).toBe(false);
-    expect(listed({ title: 'Care' }, { title: 'Support' })).toBe(false);
-    expect(listed({ title: 'Care' }, { title: 'Care' })).toBe(true);
-    expect(listed({ title: 'Care' }, { title: 'Support' }, null)).toBe(true);
+    for (const extra of [{ entrance: 'fade' }, { anchor: 'care', entrance: 'fade' }])
+      expect(fix({ ...good, placement: extra })).toBe(false);
+    // On a page that exists, what a section changes depends on what is stored there.
+    expect(repaired({ ...page, pageId: 'pg_a' }, { slug: '/a-propos/', sections: [{ index: 1, ...good }] })).toBe(false);
     // A component's repair merges its parts in ways its arguments don't show.
     const offer = { args: { name: 'Offer', nodes: [{ id: 'a', text: 'A' }] } };
     expect(repaired(offer, { name: 'Offer', nodes: [{ id: 'a', text: 'B' }] }, 'upsert_managed_component')).toBe(false);
@@ -319,22 +313,22 @@ describe('a refused change in a run', () => {
     const env = await setup([
       () => [
         call('c1', 'upsert_page_with_sections', {
-          slug: 'about',
-          title: 'About',
+          slug: 'our-story',
+          title: 'Our story',
           sections: [{ componentId: 'features.grid' }, { componentId: 'features.grid', props: { heading: true } }]
         })
       ],
       () => [
         call('c2', 'upsert_page_with_sections', {
-          slug: '/about/',
+          slug: '/our-story/',
           repair: true,
           sections: [{ index: 1, componentId: 'features.grid', props: { heading: 'Care' } }]
         })
       ],
       () => finish('Built the page.')
     ]);
-    await env.run('Build an About page with two feature sections');
-    expect(Object.values(env.session.state.pages).some((p) => p.title === 'About')).toBe(true);
+    await env.run('Build a page for our story with two feature sections');
+    expect(Object.values(env.session.state.pages).some((p) => p.title === 'Our story')).toBe(true);
     expect(steps(env.events, 'upsert_page_with_sections').map((a) => a.status)).toEqual(['done', 'done']);
   });
 
