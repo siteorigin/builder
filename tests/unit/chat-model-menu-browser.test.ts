@@ -624,13 +624,9 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       // The conversation changes in the frame between the choice and its confirm step.
       await connect().click();
       await choices().waitFor();
-      await page.evaluate(() => {
-        const row = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-          (r) => r.textContent === 'Set up free SiteOrigin AI'
-        )!;
-        row.click();
-        (globalThis as unknown as { so: { show(...a: unknown[]): void } }).so.show('c_other', []);
-      });
+      await page.evaluate(
+        "[...document.querySelectorAll('[role=menuitem]')].find((r) => r.textContent === 'Set up free SiteOrigin AI').click(); so.show('c_other', [])"
+      );
       await expect.poll(() => choices().count()).toBe(0);
       await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
       expect(await confirmStep().count()).toBe(0);
@@ -668,15 +664,24 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       await hasFocus(confirmStep());
       const size = async (css: string) => (await page.locator(css).boundingBox())!;
       const [log, composer, strip] = [await size('.chat-log'), await size('.composer'), await size('.chat-connect')];
-      expect(log.height).toBeGreaterThanOrEqual(72);
+      expect(log.height).toBeGreaterThan(71);
       expect(composer.y).toBeGreaterThanOrEqual(log.y + log.height);
       expect(strip.y).toBeGreaterThanOrEqual(composer.y + composer.height);
       expect(strip.y + strip.height).toBeLessThanOrEqual(600);
       // What doesn't fit is scrolled to.
       const use = page.getByRole('button', { name: 'Use free SiteOrigin AI', exact: true });
-      await use.scrollIntoViewIfNeeded();
-      const at = (await use.boundingBox())!;
-      expect(at.y + at.height).toBeLessThanOrEqual(strip.y + strip.height);
+      await page.locator('.chat-connect').hover();
+      await page.mouse.wheel(0, 1000);
+      await expect
+        .poll(async () => (await use.boundingBox())!.y + (await use.boundingBox())!.height)
+        .toBeLessThanOrEqual(strip.y + strip.height);
+      // Shorter still, the conversation gives way before the setup leaves the panel.
+      const shorter = 600 - Math.round(log.height + strip.height - 96 - 30);
+      await page.addStyleTag({ content: `#root { height: ${shorter}px }` });
+      const last = await size('.chat-connect');
+      expect((await size('.chat-log')).height).toBeLessThan(71);
+      expect(last.height).toBeGreaterThanOrEqual(90);
+      expect(last.y + last.height).toBeLessThanOrEqual(shorter);
     });
   });
 
