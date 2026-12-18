@@ -318,7 +318,9 @@ function between(a, b, parent, kids, side, out) {
     out.push(...collapsed.reasons);
     return;
   }
-  const gap = gapOf(parent, s, upright);
+  // Two items placed on one line of a grid have no gap between them.
+  const line = (n) => (isGrid(s) && n.nodeType === 1 ? getComputedStyle(n)[upright ? 'gridRowStart' : 'gridColumnStart'] : 'auto');
+  const gap = line(a.node) !== 'auto' && line(a.node) === line(b.node) ? 0 : gapOf(parent, s, upright);
   if (gap === null) return other();
   const own = [
     [a.node, side],
@@ -354,13 +356,15 @@ function nearest(kids, a, box, side, parent) {
   const [start, end] = upright ? ['left', 'right'] : ['top', 'bottom'];
   const size = upright ? 'height' : 'width';
   const s = getComputedStyle(parent);
-  const blocks = (n) => n.nodeType !== 1 || (!/^inline/.test(getComputedStyle(n).display) && getComputedStyle(n).float === 'none');
-  const inLine = isFlex(s) ? isColumn(s) === upright && s.flexWrap === 'nowrap' : upright && !isGrid(s) && blocks(a.node);
+  // Two boxes set in lines of text (inline boxes, runs of text) or floated may be side by side: a block is under or over either.
+  const block = (n) => n.nodeType === 1 && !/^inline/.test(getComputedStyle(n).display) && getComputedStyle(n).float === 'none';
+  const follows = (n) =>
+    isFlex(s) ? isColumn(s) === upright && s.flexWrap === 'nowrap' : upright && !isGrid(s) && (block(a.node) || block(n));
   let found = null;
   for (const k of kids) {
     if (k.node === a.node) continue;
     const space = sign * (k.rect[OPPOSITE[side]] - a.rect[side]);
-    if (!crosses(k.rect, box, start, end) && !(inLine && (isFlex(s) || blocks(k.node)))) continue;
+    if (!crosses(k.rect, box, start, end) && !follows(k.node)) continue;
     const further = sign * (k.rect[side] - a.rect[side]) > 0;
     if (!further || space < -Math.max(1, Math.min(k.rect[size], a.rect[size]) / 2)) continue;
     if (!found || space < found.space) found = { box: k, space };

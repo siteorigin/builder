@@ -402,15 +402,21 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
       <div style="line-height:0"><span style="display:inline-block;height:100px;width:1px"></span><span ${so('i1')} style="display:inline-block;width:100px;height:20px;vertical-align:top"></span><span style="display:inline-block;width:100px;height:20px;vertical-align:bottom"></span></div><section ${so('after')}>After</section>
       <div style="display:grid;height:200px;row-gap:20px"><div ${so('g1')} style="grid-area:1/1;align-self:start;height:40px">1</div><div style="grid-area:1/1;align-self:end;height:40px">2</div></div>
       <div style="display:flex;flex-direction:column;gap:20px;height:200px;overflow:auto"><div ${so('s1')} style="height:40px;flex:none">1</div><div style="height:40px;flex:none;position:sticky;top:100px">2</div><div style="height:600px;flex:none">3</div></div>
-      <div style="display:flex"><div ${so('o1')} style="width:100px">1</div><div ${so('o2')} style="width:100px;margin-left:-30px">2</div></div>`),
-      ['calc', 'half', 'i1', 'g1', 's1', 'o1'].map((n) => at(n))
+      <div style="display:flex"><div ${so('o1')} style="width:100px">1</div><div ${so('o2')} style="width:100px;margin-left:-30px">2</div></div>
+      <section style="text-align:right"><p ${so('lead')} style="width:240px;margin:0 auto 0 0">Lead</p><a ${so('cta')} href="/contact" style="display:inline-block;width:120px">Contact</a></section>
+      <div style="display:grid;height:100px;row-gap:20px"><div ${so('cell')} style="grid-area:1/1;align-self:start;height:40px">1</div><div style="grid-area:1/1;align-self:end;height:40px">2</div></div>`),
+      ['calc', 'half', 'i1', 'g1', 's1', 'o1', 'lead', 'cell'].map((n) => at(n))
     );
-    const [calc, half, i1, g1, s1, o1] = r.targets.map((_, i) => layoutOf(r, i));
+    const [calc, half, i1, g1, s1, o1, lead, cell] = r.targets.map((_, i) => layoutOf(r, i));
     expect(reasons(calc.below)).toEqual([['other', 'div', 400]]);
     expect(half.below!.from![0]).toMatchObject({ px: 120, cause: 'min-height' });
     // Not the box beside it on its line.
     expect(i1.below).toMatchObject({ desc: at('after') });
     expect(reasons(g1.below)).toEqual([['grid-tracks', 'div', 120]]);
+    // As far apart as the grid's gap, with none between them.
+    expect(reasons(cell.below)).toEqual([['grid-tracks', 'div', 20]]);
+    // The button under a block, though neither is over the other.
+    expect(lead.below).toMatchObject({ desc: at('cta') });
     expect(reasons(s1.below)).toEqual([['other', 'div', 60]]);
     expect(o1.right).toMatchObject({ desc: at('o2'), space: -30, from: [{ px: -30, cause: 'margin-left', by: 'neighbor' }] });
   });
