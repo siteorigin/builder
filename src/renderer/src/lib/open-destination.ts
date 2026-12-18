@@ -795,7 +795,8 @@ function revealInWriter(control: string | string[], field?: string, still: () =>
       el.focus({ preventScroll: true });
       // One that takes no focus (the field itself, or a control locked to read) is still where the keyboard goes on from.
       if (el.contains(document.activeElement)) return;
-      const holder = el.closest<HTMLElement>('[data-field], [data-entry-value], [data-entry-field], [data-seo-field]') ?? el;
+      const holder =
+        el.closest<HTMLElement>('[data-field], [data-entry-value], [data-entry-field], [data-seo-field]') ?? el.parentElement ?? el;
       // A list row's is a wrapper with no box of its own (display: contents), which can't take focus.
       const box = holder.getClientRects().length ? holder : ((holder.firstElementChild as HTMLElement | null) ?? holder);
       box.tabIndex = -1;

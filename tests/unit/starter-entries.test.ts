@@ -474,13 +474,36 @@ describe('an entry written over in part (#6931)', () => {
     expect(left(only(s, { scope: 'Ours.\nOne two three four five', sampleCredit: CREDIT }), 'Tune-ups')).not.toContain('Scope');
   });
 
-  it('counts short lines together while the starter’s text is whole', () => {
+  it('counts short lines together while the starter’s text is whole, however it is broken', () => {
     const s = services();
     const lines = ['Independent design for local businesses', 'Working across print and packaging'];
     s.collections.offers.entries.en_strategy1.values.scope = lines.join('\n');
     s.manifest.starterEntries = starterEntryMarks(s);
     expect(left(only(s, { scope: lines.join('\n') }), 'Tune-ups')).toEqual(['Scope', 'Timescale', 'Year']);
+    expect(left(only(s, { scope: lines.join(' ') }), 'Tune-ups')).toEqual(['Scope', 'Timescale', 'Year']);
     expect(offered(only(s, { scope: `Ours.\n${lines[1]}` }))).toEqual([]);
+    // Short lines left of a longer text are no more the starter's than any short value, and nor are those of two rows.
+    const short = ['Four to six weeks', 'Since the year 2026'];
+    const entry = s.collections.offers.entries.en_strategy1;
+    entry.values.scope = [...short, 'We work with your team from start to finish.'].join('\n');
+    entry.values.questions = short.map((answer, i) => ({ id: `i_${i}`, ask: 'When?', answer }));
+    entry.values.deliverables = short.map((text) => ({ type: 'p', spans: [{ text }] })) as never;
+    s.manifest.starterEntries = starterEntryMarks(s);
+    const { questions, deliverables } = entry.values;
+    expect(offered(only(s, { scope: short.join('\n'), questions, deliverables }))).toEqual([]);
+  });
+
+  it('reads a heading with an anchor as the words it is', () => {
+    const heading = 'How we make brands work for neighbourhood businesses';
+    const bodied = (markdown: string) => {
+      const s = services();
+      const at = write(s, { body: markdown });
+      return { ...at, manifest: { ...at.manifest, starterEntries: starterEntryMarks(at) } };
+    };
+    const mine = { timescale: '', year: null };
+    const part = (s: ProjectState, body: string) => write(only(s, mine), { body });
+    expect(left(part(bodied(`## ${heading} {#brand}\n\nMore.`), `## ${heading} {#brand}\n\nOurs.`), 'Tune-ups')).toEqual(['Text']);
+    expect(left(part(bodied(`## ${heading}\n\nMore.`), `## ${heading} {#brand}\n\nOurs.`), 'Tune-ups')).toEqual(['Text']);
   });
 
   it('counts what a field with nothing in it shows: its default, where the starter showed it', () => {

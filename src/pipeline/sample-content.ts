@@ -33,9 +33,9 @@ import {
   isUntouchedStarterEntry,
   type OwnEntryField,
   ownPieces,
+  shownPieces,
   shownValue,
-  starterPieces,
-  valuePieces
+  starterPieces
 } from '@shared/starter-entries';
 import { showsPart } from '@shared/page-shell';
 import { isBackgroundPath } from '@engine/image-uses';
@@ -938,7 +938,7 @@ function entryFields(collection: Collection, entry: EntryDoc): EntryField[] {
     if (!schema || !['string', 'richtext', 'number', 'image', 'gallery', 'list'].includes(schema.type)) return [];
     // One cleared shows its collection's default, which can be the very words the kit wrote.
     const value = shownValue(entry, name, schema);
-    const pieces = valuePieces(value).filter((p) => {
+    const pieces = shownPieces(entry, name, schema).filter((p) => {
       if (schema.type !== 'list') return true;
       const cell = own(schema.fields, p.row?.cell);
       return !!cell && ['string', 'richtext', 'number', 'image'].includes(cell.type);
@@ -994,18 +994,13 @@ function starterLeft(live: ProjectState, collection: Collection, entry: EntryDoc
     // A picture's alt text goes with the kit's photo while it stays: one replaced can leave it behind.
     const shown = f.pieces.filter((p, i) => !(p.kind === 'alt' && kits(f.pieces[i - 1])));
     const left = shown.filter(kits);
-    // The short lines of one text say it together, while every one of them is the kit's.
-    const whole = (p: EntryPiece) => {
-      const lines = p.text
-        ? [p]
-        : shown.filter((q) => q.kind === p.kind && !q.text && q.row?.id === p.row?.id && q.row?.cell === p.row?.cell);
-      return lines.every(kits) ? lines.map((q) => q.value).join(' ') : p.value;
-    };
-    const tells = left.find((p) =>
-      unseen
-        ? p.kind === 'picture' && !!p.row
-        : p.kind === 'picture' || (distinctive(whole(p)) && !(p.kind === 'words' && f.titles(p) && isQuestion(p.value)))
-    );
+    const tells = shown.find((p) => {
+      if (p.kind === 'picture') return kits(p) && (!unseen || !!p.row);
+      if (unseen) return false;
+      if (kits(p)) return distinctive(p.value) && !(p.kind === 'words' && f.titles(p) && isQuestion(p.value));
+      // A text rewritten in part still tells by a line of it long enough to be the kit's own.
+      return !!p.lines?.some((value) => distinctive(value) && written(f.mark, { ...p, value }));
+    });
     // A short field rides along only while all it says is the kit's, and its own rather than its collection's default.
     if (!tells && (unseen || !left.length || left.length < shown.length || f.preset)) continue;
     const p = tells ?? left[0];

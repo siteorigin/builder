@@ -24,6 +24,8 @@ export interface EntryPiece {
   kind: 'words' | 'picture' | 'alt';
   /** The words, on one line, or the picture's asset ID. */
   value: string;
+  /** Plain words written on several lines: each of them, so rewriting one leaves the others the kit's. */
+  lines?: string[];
   /** In a list or a gallery: the row, and the cell of it. */
   row?: { id: string; cell: string };
   /** In formatted text: the paragraph, list item or table cell, and its words as they are written. */
@@ -48,15 +50,16 @@ export type OwnEntryField = (typeof OWN_FIELDS)[number];
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-/** The pieces a value of any kind of field says or shows; none for a choice, a switch, a link, a reference or a recording. */
-export function valuePieces(v: unknown): EntryPiece[] {
-  // A text of several lines is one piece a line, so rewriting one leaves the others the kit's.
-  if (typeof v === 'string' || typeof v === 'number')
-    return String(v)
-      .split(/\r?\n/)
-      .map(oneLine)
-      .filter(Boolean)
-      .map((value) => ({ kind: 'words', value }));
+/**
+ * The pieces a value says or shows; none for a switch, a link, a reference or a recording. `rows` for a list's or a
+ * gallery's: a heading with an anchor has an ID as a row does, so the two are told apart by the field.
+ */
+export function valuePieces(v: unknown, rows = false): EntryPiece[] {
+  if (typeof v === 'string' || typeof v === 'number') {
+    const value = oneLine(String(v));
+    const lines = String(v).split(/\r?\n/).map(oneLine).filter(Boolean);
+    return value ? [{ kind: 'words', value, ...(lines.length > 1 ? { lines } : {}) }] : [];
+  }
   if (!v || typeof v !== 'object') return [];
   if (!Array.isArray(v)) {
     const { assetId, alt, decorative } = v as { assetId?: unknown; alt?: unknown; decorative?: unknown };
@@ -67,9 +70,8 @@ export function valuePieces(v: unknown): EntryPiece[] {
   }
   let pictures = 0;
   return v.flatMap((x, block): EntryPiece[] => {
-    // A list's row has an ID, whatever its cells are called; a block of text has none.
-    const id: unknown = (x as { id?: unknown } | null)?.id;
-    if (typeof id !== 'string' && isRichBlock(x)) {
+    if (!rows) {
+      if (!isRichBlock(x)) return [];
       if (isImageBlock(x)) {
         const picture = ++pictures;
         return [...valuePieces(x), ...valuePieces(x.caption)].map((p) => ({ ...p, picture }));
@@ -82,9 +84,11 @@ export function valuePieces(v: unknown): EntryPiece[] {
         return [{ kind: 'words', value: oneLine(words), text: { block, ...(isTextBlock(x) ? {} : { item }), words } }];
       });
     }
-    if (!x || typeof x !== 'object' || typeof id !== 'string') return [];
-    const { id: _, ...cells } = x as Record<string, unknown>;
-    return Object.entries(cells).flatMap(([cell, c]) => valuePieces(c).map(({ kind, value }) => ({ kind, value, row: { id, cell } })));
+    if (!x || typeof x !== 'object' || typeof (x as { id?: unknown }).id !== 'string') return [];
+    const { id, ...cells } = x as { id: string } & Record<string, unknown>;
+    return Object.entries(cells).flatMap(([cell, c]) =>
+      valuePieces(c).map(({ kind, value, lines }) => ({ kind, value, ...(lines ? { lines } : {}), row: { id, cell } }))
+    );
   });
 }
 
@@ -117,20 +121,23 @@ const pieceMark = (field: string, p: EntryPiece) => sha256Hex(JSON.stringify([fi
 /** The name a field's pieces are marked under: an entry's own by its name, a collection's apart from those. */
 export const customField = (name: string) => `values.${name}`;
 
+type Schema = { type?: string; default?: unknown };
+
 /** What an entry shows for one of its collection's fields: what it holds, or the field's default when that is nothing. */
-export const shownValue = (entry: EntryDoc, name: string, schema: { default?: unknown } | undefined): unknown =>
-  (entry.values && Object.hasOwn(entry.values, name) ? entry.values[name] : undefined) ?? schema?.default;
+export const shownValue = (entry: EntryDoc, name: string, schema: Schema): unknown =>
+  (entry.values && Object.hasOwn(entry.values, name) ? entry.values[name] : undefined) ?? schema.default;
+
+/** The pieces of what an entry shows for one of its collection's fields. */
+export const shownPieces = (entry: EntryDoc, name: string, schema: Schema): EntryPiece[] =>
+  valuePieces(shownValue(entry, name, schema), schema.type === 'list' || schema.type === 'gallery');
 
 /** What the kit made of an entry: the whole of it, and each piece of it, with the defaults it shows. */
-function marksFor(entry: EntryDoc, fields: Record<string, { default?: unknown }> = {}): StarterEntryMarks {
-  const names = new Set([...Object.keys(fields), ...Object.keys(entry.values ?? {})]);
+function marksFor(entry: EntryDoc, fields: Record<string, Schema> = {}): StarterEntryMarks {
+  const marks = (field: string, pieces: EntryPiece[]) =>
+    pieces.flatMap((p) => [p.value, ...(p.lines ?? [])].map((value) => pieceMark(field, { ...p, value })));
   const pieces = [
-    ...OWN_FIELDS.flatMap((f) => ownPieces(entry, f).map((p) => pieceMark(f, p))),
-    ...[...names].flatMap((name) =>
-      valuePieces(shownValue(entry, name, Object.hasOwn(fields, name) ? fields[name] : undefined)).map((p) =>
-        pieceMark(customField(name), p)
-      )
-    )
+    ...OWN_FIELDS.flatMap((f) => marks(f, ownPieces(entry, f))),
+    ...Object.entries(fields).flatMap(([name, schema]) => marks(customField(name), shownPieces(entry, name, schema)))
   ];
   return { whole: [starterEntryMark(entry)], pieces: [...new Set(pieces)] };
 }

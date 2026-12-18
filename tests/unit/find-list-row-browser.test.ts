@@ -275,6 +275,10 @@ describe.skipIf(!browserInstalled)('opening a match in a row of an entry’s lis
         entryId: 'en_editorial',
         ...at
       });
+    await go({ field: 'title' });
+    await expect
+      .poll(() => page.evaluate('!!document.activeElement?.querySelector(":scope > .post-title-input")'), { timeout: 10_000 })
+      .toBe(true);
     await go({ field: 'body', value: 'card', row: { id: 'i_call', cell: 'value' } });
     await expect
       .poll(() => page.evaluate('document.activeElement?.closest("[data-field]")?.dataset.field'), { timeout: 10_000 })
