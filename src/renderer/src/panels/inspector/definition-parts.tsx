@@ -9,6 +9,7 @@ import { applyOps, getState, setState, type PendingEdit, applyWith } from '../..
 import { Field, openSection, FieldHome, NoDraftCopies } from '../../components/ui';
 import { countsLinks } from '@shared/link-count';
 import { CountsLinks, credentialProp, ScalarField } from '../PropEditors';
+import { pairedWords, propWords } from '../prop-editors/shared';
 import { unkeptProp } from '@shared/draft-copies';
 import { asCodeTakes } from '../../lib/richtext';
 import { definitionView } from '@shared/model';
@@ -147,6 +148,13 @@ export function EverywhereScope({ state, def, aside }: { state: ProjectState; de
   );
 }
 
+/** The words a link default shows, where they are a default of their own (propWords). */
+function defaultWords(def: ComponentDefinition, prop: string, field?: string): string | undefined {
+  const of = def.properties[prop];
+  const found = propWords(def, prop, (p) => def.properties[p]?.default);
+  return of?.type === 'object' && field !== undefined ? pairedWords(found.fieldLinks, of.fields, of.default, field) : found.linkWords;
+}
+
 /** A property default's field: its editor, then which placements show it. `content`: the node's field it fills in. */
 export function DefaultField({
   state,
@@ -186,6 +194,7 @@ export function DefaultField({
             hint={`Each placement fills this in. ${reachText(defaultReach(state, def.id, prop))}`}
             onChange={onChange}
             everywhere
+            linkWords={defaultWords(def, prop, field)}
           />
         </CountsLinks.Provider>
       </FieldHome>

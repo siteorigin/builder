@@ -42,6 +42,7 @@ import { ImagesPicker, missingKey } from '../ImagesPicker';
 import { ConnectStoreNote } from '../ShopifyBindingField';
 import {
   MOVE_PENDING_MS,
+  pairedWords,
   type LinkPairs,
   type ListFill,
   type ListItemNotes,
@@ -1386,6 +1387,7 @@ export function ListEditor({
                                 }
                                 everywhere={everywhere}
                                 linkStart={linkStarts?.[key]}
+                                linkWords={pairedWords(linkPairs, schema.fields, it, key)}
                               />
                             </ImagePlaceItem.Provider>
                           </FieldHome>

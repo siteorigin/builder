@@ -115,6 +115,18 @@ export function says(detail: BusinessDetail, text: string, value: string): boole
   return !!squash(value) && squash(text) === squash(value);
 }
 
+/**
+ * The link to the site's own email address or telephone number, for a link whose words (`words`) are that very detail
+ * (#6868): offered beside an empty destination, so it isn't typed again. `shown` is the detail as Site details has it.
+ */
+export function siteContactLink(site: SiteDoc, type: 'email' | 'tel', words: string): { shown: string; target: string } | null {
+  const detail = type === 'email' ? 'email' : 'telephone';
+  const shown = detailTexts(site)[detail];
+  if (!shown || !says(detail, words, shown)) return null;
+  const target = type === 'email' ? shown : dials(shown);
+  return target ? { shown, target } : null;
+}
+
 /** An address as mail hosts compare it: the mailbox as written, the domain in any case. */
 const mailbox = (t: string) => t.trim().replace(/@[^@]*$/, (d) => d.toLowerCase());
 

@@ -1,4 +1,6 @@
 import { createContext, type ReactNode } from 'react';
+import type { ComponentDefinition } from '@shared/types';
+import { propLinkPairs } from '@engine/tree';
 import { type PendingEdit } from '../../store';
 
 export const MOVE_PENDING_MS = 3000;
@@ -95,8 +97,37 @@ export interface ListReveal {
   itemId: string;
 }
 
+/**
+ * What a design's link property is told of its words, where another property holds them (propLinkPairs): a link's own
+ * words, or for an object the pairs of its fields. `valueOf` reads a property as the site shows it.
+ */
+export function propWords(
+  def: ComponentDefinition,
+  name: string,
+  valueOf: (prop: string) => unknown
+): { linkWords?: string; fieldLinks?: LinkPairs } {
+  const type = def.properties[name]?.type;
+  if (type === 'object') return { fieldLinks: propLinkPairs(def, { object: name }) };
+  const text = type === 'link' ? propLinkPairs(def).find((p) => p.link === name)?.text : undefined;
+  const words = text === undefined ? undefined : valueOf(text);
+  return typeof words === 'string' ? { linkWords: words } : {};
+}
+
 /** Item fields that are one link's visible text and its destination (see itemLinkPairs). */
 export type LinkPairs = ReadonlyArray<{ text: string; link: string }>;
+
+/** The words an item's link field shows, where another of its fields holds them (itemLinkPairs). */
+export function pairedWords(
+  pairs: LinkPairs | undefined,
+  fields: Record<string, { default?: unknown }>,
+  item: Record<string, unknown>,
+  link: string
+): string | undefined {
+  const text = pairs?.find((p) => p.link === link)?.text;
+  if (text === undefined) return undefined;
+  const words = Object.hasOwn(item, text) ? item[text] : fields[text]?.default;
+  return typeof words === 'string' ? words : undefined;
+}
 
 /** A way to fill a list in one step from elsewhere in the project, offered under it (the footer's links from the header menu). */
 export interface ListFill {

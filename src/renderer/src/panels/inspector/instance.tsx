@@ -104,6 +104,7 @@ import {
   PropField,
   credentialProp
 } from '../PropEditors';
+import { propWords } from '../prop-editors/shared';
 import { asCodeTakes } from '../../lib/richtext';
 import { StyleControls } from '../StyleControls';
 import { whereName } from '../StyleProvenance';
@@ -1211,6 +1212,7 @@ export function InstanceInspector({
                     key={key}
                     name={key}
                     secret={credentialProp(state.components, def.id, key)}
+                    {...propWords(def, key, (p) => node.props[p] ?? ruled.fallback(p))}
                     schema={asCodeTakes(
                       state,
                       def,

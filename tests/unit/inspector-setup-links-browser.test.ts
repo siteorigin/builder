@@ -174,6 +174,57 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
     await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [], focused: 'site-identity-email' });
   });
 
+  /** Contact details with two link-less rows, one saying the site's email address, under a button that says `action`. */
+  const linkless = (action: string) => {
+    const shown = contactDetails();
+    shown.s.site.identity = { ...shown.s.site.identity, email: 'ann@shop.test' };
+    const node = shown.s.pages[shown.pageId].nodes[shown.nodeId] as InstanceNode;
+    const none = { type: 'none' as const, target: '' };
+    const rows: ListItem[] = [
+      { id: 'press', label: 'Press', value: 'Press office', link: none },
+      { id: 'mail', label: 'Email', value: 'ann@shop.test', link: none }
+    ];
+    node.props = { ...node.props, items: rows, actionLabel: action, actionLink: none };
+    return shown;
+  };
+  const offer = (within: string) => page.locator(within).getByRole('button', { name: 'Use email from Site details' });
+  const emailKind = (within: string) => page.locator(`${within} select`).filter({ has: page.locator('option[value="email"]') });
+  const action = '[data-field="actionLink"]';
+
+  it('offers the site’s email for a button and a row whose own words are that address, and no other (#6868)', async () => {
+    await show(linkless('ann@shop.test'));
+    await emailKind(action).selectOption('email');
+    await offer(action).waitFor();
+    for (const id of ['press', 'mail']) {
+      await page.locator(`#list-head-${id}`).click();
+      await emailKind(`#list-item-${id}`).selectOption('email');
+      await page
+        .locator(`#list-item-${id}`)
+        .getByRole('textbox', { name: /Email address/i })
+        .waitFor();
+      expect(await offer(`#list-item-${id}`).count()).toBe(id === 'mail' ? 1 : 0);
+    }
+  });
+
+  it('offers it on the one row selected on the page, and not for a button that says something else (#6868)', async () => {
+    const shown = linkless('Email us');
+    await show(shown);
+    await emailKind(action).selectOption('email');
+    await page
+      .locator(action)
+      .getByRole('textbox', { name: /Email address/i })
+      .waitFor();
+    expect(await offer(action).count()).toBe(0);
+    const owner = { kind: 'page', id: shown.pageId };
+    const selection = { owner, instancePath: [shown.nodeId], nodeId: 'method', partId: 'method', itemPath: ['mail'] };
+    await page.evaluate(
+      ([st, sel, pg]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { selection: sel, pageId: pg }),
+      [shown.s, selection, shown.pageId] as const
+    );
+    await emailKind('[data-field="link"]').selectOption('email');
+    await offer('[data-field="link"]').waitFor();
+  });
+
   it('opens Site details from a list row’s note, as for sample opening hours before a local business is chosen', async () => {
     const shown = contactDetails();
     const hours = detailPlaces(shown.s).find((p) => p.node.id === shown.nodeId && p.detail === 'openingHours' && p.itemId);

@@ -18,7 +18,8 @@ import {
   placeNote,
   publisherDetailNotes,
   publishesLocalBusiness,
-  renameDetailKeeps
+  renameDetailKeeps,
+  siteContactLink
 } from '@engine/business-details';
 import { ownContactLinks, ownLinksNote } from '../../src/renderer/src/lib/own-contact-links';
 import { visibleReach } from '@agent/preview-check';
@@ -1588,5 +1589,22 @@ describe('what the AI’s checks count as changed', () => {
     const card = visibleReach([identity({ openingHours: ['Sa 09:00-12:00'], kind: 'LocalBusiness' })], designed);
     expect(card.shared).toBe(true);
     expect(card.components.size).toBe(1);
+  });
+});
+
+describe('the link offered for words that are the site’s own email or phone (#6868)', () => {
+  const site = apply(business(), identity(FLORIST)).site;
+
+  it('opens the detail the words are, shown as Site details has it', () => {
+    expect(siteContactLink(site, 'email', ' Orders@FernField.co.za ')).toEqual({ shown: FLORIST.email, target: FLORIST.email });
+    expect(siteContactLink(site, 'tel', '+27 (21) 555-0199')).toEqual({ shown: FLORIST.telephone, target: '+27215550199' });
+  });
+
+  it('offers nothing for a label, another address, the other kind, or a detail the site has not got', () => {
+    expect(siteContactLink(site, 'email', 'Email us')).toBeNull();
+    expect(siteContactLink(site, 'email', 'press@fernfield.co.za')).toBeNull();
+    expect(siteContactLink(site, 'email', FLORIST.telephone)).toBeNull();
+    expect(siteContactLink(site, 'tel', FLORIST.email)).toBeNull();
+    expect(siteContactLink(business().site, 'email', SAMPLE_CONTACT.email)).toBeNull();
   });
 });

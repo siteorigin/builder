@@ -9,7 +9,7 @@ import { offeredVariables } from '@shared/part-variables';
 import { photoVariants } from '@generator/photo-tone';
 import { codePartImage, codePartImageProps, codePartItemFields, codePartLinkProps } from '@generator/checks';
 import { TURNSTILE_PROP, siteKeyTooLong } from '@shared/form-contract';
-import { codeTakesOverrides, codeImportantProps } from '@engine/tree';
+import { codeTakesOverrides, codeImportantProps, itemLinkPairs } from '@engine/tree';
 import { refTo, subjectWords, fieldLabel, styleLabel, forLabel } from '../../lib/edit-label';
 import { useStore, applyOps, applyWith, commitOps, getState, type PendingEdit } from '../../store';
 import { itemActionHidden } from '@engine/item-actions';
@@ -23,6 +23,7 @@ import { ITEM_REACH_EVENT, itemReachKey, reachByItem, showReach } from '../../li
 import { codePartTextProps, codePartsInside } from '../../../../shared/code-text';
 import { countsLinks } from '@shared/link-count';
 import { CountsLinks, PropField, ScalarField, useRevealedItem } from '../PropEditors';
+import { pairedWords, propWords } from '../prop-editors/shared';
 import { PictureFrameContext } from '../../components/PictureFit';
 import { cascadedStyle, parseFocus } from '@shared/focus';
 import { scopeForWidth } from '@shared/responsive-scopes';
@@ -374,6 +375,7 @@ export function CodePartInspector({
                     schema={asCodeTakes(state, def, prop, ruled.schema(prop, schema))}
                     tooLong={prop === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, prop, text) : undefined}
                     value={inst.props[prop] ?? ruled.fallback(prop)}
+                    {...propWords(def, prop, (p) => inst.props[p] ?? ruled.fallback(p))}
                     state={state}
                     onChange={(v, edit) =>
                       void applyWith(
@@ -410,6 +412,7 @@ export function CodePartInspector({
                           value={Object.hasOwn(listItem, f) ? listItem[f] : field.default}
                           state={state}
                           onChange={editItem(f, field.label)}
+                          linkWords={pairedWords(itemLinkPairs(def, itemList!), listSchema!.fields, listItem, f)}
                           read={() => {
                             // The field as the project holds it now, so an edit made from what is shown can be told stale.
                             const list = readProp(owner, inst.id, itemList!);
