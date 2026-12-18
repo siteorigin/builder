@@ -1,4 +1,5 @@
 /** The tool calls of one reply: which run, in what order, and what the run keeps of each result. */
+import { isDeepStrictEqual } from 'node:util';
 import { contentModeOn } from '@pipeline/content-mode';
 import type { ChatActivity, EditorOpening } from '@shared/api';
 import { openingInSite } from '@shared/editor-opening';
@@ -6,15 +7,18 @@ import { MEASURE_AT_ONCE } from '@shared/measuring-frame';
 import type { ProjectState } from '@shared/types';
 import { activityLabel } from './activity-label';
 import { codeWriterOutside } from './code-writer';
+import { pageIdFor } from './context';
 import { pageCreatesIn, upsertCreatesIn } from './completeness';
 import { narrowedInspection } from './layout-targets';
 import { slots } from './preview-check';
 import { citeHelp } from './help-tools';
 import { type ResultOutcome, serializeResult, stamp, toolError } from './result';
+import type { RetryCall } from './retry-recovery';
 import { ticksOff } from './task-tools';
 import { outsideOffer } from './theme-update';
 import { sectionRead } from './orchestrator-groups';
 import { groupHint, offeredGroups } from './tool-groups';
+import { SOURCE_CHANGE_TOOLS } from './tool-names';
 import {
   CONTENT_MODE_DETAILS,
   MUTATING_TOOLS,
@@ -66,6 +70,16 @@ import type { FittedStep } from './orchestrator-window';
 
 /** Tool errors that are the model's own mistakes, which a stronger model may not make. */
 const MODEL_MISTAKES = new Set<string>(['INVALID_ARGUMENT', 'VALIDATION_FAILED']);
+
+/** Changes that also reach outside the site's documents, so one that failed may have done part of its work. */
+const REACHES_OUTSIDE = new Set<string>([
+  ...SOURCE_CHANGE_TOOLS,
+  'create_endpoint',
+  'update_endpoint',
+  'delete_endpoint',
+  'declare_endpoint_variables',
+  'install_shopify_endpoints'
+]);
 
 /** What an opening found before the site changed under a question names, for the model (#1406, #1937). */
 const STALE_OPENING: Partial<Record<EditorOpening['kind'], string>> = {
@@ -127,6 +141,12 @@ interface RanCall extends AskedCall {
   snapshot: string | null;
   repeat: ReturnType<typeof alreadyRead> | null;
   outcome: ResultOutcome;
+  /** The call as a retry is told by, read before it ran. */
+  retry: RetryCall;
+  /** The site is at another revision than before the call. */
+  moved: boolean;
+  /** The project as the call found it. */
+  before: ProjectState;
 }
 
 /** Run one call against the attempt's tools. */
@@ -405,9 +425,23 @@ function refusedByOffer(attempt: RunAttempt, batch: CallBatch, asked: AskedCall,
   return outside;
 }
 
+/** A call as a retry of it is told by (#6941), with the page it is on where its arguments leave that to the run. */
+function retryCall(attempt: RunAttempt, { call, args }: AskedCall): RetryCall {
+  const asked = { name: call.name, args, revision: readRevision(attempt) };
+  if (call.name === 'edit_section' || call.name === 'add_section' || call.name === 'move_section')
+    return { ...asked, page: sectionRead(attempt)?.pageId };
+  if (call.name !== 'update_page_seo') return asked;
+  try {
+    const { pageId } = JSON.parse(args) as { pageId?: unknown };
+    return { ...asked, page: typeof pageId === 'string' ? (pageIdFor(readState(attempt), pageId) ?? pageId) : null };
+  } catch {
+    return asked;
+  }
+}
+
 /** Take in what a call came to: the run's account of its changes, the turn's activity and the model's next request. */
 function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Promise<void> | null {
-  const { call, args, mutating, assignmentKey, activity, offered, snapshot, repeat, outcome } = ran;
+  const { call, args, mutating, assignmentKey, activity, offered, snapshot, repeat, outcome, retry, moved, before } = ran;
   const { run, msg, runId, signal, locations, items, executedOps, opResults, failures, readsDone, designRefusals, owner, deps } = attempt;
   // Kept before a repeated failure can end the run with this result never sent. A call Stop cut short is not,
   // unless its change landed first: the outcome says whether it was rolled back.
@@ -464,7 +498,11 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   const asked = msg.questions?.at(-1);
   if (outcome.ok && QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined) activity.label = `Asked: ${asked.text}`;
   // Once the author has answered a question, the answer from before it no longer fits what they asked for.
-  if (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined) attempt.unlinked = '';
+  if (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined) {
+    attempt.unlinked = '';
+    // The answer may move what a selection's tools change, so nothing refused before it is matched after it.
+    attempt.retries.forget();
+  }
   // So does restore_version's own question (#1947): what the author saved while it waited is theirs.
   if (
     outcome.ok &&
@@ -475,10 +513,18 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   const key = `${call.name}:${args}`;
   if (outcome.ok) {
     failures.delete(key);
+    // One that left everything as it was made nothing good.
+    if (outcome.mutated && attempt.retries.pending && !isDeepStrictEqual(before, readState(attempt))) attempt.retries.landed(retry);
     if (outcome.mutated || (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined)) attempt.deviceWriteFailures = 0;
   } else {
     // The author is told in their own words where the failure has some; the model's message is the model's.
-    activity.detail = outcome.content.ok ? undefined : (outcome.content.error.author ?? plainFailure(outcome.content.error.code));
+    if (!outcome.content.ok) {
+      const { author, code } = outcome.content.error;
+      // A refused batch is all or nothing. A save that failed may not be, and says so itself.
+      const unapplied = mutating && !moved && !outcome.mutated && code !== 'SAVE_FAILED' && !REACHES_OUTSIDE.has(call.name);
+      activity.detail = author ?? plainFailure(code, unapplied);
+    }
+    if (mutating && offered) attempt.retries.refused(activity, retry);
     // Only a change that keeps failing ends the run; a read or check that fails (a preview that is
     // not running) costs a step but never throws away the work.
     // A tool this step did not offer never ran, so it says nothing about the change itself.
@@ -627,6 +673,8 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
     const outside = refusedByOffer(attempt, batch, asked, offered);
     // Content mode (#2407) refuses a design tool by name, offered earlier or not, so the model can tell the user why.
     const protectedDesign = contentModeToolRefusal(session.state, call.name);
+    const before = readState(attempt);
+    const retry = retryCall(attempt, asked);
     // A question asking again for a read it already has is answered from it (#2858), and ends once it has been
     // told to answer and asks again.
     const snapshot = offered && !protectedDesign ? readKey(attempt, call) : null;
@@ -701,7 +749,17 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
             )
           : reached;
 
-    const ended = recordOutcome(attempt, batch, { ...asked, activity, offered, snapshot, repeat, outcome });
+    const ended = recordOutcome(attempt, batch, {
+      ...asked,
+      activity,
+      offered,
+      snapshot,
+      repeat,
+      outcome,
+      retry,
+      moved: readRevision(attempt) !== retry.revision,
+      before
+    });
     if (ended) {
       await ended;
       return 'ended';

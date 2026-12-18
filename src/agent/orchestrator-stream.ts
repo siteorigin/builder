@@ -1,5 +1,6 @@
 /** One step's request to the model, its reply as it streams, and what follows a refusal or a failure. */
 import type { EscalationReason } from '@shared/ai-routing';
+import type { ChatActivity } from '@shared/api';
 import { turnModelText } from '@shared/turn-model';
 import { attachedFileChars } from './attached-files';
 import { PICTURE_REFUSED, collapseOldestPart, dropPictures } from './budget';
@@ -23,6 +24,10 @@ const OFFLINE_RUN = 'This computer is offline, so the AI could not be reached. S
 const UNAVAILABLE = new Set<string>(['network', 'overloaded', 'rate_limit', 'unreachable', 'quota_exhausted']);
 /** Provider failures the request did not cause and no setting fixes (#3974): the same request is offered again. */
 const RESEND = new Set<string>(['network', 'overloaded', 'rate_limit', 'unreachable']);
+
+/** What a retry says once the provider has answered it (#6941), in place of the error it was for. */
+const answeredAgain = (code: ModelFailure['code']) =>
+  code === 'network' ? 'The connection to the provider came back.' : 'The provider answered when it was asked again.';
 
 /** A step's reply from the model. */
 export type ModelReply = Extract<ModelEvent, { type: 'done' }>;
@@ -76,6 +81,8 @@ export async function streamStep(
     return 'ended';
   }
   let expired = false;
+  /** The retry under way, and the error it is for: one step however often it is tried, until the provider answers. */
+  let retry: { step: ChatActivity; error: ModelFailure } | null = null;
   const turn = new AbortController();
   const forwardStop = () => turn.abort();
   signal.addEventListener('abort', forwardStop, { once: true });
@@ -125,6 +132,12 @@ export async function streamStep(
         // Anything but an error is the model answering, so it has this turn's request.
         if (ev.type !== 'error') {
           run.reached = true;
+          if (retry) {
+            retry.step.label = answeredAgain(retry.error.code);
+            retry.step.status = 'done';
+            retry = null;
+            owner.emitMessage(run, msg);
+          }
           heardSteers(attempt);
         }
         if (signal.aborted) throw new Error('Canceled');
@@ -153,18 +166,19 @@ export async function streamStep(
       const retries = teacher && err.stalled ? 1 : LIMITS.providerRetries;
       if (!hostLimited && ['rate_limit', 'overloaded', 'network'].includes(err.code) && tries < retries && fits) {
         const wait = asked ?? Math.min(err.retryAfterMs ?? 1000 * 3 ** tries, RETRY_WAIT_CAP_MS);
-        const a = addActivity(
-          attempt,
-          wait > RETRY_WAIT_CAP_MS ? `${err.message} Retrying in ${Math.ceil(wait / 1000)} seconds…` : `${err.message} Retrying…`,
-          'provider'
-        );
+        const label =
+          wait > RETRY_WAIT_CAP_MS ? `${err.message} Retrying in ${Math.ceil(wait / 1000)} seconds…` : `${err.message} Retrying…`;
+        if (retry) {
+          retry.error = err;
+          retry.step.label = label;
+          owner.emitMessage(run, msg);
+        } else retry = { step: addActivity(attempt, label, 'provider'), error: err };
         await sleep(wait, turn.signal);
         if (signal.aborted) throw new Error('Canceled');
         if (expired || remaining() <= 0) {
           expired = true;
           break;
         }
-        a.status = 'done';
         continue;
       }
       failed = err;
@@ -173,6 +187,11 @@ export async function streamStep(
   } finally {
     clearTimeout(deadline);
     signal.removeEventListener('abort', forwardStop);
+  }
+  // A retry never answered failed, whatever the turn keeps: it no longer says it is trying.
+  if (retry) {
+    retry.step.label = (failed ?? retry.error).message;
+    retry.step.status = 'error';
   }
   if (expired && !done) {
     // Valid work so far is kept, as at any other limit.

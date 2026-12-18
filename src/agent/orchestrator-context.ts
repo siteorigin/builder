@@ -578,5 +578,7 @@ export function heardSteers(attempt: RunAttempt) {
   if (!staged.length) return;
   for (const s of staged.splice(0)) s.heard = true;
   attempt.steeredSince = true;
+  // What follows answers the author's new words, so it is no retry of what was refused before them (#6941).
+  attempt.retries.forget();
   owner.emitMessage(run, msg);
 }

@@ -649,6 +649,17 @@ describe('a collaborator’s turn as it is sent', () => {
       scrub
     );
     expect(retry.activities[0].label).not.toContain('gpt-secret');
+    // A retry the provider answered, or never did, is not still waiting (#6941).
+    const settled = liveAiTurn(
+      'x',
+      {
+        ...assistant,
+        activities: (['done', 'error'] as const).map((status) => ({ id: status, label: 'gpt-secret', status, tool: 'provider' }))
+      },
+      'running',
+      scrub
+    );
+    expect(settled.activities.map((a) => a.label)).toEqual(['The host’s AI provider answered.', 'The host’s AI provider did not answer.']);
     const failed = liveAiTurn(
       'x',
       {

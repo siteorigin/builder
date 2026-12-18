@@ -55,6 +55,7 @@ import type { EditorTools, RunTools, ToolHost } from './tools';
 import type { CanonicalItem, ModelCapabilities } from './types';
 import type { WebPageHost, newWebRoom } from './web-page-tool';
 import type { ImageImport } from './orchestrator-prompts';
+import { RetryRecovery } from './retry-recovery';
 import {
   type ActiveRun,
   type AgentFontLibrary,
@@ -585,6 +586,8 @@ export class RunAttempt {
   activeMs = 0;
   lastResume!: number;
   readonly failures = new Map<string, number>();
+  /** The refused changes a later step may make good, as the turn's steps show them (#6941). */
+  readonly retries = new RetryRecovery();
   /** Failed local writes since the last applied change or author response, including retries with new arguments. */
   deviceWriteFailures = 0;
   // Small models sometimes send the successful edit again as their answer, with a fresh call ID each time.

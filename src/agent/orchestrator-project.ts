@@ -171,6 +171,7 @@ export async function startFromStep(attempt: RunAttempt) {
   for (const route of macros.drafts.keys()) (macros.outdated ??= new Set()).add(route);
   // Nor does a change that failed before it count against the same change sent after it.
   failures.clear();
+  attempt.retries.forget();
 }
 
 export function addActivity(attempt: RunAttempt, label: string, tool: string): ChatActivity {

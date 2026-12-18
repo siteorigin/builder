@@ -481,6 +481,8 @@ export async function revertAndFinish(
   const { run, msg, ctl, runId, signal, session, ask, drafts, opened, endRun, savedVersions, executedOps, opResults } = attempt;
 
   run.steerable = false;
+  // A retry that goes back with the run's changes made nothing good (#6941).
+  attempt.retries.undo();
   const handOff = escalate && status === 'failed' && (await readyToHandOff(attempt)) ? escalate : null;
   // A question holds nothing and changed nothing, so it just ends.
   if (ask) {

@@ -1441,11 +1441,11 @@ describe('a run stopped at its time limit (#741)', () => {
 });
 
 describe('repeatedFailureSummary', () => {
-  it('never points to step details that only carry the generic fallback', () => {
-    expect(repeatedFailureSummary(plainFailure('VALIDATION_FAILED'))).not.toMatch(/details are in the steps/);
+  it('never points to the steps when no step says what went wrong', () => {
     expect(repeatedFailureSummary(undefined)).not.toMatch(/details are in the steps/);
   });
   it('points to the steps when a step says more', () => {
+    expect(repeatedFailureSummary(plainFailure('VALIDATION_FAILED'))).toMatch(/details are in the steps/);
     expect(repeatedFailureSummary(plainFailure('STALE_REVISION'))).toMatch(/details are in the steps/);
     expect(repeatedFailureSummary('That icon does not exist.')).toMatch(/details are in the steps/);
   });

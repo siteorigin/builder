@@ -201,7 +201,11 @@ export const LIVE_AI_SETUP_PROBLEM = 'The host’s AI isn’t set up to take thi
 /** What a guest is told when the host's AI provider failed the request, in place of the provider's own words. */
 export const LIVE_AI_PROVIDER_PROBLEM = 'The host’s AI provider couldn’t finish this request.';
 /** A step of the request that is the provider's own trouble (a retry), as a guest is shown it. */
-const PROVIDER_STEP = 'Waiting for the host’s AI provider…';
+const PROVIDER_STEP: Record<LiveAiActivity['status'], string> = {
+  running: 'Waiting for the host’s AI provider…',
+  done: 'The host’s AI provider answered.',
+  error: 'The host’s AI provider did not answer.'
+};
 /** The summaries a failed request carries the provider's (or the app's) own error words in. */
 const RAW_FAILURE = /^(?:The AI request failed|Something went wrong)\b/;
 /** What the assistant adds to a failed request whose changes it could not all put back (orchestrator.ts). */
@@ -359,7 +363,7 @@ export function liveAiTurn(
     status: r ? r.status : status,
     activities: (message.activities ?? [])
       .slice(-ACTIVITIES_MAX)
-      .map((a) => ({ label: a.tool === 'provider' ? PROVIDER_STEP : s(a.label, SHORT_MAX), status: a.status })),
+      .map((a) => ({ label: a.tool === 'provider' ? PROVIDER_STEP[a.status] : s(a.label, SHORT_MAX), status: a.status })),
     question:
       !r && waiting
         ? {

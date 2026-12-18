@@ -64,27 +64,33 @@ import { type Recipient } from '@shared/turn-model';
  * reaches one with valid work keeps that work and ends partial (see stopAtLimit) so the user can say "continue".
  */
 
-const GENERIC_FAILURE = 'This step did not work.';
-
-/** The summary of a run that stopped on a repeated failure: it points to the steps only when a step says more than the fallback. */
+/** The summary of a run that stopped on a repeated failure: it points to the steps only when a step says what went wrong. */
 export function repeatedFailureSummary(detail: string | undefined): string {
-  return detail && detail !== GENERIC_FAILURE
+  return detail
     ? 'Stopped because the same step failed twice. The details are in the steps.'
     : 'Stopped because the same step failed twice.';
 }
 
-/** What the author reads for a failed step with no wording of its own: the model's message speaks to the model (#1975). */
-export function plainFailure(code: ToolErrorCode): string {
-  switch (code) {
-    case 'STALE_REVISION':
-      return 'The site changed in the meantime, so this was not applied.';
-    case 'SAVE_FAILED':
-      return 'The change could not be saved to the project folder.';
-    case 'CANCELLED':
-      return 'This was canceled.';
-    default:
-      return GENERIC_FAILURE;
-  }
+const PLAIN_FAILURES: Record<ToolErrorCode, string> = {
+  INVALID_ARGUMENT: 'Some details of this step were not valid.',
+  STALE_REVISION: 'The site changed in the meantime.',
+  SCOPE_MISMATCH: 'This step went beyond what this request may touch.',
+  PATH_DENIED: 'This step asked for something the AI may not open or change.',
+  VALIDATION_FAILED: 'This step did not pass the editor’s checks.',
+  CONFLICT: 'This step clashed with the project as it is now, or with an earlier choice.',
+  CANCELLED: 'This was canceled.',
+  BUSY: 'The editor was busy with something else.',
+  ONE_CHANGE_PER_TURN: 'An earlier change had to finish first.',
+  UPDATE_HELD: 'This project cannot take this update yet.',
+  SAVE_FAILED: 'The change could not be saved to the project folder.'
+};
+
+/**
+ * What the author reads for a failed step with no wording of its own: the model's message speaks to the model (#1975).
+ * `unapplied`: the step was a change, and none of it was made.
+ */
+export function plainFailure(code: ToolErrorCode, unapplied = false): string {
+  return `${PLAIN_FAILURES[code]}${unapplied ? ' Nothing from this step was applied.' : ''}`;
 }
 
 export const LIMITS = {
