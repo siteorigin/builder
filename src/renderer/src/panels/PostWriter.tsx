@@ -317,6 +317,8 @@ import { EMPTY_LIST_ACTIONS } from '../lib/entry-list';
 const MAX_EXCERPT = 320;
 /** How long before an action a field's refusal still stops it: the blur its button press caused. */
 const REFUSAL_WINDOW_MS = 1500;
+/** The field types typed into in the entry's details: a press on one where Live shows it lands in its text. */
+const TYPED_VALUES: ReadonlySet<string> = new Set(['string', 'richtext', 'number', 'enum', 'date']);
 
 /** A checked write's outcome, as the draft hears it. */
 /** "Nov 12, 2026": a date short enough to keep its room in a closed section's one-line summary. */
@@ -1282,6 +1284,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const liveRef = useRef<LiveHandle>(null);
   /** The field being typed in on the page, its edit still open there. */
   const [liveTyping, setLiveTyping] = useState<LiveField | null>(null);
+  /** The entry's other field last pressed on the page (#6932), by name: the strip says where it is written. */
+  const [liveDetail, setLiveDetail] = useState<string | null>(null);
+  /**
+   * Counts what was last pressed on the page: a field brought forward in the details is focused only while nothing was
+   * pressed since, so a caret placed on the page meanwhile is never taken from it.
+   */
+  const livePressed = useRef(0);
   /**
    * The formatting toolbar, watched as the paper's width changes (#5916): a tool that goes into More formatting while it
    * has the keyboard hands it to More formatting, and More formatting, gone as the paper widens, to the first tool it held.
@@ -2919,10 +2928,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (!inPage) return void showInInspector(held, revealHeld);
     revealHeld(inPage);
   };
-  const revealHeld = (el: HTMLElement) => {
+  const revealHeld = (el: HTMLElement, still: () => boolean = () => true) => {
+    if (!still()) return;
     const body = el.closest<HTMLElement>('.section-body[hidden]');
     if (body?.id) document.querySelector<HTMLButtonElement>(`.section-head[aria-controls="${CSS.escape(body.id)}"]`)?.click();
     requestAnimationFrame(() => {
+      if (!still()) return;
       el.scrollIntoView({ block: 'center' });
       el.focus({ preventScroll: true });
     });
@@ -3017,6 +3028,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // Live writing (#5505): offered while the post has a page of its own made from a layout that shows a field Live writes.
   const liveOff = liveUnavailable(collection, entry);
   const liveRoute = entryRoute(collection, entry);
+  // Out of Live, the field last pressed there is no longer said.
+  useEffect(() => {
+    if (surface !== 'live') setLiveDetail(null);
+  }, [surface]);
   // The collection no longer gives the post such a page: Write again, with whatever the page last handed back.
   useEffect(() => {
     if (liveOff && surface === 'live') setSurface('write');
@@ -3046,7 +3061,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
   const liveWriting: LiveWriting = {
     started: (field) => {
+      livePressed.current++;
       liveLast.current = field;
+      setLiveDetail(null);
       setLiveTyping(field);
     },
     leftByKey: () =>
@@ -3155,10 +3172,57 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       draft.reset();
     },
     picture: () => {
+      livePressed.current++;
+      setLiveDetail(null);
       const locked = liveLocked() ?? (pictureLocked ? `The featured image is the host’s to change.` : null);
       if (locked) return void toast(locked, 'info');
       showInInspector((meta) => meta.querySelector<HTMLElement>('[data-entry-field="featuredImage"] button:not([disabled])'), revealHeld);
+    },
+    detail: (name) => showDetailField(name)
+  };
+  /**
+   * One of the entry's other fields, pressed where the page shows it (#6932): brought forward where it is written, its
+   * group opened, in view and its control focused, and named in the strip. An article's are in its details in the
+   * Inspector, beside the page; a record's are its own form, in Write, so Live's page is handed back first, as for a
+   * match shown in Write. A field this person can't change (a synced entry, a copy editor's locked field) is shown and
+   * not focused.
+   */
+  const showDetailField = (name: string) => {
+    const pressed = ++livePressed.current;
+    const still = () => pressed === livePressed.current;
+    const schema = Object.hasOwn(collection.settings.fields ?? {}, name) ? collection.settings.fields[name] : undefined;
+    if (!schema) return;
+    const find = (box: HTMLElement | null | undefined): HTMLElement | null => {
+      const wrap = box?.querySelector<HTMLElement>(`[data-entry-value="${CSS.escape(name)}"]`);
+      if (!wrap) return null;
+      // Its own control: a picture's Choose or Change, else the words, number, choice or date typed in (past a rich
+      // text's formatting), else a reference's picker. None enabled: its place, brought into view.
+      const control =
+        schema.type === 'image'
+          ? 'button[aria-haspopup="dialog"]:enabled'
+          : TYPED_VALUES.has(schema.type)
+            ? 'textarea:enabled, input:enabled, select:enabled'
+            : 'select:enabled, input:enabled, textarea:enabled, button:enabled';
+      return wrap.querySelector<HTMLElement>(control) ?? wrap;
+    };
+    const reveal = (el: HTMLElement) => revealHeld(el, still);
+    if (structured) {
+      setLiveDetail(null);
+      void chooseSurface('write').then(() => {
+        let frames = 0;
+        const step = () => {
+          if (!mounted.current || !still()) return;
+          const page = pageRef.current;
+          const el = page && page.getClientRects().length > 0 ? find(page) : null;
+          if (el) return reveal(el);
+          if (++frames < 30) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
+      return;
     }
+    setLiveDetail(name);
+    showInInspector(find, reveal);
   };
   /**
    * Write or Live. Into Live, the text typed in Write is saved first (the page shows what is saved), or stays in Write
@@ -3208,6 +3272,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // Shown, but written in Write instead (text the page would not hand back whole): said, not offered.
   const liveProblems = liveLockedNow ? [] : liveFields.map((f) => liveFieldProblem(f)).filter((why): why is string => !!why);
   const liveOpen = liveLockedNow ? [] : liveFields.filter((f) => !liveFieldProblem(f));
+  // The entry's other field last pressed on the page, named as its details name it: while it is still one of its own.
+  const liveDetailLabel =
+    surface === 'live' && liveDetail !== null && !structured && Object.hasOwn(collection.settings.fields ?? {}, liveDetail)
+      ? collection.settings.fields[liveDetail].label
+      : null;
   const liveKeep = (field: LiveField) =>
     `Click away or press ${field === 'body' ? shortcutLabel('⌘Enter', api.platform) : 'Enter'} to keep it, or Esc to cancel.`;
   useLayoutEffect(() => {
@@ -3238,7 +3307,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             </>
           ) : (
             <>
-              <strong>Live writing.</strong>{' '}
+              {liveDetailLabel ? (
+                <strong>
+                  {liveDetailLabel} is in {noun} details, beside the page.
+                </strong>
+              ) : (
+                <strong>Live writing.</strong>
+              )}{' '}
               {liveLockedNow ? (
                 `${liveLockedNow} `
               ) : liveOpen.length ? (
@@ -4653,7 +4728,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           />
           {/* What is being typed on the page is not saved until it is left: said where a screen reader hears it. */}
           <span className="sr-only" role="status">
-            {liveTyping ? `Typing in the ${LIVE_FIELD_NAMES[liveTyping]}. ${liveKeep(liveTyping)}` : ''}
+            {liveTyping
+              ? `Typing in the ${LIVE_FIELD_NAMES[liveTyping]}. ${liveKeep(liveTyping)}`
+              : liveDetailLabel
+                ? `${liveDetailLabel} is in ${noun} details, beside the page.`
+                : ''}
           </span>
         </>
       )}

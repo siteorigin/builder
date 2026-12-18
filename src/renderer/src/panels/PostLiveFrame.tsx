@@ -1,6 +1,7 @@
 /**
  * Live writing (#5505): the post on its own page, as the site shows it, in a frame of the writer's own, with its title,
- * excerpt and text typed where the layout shows them and its featured image changed from where it shows. The page's
+ * excerpt and text typed where the layout shows them, its featured image changed from where it shows, and its other
+ * fields found in its details from where they show (#6932). The page's
  * own inline editor does the typing (runtime/bridge/inline-text.js); what it hands back goes to the writer, which saves
  * it as it saves what is typed in Write (lib/post-live). The frame measures for the editor rather than drawing the
  * canvas (MEASURING_SESSION_PREFIX), so it never holds the preview server back, and structure is never edited here:
@@ -68,6 +69,8 @@ export interface LiveWriting {
   ended: (field: LiveField, reason?: 'too-large' | 'reload', before?: RichText) => void;
   /** The featured image was pressed: the writer offers its picker. */
   picture: () => void;
+  /** One of the entry's other fields was pressed (#6932), by its name: the writer brings it forward in the entry's details. */
+  detail: (name: string) => void;
   /** Enter or Escape ended an edit on the page, which kept the keyboard: the writer takes it back. */
   leftByKey: () => void;
 }
@@ -301,7 +304,10 @@ export const PostLiveFrame = forwardRef<
     settle();
   };
 
-  /** Begin typing where the page was pressed, when that is a field Live writes; the picture offers the writer's picker. */
+  /**
+   * Begin typing where the page was pressed, when that is a field Live writes; the picture offers the writer's picker,
+   * and another field of the entry's is brought forward in its details.
+   */
   const begin = (chain: unknown, hit: unknown, tries = 0) => {
     if (!Array.isArray(chain) || chain.length > 200) return;
     const { collection: c, entry: e, writing: w } = latest.current;
@@ -309,6 +315,7 @@ export const PostLiveFrame = forwardRef<
     if (!onRoute.current) return;
     const at = liveFieldAt(c, chain);
     if (!at) return;
+    if (at.detail !== undefined) return w.detail(at.detail);
     if (at.field === 'featuredImage') return w.picture();
     const why = w.refuse(at.field);
     if (why) return w.refused(at.field, why);
