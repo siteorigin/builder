@@ -3390,6 +3390,37 @@ const duplicateItemMessage = (where: string, schema: { label: string; itemLabel?
 const nodeLabel = (n: GraphNode) =>
   n.name ? `“${n.name}”` : n.kind === 'link' ? 'a button' : n.kind === 'instance' ? 'a nested component' : `a ${n.kind} element`;
 
+/** What sizes a query container to its content: its own width, or the horizontal stack, vertical stack or grid it sits in. */
+export type ContainerCollapse = 'fit' | 'row' | 'stack' | 'grid';
+
+/** What a visitor may see of a query container sized to its content and why, in plain words, then the setting that gives it room. */
+const collapseMessage = (n: GraphNode, why: ContainerCollapse) => {
+  const [but, fix] = {
+    fit: ['it is set to be only as wide as its content', 'Give it a Width other than Fit content so it takes the room around it.'],
+    row: [
+      'the row it sits in only gives it as much width as its content',
+      'Let it take its share of the row by giving it a Width and setting Grow to 1 on it.'
+    ],
+    stack: [
+      'the stack it sits in lines its items up at their own width instead of stretching them',
+      'Let it take the full width of the stack by setting Align self to Stretch on it.'
+    ],
+    grid: ['the grid it sits in has a column only as wide as its content', 'Hold the column open by setting a Min width on it.']
+  }[why];
+  return `${n.name ? `“${n.name}”` : 'a box'} can squeeze down until its text has no room: it sizes what’s inside it by its own width, but ${but}. ${fix}`;
+};
+
+/** The box whose layout places `n`: a repeat lays out no box of its own, so it is the one around it. */
+export function layoutParent(n: GraphNode, parentOf: ReadonlyMap<string, GraphNode>): GraphNode | undefined {
+  let parent = parentOf.get(n.id);
+  for (let hops = 0; parent?.kind === 'repeat' && hops < 50; hops++) parent = parentOf.get(parent.id);
+  return parent;
+}
+
+/** Each node's parent in its tree, the top-level ones having none. */
+export const parentNodes = (tree: NodeTree): Map<string, GraphNode> =>
+  new Map(Object.values(tree.nodes).flatMap((p) => childLists(p).flatMap((l) => l.ids.map((c) => [c, p] as const))));
+
 /**
  * A width or flex basis in custom CSS that is room of its own: a length above zero, or math on lengths. A site
  * token's variable stands for a length. Never a keyword (auto, max-content), which leaves the width to the content.
@@ -3449,17 +3480,19 @@ function roomOf(r: StyleProps) {
  * query container's content never widens it, so it is as narrow as its padding wherever its width comes from its
  * content: its own width fits its content; it sits in a horizontal stack with no grow or width of its own, or in a
  * vertical stack that aligns its items rather than stretching them, with no width of its own; or in a grid with a
- * column sized by its content (auto, min-content, max-content, fit-content). A repeat lays out no box of its own, so
- * the parent is the one around it. Read across every size the rules name: a warning, not a proof.
+ * column sized by its content (auto, min-content, max-content, fit-content). Read across every size the rules name: a
+ * warning, not a proof.
  */
-function queryContainerCollapse(n: GraphNode & { kind: 'element' }, parentOf: Map<string, GraphNode>): string | null {
+export function queryContainerCollapse(
+  n: GraphNode & { kind: 'element' },
+  parentOf: ReadonlyMap<string, GraphNode>
+): ContainerCollapse | null {
   const resting = (styles: ResponsiveStyles | undefined) =>
     Object.entries(styles ?? {}).flatMap(([k, v]) => (parseStyleScopeKey(k)?.state || !v || typeof v !== 'object' ? [] : [v]));
   const own = resting(n.styles);
   if (!own.some((r) => r.containerType === 'inline-size')) return null;
   const rooms = own.map(roomOf);
-  let parent = parentOf.get(n.id);
-  for (let hops = 0; parent?.kind === 'repeat' && hops < 50; hops++) parent = parentOf.get(parent.id);
+  const parent = layoutParent(n, parentOf);
   const around = parent?.kind === 'element' ? resting(parent.styles) : [];
   const row = around.some((r) => r.layout === 'row');
   // Custom CSS can turn the parent into a column at some size, where grow and basis size the height: the box
@@ -3473,19 +3506,18 @@ function queryContainerCollapse(n: GraphNode & { kind: 'element' }, parentOf: Ma
   );
   // A minimum width holds a box that fits its content open anywhere; grow or a basis does in a horizontal stack.
   const minimum = rooms.some((r) => r.minWidth);
-  if (rooms.some((r) => r.fit) && !minimum && !(row && !turnedWithoutWidth && rooms.some((r) => r.grow || r.basis)))
-    return 'that fits its content';
+  if (rooms.some((r) => r.fit) && !minimum && !(row && !turnedWithoutWidth && rooms.some((r) => r.grow || r.basis))) return 'fit';
   if (parent?.kind !== 'element') return null;
   const width = minimum || rooms.some((r) => r.width);
   // Flex sizes the width in a horizontal stack only (in a vertical one, the height), where a basis replaces the width.
-  if (row && !minimum && !rooms.some((r) => r.grow || (r.basis ?? r.width))) return 'in a horizontal stack that sizes it to its content';
+  if (row && !minimum && !rooms.some((r) => r.grow || (r.basis ?? r.width))) return 'row';
   if (
     around.some((r) => r.layout === 'stack') &&
     around.some((r) => typeof r.align === 'string' && r.align !== 'stretch') &&
     !width &&
     !own.some((r) => r.alignSelf === 'stretch')
   )
-    return 'in a vertical stack that aligns its items instead of stretching them';
+    return 'stack';
   // A column sized by its content, not an as-many-as-fit preset (auto-fit, auto-fill), whose columns share the room.
   if (
     around.some((r) => r.layout === 'grid') &&
@@ -3494,7 +3526,7 @@ function queryContainerCollapse(n: GraphNode & { kind: 'element' }, parentOf: Ma
     ) &&
     !width
   )
-    return 'in a grid with a column sized by its content, where it may sit';
+    return 'grid';
   return null;
 }
 
@@ -4075,7 +4107,7 @@ function nodeStructure(
   const { state } = styles;
   const out: Diagnostic[] = [];
   const checkStyles = styleChecker(styles, out);
-  const parentOf = new Map(Object.values(tree.nodes).flatMap((p) => childLists(p).flatMap((l) => l.ids.map((c) => [c, p] as const))));
+  const parentOf = parentNodes(tree);
   const inLoop = loopMembers(tree);
   for (const n of Object.values(tree.nodes)) {
     const collapse = n.kind === 'element' ? queryContainerCollapse(n, parentOf) : null;
@@ -4083,7 +4115,7 @@ function nodeStructure(
       out.push({
         severity: 'warning',
         code: 'CONTAINER_COLLAPSE',
-        message: `${label}: ${nodeLabel(n)} is a query container ${collapse}, so it can shrink to nothing: a query container's width never comes from what is inside it. Give it a width (or Grow in a horizontal stack), or set Query container to None.`,
+        message: `${label}: ${collapseMessage(n, collapse)}`,
         owner,
         nodeId: n.id,
         site: `${n.id}|containerType`

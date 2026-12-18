@@ -65,9 +65,11 @@ export async function commitWithUndo(
   label: string,
   words: { done: string; undone: string },
   said: (text: string, undo?: () => void) => void,
-  onUndo?: () => void
+  onUndo?: () => void,
+  /** The project revision the change was planned against: it is refused if the project has moved on. */
+  expectedRevision?: number
 ): Promise<boolean> {
-  const r = await commitOps(ops, label);
+  const r = await commitOps(ops, label, undefined, expectedRevision);
   if (!r?.ok) return false;
   const { entryId, workspaceKey } = r;
   if (!workspaceKey || getState().snapshot?.workspaceKey !== workspaceKey) return true;

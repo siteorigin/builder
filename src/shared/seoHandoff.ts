@@ -223,7 +223,9 @@ const DESIGN_REQUESTS: Record<string, (where: string) => string> = {
   LAYOUT_STICKY_CLIPPED: (where) => `Let the sticky element in ${where} stick while the page scrolls`,
   LAYOUT_ABSOLUTE_UNANCHORED: (where) =>
     `Place the absolutely positioned element in ${where} against a container rather than the whole page`,
-  LAYOUT_SPAN_OVERFLOW: (where) => `Make the grid item in ${where} fit the columns of its grid without squeezing the other items`
+  LAYOUT_SPAN_OVERFLOW: (where) => `Make the grid item in ${where} fit the columns of its grid without squeezing the other items`,
+  CONTAINER_COLLAPSE: (where) =>
+    `Give ${where} the room its parent has for it, so its text is never squeezed out, and keep its Query container setting`
 };
 
 /** A design warning's own words without the name of its page or part it opens with (“About: …”). */

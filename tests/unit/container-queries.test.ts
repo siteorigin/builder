@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
-import type { AssetRecord, ComponentDefinition, ElementNode, InstanceNode, ProjectState } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, ElementNode, InstanceNode, ProjectState, ResponsiveStyles } from '@shared/types';
 import { CONTAINER_SCOPES, STYLE_SCOPES, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import {
   CONTAINER_QUERIES,
@@ -22,6 +22,7 @@ import {
 import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
 import { validateState } from '@pipeline/validate';
+import { containerCollapseFix } from '@pipeline/container-collapse';
 import { generateProject, generateSiteCss } from '@generator/index';
 import { keepWeakerHides } from '@engine/design-styles';
 import { nodeClass, pageNodeClass } from '@shared/component-names';
@@ -538,11 +539,11 @@ describe('query containers', () => {
     const s = containerSite().s;
     const warned = (id: string) => validateState(s).find((d) => d.code === 'CONTAINER_COLLAPSE' && d.nodeId === id)?.message ?? null;
     home(s).nodes.n_grid.styles = { base: { layout: 'stack', align: 'center' } };
-    expect(warned('n_main')).toMatch(/vertical stack that aligns its items/);
+    expect(warned('n_main')).toMatch(/the stack it sits in lines its items up/);
     home(s).nodes.n_grid.styles = { base: { layout: 'stack', align: 'stretch' } };
     expect(warned('n_main')).toBeNull();
     home(s).nodes.n_grid.styles = { base: { layout: 'grid' }, desktop: { gridTemplate: 'auto 1fr' } };
-    expect(warned('n_main')).toMatch(/grid with a column sized by its content/);
+    expect(warned('n_main')).toMatch(/the grid it sits in has a column only as wide/);
     home(s).nodes.n_grid.styles = { base: { layout: 'grid' }, desktop: { gridTemplate: 'minmax(0, 2fr) 1fr' } };
     expect(warned('n_main')).toBeNull();
     home(s).nodes.n_grid.styles = {
@@ -554,7 +555,226 @@ describe('query containers', () => {
     home(s).nodes.n_grid.styles = { base: { layout: 'row' } };
     home(s).nodes.n_rep = { id: 'n_rep', kind: 'repeat', list: { $prop: 'items' }, children: ['n_main'] } as never;
     (home(s).nodes.n_grid as ElementNode).children = ['n_rep', 'n_side'];
-    expect(warned('n_main')).toMatch(/horizontal stack/);
+    expect(warned('n_main')).toMatch(/the row it sits in/);
+  });
+});
+
+describe('giving a squeezed query container its room (#6920)', () => {
+  /** Home's wide column with these styles, in a box with these: what is warned about it, and the fix offered. */
+  const squeezed = (box: ResponsiveStyles, around: ResponsiveStyles) => {
+    const s = containerSite().s;
+    home(s).nodes.n_grid.styles = around;
+    home(s).nodes.n_main.styles = { ...box, base: { layout: 'stack', containerType: 'inline-size', ...box.base } };
+    const warning = validateState(s).find((d) => d.code === 'CONTAINER_COLLAPSE' && d.nodeId === 'n_main');
+    const ops = warning ? containerCollapseFix(s, warning) : null;
+    const fixed = ops && apply(s, ops);
+    return {
+      s,
+      warning,
+      ops,
+      styles: fixed && home(fixed).nodes.n_main.styles,
+      left: !!fixed && validateState(fixed).some((d) => d.nodeId === 'n_main' && d.code === 'CONTAINER_COLLAPSE')
+    };
+  };
+  const own = { layout: 'stack', containerType: 'inline-size' };
+
+  it('says what a visitor sees before it names a control', () => {
+    const { s } = squeezed({}, { base: { layout: 'row' } });
+    home(s).nodes.n_main.name = 'Words';
+    const warning = validateState(s).find((d) => d.code === 'CONTAINER_COLLAPSE');
+    expect(warning?.message).toContain(
+      `“Words” can squeeze down until its text has no room: it sizes what’s inside it by its own width, but the row it sits in only gives it as much width as its content. `
+    );
+    expect(warning?.message).not.toMatch(/query container/i);
+    delete home(s).nodes.n_main.name;
+    expect(validateState(s).find((d) => d.code === 'CONTAINER_COLLAPSE')?.message).toContain(': a box can squeeze down');
+  });
+
+  it.each<[string, ResponsiveStyles, ResponsiveStyles, ResponsiveStyles]>([
+    ['grows in a row', {}, { base: { layout: 'row' } }, { base: { ...own, width: 'min(12rem, 40cqi)', flexGrow: 1 } }],
+    ['stretches in a stack', {}, { base: { layout: 'stack', align: 'center' } }, { base: { ...own, alignSelf: 'stretch' } }],
+    [
+      'fills a stack from where it is placed, with a widest width',
+      { base: { maxWidth: '600px' } },
+      { base: { layout: 'stack', align: 'center' } },
+      { base: { ...own, maxWidth: '600px', width: 'fill' } }
+    ],
+    [
+      'holds a grid column open from tablet up, where its columns apply',
+      {},
+      { base: { layout: 'grid', gridTemplate: 'auto 1fr' } },
+      { base: own, tablet: { minWidth: 'min(12rem, 40cqi)' }, desktop: { minWidth: 'min(12rem, 40cqi)' } }
+    ],
+    ['stops fitting its content', { base: { width: 'fit' } }, { base: { layout: 'stack' } }, { base: { ...own, width: 'auto' } }],
+    [
+      'grows in a row over fitting its content',
+      { base: { width: 'fit' } },
+      { base: { layout: 'row' } },
+      { base: { ...own, width: 'min(12rem, 40cqi)', flexGrow: 1 } }
+    ],
+    [
+      'grows only where its parent is a row',
+      {},
+      { base: { layout: 'stack' }, tablet: { layout: 'row' } },
+      { base: own, tablet: { flexGrow: 1, width: 'min(12rem, 40cqi)' } }
+    ],
+    [
+      'leaves a Wide screen as it was when only Desktop is a row',
+      {},
+      { base: { layout: 'stack' }, desktop: { layout: 'row' }, wide: { layout: 'stack' } },
+      { base: own, desktop: { flexGrow: 1, width: 'min(12rem, 40cqi)' }, wide: { flexGrow: 0, width: 'auto' } }
+    ],
+    [
+      'grows over a size that turned it off',
+      { desktop: { flexGrow: 0 } },
+      { base: { layout: 'row' } },
+      { base: { ...own, width: 'min(12rem, 40cqi)', flexGrow: 1 } }
+    ]
+  ])('%s', (_name, box, around, styles) => {
+    const fix = squeezed(box, around);
+    expect(fix.warning).toBeDefined();
+    expect(fix.styles).toEqual(styles);
+    expect(fix.left).toBe(false);
+  });
+
+  it.each<[string, ResponsiveStyles, ResponsiveStyles, ResponsiveStyles]>([
+    [
+      'fills where its margins push it',
+      { base: { marginInline: 'auto' } },
+      { base: { layout: 'stack', align: 'center' } },
+      { base: { ...own, marginInline: 'auto', width: 'fill' } }
+    ],
+    [
+      'keeps within a widest width in a grid column',
+      { base: { maxWidth: '100px' } },
+      {
+        base: { layout: 'grid' },
+        phone: { gridTemplate: 'auto 1fr' },
+        tablet: { gridTemplate: 'auto 1fr' },
+        desktop: { gridTemplate: 'auto 1fr' }
+      },
+      { base: { ...own, maxWidth: '100px', width: 'min(12rem, 40cqi)' } }
+    ],
+    [
+      'holds an auto column open in a grid that places its columns',
+      {},
+      { base: { layout: 'grid', justify: 'center' }, desktop: { gridTemplate: 'auto 160px' } },
+      { base: own, desktop: { minWidth: 'min(12rem, 40cqi)' } }
+    ],
+    [
+      'stops fitting its content only where no width of its own holds it open',
+      { base: { width: 'fit' }, desktop: { width: '240px' } },
+      { base: { layout: 'stack' } },
+      { base: { ...own, width: 'auto' }, desktop: { width: '240px' } }
+    ]
+  ])('%s', (_name, box, around, styles) => {
+    const fix = squeezed(box, around);
+    expect(fix.styles).toEqual(styles);
+    expect(fix.left).toBe(false);
+  });
+
+  it.each<[string, ResponsiveStyles, ResponsiveStyles]>([
+    ['custom CSS beats Grow at one size', { desktop: { customCss: 'flex: none' } }, { base: { layout: 'row' } }],
+    ['custom CSS beats Grow', { base: { customCss: 'flex-grow: 0' } }, { base: { layout: 'row' } }],
+    ['custom CSS places the box', { base: { customCss: 'align-self: start' } }, { base: { layout: 'stack', align: 'center' } }],
+    ['custom CSS lays its parent out', {}, { base: { layout: 'row', customCss: 'display: grid' } }],
+    ['custom CSS gives it a width of nothing', { base: { customCss: 'width: 0px' } }, { base: { layout: 'stack', align: 'center' } }],
+    ['a container width lays its parent out another way', {}, { base: { layout: 'stack' }, 'cq-wide': { layout: 'row' } }],
+    ['a container width has a say in its own width', { 'cq-narrow': { flexGrow: 0 } }, { base: { layout: 'row' } }],
+    ['the stack it would fill fits its content too', {}, { base: { layout: 'stack', align: 'center', width: 'fit' } }],
+    [
+      'its stack’s lines are placed by custom CSS',
+      { base: { width: 'fit' } },
+      { base: { layout: 'stack', wrap: true, customCss: 'align-content: flex-start' } }
+    ],
+    [
+      'a container width sets its grid’s columns',
+      {},
+      { base: { layout: 'grid' }, desktop: { gridTemplate: 'auto 1fr' }, 'cq-narrow': { columns: 3 } }
+    ],
+    ['it is told not to shrink', { base: { flexShrink: 0 } }, { base: { layout: 'row' } }],
+    ['its own column has room, beside one sized by its content', {}, { base: { layout: 'grid' }, desktop: { gridTemplate: '80px auto' } }],
+    ['its auto column stretches over the room no share takes', {}, { base: { layout: 'grid' }, desktop: { gridTemplate: 'auto 160px' } }],
+    [
+      'its grid column is chosen by a place of its own',
+      { base: { columnStart: '2' } },
+      { base: { layout: 'grid' }, desktop: { gridTemplate: 'auto 1fr' } }
+    ],
+    ['it is placed out of its row', { base: { position: 'absolute' } }, { base: { layout: 'row' } }],
+    [
+      'filling would carry it past its parent by its margin',
+      { base: { width: 'fit', marginInlineStart: '24px' } },
+      { base: { layout: 'stack', align: 'center' } }
+    ],
+    [
+      'it fits its content, rightly, at a size where it is no query container',
+      { base: { containerType: 'normal', width: 'fit' }, desktop: { containerType: 'inline-size' } },
+      { base: { layout: 'stack' } }
+    ]
+  ])('offers nothing when %s', (_name, box, around) => {
+    const fix = squeezed(box, around);
+    expect(fix.warning).toBeDefined();
+    expect(fix.ops).toBeNull();
+  });
+
+  it('offers nothing where a linked preset or a variation has a say in the box’s width', () => {
+    const { s, warning } = squeezed({}, { base: { layout: 'stack', align: 'center' } });
+    const linked = structuredClone(s);
+    linked.tokens.stylePresets = { pushed: { name: 'Pushed', styles: { marginInlineStart: 'auto' } } };
+    home(linked).nodes.n_main.stylePresets = ['pushed'];
+    expect(containerCollapseFix(linked, warning!)).toBeNull();
+    linked.tokens.stylePresets.pushed.styles = { background: 'red' };
+    expect(containerCollapseFix(linked, warning!)).not.toBeNull();
+
+    const { s: site, split } = containerSite();
+    split.tree!.nodes.split.styles = { base: { layout: 'row' } };
+    const inDesign = () => validateState(site).find((d) => d.code === 'CONTAINER_COLLAPSE' && d.nodeId === 'main')!;
+    expect(containerCollapseFix(site, inDesign())).toHaveLength(2);
+    const tight = (styles: ResponsiveStyles) => ({
+      look: { label: 'Look', default: 'tight', options: { tight: { label: 'Tight', styles: { main: styles } } } }
+    });
+    split.variantAxes = tight({ base: { flexGrow: 0 } });
+    expect(containerCollapseFix(site, inDesign())).toBeNull();
+    split.variantAxes = tight({ base: { background: 'red' } });
+    expect(containerCollapseFix(site, inDesign())).toHaveLength(2);
+  });
+
+  it('offers nothing where the stack it would fill sits in a box that gives it no more than its content', () => {
+    const { s, warning } = squeezed({}, { base: { layout: 'stack', align: 'center' } });
+    const nodes = home(s).nodes;
+    nodes.n_outer = {
+      id: 'n_outer',
+      kind: 'element',
+      tag: 'div',
+      children: ['n_grid'],
+      styles: { base: { layout: 'row' } }
+    } as ElementNode;
+    home(s).rootIds = home(s).rootIds.map((id) => (id === 'n_grid' ? 'n_outer' : id));
+    expect(containerCollapseFix(s, warning!)).toBeNull();
+    nodes.n_grid.styles!.base!.flexGrow = 1;
+    expect(containerCollapseFix(s, warning!)).toHaveLength(1);
+  });
+
+  it('offers nothing for a box that has its room by now, or one laid out in another tree', () => {
+    const { s, warning } = squeezed({ base: { width: 'fit' } }, { base: { layout: 'stack' } });
+    const widened = structuredClone(s);
+    home(widened).nodes.n_main.styles!.base!.width = '240px';
+    expect(containerCollapseFix(widened, warning!)).toBeNull();
+    const site = containerSite();
+    const main = site.split.tree!.nodes.split;
+    main.styles = { base: { layout: 'stack', containerType: 'inline-size', width: 'fit' } };
+    const root = validateState(site.s).find((d) => d.code === 'CONTAINER_COLLAPSE' && d.nodeId === 'split');
+    expect(root).toBeDefined();
+    expect(containerCollapseFix(site.s, root!)).toBeNull();
+  });
+
+  it('offers nothing for a locked box, or where the row is its parent’s own container rule', () => {
+    const { s, warning } = squeezed({}, { base: { layout: 'row' } });
+    home(s).nodes.n_grid.locked = true;
+    expect(containerCollapseFix(s, warning!)).toBeNull();
+    const apart = squeezed({}, { base: { layout: 'stack', containerType: 'inline-size' }, 'cq-wide': { layout: 'row' } });
+    expect(apart.warning).toBeDefined();
+    expect(apart.ops).toBeNull();
   });
 });
 

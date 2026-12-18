@@ -33,6 +33,8 @@ import {
 } from 'lucide-react';
 import type { ConflictChoice, Diagnostic, EditorDestination, ProjectSnapshot } from '@shared/api';
 import { diagnosticKey } from '@pipeline/validate';
+import { containerCollapseFix } from '@pipeline/container-collapse';
+import { canEditOperation } from '@shared/live/capabilities';
 import { isSampleFinding } from '@pipeline/sample-content';
 import {
   api,
@@ -85,6 +87,7 @@ import { plural, runtimeInfo, useHealthAnnouncement } from './status';
 import { conflictSubject, keptAs, deletedCodeOf, ConflictRow, CloudCopyRow } from './conflicts';
 import {
   capitalise,
+  commitWithUndo,
   reachable,
   reachableTarget,
   showPage,
@@ -116,6 +119,8 @@ import { CLEANUP_ROWS, useMigrationCleanup } from './MigrationCleanup';
 import { useMigrationParity, WordpressMigration } from './WordpressMigration';
 import { migrationSeo } from '../../lib/migration-seo';
 import { contentModeOn } from '@shared/content-mode';
+import type { EditOperation } from '@shared/ops';
+import { contentMode } from '../../lib/content-mode';
 import { ResponsiveLayout } from './ResponsiveLayout';
 import { HealthNav, type HealthNavGroup, type HealthNavItem } from './HealthNav';
 import { useProjectAnswer } from '../../lib/project-worker/use-project-answer';
@@ -485,6 +490,8 @@ export function HealthModal() {
   // Where the row just settled sat among its kind (`conflict:`, `cloud:`, `contact:`): focus carries on from the one
   // that took its place. `back`: an undone choice's row, awaited (for a moment) until it is listed again, and focused.
   const settledAt = useRef<{ rows: string; at: number; back?: { item: string; until: number } } | null>(null);
+  // Give it room (#6920) while its change is being made, so it is made once.
+  const givingRoom = useRef(false);
   // A newer release of the site's theme only the theme catalogue offers (#5460), to download before it can be taken.
   const catalogueRelease = useCatalogueRelease();
   // Sample content's place-keeping: the summary's way to it lands where the author left off (SampleContent sets it).
@@ -1444,9 +1451,64 @@ export function HealthModal() {
   };
   /** Fix with AI for a warning the AI can settle, about `places` elements of its page when they are listed as one. */
   const aiFix = (d: Diagnostic, places = 1) =>
-    offeredFix(offersAi, role, () => diagnosticHandoff(st, d, places)) ? (
+    // A design change Content mode refuses, from the AI as from Give it room.
+    !(d.code === 'CONTAINER_COLLAPSE' && contentMode(snap)) && offeredFix(offersAi, role, () => diagnosticHandoff(st, d, places)) ? (
       <AiHandoffButton label="Fix with AI" request={() => diagnosticHandoff(getState().snapshot?.state ?? st, d, places)} />
     ) : null;
+  /** The change that gives a squeezed box its room (#6920), when it can be changed here. */
+  const roomOps = (d: Diagnostic, state: ProjectState): EditOperation[] | null =>
+    readOnly ||
+    contentMode(snap) ||
+    !d.owner ||
+    (role && !(canEditOperation(role, 'node.setStyle') && guestReachesOwner(state, d.owner, d.nodeId)))
+      ? null
+      : containerCollapseFix(state, d);
+  /** Give it room, for a box that can squeeze its text out, or every one of several that can be: one change, undone as one. */
+  const roomFix = (ds: Diagnostic[], unit?: string) => {
+    if (ds[0].code !== 'CONTAINER_COLLAPSE' || !ds.some((d) => roomOps(d, st))) return null;
+    const give = async () => {
+      const now = getState().snapshot;
+      if (givingRoom.current || !now || now.workspaceKey !== snap.workspaceKey) return;
+      const fixes = ds.map((d) => roomOps(d, now.state)).filter((ops) => ops !== null);
+      if (!fixes.length) return;
+      givingRoom.current = true;
+      // Read before the change, which takes the row away: focus carries on from the one in its place.
+      const rows = unit ? unit.slice(0, unit.lastIndexOf(':') + 1) : '';
+      const at = unit
+        ? [...(bodyRef.current?.querySelectorAll<HTMLElement>(`[data-item^="${rows}"]`) ?? [])].findIndex((el) => el.dataset.item === unit)
+        : -1;
+      if (at >= 0) settledAt.current = { rows, at };
+      const undoing = 'Undoing…';
+      const many = fixes.length > 1;
+      try {
+        const made = await commitWithUndo(
+          fixes.flat(),
+          many ? `Give ${fixes.length} boxes room` : 'Give a box room',
+          {
+            done: many ? `${fixes.length} boxes now take the room around them.` : 'The box now takes the room around it.',
+            undone: 'Change undone.'
+          },
+          (text, undo) => {
+            // An Undo refused brings no row back to wait for.
+            if (!undo && text !== undoing && text !== 'Change undone.') settledAt.current = null;
+            setStatus(text, { undo });
+          },
+          () => {
+            if (unit && at >= 0) settledAt.current = { rows, at, back: { item: unit, until: Date.now() + 3000 } };
+          },
+          now.revision
+        );
+        if (!made) settledAt.current = null;
+      } finally {
+        givingRoom.current = false;
+      }
+    };
+    return (
+      <button className="btn btn-sm" onClick={() => void give()}>
+        {ds.length > 1 ? 'Give them room' : 'Give it room'}
+      </button>
+    );
+  };
   /**
    * One item's row. `review`: listed under Review before publishing (#3763), in neutral ink with the review mark rather
    * than as a warning, and a starter contact detail said by its value and where it is: the group says once why.
@@ -1540,7 +1602,7 @@ export function HealthModal() {
         : d.code === 'ALT_MISSING' && d.assetId && Object.hasOwn(st.assets.assets, d.assetId)
           ? d.assetId
           : null;
-    const fix = altField ? null : aiFix(d);
+    const fix = altField ? null : (roomFix([d], unit) ?? aiFix(d));
     const contact = review && sample ? sampleGroups(st).find((g) => g.key === sample) : undefined;
     // A row describing its image is known by the field, not its place in the list: another row going leaves it running.
     const key = sample
@@ -1687,7 +1749,14 @@ export function HealthModal() {
             <Info />
           )
         }
-        actions={aiFix(first, items.length) ?? undefined}
+        actions={
+          roomFix(
+            items.map(({ d }) => d),
+            unit
+          ) ??
+          aiFix(first, items.length) ??
+          undefined
+        }
         details={
           <div className="health-places" role="group" aria-labelledby={`${rowId} ${rowId}-p`}>
             <span className="health-places-label" id={`${rowId}-p`}>
