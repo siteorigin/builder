@@ -226,7 +226,8 @@ describe('the shipped Help source', () => {
     const help = compileHelp(corpus);
     const first = (text: string) => searchHelp(help, { text, locale: 'en' })[0]?.ref;
     expect(first('publish changes live')).toBe('editing.publishing#publish');
-    for (const query of ['Publish to web', 'go live', 'publish website go live', 'publish live site online hosting'])
+    expect(first('Publish to web')).toBe('editing.publishing#first-publish');
+    for (const query of ['go live', 'publish website go live', 'publish live site online hosting'])
       expect(first(query), query).toMatch(/^editing\.publishing(?:#(?:first-)?publish)?$/);
     for (const query of ['export hand off another person', 'hand over project to client transfer ownership'])
       expect(first(query), query).toMatch(/^editing\.publishing(?:#handoff)?$/);
@@ -256,11 +257,16 @@ describe('the shipped Help source', () => {
       'Use a free hosting service',
       'Recommended for this site.',
       'Create site',
+      'Replace on next publish',
       'Open live site',
+      'Copy address',
       'Copy published address',
-      'Use your own domain'
+      'Add a domain'
     ])
       expect(first).toContain(name);
+    // A site is made, then published to, and its link is given out only once it is live.
+    const steps = ['Create site', 'choose Publish.', 'Open live site', 'Copy address'].map((name) => first.indexOf(name));
+    expect(steps.every((at, i) => at > (steps[i - 1] ?? -1))).toBe(true);
   });
 
   it('finds page assignments, live roles and form delivery by the words used in setup questions', () => {

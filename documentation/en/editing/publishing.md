@@ -19,13 +19,13 @@ Use **Export files** to [upload website files yourself](help:editing.publishing#
 You do not need to buy a domain or hosting first. With a free hosting plan that suits your website, you can publish for free at a web address from the host.
 
 1. Choose **Publish** in the toolbar. In **Publish your website**, open **Publish to web**.
-2. Under **Where to publish**, choose **Use a free hosting service** if it is offered, then a service from the list. For a business, look for **Recommended for this site.** and check the plan shown for that host. Some free plans are only for personal websites.
-3. Connect your account with that service. If you do not have one, create a free account first.
-4. Enter a name under **Your website’s address** and choose **Create site**. This makes a place for your website at the host, with a free web address. It publishes nothing yet. If you already have a site there, you can choose it instead.
-5. Check the address and any warning about replacing a site, then choose **Publish**. When it finishes, choose **Open live site** to check the result.
-6. To give customers the link, open **Share** and choose **Copy published address**.
+2. Under **Where to publish**, choose **Use a free hosting service** if it is offered, then a service from the list. For a business, look for **Recommended for this site.** and check the plan shown for that host. If no host says it is recommended, compare the plans shown. Some free plans are only for personal websites.
+3. Connect your account with that service. If you do not have one, create a free account first. If Studio then says the account needs something more before it can make a site, follow what it says.
+4. Enter a name under **Your website’s address** and choose **Create site**. This makes a place for your website at the host, with a free web address. It publishes nothing yet. If you already have a site there, you can choose it instead. When Studio asks about replacing what is live, check the address before you choose **Replace on next publish**.
+5. Check the address, if one is shown, and any warnings, then choose **Publish**.
+6. When the publish succeeds, choose **Open live site** to check the result. To give customers the link, choose **Copy address**. Later, you can also open **Share** and choose **Copy published address**.
 
-A domain you own can come later. After the first publish, look for **Use your own domain** in **Publish**.
+A domain you own can come later. After the first publish, choose **Add a domain** if **Publish** offers it.
 
 ## Publish changes to a live website {#publish}
 

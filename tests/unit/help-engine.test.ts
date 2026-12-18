@@ -82,6 +82,7 @@ describe('searching the installed Help by meaning', () => {
       expect((await refs(text))[0], text).toBe('editing.publishing#first-publish');
     expect(await refs('Do I need a domain?')).toContain('editing.publishing#handoff');
     expect(await refs('How do I get a web address?')).toContain('editing.links#website');
+    expect((await refs('link a button to another website'))[0]).toBe('editing.links#website');
   });
 
   it('holds a query in another language of the Latin script to the same evidence, in the words it shares with English', async () => {
