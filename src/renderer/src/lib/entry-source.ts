@@ -398,10 +398,12 @@ export function shownEntryField(
           : r.node?.kind === 'image'
             ? [r.node.image]
             : [];
-    const walked = binds.map(walk);
-    const k = walked[0]?.k;
-    const fields = walked.map((w) => (w && w.k === k ? item(w.bound) : undefined));
-    read = binds.length && fields.every((f) => f !== undefined) ? (fields as string[]) : null;
+    const [shows, link] = binds.map(walk);
+    const k = shows?.k;
+    const words = shows ? item(shows.bound) : undefined;
+    // A link that is not the item's (a fixed address handed down) is none of the entry's; one of another item's is unknown.
+    const linked = link && item(link.bound) !== undefined ? link : undefined;
+    read = words === undefined || (linked && linked.k !== k) ? null : [words, ...(linked ? [item(linked.bound)!] : [])];
     if (read && k !== undefined && k < ref.instancePath.length) {
       // What the placement is handed comes from the item around it: that one entry, as the list or loop there shows it.
       const from = { owner: ref.owner, instancePath: ref.instancePath.slice(0, k), nodeId: ref.instancePath[k], itemPath: ref.itemPath };

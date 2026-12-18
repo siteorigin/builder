@@ -373,6 +373,11 @@ describe('the one field a selected part shows (#6933)', () => {
     expect(field(r.state, at('card-title'))).toBeNull();
     placedList.listSources = { items: { query: { collectionId: 'posts' }, fields: { title: 'title', pageLink: 'entryLink' } } } as never;
     expect(field(r.state, at('card-title'))).toBe('title');
+    // One going to a fixed address handed down is still its words alone.
+    const def = r.state.components[placedList.definitionId];
+    (def.tree!.nodes['card-title'] as { link: unknown }).link = { $prop: 'more' };
+    def.properties.more = { type: 'link', label: 'More', default: { type: 'url', target: 'https://example.com' } } as never;
+    expect(field(r.state, at('card-title'))).toBe('title');
   });
 
   it('reads the fields a code part shows itself, and none it can’t tell', () => {
