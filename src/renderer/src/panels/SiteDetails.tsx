@@ -2,7 +2,7 @@
  * Site details (#2894): the website's name, default search description, public address, language and direction, its
  * favicon and sharing image, and who publishes it. Shown in the Site settings workspace; every field saves on its own.
  */
-import { useCallback, useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import type { EntityKind, ProjectState, SiteIdentity } from '@shared/types';
 import { languageSelectorSets } from '@generator/index';
 import './SiteStyles.css';
@@ -10,8 +10,11 @@ import { applyOps, setState, useStore } from '../store';
 import { openSiteSettings } from '../lib/site-settings';
 import { editHeaderLogo, shownHeaderLogo } from '../lib/edit-header-logo';
 import { offeredRightTabs } from '../lib/right-rail';
-import { isRemoteShell } from '../lib/remote-session';
+import { guestReaches, isRemoteShell, viewRole } from '../lib/remote-session';
 import { openSiteStyles } from '../lib/actions';
+import { openEditorDestination } from '../lib/open-destination';
+import { activeWorkspace } from '../lib/workspace';
+import { ownContactLinks, ownLinksNote, type OwnContactLink } from '../lib/own-contact-links';
 import { Disclosure } from '../components/Disclosure';
 import { OptionSelect } from '../components/OptionSelect';
 import { ChoiceField, DraftInput, Field, SwitchRow, useLockedFields, type DraftHandle, type DraftProblem } from '../components/ui';
@@ -74,6 +77,7 @@ function publicUrlProblem(text: string): DraftProblem | null {
 function CheckedField({
   label,
   hint,
+  footnote,
   info,
   value: saved,
   check,
@@ -98,6 +102,7 @@ function CheckedField({
   id?: string;
   label: string;
   hint?: ReactNode;
+  footnote?: ReactNode;
   info?: ReactNode;
   value: unknown;
   check: (v: string) => DraftProblem | null;
@@ -151,7 +156,7 @@ function CheckedField({
     </>
   );
   return (
-    <Field label={label} hint={hint} info={info} error={error} action={action}>
+    <Field label={label} hint={hint} footnote={footnote} info={info} error={error} action={action}>
       <DraftInput
         id={id}
         className={className}
@@ -275,6 +280,50 @@ useStore.subscribe((s, was) => {
 });
 
 /**
+ * Under Telephone or Email, the links a change there leaves as they are (#6856): each named by a button that opens the
+ * field holding it, or in plain words for a guest whose editor can't go there.
+ */
+function OwnLinks({ state, links, detail }: { state: ProjectState; links: readonly OwnContactLink[]; detail: 'telephone' | 'email' }) {
+  const role = useStore(viewRole);
+  const [all, setAll] = useState(false);
+  const note = ownLinksNote(links, detail, all ? Infinity : undefined);
+  if (!note) return null;
+  // Each button keeps its link, so one removed elsewhere never moves another under the focus.
+  const times = new Map<string, number>();
+  const keyOf = (l: OwnContactLink) => {
+    const id = JSON.stringify([l.place, l.name, l.opens]);
+    const n = times.get(id) ?? 0;
+    times.set(id, n + 1);
+    return `${id}${n}`;
+  };
+  return (
+    <span className="field-hint-note own-links">
+      {note.links.map(({ name, opens, place }) => (
+        <Fragment key={keyOf({ detail, name, opens, place })}>
+          {role && !guestReaches(place, role, state) ? (
+            name
+          ) : (
+            <button type="button" className="link-btn linked-text" onClick={() => openEditorDestination(place)}>
+              {name}
+            </button>
+          )}{' '}
+          {note.verb} <bdi>{opens}</bdi>.{' '}
+        </Fragment>
+      ))}
+      {note.more && (
+        <>
+          <button type="button" className="link-btn linked-text" onClick={() => setAll(true)}>
+            {note.more}
+          </button>
+          .{' '}
+        </>
+      )}
+      {note.closing}
+    </span>
+  );
+}
+
+/**
  * Who publishes the site (shared/site-identity.ts), as its pages tell search engines and AI answer engines: its kind,
  * name, home page, logo, profiles elsewhere and contact details, and a local business's service areas, hours, prices and place on the
  * map. Each field saves on its own, and text it can't take stays in it with the reason, as the Public URL does.
@@ -298,8 +347,14 @@ function IdentityFields({
   // Keyed by the project's opening: text one project refused never shows in the next.
   const key = (field: string) => `identity-${field}-${workspaceKey}`;
   // Where the sections, links and footer show each contact detail, which change with it (#1368).
-  const shown = publisherDetailNotes(state);
+  // Read only while Site settings shows: it stays built behind the canvas, where every edit would read the whole site.
+  const open = useStore((s) => activeWorkspace(s) === 'site');
+  const shown = useMemo(() => (open ? publisherDetailNotes(state) : {}), [open, state]);
   const shownAt = (detail: BusinessDetail) => shown[detail];
+  // The call and email links that go to a number or address of their own (#6856).
+  const ownLinks = useMemo(() => (open ? ownContactLinks(state) : []), [open, state]);
+  const ownNote = (detail: 'telephone' | 'email') =>
+    ownLinks.some((l) => l.detail === detail) && <OwnLinks key={key(detail)} state={state} links={ownLinks} detail={detail} />;
   // An hours field emptied and not saved yet, and the hours cleared earlier that pages still say (#6528).
   const [noPeriods, setNoPeriods] = useState(false);
   const [noNote, setNoNote] = useState(false);
@@ -449,6 +504,7 @@ function IdentityFields({
         id="site-identity-telephone"
         label="Telephone"
         hint="With the country code"
+        footnote={ownNote('telephone')}
         info={shownAt('telephone')}
         placeholder="+27 21 555 0134"
         value={identity.telephone}
@@ -460,6 +516,7 @@ function IdentityFields({
         key={key('email')}
         id="site-identity-email"
         label="Email"
+        footnote={ownNote('email')}
         info={shownAt('email')}
         value={identity.email}
         check={(v) => refusalOf(checkEmail(v))}

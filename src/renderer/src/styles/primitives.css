@@ -455,6 +455,10 @@
     display: block;
     margin-top: 4px;
   }
+  /* A link's own words and address can be one long word. */
+  .field-hint .own-links {
+    overflow-wrap: anywhere;
+  }
   /* A label with its info button beside it (see InfoTip): the button follows the label's words, extras go right. */
   .field-head {
     display: flex;

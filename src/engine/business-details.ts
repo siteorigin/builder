@@ -55,7 +55,7 @@ export const DETAIL_NAMES: Record<BusinessDetail, string> = {
 };
 
 /** What the catalogue's sections show for each detail until the site has its own. */
-const SAMPLES: Record<BusinessDetail, string> = {
+export const SAMPLES: Record<BusinessDetail, string> = {
   email: SAMPLE_CONTACT.email,
   telephone: SAMPLE_CONTACT.phone,
   address: SAMPLE_CONTACT.address,
@@ -99,12 +99,12 @@ export function detailTexts(site: SiteDoc): Texts {
 }
 
 /** Text on one line, as a field shows it. */
-const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
+export const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
 const squash = (t: string) => oneLine(t).toLowerCase();
 /** A number written on its own: digits with a leading +, spaces, brackets, dots, hyphens or slashes. */
 const PHONE_TEXT = /^\+?[\d\s().\-/    ‐‑]+$/;
 /** The number a telephone text or link dials, or '' when it dials none. */
-const dials = (t: string) => {
+export const dials = (t: string) => {
   const d = dialString(t);
   return /\d/.test(d) ? d : '';
 };
@@ -135,9 +135,9 @@ function relinked(detail: BusinessDetail, link: LinkValue, value: string): LinkV
   return target ? { ...link, target } : null;
 }
 
-const isLink = (v: unknown): v is LinkValue =>
+export const isLink = (v: unknown): v is LinkValue =>
   !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * Where a call button's words show `value` among others ("Call +49 30/1234567"), as numberAt finds it, while the link
@@ -149,7 +149,7 @@ function numberIn(text: unknown, link: unknown, value: string): { start: number;
 }
 
 /** Whether `value`, a text or a link, shows `detail` as `as`; a text with a link beside it may show a number among its words. */
-function shows(detail: BusinessDetail, kind: 'text' | 'link', value: unknown, as: string, link?: unknown): boolean {
+export function shows(detail: BusinessDetail, kind: 'text' | 'link', value: unknown, as: string, link?: unknown): boolean {
   if (kind === 'link') return isLink(value) && opens(detail, value, as);
   if (typeof value !== 'string') return false;
   return says(detail, value, as) || (detail === 'telephone' && link !== undefined && !!numberIn(value, link, as));
@@ -188,7 +188,7 @@ export interface DetailPlace {
 }
 
 /** One text or link a node shows, as the walk finds it. */
-interface Spot {
+export interface Spot {
   /** Its name among the placement's kept values. */
   key: string;
   prop: string;
@@ -214,7 +214,7 @@ interface Write {
 
 const KEEP = 'detail:';
 /** A kept value's name: the detail it matched, and the field that shows it (`items[i1].value`, `actionLink`). */
-const keepKey = (detail: BusinessDetail, path: string) => `${KEEP}${detail}:${path}`;
+export const keepKey = (detail: BusinessDetail, path: string) => `${KEEP}${detail}:${path}`;
 /** The field a kept value's name names. */
 const keptPath = (key: string) => key.slice(key.indexOf(':', KEEP.length) + 1);
 /** A list item's field, its ID written so no ID can be read as more of the path. */
@@ -258,7 +258,7 @@ function valueAt(value: unknown, path: string, schema: PropSchema | undefined): 
 }
 
 /** The detail values a placement keeps through changes of the site's details. */
-const keptOf = (node: InstanceNode): Set<string> =>
+export const keptOf = (node: InstanceNode): Set<string> =>
   new Set(Array.isArray(node.keepsText) ? node.keepsText.filter((k): k is string => typeof k === 'string' && k.startsWith(KEEP)) : []);
 
 /** Sets which detail values a placement keeps, leaving what it keeps through renames of the site (shared/site-name.ts). */
@@ -371,7 +371,7 @@ function mapShown(def: ComponentDefinition, node: InstanceNode): Record<MapPlace
   return out;
 }
 
-const blankText = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
+export const blankText = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
 /** The coordinate a map field shows, as a map stores it, or undefined. */
 const coordOf = (v: unknown) => parseCoordinate(v, 180);
 
@@ -444,7 +444,7 @@ function mapWrites(
  * new values, each a copy, and nothing is written.
  */
 /** A design's words and the link each shows them with: its own properties, an object's fields, a list's item fields. */
-interface Pairing {
+export interface Pairing {
   props: Map<string, string>;
   objects: Map<string, Map<string, string>>;
   lists: Map<string, Map<string, string>>;
@@ -474,7 +474,7 @@ function pairingOf(def: ComponentDefinition, cache?: Map<string, Pairing>): Pair
   return out;
 }
 
-function visitNode(
+export function visitNode(
   state: ProjectState,
   owner: OwnerRef,
   node: InstanceNode,
@@ -586,7 +586,7 @@ function visitNode(
  * The trees whose nodes show the site's details to visitors: the pages, the shared header and footer, the
  * collections' layouts, and the project's own designs (a theme's designs are the theme's).
  */
-function trees(state: ProjectState): Array<{ owner: OwnerRef; tree: NodeTree; label: string }> {
+export function trees(state: ProjectState): Array<{ owner: OwnerRef; tree: NodeTree; label: string }> {
   return allTrees(state).filter((t) => t.owner.kind !== 'component' || state.components[t.owner.id]?.owner !== 'theme');
 }
 
@@ -964,8 +964,9 @@ function whereList(places: readonly DetailPlace[], most = 3): string {
 const capitalized = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /**
- * What each Site details field says about where its detail shows: the places that follow it, those that keep a value
- * of their own that matches it, and, while the site has none, the samples it will replace.
+ * What each Site details field says about where its detail shows: the places that follow it, the words that match it
+ * for now but stay as they are, and, while the site has none, the samples it will replace. A field nothing follows says
+ * who reads it. Links with a number or address of their own are named apart (renderer lib/own-contact-links.ts).
  */
 export function publisherDetailNotes(state: ProjectState): Partial<Record<BusinessDetail, string>> {
   const all = detailPlaces(state);
@@ -973,17 +974,32 @@ export function publisherDetailNotes(state: ProjectState): Partial<Record<Busine
   for (const detail of BUSINESS_DETAILS) {
     const places = all.filter((p) => p.detail === detail);
     const following = places.filter((p) => p.shows === 'site' && !p.kept);
-    const kept = places.filter((p) => p.kept);
+    const kept = places.filter((p) => p.kept && p.kind === 'text');
     const samples = places.filter((p) => p.shows === 'sample');
+    const it = detail === 'openingHours' ? 'them' : 'it';
     const lines: string[] = [];
-    if (following.length) lines.push(`Shown in ${whereList(following)}, which change with it.`);
+    if (following.length) lines.push(`Shown in ${whereList(following)}. Changing ${it} here changes ${it} there too.`);
     else if (samples.length) lines.push(`Replaces the sample ${DETAIL_NAMES[detail]} in ${whereList(samples)}.`);
+    else if (detail !== 'openingHours') lines.push(readBy(state, detail));
     if (following.length && samples.length) lines.push(`The sample is still in ${whereList(samples)}.`);
-    if (kept.length)
-      lines.push(`${capitalized(whereList(kept))} ${onePlace(kept) ? 'keeps its' : 'keep their'} own, which stays when it changes.`);
+    if (kept.length) {
+      const one = onePlace(kept);
+      const those = one && detail !== 'openingHours' ? 'that one' : 'those';
+      lines.push(
+        `${capitalized(whereList(kept))} ${one ? 'has its' : 'have their'} own ${DETAIL_NAMES[detail]}, the same for now. Changing ${it} here won’t change ${those}.`
+      );
+    }
     if (lines.length) out[detail] = lines.join(' ');
   }
   return out;
+}
+
+/** What a detail no page takes from Site details is for. Search engines take an address from its parts once it has any. */
+function readBy(state: ProjectState, detail: BusinessDetail): string {
+  const none = `No page takes its ${DETAIL_NAMES[detail]} from here.`;
+  return detail === 'address' && sitePublisher(state.site, () => true).postalAddress
+    ? `Search engines and AI answer engines are told the address parts below instead. ${none}`
+    : `Tells search engines and AI answer engines the publisher’s ${DETAIL_NAMES[detail]}. ${none}`;
 }
 
 /**
