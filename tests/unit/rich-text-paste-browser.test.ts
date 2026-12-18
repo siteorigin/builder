@@ -99,7 +99,8 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the Inspector ri
   }, 60_000);
 
   beforeEach(async () => {
-    context = await browser.newContext({ viewport: { width: 600, height: 600 } });
+    // Tall enough for every field once pasted text has grown one: the page itself does not scroll.
+    context = await browser.newContext({ viewport: { width: 600, height: 1400 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     errors = [];
