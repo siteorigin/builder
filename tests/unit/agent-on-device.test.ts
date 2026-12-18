@@ -504,6 +504,7 @@ describe('SiteOrigin Studio’s own model loader', () => {
     }
   );
 
+  type ScriptedCall = { id: string; name: string; args: object };
   async function offlineEditor(
     student: LocalStudent,
     online = false,
@@ -520,7 +521,7 @@ describe('SiteOrigin Studio’s own model loader', () => {
     const send = async (
       text: string,
       context: Partial<ChatContext>,
-      calls: Array<{ id: string; name: string; args: object } | { response: string } | { malformed: true } | { cutOff: true }>,
+      calls: Array<ScriptedCall | ScriptedCall[] | { response: string } | { malformed: true } | { cutOff: true }>,
       status: 'completed' | 'no-changes' | 'failed' = 'completed',
       finalText: string = reply.text,
       answer?: (choices: string[], detail?: string) => string
@@ -544,7 +545,11 @@ describe('SiteOrigin Studio’s own model loader', () => {
               type: 'done',
               stopReason: 'tool_use',
               text: '',
-              toolCalls: [{ id: action.id, name: action.name, arguments: JSON.stringify(action.args) }]
+              toolCalls: (Array.isArray(action) ? action : [action]).map(({ id, name, args }) => ({
+                id,
+                name,
+                arguments: JSON.stringify(args)
+              }))
             };
           else yield { ...reply, text: finalText, toolCalls: [] };
         }
@@ -595,6 +600,62 @@ describe('SiteOrigin Studio’s own model loader', () => {
     };
     return { session, id, send };
   }
+
+  it.each([true, false])('requires a fresh section read when parallel page and component lookups disagree, reverse %s', async (reverse) => {
+    const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
+    const before = structuredClone(session.state);
+    const page = before.pages[id];
+    const section = Object.values(page.nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.testimonials.grid'
+    )!;
+    const other = page.rootIds[0];
+    const read = { name: 'read_page', args: { pageId: id, nodeId: other }, id: 'hero' };
+    const definition = { name: 'read_component', args: { componentId: 'testimonials.grid' }, id: 'definition' };
+    const heading = 'How clients describe our work';
+    const change = (nodeId: string) => ({ nodeId, field: 'heading', action: 'set', text: heading });
+    const { bodies, undo } = await send('Set the testimonials heading to “' + heading + '”.', { scope: 'site' }, [
+      reverse ? [definition, read] : [read, definition],
+      { id: 'miss', name: 'edit_section', args: change(other) },
+      { id: 'check', name: 'read_page', args: { pageId: id, nodeId: section.id } },
+      { id: 'ok', name: 'edit_section', args: change(section.id) }
+    ]);
+    expect(bodies).toHaveLength(5);
+    const miss = JSON.parse(String(bodies[2].messages.at(-1)?.content));
+    expect(miss).toMatchObject({
+      ok: false,
+      revision: 0,
+      error: { code: 'INVALID_ARGUMENT', recoverable: true, message: expect.stringContaining(section.id) }
+    });
+    expect(miss.error.message).toContain('read_page');
+    expect(session.state.pages[id].nodes[other]).toEqual(page.nodes[other]);
+    expect(session.state.pages[id].nodes[section.id]).toMatchObject({ props: { heading } });
+    await undo();
+    expect(session.state).toEqual(before);
+  });
+
+  it('allows a deliberate comparison when the component lookup is separate or the target has been reread', async () => {
+    const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
+    const before = structuredClone(session.state);
+    const first = before.pages[id].rootIds[0];
+    const read = { name: 'read_page', args: { pageId: id, nodeId: first }, id: 'hero' };
+    const definition = { name: 'read_component', args: { componentId: 'testimonials.grid' }, id: 'ref' };
+    const heading = 'Kind words';
+    const edit = { id: 'edit', name: 'edit_section', args: { nodeId: first, field: 'heading', action: 'set', text: heading } };
+    for (const calls of [
+      [read, definition, edit],
+      [[definition, read], { ...read, id: 'check' }, edit]
+    ]) {
+      const { bodies, undo } = await send(
+        'Compare the testimonials with the first section. Give that first section the heading “Kind words”.',
+        { scope: 'site' },
+        calls
+      );
+      expect(bodies).toHaveLength(4);
+      expect(session.state.pages[id].nodes[first]).toMatchObject({ props: { heading } });
+      await undo();
+      expect(session.state).toEqual(before);
+    }
+  });
 
   it('recovers from a wrong heading on repeated numbered sections before anything is saved', async () => {
     const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
@@ -1081,21 +1142,36 @@ describe('SiteOrigin Studio’s own model loader', () => {
     }
   );
 
-  it('lets the local editor correct a paragraph duplicated into a question and answer before saving', async () => {
+  it.each([
+    [
+      'duplicated',
+      'Please arrive ten minutes early for your appointment.',
+      'Please arrive ten minutes early for your appointment.',
+      'Please arrive ten minutes early for your appointment.'
+    ],
+    ['split', 'For a morning visit, use the entrance on Wood Street.', 'For a morning visit', 'Use the entrance on Wood Street.'],
+    ['split at a space', 'Call the front desk for weekend deliveries.', 'Call the front desk?', 'For weekend deliveries.'],
+    ['split without the full stop', 'En cas de retard, appelez notre équipe.', 'En cas de retard', 'Appelez notre équipe'],
+    [
+      'split from a longer sentence',
+      'Before eight in the morning, use the buzzer marked restaurant so that the morning manager can let you into the courtyard without interrupting the people who have booked the meeting room across the hall.',
+      'Before eight in the morning',
+      'Use the buzzer marked restaurant so that the morning manager can let you into the courtyard without interrupting the people who have booked the meeting room across the hall.'
+    ]
+  ])('lets the local editor correct a paragraph %s into a question and answer before saving', async (_, body, question, answer) => {
     const { session, send } = await offlineEditor('local-2b', false, false, true, true);
     const before = structuredClone(session.state);
     const page = Object.values(before.pages).find((p) => p.route === '/contact/')!;
     const faq = Object.values(page.nodes).find(
       (n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.faq.list'
     )!;
-    const body = 'Please arrive ten minutes early for your appointment.';
     const read = { name: 'read_page', args: { pageId: page.id } };
     const { bodies, undo } = await send('On Contact, add this paragraph after the questions. “' + body + '”', { scope: 'site' }, [
       { id: 'read', ...read },
       {
-        id: 'duplicate',
+        id: 'misplaced',
         name: 'edit_section',
-        args: { nodeId: faq.id, field: 'items', action: 'insert', values: { question: body, answer: body } }
+        args: { nodeId: faq.id, field: 'items', action: 'insert', values: { question, answer } }
       },
       { id: 'again', ...read },
       { id: 'paragraph', name: 'add_section', args: { componentId: 'content.text', after: faq.id, props: { body } } }
@@ -1117,6 +1193,68 @@ describe('SiteOrigin Studio’s own model loader', () => {
     expect(note).toMatchObject({
       definitionId: 'foundation.content.text',
       props: { heading: '', body: [{ type: 'p', spans: [{ text: body }] }] }
+    });
+    await undo();
+    expect(session.state).toEqual(before);
+  });
+
+  it('distinguishes a paragraph after a section from an incomplete FAQ row during repair', async () => {
+    const { session, send } = await offlineEditor('local-2b', false, false, true, true);
+    const before = structuredClone(session.state);
+    const page = Object.values(before.pages).find((p) => p.route === '/contact/')!;
+    const faq = Object.values(page.nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.faq.list'
+    )!;
+    const body =
+      'To make a special delivery on a day when our booking office is closed, call our front desk the day before you visit and ask them to meet you at the entrance on Park Street.';
+    const { bodies, undo } = await send('Put this paragraph below the FAQ on Contact. “' + body + '”', { scope: 'site' }, [
+      { id: 'r', name: 'read_page', args: { pageId: page.id } },
+      {
+        id: 'bad',
+        name: 'edit_section',
+        args: { nodeId: faq.id, field: 'items', action: 'insert', values: { label: 'Office', value: body } }
+      },
+      { id: 'new', name: 'add_section', args: { componentId: 'content.text', after: faq.id, props: { body } } }
+    ]);
+    const edit = bodies[1].tools.find((t) => t.function.name === 'edit_section')!.function;
+    expect(edit.description).toContain('add_section');
+    expect(edit.description).not.toContain(body);
+    const add = bodies[1].tools.find((t) => t.function.name === 'add_section')!.function;
+    expect(add.description).toContain('entire quote');
+    const error = JSON.parse(String(bodies[2].messages.at(-1)?.content));
+    expect(error).toMatchObject({
+      ok: false,
+      revision: 0,
+      error: { recoverable: true, message: expect.stringMatching(/question.*answer.*add_section.*content.text.*props.body/u) }
+    });
+    expect(error.error.message).toContain(faq.id);
+    const current = session.state.pages[page.id];
+    expect(current.nodes[faq.id]).toEqual(faq);
+    expect(current.nodes[current.rootIds[current.rootIds.indexOf(faq.id) + 1]]).toMatchObject({
+      props: { heading: '', body: [{ type: 'p', spans: [{ text: body }] }] }
+    });
+    await undo();
+    expect(session.state).toEqual(before);
+  });
+
+  it('accepts an actual question and answer inside one quote and a pair of separately supplied phrases', async () => {
+    const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
+    const before = structuredClone(session.state);
+    const items = [
+      { question: 'When can we visit?', answer: 'After lunch.' },
+      { question: 'Late arrivals', answer: 'Use the side door.' }
+    ];
+    const { undo } = await send(
+      'Add a FAQ to Home. “When can we visit? After lunch.” Then “Late arrivals” with “Use the side door.”',
+      { scope: 'site' },
+      [
+        { id: 'read', name: 'read_page', args: { pageId: id } },
+        { id: 'add', name: 'add_section', args: { componentId: 'faq.list', props: { heading: 'Visits', items } } }
+      ]
+    );
+    const page = session.state.pages[id];
+    expect(page.nodes[page.rootIds.at(-1)!]).toMatchObject({
+      props: { items: items.map(({ question, answer }) => ({ question, answer: [{ type: 'p', spans: [{ text: answer }] }] })) }
     });
     await undo();
     expect(session.state).toEqual(before);
@@ -1722,6 +1860,73 @@ describe('SiteOrigin Studio’s own model loader', () => {
     expect(session.state).toEqual(before);
   });
 
+  it('answers a local question after paging beyond the end of the same checks', async () => {
+    const { session, send } = await offlineEditor('local-2b', false, true, true, true);
+    const before = structuredClone(session.state);
+    const { bodies, message } = await send(
+      'What should I check before I publish?',
+      { mode: 'ask', scope: undefined },
+      [
+        { id: 'checks', name: 'request_tools', args: { groups: ['checks'] } },
+        ...[500, 501, 502].map((offset) => ({
+          id: 'check' + offset,
+          name: 'validate_project',
+          args: { profile: 'project', list: 'warnings', offset }
+        }))
+      ],
+      'no-changes',
+      'Check the sample copy before publishing.'
+    );
+    expect(bodies).toHaveLength(5);
+    expect(bodies[3].tools.map((t) => t.function.name)).toContain('validate_project');
+    expect(JSON.parse(String(bodies[3].messages.at(-1)?.content))).toMatchObject({ ok: true, warnings: [] });
+    expect(bodies[4].tools).toEqual([]);
+    expect(bodies[4].messages.at(-1)?.content).toContain('Answer the question now');
+    expect(message?.text).toBe('Check the sample copy before publishing.');
+    expect(session.state).toEqual(before);
+    expect(session.revision).toBe(0);
+  });
+
+  it('answers a local question after the same view opened three times and gives the next question its tools back', async () => {
+    const { session, id, send } = await offlineEditor('local-2b', false, true, true, true);
+    const before = structuredClone(session.state);
+    const open = (n: number) => ({ id: 'view' + n, name: 'open_in_editor', args: { view: 'page_settings', page: id } });
+    const { bodies, message } = await send(
+      'Which settings would I use for this page?',
+      { mode: 'ask', scope: undefined },
+      [{ id: 'tools', name: 'request_tools', args: { groups: ['editor_views'] } }, open(1), open(2), open(3)],
+      'no-changes',
+      'Use the settings for Home in the Inspector.'
+    );
+    expect(bodies).toHaveLength(5);
+    expect(bodies[3].tools.map((t) => t.function.name)).toContain('open_in_editor');
+    expect(bodies[4].tools).toEqual([]);
+    expect(bodies[4].messages.at(-1)?.content).toContain('Answer the question now');
+    expect(message?.text).toBe('Use the settings for Home in the Inspector.');
+    const next = await send('What heading is on Home?', { mode: 'ask', scope: undefined }, [], 'no-changes', 'I need to read Home.');
+    expect(next.bodies[0].tools.map((t) => t.function.name)).toContain('read_page');
+    expect(session.state).toEqual(before);
+    expect(session.revision).toBe(0);
+  });
+
+  it('does not dispatch an unoffered call instead of a final answer after a local navigation loop', async () => {
+    const { session, id, send } = await offlineEditor('local-2b', false, true, true, true);
+    const before = structuredClone(session.state);
+    const { bodies, message } = await send(
+      'Which settings would I use for this page?',
+      { mode: 'ask', scope: undefined },
+      [
+        { id: 'tools', name: 'request_tools', args: { groups: ['editor_views'] } },
+        ...[1, 2, 3, 4].map((i) => ({ id: 'v' + i, name: 'open_in_editor', args: { view: 'page_settings', page: id } }))
+      ],
+      'failed'
+    );
+    expect(bodies).toHaveLength(5);
+    expect(bodies.at(-1)?.tools).toEqual([]);
+    expect(message?.result?.summary).toMatch(/before answering/);
+    expect(session.state).toEqual(before);
+  });
+
   it('warns only after two identical successful reads at the same revision, then clears the reminder', async () => {
     const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
     const before = structuredClone(session.state);
@@ -1922,6 +2127,90 @@ describe('SiteOrigin Studio’s own model loader', () => {
     expect(localReviewDetails(before, [rewrite, restore], request)).toEqual({ links: [], removals: [] });
     const move = { ...rewrite, value: [items[2], ...items.slice(0, 2), ...items.slice(3)] };
     expect(localReviewDetails(before, [move], request)).toEqual({ links: [], removals: [] });
+  });
+
+  it.each([true, false])('checks where a pair of named entries will end up before saving, adjacent %s', async (adjacent) => {
+    const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
+    const before = structuredClone(session.state);
+    const page = before.pages[id];
+    const section = Object.values(page.nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.testimonials.grid'
+    )!;
+    const items = section.props.items as ListItem[];
+    const decide = vi.fn((choices: string[], _detail?: string) => {
+      expect(session.state).toEqual(before);
+      return choices[0];
+    });
+    const { bodies, undo } = await send(
+      'Place Ruth Avery immediately after Amelia Hart.',
+      { scope: 'site' },
+      [
+        { id: 'r', name: 'read_page', args: { pageId: id, nodeId: section.id } },
+        { id: 'move', name: 'edit_section', args: { nodeId: section.id, action: 'move', field: 'items', item: 4, to: adjacent ? 2 : 3 } }
+      ],
+      adjacent ? 'completed' : 'no-changes',
+      adjacent ? 'Moved.' : 'No change.',
+      decide
+    );
+    const description = bodies[1].tools.find((t) => t.function.name === 'edit_section')!.function.description;
+    expect(description).toContain('item 4 before item 1');
+    expect(description).toContain('to 1');
+    expect(description).toContain('after it, use to 2');
+    expect(description).not.toMatch(/Ruth|Amelia/);
+    if (adjacent) {
+      expect(decide).not.toHaveBeenCalled();
+      expect((session.state.pages[id].nodes[section.id] as InstanceNode).props.items).toEqual([
+        items[0],
+        items[3],
+        items[1],
+        items[2],
+        items[4]
+      ]);
+      await undo();
+    } else {
+      expect(decide).toHaveBeenCalledExactlyOnceWith(
+        ['Keep the order', 'Reorder items'],
+        expect.stringMatching(/Ruth Avery.*3.*Amelia Hart.*1/s)
+      );
+    }
+    expect(session.state).toEqual(before);
+  });
+
+  it('uses final positions when the moving item starts above its neighbour and ignores ambiguous names', async () => {
+    const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
+    const before = structuredClone(session.state);
+    const section = Object.values(before.pages[id].nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.testimonials.grid'
+    )!;
+    const items = section.props.items as ListItem[];
+    const { bodies, undo } = await send('Pon a Daniel Okafor justo delante de Ruth Avery.', { scope: 'site' }, [
+      { id: 'r', name: 'read_page', args: { pageId: id, nodeId: section.id } },
+      { id: 'move', name: 'edit_section', args: { nodeId: section.id, action: 'move', field: 'items', item: 2, to: 3 } }
+    ]);
+    const description = bodies[1].tools.find((t) => t.function.name === 'edit_section')!.function.description;
+    expect(description).toContain('item 2 before item 4, use to 3');
+    expect(description).toContain('after it, use to 4');
+    await undo();
+    expect(session.state).toEqual(before);
+    const rewrite = {
+      type: 'instance.setProp' as const,
+      owner: { kind: 'page' as const, id },
+      nodeId: section.id,
+      prop: 'items',
+      value: [items[4], ...items.slice(0, 4)]
+    };
+    const ambiguous = structuredClone(before);
+    const rows = (ambiguous.pages[id].nodes[section.id] as InstanceNode).props.items as ListItem[];
+    rows[0].name = rows[1].name;
+    const moved = { ...rewrite, value: [rows[4], ...rows.slice(0, 4)] };
+    expect(localReviewDetails(ambiguous, [moved], 'Daniel Okafor').orders).toBeUndefined();
+    expect(localReviewDetails(before, [rewrite], 'Daniel Okafor, Ruth Avery and Sofia Brennan').orders).toBeUndefined();
+    expect(localReviewDetails(before, [rewrite], 'Sofia Brennan and Ruth Avery').orders).toHaveLength(1);
+    const whole = { type: 'node.move' as const, owner: rewrite.owner, nodeId: section.id, index: 0 };
+    expect(localReviewDetails(before, [whole], 'Sofia Brennan and Ruth Avery').moves).toEqual([
+      expect.stringMatching(/item 5.*Sofia Brennan.*item 4.*Ruth Avery.*move together/u)
+    ]);
+    expect(localReviewDetails(before, [rewrite, { ...rewrite, value: items }], 'Sofia Brennan and Ruth Avery').orders).toBeUndefined();
   });
 
   it('keeps a named item move local to its own list without interrupting the author', async () => {

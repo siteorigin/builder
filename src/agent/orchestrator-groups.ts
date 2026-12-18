@@ -2,7 +2,7 @@
 import { CONTINUE } from '@shared/chat-route';
 import { designStep } from './device-advice';
 import { itemPositionHint } from './local-items';
-import { quotedLabels } from './local-buttons';
+import { quotedPassages } from './local-buttons';
 import { projectReadWindow, repeatedProjectReads } from './read-guard';
 import { latestSectionRead, sectionEditProperties, sharedPageHint } from './section-edit';
 import { plainTool } from './tool-definitions';
@@ -263,6 +263,7 @@ export function confirmsWrite(attempt: RunAttempt, g: ToolGroup): boolean {
 export function wireTools(attempt: RunAttempt, run: RunTools): { tools: ToolDefinition[]; stableTools?: number } {
   const { requested, minimal } = attempt;
 
+  if (attempt.answerOnly && attempt.items.at(-1) === attempt.answerOnly) return { tools: [] };
   const tools = minimal ? run.tools.map(minimalTool) : run.tools;
   return wireOrder(tools, attempt.sentOrder, [...requested], run.widenable);
 }
@@ -549,7 +550,10 @@ export function sectionRead(attempt: RunAttempt) {
   const authority = sectionEditAuthority(attempt);
   if (!authority) return;
   const read = latestSectionRead(attempt.items ?? [], authority.kind === 'site' ? attempt.userMsg.text : undefined);
-  if (read && (authority.kind === 'site' || (!read.shared && read.pageId === authority.pageId))) return read;
+  if (!read || (authority.kind === 'page' && (read.shared || read.pageId !== authority.pageId))) return;
+  if (read.wholePage && attempt.toolCaps.sectionInserts && quotedPassages(attempt.userMsg.text).some((text) => text.length >= 32))
+    read.passage = true;
+  return read;
 }
 
 /** An on-device editor can spend the whole context opening unrelated groups
@@ -621,12 +625,13 @@ export function runTools(attempt: RunAttempt): RunTools {
           ? ' For a link to the quoted section set text to ' + links.join(' or ') + '. Studio creates or reuses its public anchor.'
           : '';
         const names = read.shared ? sharedPageHint : itemPositionHint;
-        const hint = sectionHint + names(attempt.session.state, read, attempt.userMsg.text);
+        const paragraph = read.passage ? ' Use add_section for a paragraph after a section. An insert here adds a list item.' : '';
+        const hint = sectionHint + names(attempt.session.state, read, attempt.userMsg.text) + paragraph;
         actual.tools = [...actual.tools, { ...tool, description: full + hint, ...(brief ? { brief: brief + hint } : {}), parameters }];
       }
       if (attempt.toolCaps.sectionInserts && read.wholePage) {
         const insert = plainTool('add_section');
-        if ([...quotedLabels(attempt.userMsg.text)].some((text) => text.length >= 32)) {
+        if (read.passage) {
           const hint = ' For one paragraph, put the entire quote in body. Leave heading and eyebrow empty unless requested.';
           insert.description += hint;
           if (insert.brief) insert.brief += hint;

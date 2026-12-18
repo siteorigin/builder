@@ -332,6 +332,11 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     expect(await precision.isVisible()).toBe(false);
     await page.locator('.editor-models summary').click();
     expect(await precision.inputValue()).toBe('q4');
+    const small = page.getByLabel('Precision for Studio One 0.8B', { exact: true });
+    expect(await small.inputValue()).toBe('q6');
+    await small.selectOption('q4');
+    expect(await page.locator('[data-editor-model="local-0.8b"]').getAttribute('data-precision')).toBe('q4');
+    expect(await precision.inputValue()).toBe('q4');
     expect(await Promise.all((await precision.locator('option').all()).map((option) => option.getAttribute('value')))).toEqual([
       'q4',
       'q8'

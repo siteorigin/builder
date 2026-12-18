@@ -134,6 +134,9 @@ const SECTION_LINK_HELP =
 
 export interface SectionRead {
   namedSections?: NamedSection[];
+  parallelDefinition?: string;
+  /** A quoted passage and the option to add a whole section. */
+  passage?: true;
   revision: number;
   pageId: string;
   shared?: ShellPart;
@@ -239,6 +242,26 @@ function anotherPageRead(items: readonly CanonicalItem[], end: number, pageId: s
   return false;
 }
 
+// A model can look up a section and the definition of another section
+// in the same turn. A separate lookup can be a deliberate reference.
+function parallelDefinition(items: readonly CanonicalItem[], index: number, revision: number) {
+  let start = index;
+  while (items[start - 1]?.kind === 'tool_result') start--;
+  let id: string | undefined;
+  for (let i = start; i < items.length; i++) {
+    const item = items[i];
+    if (item.kind !== 'tool_result') break;
+    if (i === index || item.isError) continue;
+    if (item.name === 'read_page') return;
+    if (item.name !== 'read_component') continue;
+    if (id) return;
+    const data = safeJson(item.content);
+    if (!record(data) || data.ok !== true || data.revision !== revision || typeof data.definitionId !== 'string') return;
+    id = data.definitionId;
+  }
+  return id;
+}
+
 /** Only the current request's last actual read_page result. User and assistant text never count. */
 export function latestSectionRead(items: readonly CanonicalItem[], authorRequest?: string): SectionRead | undefined {
   for (let i = items.length - 1; i >= 0; i--) {
@@ -269,6 +292,7 @@ export function latestSectionRead(items: readonly CanonicalItem[], authorRequest
     const wholePage = Array.isArray(data.sections) && data.node === undefined && typeof data.route === 'string';
     if (props.size || wholePage) {
       const read: SectionRead = { revision: data.revision, pageId, props, wholePage, ...(shared ? { shared } : {}) };
+      if (!wholePage && !shared) read.parallelDefinition = parallelDefinition(items, i, read.revision);
       if (shared && authorRequest) {
         const text = maskCode(authorRequest.normalize('NFC'));
         read.quotedLabels = quotedLabels(text);
@@ -538,6 +562,16 @@ function simpleLink(original: Record<string, unknown>) {
   return Object.keys(original).every((k) => ['type', 'target', 'newTab', 'rel', 'count'].includes(k));
 }
 
+export function paragraphHint(state: ProjectState, nodeId?: string, pageRead = false) {
+  const design = sectionDefinition(state, 'content.text');
+  const read = pageRead ? '' : 'read the whole page and ';
+  const start = ' For a paragraph after that section, ' + read + 'use add_section with ';
+  if (!design || !('componentId' in design.ref) || !Object.hasOwn(design.def.properties, 'body'))
+    return start + 'a text component from search_components.';
+  const after = nodeId && /^[\w-]{1,64}$/u.test(nodeId) ? `after "${nodeId}"` : 'after set to the section ID';
+  return start + `componentId "content.text", ${after} and just props.body.`;
+}
+
 export async function editSection(a: z.infer<typeof EDIT_SECTION_ARGS>, host: ToolHost, callId: string): Promise<ToolOutcome> {
   const read = host.sectionRead?.();
   const { nodeId, action, field, text, item, to, values } = a;
@@ -557,6 +591,20 @@ export async function editSection(a: z.infer<typeof EDIT_SECTION_ARGS>, host: To
       'This project component has no editable fields on the page. Changing its definition affects every placement. Ask before changing shared content.'
     );
   if (!schema || !Object.hasOwn(seen, prop) || rest.length || part === '') return invalid('Use the field shown in the section props.');
+  const reference = read.parallelDefinition;
+  if (reference && reference !== node.definitionId && action === 'set' && !part && schema.type === 'string') {
+    const matches = page.rootIds.filter((id) => {
+      const section = page.nodes[id];
+      return section?.kind === 'instance' && section.definitionId === reference;
+    });
+    if (matches.length === 1 && /^[\w-]{1,64}$/u.test(matches[0]) && state.components[reference]?.properties[prop]?.type === 'string')
+      return invalid(
+        'The section you read uses a different component from the one you looked up at the same time. ' +
+          'That component is on this page at nodeId "' +
+          matches[0] +
+          '". Read the intended section again with read_page before editing it.'
+      );
+  }
   const base = { owner: { kind: 'page' as const, id: page.id }, nodeId, prop };
   // Sending the value from read_page proves only that it is still there. It
   // does not prove that it matches the replacement the author asked for.
@@ -591,7 +639,8 @@ export async function editSection(a: z.infer<typeof EDIT_SECTION_ARGS>, host: To
             .map((name) => `values.${name}`)
             .join(
               ', '
-            )}. Omit id, the list wrapper and the top-level arguments item and text. Use to for its position starting at 1, or omit to for the end.`
+            )}. Omit id, the list wrapper and the top-level arguments item and text. Use to for its position starting at 1, or omit to for the end.` +
+            (read.passage && schema.fields.question && schema.fields.answer ? paragraphHint(state, nodeId, true) : '')
         )
       : invalid('Choose an editable list to insert a new item.');
   if (action === 'append' && schema.type === 'list' && (values !== undefined || Object.keys(schema.fields).length !== 1)) return newRow();

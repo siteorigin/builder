@@ -76,7 +76,8 @@ if (!live && !source) {
   const choose = async (target, precision) => {
     if ((await row(target).getAttribute('data-precision')) === precision) return;
     await advanced();
-    await session.win.locator('#editor-precision-' + target).selectOption(precision);
+    const title = await row(target).locator('.editor-model-title strong').innerText();
+    await session.win.getByLabel('Precision for ' + title, { exact: true }).selectOption(precision);
     await eventually(async () => assert.equal(await row(target).getAttribute('data-precision'), precision));
   };
   const profile = (target, precision = 'q6') => row(target).locator('[data-editor-precision="' + precision + '"]');

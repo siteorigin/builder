@@ -615,6 +615,8 @@ export class RunAttempt {
   /** How many times a question asked for a read it already had, and whether it was told to answer (#2858). */
   repeatedReads = 0;
   repeatNudged = false;
+  /** Only the reply immediately following this local directions reminder is text only. */
+  answerOnly?: CanonicalItem;
   /** How often each design change Content mode refused (#2407) was asked for, by the same key as failures. */
   readonly designRefusals = new Map<string, number>();
   /** The run's tokens, and each model turn's as the provider reported them (#977). */

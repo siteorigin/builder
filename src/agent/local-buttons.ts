@@ -37,8 +37,21 @@ function buttons(state: ProjectState, pageId: string) {
   });
 }
 
+// Button and section labels are short. A quoted passage the author
+// wants kept together can span a much longer sentence.
+function quotePattern(limit: number) {
+  const pairs = ['""', '“”', '„“', '«»', '「」'];
+  return new RegExp(pairs.map(([open, close]) => `${open}[^${close}\\n]{1,${limit}}${close}`).join('|'), 'gu');
+}
+const labelPattern = quotePattern(160);
+const passagePattern = quotePattern(2048);
+
+export function quotedPassages(text: string) {
+  return [...text.matchAll(passagePattern)].map((m) => m[0].slice(1, -1).trim()).filter(Boolean);
+}
+
 function quotes(text: string) {
-  return [...text.matchAll(/"([^"\n]{1,160})"|“([^”\n]{1,160})”|„([^“\n]{1,160})“|«([^»\n]{1,160})»|「([^」\n]{1,160})」/gu)].map((m) => ({
+  return [...text.matchAll(labelPattern)].map((m) => ({
     value: m[0].slice(1, -1).trim(),
     start: m.index,
     end: m.index + m[0].length
