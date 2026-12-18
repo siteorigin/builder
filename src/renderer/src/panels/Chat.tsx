@@ -31,6 +31,7 @@ import { ChatLog } from './chat/ChatLog';
 import { ChatNotices } from './chat/ChatNotices';
 import { QuestionCard } from './chat/QuestionCard';
 import { Composer } from './chat/Composer';
+import { AiSetup } from './chat/AiSetup';
 import './Chat.css';
 
 export { Md } from './chat/Markdown';
@@ -94,23 +95,29 @@ export function Chat() {
     scopeMenu,
     modeMenu,
     modelMenu,
+    setupMenu,
+    setupId,
+    aiSetup,
+    conversation,
     announce,
     elsewhereNote
   } = state;
-  const { waitingForDevice, provider, configured, anyConnected, msgs } = model;
+  const { waitingForDevice, provider, configured, anyConnected, settingUp, freeTier, msgs } = model;
   const { chatRoot } = shortcuts;
   const { asking } = run;
   const { openNamed } = box;
   const { headroomId } = recipient;
   const { turnForks, turnDirections } = tree;
   const { privacyLead } = target;
-  const { openSettings, openProviderSettings, connectedModelButton } = models;
+  const { openSettings, openProviderSettings, useFreeTier, connectedModelButton } = models;
   const { changedTarget } = requests;
   const { chipPopover } = menus;
   const { draftLink } = moves;
+  /** The setup shows under the conversation, not in an empty chat's log. */
+  const setupStrip = settingUp && !requestsUnavailable && !asking && msgs.length > 0;
   const body = (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
-    <div className={`chat${asking ? ' asking' : ''}`} ref={chatRoot}>
+    <div className={`chat${asking ? ' asking' : ''}${setupStrip ? ' setting-up' : ''}`} ref={chatRoot}>
       <ChatHead snap={snap} state={state} model={model} run={run} recipient={recipient} tree={tree} moves={moves} composer={composer} />
       <ChatLog
         snap={snap}
@@ -197,11 +204,15 @@ export function Chat() {
           ) : (
             <>
               <span>Connect an AI provider to continue this conversation.</span>
-              <span className="chat-connect-actions">
-                <button className="btn btn-sm btn-primary" onClick={openSettings}>
-                  <KeyRound /> Connect
-                </button>
-              </span>
+              <AiSetup
+                ref={aiSetup}
+                id={setupId}
+                freeTier={freeTier}
+                primary
+                onUseFree={useFreeTier}
+                onOwnKey={openSettings}
+                resetKey={conversation?.id}
+              />
             </>
           )}
           {draftLink}
@@ -211,6 +222,7 @@ export function Chat() {
       {scopeMenu.node}
       {modeMenu.node}
       {modelMenu.node}
+      {setupMenu.node}
       {variationsMenu.node}
       {guideOpen && <ChatGuideDialog topic={guideOpen} onClose={() => setGuideOpen(false)} />}
       {createPortal(

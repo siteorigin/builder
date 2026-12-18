@@ -1,8 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { CircleAlert, KeyRound, Sparkles } from 'lucide-react';
 import type { ProviderStatus } from '@shared/api';
 import { SITEORIGIN_AI_DISCLOSURE } from '@shared/siteorigin-ai';
 import { isImeComposing } from '../../lib/ime';
+
+/** Opens the free tier's confirm step from a control outside the setup, which Back gives focus to again. */
+export interface AiSetupHandle {
+  confirmFree: (from: HTMLElement) => void;
+}
 
 /**
  * Setting AI up before any provider is connected (#6137), one way for the editor's chat and Welcome's Ask AI
@@ -13,6 +18,7 @@ import { isImeComposing } from '../../lib/ime';
  * model menu does, and the first message is the first request.
  */
 export function AiSetup({
+  ref,
   id,
   title,
   detail,
@@ -24,6 +30,7 @@ export function AiSetup({
   disabled,
   after
 }: {
+  ref?: Ref<AiSetupHandle>;
   /** Unique on the page: the confirm step's descriptions are named from it. */
   id: string;
   /** The choice's heading and its one sentence; without them, the buttons stand alone (under a conversation). */
@@ -46,17 +53,23 @@ export function AiSetup({
   const heading = useRef<HTMLHeadingElement>(null);
   // Where focus goes once a step has drawn: the confirm step's heading as it opens, its opener as it closes.
   const moveFocus = useRef<'heading' | 'opener' | null>(null);
+  // The control outside the setup that opened the confirm step, if one did.
+  const from = useRef<HTMLElement | null>(null);
   useEffect(() => setConfirming(false), [resetKey]);
   useLayoutEffect(() => {
     const to = moveFocus.current;
     moveFocus.current = null;
     if (to === 'heading') heading.current?.focus();
-    else if (to === 'opener') opener.current?.focus();
+    else if (to === 'opener') (from.current?.isConnected ? from.current : opener.current)?.focus();
   }, [confirming]);
-  const open = () => {
+  const open = (outside: HTMLElement | null) => {
+    from.current = outside;
+    // Open already, nothing redraws: its heading takes focus again.
+    if (confirming) return heading.current?.focus();
     moveFocus.current = 'heading';
     setConfirming(true);
   };
+  useImperativeHandle(ref, () => ({ confirmFree: open }));
   const back = () => {
     moveFocus.current = 'opener';
     setConfirming(false);
@@ -137,7 +150,7 @@ export function AiSetup({
       )}
       <div className="ai-setup-actions stacked">
         {freeTier && (
-          <button ref={opener} type="button" className={filled(primary)} disabled={disabled} onClick={open}>
+          <button ref={opener} type="button" className={filled(primary)} disabled={disabled} onClick={() => open(null)}>
             <Sparkles aria-hidden="true" />
             <span>Set up free SiteOrigin AI</span>
           </button>

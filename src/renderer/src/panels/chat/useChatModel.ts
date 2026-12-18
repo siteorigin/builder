@@ -59,6 +59,8 @@ export function useChatModel(chat: { state: ChatState }) {
    */
   const anyConnected =
     !!device || providers.some((p) => p.configured && (p.id === 'local' ? p.check?.ok : p.id === 'siteorigin' ? p.serviceCheck?.ok : true));
+  /** Nothing connected and nothing to switch to: the chat is where AI is set up (#6137). */
+  const settingUp = !configured && !waitingForDevice && !anyConnected;
   const freeTier = providers.find((p) => p.id === 'siteorigin');
   // The local server or model failed the last time anything asked it: Chat says so instead of offering starters.
   const notReady = configured && provider?.id === 'local' && provider.check && !provider.check.ok ? provider.check : null;
@@ -79,6 +81,7 @@ export function useChatModel(chat: { state: ChatState }) {
     provider,
     configured,
     anyConnected,
+    settingUp,
     freeTier,
     notReady,
     msgs

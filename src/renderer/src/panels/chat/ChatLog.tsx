@@ -58,6 +58,7 @@ export function ChatLog(chat: {
     draftFirst,
     draftButton,
     setupId,
+    aiSetup,
     logRef,
     taRef,
     following,
@@ -77,7 +78,7 @@ export function ChatLog(chat: {
     history,
     focusComposer
   } = chat.state;
-  const { waitingForDevice, provider, configured, freeTier, notReady } = chat.model;
+  const { waitingForDevice, provider, configured, settingUp, freeTier, notReady } = chat.model;
   const { findOpen, findQuery, setFindQuery, findInput, findMatch, findHits, closeFind } = chat.shortcuts;
   const { runHere, waiting, asking, compactedAfter } = chat.run;
   const { pending, notice, noticeId, undoableId, resumable, retryable } = chat.recipient;
@@ -87,7 +88,7 @@ export function ChatLog(chat: {
   const { chosen, suggestions, starterWidens, remoteHost } = chat.target;
   const { scopeValue, scopeNow, editHeading, editDetail, pickMode } = chat.scopeChip;
   const { openSettings, useFreeTier, connectedModelButton } = chat.models;
-  const { settingUp, draftLink } = chat.moves;
+  const { draftLink } = chat.moves;
   const { continuesSite, modelShown, previousRequest, recoverable } = chat.turns;
 
   // useChatLayout handles all other changes, including opening a different conversation.
@@ -191,6 +192,7 @@ export function ChatLog(chat: {
               // Nothing connected yet (#6137): two ways to start and nothing else. Billing, undo, examples and turning AI
               // off are App settings' and the first reply's to say; what the free tier receives is said in its confirm step.
               <AiSetup
+                ref={aiSetup}
                 id={setupId}
                 title="Set up the AI assistant"
                 detail={
