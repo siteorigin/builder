@@ -4,7 +4,8 @@ import { getState, useStore } from '../../store';
 import { pageRoomShown } from '../../lib/page-room';
 import { refKey } from '@shared/types';
 import { itemStep } from '@shared/model';
-import { sidewaysReveal } from '../../lib/selection-view';
+import { downReveal, sidewaysReveal } from '../../lib/selection-view';
+import { shownTop } from '../../lib/header-clip';
 import { moveLayers, structuralTarget } from '../../lib/actions';
 import { chromeLabel, kindIcon, siblings, stepKey, SelectionChip } from './SelectionChrome';
 import { sourceWords } from './chromeBasis';
@@ -44,34 +45,49 @@ export function SelectionToolbar(canvas: {
   controls: OverlayControls;
   strip: StripLayout;
 }) {
-  const { rects } = canvas.overlay;
+  const { rects, pageHeight } = canvas.overlay;
   const { selection, state, definitionMode, templateMode } = canvas.site;
-  const { canvasRef, post, scrollRef } = canvas.frame;
+  const { canvasRef, post, scrollRef, wrapRef } = canvas.frame;
   const { descFor } = canvas.measures;
   const { moveAxisNow, menu, stepBlocked } = canvas.aids;
   const { editing } = canvas.edits;
   const { reorder, insertDrop, imageDrop } = canvas.drops;
-  const { setChipW, setChipLeastW, editScope } = canvas.layout;
+  const { setChipW, setChipLeastW, editScope, frameH } = canvas.layout;
   const { announcedMove, typeHintShown, canEditTextFromChrome, startTextEditFromChrome } = canvas.typing;
   const { openContextMenu } = canvas.menus;
   const { onGrip, onStep } = canvas.moves;
   const { resizing } = canvas.resize;
-  const { defRoot, selLabel, isPart, canMoveSelection, toBox } = canvas.basis;
+  const { defRoot, selLabel, isPart, canMoveSelection, toBox, z, frameW } = canvas.basis;
   const { firstSel, selBoxes, selRtl } = canvas.outlines;
-  const { chipShown, boxSmall, selUseful, sideView } = canvas.controls;
+  const { chipShown, boxSmall, selUseful, sideView, selHeaders } = canvas.controls;
   const { toolbarWidth, toolbarView, toolbarFrom } = canvas.strip;
 
   // Hide sidebar and fit page shown or ended (#6781) gives the canvas a new width, and often the page a new scale: once the
   // canvas's view has been measured at its new width, the selection it began with is scrolled to sideways the least that
   // shows it whole, as Show does (the page brings it into view down the page). Used once, moving or not, and dropped as
   // another is selected, as the author scrolls the canvas, or after a moment, so no later scroll of theirs is undone.
+  // A zoom the author chooses in Edit (the Zoom menu, its keys, #6978) draws the page at another scale in the same
+  // canvas: a selection that showed before it is kept in sight the same way, sideways the least that shows it whole,
+  // and down the page the least that shows it again where the frame, shorter in the page's pixels, cut it off at its
+  // foot. One that still shows leaves the view alone, and one already out of sight stays where the author left it.
   const roomOn = useStore(pageRoomShown);
+  const zoomSetting = useStore((s) => s.zoom);
   const roomWas = useRef(roomOn);
-  const sidewaysOwed = useRef<{ until: number; viewWidth: number; key: string | null } | null>(null);
+  const zoomWas = useRef({ setting: zoomSetting, z });
+  const usefulWas = useRef(false);
+  const sidewaysOwed = useRef<{ until: number; viewWidth: number | null; key: string | null; across: boolean } | null>(null);
   const selKey = selection ? refKey(selection) : null;
+  const zoomed = zoomWas.current.setting !== zoomSetting && Math.abs(zoomWas.current.z - z) > 1e-6;
+  if (zoomWas.current.setting !== zoomSetting || zoomWas.current.z !== z) zoomWas.current = { setting: zoomSetting, z };
   if (roomWas.current !== roomOn) {
     roomWas.current = roomOn;
-    sidewaysOwed.current = { until: Date.now() + 1500, viewWidth: sideView.right - sideView.left, key: selKey };
+    sidewaysOwed.current = { until: Date.now() + 1500, viewWidth: sideView.right - sideView.left, key: selKey, across: true };
+  } else if (zoomed && selKey && getState().mode === 'edit') {
+    // Zoom stepped again before the last step's was used (a key held down): kept for the selection it was owed to,
+    // which the step between may have drawn partly out of sight.
+    const owed = sidewaysOwed.current;
+    const stillOwed = !!owed && owed.viewWidth === null && owed.key === selKey && Date.now() <= owed.until;
+    if (usefulWas.current || stillOwed) sidewaysOwed.current = { until: Date.now() + 1500, viewWidth: null, key: selKey, across: true };
   }
   useEffect(() => {
     const el = scrollRef.current;
@@ -87,19 +103,42 @@ export function SelectionToolbar(canvas: {
     };
   }, [scrollRef]);
   useLayoutEffect(() => {
+    // Whether the selection shows as this commit draws it: what a zoom after it keeps in sight.
+    usefulWas.current = !!selKey && selUseful && getState().mode === 'edit';
     const owed = sidewaysOwed.current;
     if (!owed) return;
     const r = rects.selected[0];
-    if (Date.now() > owed.until || owed.key !== selKey) {
+    if (Date.now() > owed.until || owed.key !== selKey || (owed.viewWidth === null && getState().mode !== 'edit')) {
       sidewaysOwed.current = null;
       return;
     }
-    // The canvas not yet measured at its new width: the view is the one it had.
-    if (!r || Math.abs(sideView.right - sideView.left - owed.viewWidth) < 1) return;
-    sidewaysOwed.current = null;
+    if (owed.viewWidth !== null) {
+      // The canvas not yet measured at its new width: the view is the one it had.
+      if (!r || Math.abs(sideView.right - sideView.left - owed.viewWidth) < 1) return;
+      sidewaysOwed.current = null;
+      const el = scrollRef.current;
+      const dx = el ? sidewaysReveal(toBox(r), sideView, selRtl) : 0;
+      if (el && dx) el.scrollLeft += dx;
+      return;
+    }
     const el = scrollRef.current;
-    const dx = el ? sidewaysReveal(toBox(r), sideView, selRtl) : 0;
-    if (el && dx) el.scrollLeft += dx;
+    const wrap = wrapRef.current;
+    if (!r || !el || !wrap) return;
+    if (owed.across) {
+      // The canvas is laid out at the new scale already, but its view is measured after this: read as it is now.
+      owed.across = false;
+      const left = el.scrollLeft - wrap.offsetLeft;
+      const view = { left: Math.max(0, left), right: Math.min(frameW, left + el.clientWidth) };
+      const dx = view.right > view.left ? sidewaysReveal(toBox(r), view, selRtl) : 0;
+      if (dx) el.scrollLeft += dx;
+    }
+    // Down the page, once the page has measured it in its frame at the new height.
+    if (pageHeight === null || Math.abs(pageHeight - frameH) > 1) return;
+    sidewaysOwed.current = null;
+    const b = toBox(r);
+    const roomTop = shownTop({ left: b.left, top: 0, width: b.width, height: 0 }, selHeaders);
+    const dy = b.height ? downReveal(b, { top: roomTop, bottom: frameH * z }) : 0;
+    if (dy > 0) post('scrollBy', { y: dy / z });
   });
 
   return (

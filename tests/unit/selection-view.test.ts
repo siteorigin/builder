@@ -4,7 +4,7 @@
  * its hairline is under a header that stays in view, or past the room the canvas shows.
  */
 import { describe, expect, it } from 'vitest';
-import { lineShown, REVEAL_GAP, seenAcross, sidewaysReveal } from '../../src/renderer/src/lib/selection-view';
+import { downReveal, lineShown, REVEAL_GAP, seenAcross, sidewaysReveal } from '../../src/renderer/src/lib/selection-view';
 
 const view = { left: 400, right: 1000 };
 
@@ -65,5 +65,29 @@ describe('the selection seen across the canvas', () => {
     expect(lineShown(line(10), room, [])).toBe(true);
     expect(lineShown(line(650), room, [])).toBe(false);
     expect(lineShown(line(10), { top: 100, bottom: 600 }, [])).toBe(false);
+  });
+});
+
+describe('a selection a zoom cut off at the foot of the frame (#6978)', () => {
+  // The room the frame shows down the page: under a 60px header, to the frame's foot.
+  const room = { top: 60, bottom: 600 };
+
+  it('leaves one whose foot still shows where it is', () => {
+    expect(downReveal({ top: 300, height: 200 }, room)).toBe(0);
+    expect(downReveal({ top: 400, height: 200 }, room)).toBe(0);
+  });
+
+  it('scrolls the page the least that shows it whole again, with a small gap', () => {
+    expect(downReveal({ top: 500, height: 200 }, room)).toBe(700 + REVEAL_GAP - 600);
+    // Out of sight below the foot altogether.
+    expect(downReveal({ top: 640, height: 40 }, room)).toBe(680 + REVEAL_GAP - 600);
+  });
+
+  it('never takes its top under the header: one taller than the room shows from its top, one filling it stays', () => {
+    expect(downReveal({ top: 200, height: 900 }, room)).toBe(200 - 60);
+    expect(downReveal({ top: 40, height: 900 }, room)).toBe(0);
+    // Just shorter than the room: no gap to spare, its top lands right below the header.
+    expect(downReveal({ top: 300, height: 530 }, room)).toBe(830 + 5 - 600);
+    expect(downReveal({ top: 300, height: 540 }, room)).toBe(240);
   });
 });
