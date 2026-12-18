@@ -537,7 +537,8 @@ export function Toolbar() {
       ? `${px}. Style changes go to ${styledNow}`
       : `${px}. Style changes go to ${styledNow}; click to style ${after}`;
   };
-  // At a width no preset names, while one size alone is styled, the width field carries the narrowed accent instead.
+  // At a width no preset names, while one size alone is styled, the width field carries the pencil, with an accent of its
+  // own.
   const widthNarrowed = mode === 'edit' && !stylesOpen && preset === null && !containerStyled && styleScope !== 'base';
   // The preset shown while its size is styled alone. It carries a pencil, the cue that holds without colour and
   // while the Style section is out of view: changes made on the canvas go to that size alone. Wide desktop

@@ -206,7 +206,8 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     expect([await wide.getAttribute('aria-checked'), await desktop.getAttribute('aria-checked')]).toEqual(['true', 'false']);
     expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1920 px. Style changes go to wide screens only' });
     // Wide alone at its width: Wide desktop is marked narrowed and carries the pencil.
-    expect(await group.getAttribute('class')).toContain('narrowed');
+    // Marked as a size tray too, which its look hangs on (#7030).
+    expect((await group.getAttribute('class'))?.split(' ')).toEqual(['segmented', 'sizes', 'narrowed']);
     expect([await wide.locator('.narrowed-pencil').count(), await desktop.locator('.narrowed-pencil').count()]).toEqual([2, 0]);
     expect(await hoverTip(page, desktop)).toEqual({ name: 'Desktop', keys: ['⇧⌘H'], state: '1280 px. Choosing it styles all sizes' });
     // Desktop alone at its width: Desktop carries them.
@@ -218,7 +219,7 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
       state: '1920 px. Choosing it styles wide screens only'
     });
     expect(await hoverTip(page, desktop)).toEqual({ name: 'Desktop', keys: [], state: '1280 px. Style changes go to desktops only' });
-    // A pixel past it is no preset: none is chosen, and the width field carries the accent instead.
+    // A pixel past it is no preset: none is chosen, and the width field carries the pencil, with its accent.
     await set({ viewport: 1921 });
     expect(await group.locator('[aria-checked="true"]').count()).toBe(0);
     expect(await page.locator('.width-field.narrowed').count()).toBe(1);

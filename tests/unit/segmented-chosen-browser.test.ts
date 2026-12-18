@@ -76,48 +76,62 @@ const DEVICE = {
 const PENCILS = ['narrowed-pencil halo', 'narrowed-pencil']
   .map((c) => `<svg class="${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20 20 4"/></svg>`)
   .join('');
-const sizeTray = (place: 'toolbar' | 'band', chosen: keyof typeof DEVICE, narrowed: boolean, state = '') =>
-  `<div class="${place === 'toolbar' ? 'toolbar' : 'style-scope-row'}"><div class="segmented sizes${narrowed ? ' narrowed' : ''}" role="radiogroup"` +
-  ` aria-label="${place === 'toolbar' ? 'Preview width' : 'Edit styles for'}" data-tray="${place} ${chosen}${narrowed ? ' alone' : ''}${state && ' off'}">` +
-  (['Desktop', 'Phone'] as const)
-    .map(
-      (size) =>
-        `<button role="radio" aria-label="${size}" aria-checked="${size === chosen}"${state}>${DEVICE[size]}` +
-        `${place === 'toolbar' && narrowed && size === chosen ? PENCILS : ''}${place === 'band' ? '<span class="style-scope-dot"></span>' : ''}</button>`
-    )
-    .join('') +
-  `</div></div>`;
+const DOT = '<span class="style-scope-dot"></span>';
+/** The toolbar's tray, or the Style band's: All sizes in words first, and every choice there marked with changes. */
+const sizeTray = (place: 'toolbar' | 'band', chosen: 'All sizes' | keyof typeof DEVICE, narrowed: boolean, state = '') => {
+  const band = place === 'band';
+  const button = (size: string, body: string) =>
+    `<button role="radio" aria-label="${size}${band ? ', has its own changes' : ''}" data-size="${size}" aria-checked="${size === chosen}"${state}>${body}</button>`;
+  return (
+    `<div class="${band ? 'style-scope-row' : 'toolbar'}"><div class="segmented sizes${narrowed ? ' narrowed' : ''}" role="radiogroup"` +
+    ` aria-label="${band ? 'Edit styles for' : 'Preview width'}" data-tray="${place} ${chosen}${narrowed ? ' alone' : ''}${state && ' off'}">` +
+    (band
+      ? button('All sizes', `<span class="seg-label style-scope-all" data-label="All sizes"><span>All sizes</span>${DOT}</span>`)
+      : '') +
+    (['Desktop', 'Phone'] as const)
+      .map((size) => button(size, DEVICE[size] + (band ? DOT : narrowed && size === chosen ? PENCILS : '')))
+      .join('') +
+    `</div></div>`
+  );
+};
 const SIZES =
   (['toolbar', 'band'] as const)
     .flatMap((place) => [
       ...(['Desktop', 'Phone'] as const).flatMap((size) => [false, true].map((alone) => sizeTray(place, size, alone))),
-      sizeTray(place, 'Phone', false, ' disabled')
+      sizeTray(place, 'Phone', false, ' disabled'),
+      sizeTray(place, 'Desktop', false, ' aria-disabled="true"')
     ])
     .join('') +
+  sizeTray('band', 'All sizes', false) +
+  // The toolbar's other tray, which takes the hover alone.
+  `<div class="toolbar"><div class="segmented" role="radiogroup" aria-label="Mode" data-mode><button role="radio" aria-checked="true">${DEVICE.Desktop}Edit</button><button role="radio" aria-checked="false">${DEVICE.Desktop}Preview</button></div></div>` +
   // What each part is to be drawn with, resolved by the browser for comparison.
   `<div id="ref-face" style="background: var(--seg-face); color: var(--text); box-shadow: var(--shadow-sm)"></div>` +
   `<div id="ref-hover" style="background: color-mix(in srgb, var(--seg-face) 60%, transparent)"></div>` +
   `<div id="ref-edge-light" style="background: #a9b2c2"></div><div id="ref-edge-dark" style="background: var(--border-strong)"></div>` +
-  `<div id="ref-dot" style="background: color-mix(in srgb, var(--plum) 72%, var(--text))"></div>`;
+  `<div id="ref-edge" style="background: var(--border-control-tinted)"></div><div id="ref-edge-plain" style="background: var(--border-control)"></div>` +
+  `<div id="ref-off" style="background: var(--seg-disabled-ink)"></div>` +
+  `<div id="ref-accent" style="background: var(--accent)"></div><div id="ref-plum" style="background: var(--plum)"></div>` +
+  `<div id="ref-pale" style="background: color-mix(in srgb, var(--plum) 72%, var(--text))"></div>`;
 
 /** Each size tray as drawn: its edge, its chosen option's face, ink, lift and dot, and every glyph's line. */
 const SIZE_TRAYS = `(() => {
   const line = (el) => el && parseFloat(getComputedStyle(el).strokeWidth);
   return [...document.querySelectorAll('[data-tray]')].map((tray) => {
     const chosen = tray.querySelector('[aria-checked="true"]');
-    const other = tray.querySelector('[aria-checked="false"]');
     const s = getComputedStyle(chosen);
     const t = getComputedStyle(tray);
-    const dot = chosen.querySelector('.style-scope-dot');
     return {
       tray: tray.dataset.tray,
       edge: [t.borderTopWidth, t.borderTopColor],
       chosen: [s.backgroundColor, s.color, s.boxShadow],
-      line: line(chosen.querySelector('[data-device]')),
-      otherLine: line(other.querySelector('[data-device]')),
+      lines: Object.fromEntries([...tray.querySelectorAll('[data-device]')].map((el) => [el.parentElement.dataset.size, line(el)])),
       pencils: [...chosen.querySelectorAll('.narrowed-pencil')].map(line),
       halo: chosen.querySelector('.halo') && getComputedStyle(chosen.querySelector('.halo')).color,
-      dot: dot && getComputedStyle(dot).backgroundColor
+      dots: [...tray.querySelectorAll('.style-scope-dot')].map((el) => {
+        const d = getComputedStyle(el);
+        return { on: chosen.contains(el), fill: d.backgroundColor, halo: d.boxShadow };
+      })
     };
   });
 })()`;
@@ -126,11 +140,10 @@ interface SizeTray {
   tray: string;
   edge: string[];
   chosen: string[];
-  line: number;
-  otherLine: number;
+  lines: Record<string, number>;
   pencils: number[];
   halo: string | null;
-  dot: string | null;
+  dots: Array<{ on: boolean; fill: string; halo: string }>;
 }
 
 /** Resolves any computed colour (rgb, color(), oklab, …) to sRGB 0–255 by painting it. */
@@ -329,19 +342,28 @@ describe.skipIf(!browserInstalled)('A segmented control’s chosen option', { ti
       await styleOf('#ref-face', 'color'),
       await styleOf('#ref-face', 'boxShadow')
     ];
-    const paleDot = await styleOf('#ref-dot', 'backgroundColor');
+    const dot = await styleOf(defining ? '#ref-plum' : '#ref-accent', 'backgroundColor');
+    // On the chosen dark face a component's plum dot is a paler one, whichever size is chosen.
+    const chosenDot = defining && appearance === 'dark' ? await styleOf('#ref-pale', 'backgroundColor') : dot;
     const trays = ((await page.evaluate(SIZE_TRAYS)) as SizeTray[]).filter((t) => !t.tray.endsWith('off'));
-    expect(trays).toHaveLength(8);
+    expect(trays).toHaveLength(9);
     for (const t of trays) {
       expect(t.edge, t.tray).toEqual(['1px', edge]);
       // A size styled alone has the face, ink and lift any chosen size has.
       expect(t.chosen, t.tray).toEqual(face);
       // The chosen glyph's line is heavier, the smaller Phone's by more so the two draw alike; a pencil keeps its own.
-      expect(t.line, t.tray).toBe(t.tray.includes('Phone') ? 3.5 : 3);
-      expect(t.otherLine, t.tray).toBeLessThan(2.5);
+      expect(t.lines, t.tray).toEqual({
+        Desktop: t.tray.includes('Desktop') ? 3 : 2,
+        Phone: t.tray.includes('Phone') ? 3.5 : t.tray.startsWith('toolbar') ? 2.29 : 2.33
+      });
       expect(t.pencils, t.tray).toEqual(t.tray.startsWith('toolbar') && t.tray.endsWith('alone') ? [8, 2.75] : []);
       if (t.halo) expect(t.halo, t.tray).toBe(face[0]);
-      if (t.dot && appearance === 'dark' && defining) expect(t.dot, t.tray).toBe(paleDot);
+      expect(t.dots, t.tray).toHaveLength(t.tray.startsWith('band') ? 3 : 0);
+      for (const d of t.dots) {
+        expect(d.fill, t.tray).toBe(d.on ? chosenDot : dot);
+        // Cut out of the face it sits on, or out of the tray.
+        expect(d.halo.startsWith(face[0]), t.tray).toBe(d.on);
+      }
     }
   });
 
@@ -350,27 +372,50 @@ describe.skipIf(!browserInstalled)('A segmented control’s chosen option', { ti
     await openSizes(appearance);
     const hover = [await styleOf('#ref-hover', 'backgroundColor'), await styleOf('#ref-face', 'color'), 'none'];
     for (const place of ['toolbar', 'band']) {
-      const option = `[data-tray="${place} Phone"] [aria-label="Desktop"]`;
+      const option = `[data-tray="${place} Phone"] [data-size="Desktop"]`;
       expect(await styleOf(option, 'backgroundColor'), place).toBe('rgba(0, 0, 0, 0)');
       await page.hover(option);
       expect([await styleOf(option, 'backgroundColor'), await styleOf(option, 'color'), await styleOf(option, 'boxShadow')], place).toEqual(
         hover
       );
       // The chosen size under the pointer stays as it is.
-      const chosen = `[data-tray="${place} Phone"] [aria-label="Phone"]`;
+      const chosen = `[data-tray="${place} Phone"] [data-size="Phone"]`;
       await page.hover(chosen);
       expect(await styleOf(chosen, 'backgroundColor'), place).toBe(await styleOf('#ref-face', 'backgroundColor'));
     }
+    // Edit and Preview answer alike, and keep the 3:1 edge and their glyphs' own line.
+    const mode = '[data-mode] [aria-checked="false"]';
+    await page.hover(mode);
+    expect([await styleOf(mode, 'backgroundColor'), await styleOf(mode, 'color'), await styleOf(mode, 'boxShadow')]).toEqual(hover);
+    expect(await styleOf('[data-mode]', 'borderTopColor')).toBe(
+      await styleOf(appearance === 'light' ? '#ref-edge' : '#ref-edge-plain', 'backgroundColor')
+    );
+    expect(parseFloat(await styleOf('[data-mode] [aria-checked="true"] svg', 'strokeWidth'))).toBe(2);
   });
 
   it('keeps an unavailable size tray drawn off, and the system’s selected colours in forced colours', async () => {
     await page.emulateMedia({ forcedColors: 'none' });
     await openSizes('light');
     const strong = await styleOf('#ref-edge-dark', 'backgroundColor');
-    for (const t of ((await page.evaluate(SIZE_TRAYS)) as SizeTray[]).filter((t) => t.tray.endsWith('off'))) {
+    const ink = await styleOf('#ref-off', 'backgroundColor');
+    const off = ((await page.evaluate(SIZE_TRAYS)) as SizeTray[]).filter((t) => t.tray.endsWith('off'));
+    expect(off).toHaveLength(4);
+    for (const t of off) {
       expect(t.edge, t.tray).toEqual(['1px', strong]);
-      expect(t.chosen[2], t.tray).toBe('none');
+      expect(t.chosen.slice(1), t.tray).toEqual([ink, 'none']);
+      // The pointer changes nothing on an option that cannot be chosen.
+      const option = `[data-tray="${t.tray}"] [data-size][aria-checked="false"] >> nth=-1`;
+      await page.hover(option);
+      expect(
+        await page.locator(option).evaluate((el) => {
+          const s = getComputedStyle(el);
+          return [el.matches(':hover'), s.backgroundColor, s.color];
+        }),
+        t.tray
+      ).toEqual([true, 'rgba(0, 0, 0, 0)', ink]);
     }
+    // Dark component design has a dot colour of its own, which the system's has to win over.
+    await openSizes('dark', true);
     await page.emulateMedia({ forcedColors: 'active' });
     const system = await page.evaluate<string[]>(`(() => {
       const el = document.body.appendChild(document.createElement('div'));
@@ -381,6 +426,10 @@ describe.skipIf(!browserInstalled)('A segmented control’s chosen option', { ti
     for (const t of ((await page.evaluate(SIZE_TRAYS)) as SizeTray[]).filter((t) => !t.tray.endsWith('off'))) {
       expect(t.chosen, t.tray).toEqual(system);
       if (t.halo) expect(t.halo, t.tray).toBe(system[0]);
+      for (const d of t.dots.filter((d) => d.on)) {
+        expect(d.fill, t.tray).toBe(system[1]);
+        expect(d.halo.startsWith(system[0]), t.tray).toBe(true);
+      }
     }
   });
 
