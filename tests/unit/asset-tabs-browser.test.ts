@@ -263,7 +263,8 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
           });
         const at = await geometry();
         expect(at.size).toBe('15px');
-        for (const edge of ['title', 'tab', 'search', 'tile'] as const) expect(Math.abs(at[edge] - 14), `${edge} at ${at[edge]}`).toBeLessThanOrEqual(1);
+        for (const edge of ['title', 'tab', 'search', 'tile'] as const)
+          expect(Math.abs(at[edge] - 14), `${edge} at ${at[edge]}`).toBeLessThanOrEqual(1);
         expect(at.lines).toEqual([false, true, false]);
         // Scrolled under the search, the grid shows its edge there; back at the top, it goes again.
         const body = page.locator('#asset-section-panel-images .panel-body').first();

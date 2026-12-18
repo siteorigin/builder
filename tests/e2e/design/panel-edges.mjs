@@ -59,12 +59,20 @@ async function measure(rootSelector, listSelector) {
       const inner = { left: box.left + parseFloat(cs0.borderLeftWidth), right: box.right - parseFloat(cs0.borderRightWidth) };
       const shown = (el) => {
         const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[hidden]') && r.right > box.left && r.left < box.right;
+        return (
+          r.width > 0 &&
+          r.height > 0 &&
+          getComputedStyle(el).visibility !== 'hidden' &&
+          !el.closest('[hidden]') &&
+          r.right > box.left &&
+          r.left < box.right
+        );
       };
       const edges = (r) => ({ left: +(r.left - inner.left).toFixed(1), right: +(inner.right - r.right).toFixed(1) });
       const textRect = (el) => {
         const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-          acceptNode: (n) => (n.textContent.trim() && n.parentElement && shown(n.parentElement) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)
+          acceptNode: (n) =>
+            n.textContent.trim() && n.parentElement && shown(n.parentElement) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
         });
         const node = walk.nextNode();
         if (!node) return null;
@@ -75,20 +83,40 @@ async function measure(rootSelector, listSelector) {
         range.setEnd(node, start + 1);
         return range.getBoundingClientRect();
       };
-      const head = [...root.querySelectorAll('.panel-head, .col-head')].find(shown) ?? [...(root.parentElement?.querySelectorAll(':scope > .col-head') ?? [])].find(shown);
+      const head =
+        [...root.querySelectorAll('.panel-head, .col-head')].find(shown) ??
+        [...(root.parentElement?.querySelectorAll(':scope > .col-head') ?? [])].find(shown);
       const title = head ? [...head.querySelectorAll('h1, h2, h3, .col-title')].find(shown) : null;
       const headBox = head?.getBoundingClientRect();
       // Whatever the row holds sits on one line: the centres of its items agree.
-      const centres = head ? [...head.children].filter(shown).map((c) => { const r = c.getBoundingClientRect(); return r.top + r.height / 2; }) : [];
+      const centres = head
+        ? [...head.children].filter(shown).map((c) => {
+            const r = c.getBoundingClientRect();
+            return r.top + r.height / 2;
+          })
+        : [];
       // Content's collection head is two rows by design: the way back, then the collection's name.
       const wrapped = !head?.classList.contains('posts-head') && centres.length > 1 && Math.max(...centres) - Math.min(...centres) > 8;
       const list = listSelector ? [...root.querySelectorAll(listSelector)].filter(shown) : [];
       const listTop = list.length ? list[0].getBoundingClientRect().top : box.top + 230;
       const bandTop = headBox ? headBox.bottom : box.top;
       // The fixed controls between the head and the list, by line: the first one's start and the last one's end.
-      const controls = [...root.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), select, textarea, button, [role=combobox], .segmented, label')]
-        .filter((el) => shown(el) && !el.closest('.panel-head, .col-head, .panel-body') && !el.parentElement.closest('.segmented, [role=tablist]') && !el.closest('[role=tablist]'))
-        .filter((el) => { const r = el.getBoundingClientRect(); return r.top >= bandTop - 1 && r.bottom <= listTop + 1; });
+      const controls = [
+        ...root.querySelectorAll(
+          'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), select, textarea, button, [role=combobox], .segmented, label'
+        )
+      ]
+        .filter(
+          (el) =>
+            shown(el) &&
+            !el.closest('.panel-head, .col-head, .panel-body') &&
+            !el.parentElement.closest('.segmented, [role=tablist]') &&
+            !el.closest('[role=tablist]')
+        )
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.top >= bandTop - 1 && r.bottom <= listTop + 1;
+        });
       const lineOf = new Map();
       for (const el of controls) {
         const r = el.getBoundingClientRect();
@@ -98,7 +126,9 @@ async function measure(rootSelector, listSelector) {
       const fields = [...lineOf.values()].map((els) => {
         const rs = els.map((e) => e.getBoundingClientRect());
         return {
-          name: els.map((e) => e.getAttribute('aria-label') ?? e.getAttribute('placeholder') ?? e.textContent.trim().slice(0, 12) ?? e.tagName).join(' + '),
+          name: els
+            .map((e) => e.getAttribute('aria-label') ?? e.getAttribute('placeholder') ?? e.textContent.trim().slice(0, 12) ?? e.tagName)
+            .join(' + '),
           left: edges({ left: Math.min(...rs.map((r) => r.left)), right: 0 }).left,
           right: edges({ left: 0, right: Math.max(...rs.map((r) => r.right)) }).right
         };
@@ -108,7 +138,13 @@ async function measure(rootSelector, listSelector) {
       // The list's first line of items: the leftmost one's start and the rightmost one's end.
       const firstLine = list.filter((el) => Math.abs(el.getBoundingClientRect().top - listTop) < 4);
       const rows = firstLine.length
-        ? [{ text: firstLine[0].textContent.trim().slice(0, 24), left: Math.min(...firstLine.map((e) => edges(e.getBoundingClientRect()).left)), right: Math.min(...firstLine.map((e) => edges(e.getBoundingClientRect()).right)) }]
+        ? [
+            {
+              text: firstLine[0].textContent.trim().slice(0, 24),
+              left: Math.min(...firstLine.map((e) => edges(e.getBoundingClientRect()).left)),
+              right: Math.min(...firstLine.map((e) => edges(e.getBoundingClientRect()).right))
+            }
+          ]
         : [];
       // Lines across the top: a lone top or bottom border at least half the panel wide, above the list.
       const lines = [];
@@ -130,11 +166,18 @@ async function measure(rootSelector, listSelector) {
       return {
         width: Math.round(inner.right - inner.left),
         title: title
-          ? { text: title.textContent.trim().slice(0, 24), size: getComputedStyle(title).fontSize, weight: getComputedStyle(title).fontWeight, ...edges(textRect(title) ?? title.getBoundingClientRect()) }
+          ? {
+              text: title.textContent.trim().slice(0, 24),
+              size: getComputedStyle(title).fontSize,
+              weight: getComputedStyle(title).fontWeight,
+              ...edges(textRect(title) ?? title.getBoundingClientRect())
+            }
           : null,
         wrapped,
         fields,
-        tab: tabText ? { text: tab.textContent.trim().slice(0, 16), label: edges(tabText).left, box: edges(tab.getBoundingClientRect()) } : null,
+        tab: tabText
+          ? { text: tab.textContent.trim().slice(0, 16), label: edges(tabText).left, box: edges(tab.getBoundingClientRect()) }
+          : null,
         rows,
         lines: [...new Map(lines.map((l) => [Math.round(l.y), l])).values()].sort((a, b) => a.y - b.y)
       };
@@ -156,7 +199,8 @@ function check(name, m) {
   if (name.startsWith('insert') || ['inspect', 'styles', 'styles-section', 'ai'].includes(name)) return;
   for (const f of m.fields) if (!near(f.left) || !near(f.right)) failures.push(`${name}: field ${f.name} at ${f.left}/${f.right}`);
   if (m.tab && !near(m.tab.label)) failures.push(`${name}: first tab label at ${m.tab.label}`);
-  if (!['inspect', 'styles', 'styles-section', 'ai'].includes(name)) for (const r of m.rows) if (!near(r.left) || !near(r.right)) failures.push(`${name}: row "${r.text}" at ${r.left}/${r.right}`);
+  if (!['inspect', 'styles', 'styles-section', 'ai'].includes(name))
+    for (const r of m.rows) if (!near(r.left) || !near(r.right)) failures.push(`${name}: row "${r.text}" at ${r.left}/${r.right}`);
 }
 
 async function clipOf(selector) {
@@ -223,7 +267,10 @@ await pause(1500);
 
 // A collection, so Content lists one.
 const made = await win.evaluate(() =>
-  window.builder.project.apply({ operations: [{ type: 'collection.create', collectionId: 'posts', name: 'Journal', route: '/journal/' }] }, { label: 'Add Journal' })
+  window.builder.project.apply(
+    { operations: [{ type: 'collection.create', collectionId: 'posts', name: 'Journal', route: '/journal/' }] },
+    { label: 'Add Journal' }
+  )
 );
 if (!made?.ok) throw new Error(`Add Journal failed: ${JSON.stringify(made?.error)}`);
 await pause(800);

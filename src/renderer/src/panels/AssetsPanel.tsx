@@ -1877,7 +1877,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     if (!host) return;
     const mark = (e: Event) => {
       const body = e.target;
-      if (!(body instanceof HTMLElement) || !body.classList.contains('panel-body') || body.classList.contains('asset-inspector-body')) return;
+      if (!(body instanceof HTMLElement) || !body.classList.contains('panel-body') || body.classList.contains('asset-inspector-body'))
+        return;
       (body.closest('.asset-section') ?? host).toggleAttribute('data-scrolled', body.scrollTop > 0);
     };
     host.addEventListener('scroll', mark, true);
