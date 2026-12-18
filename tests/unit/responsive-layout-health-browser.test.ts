@@ -15,6 +15,9 @@ import { applyOperations } from '@pipeline/apply';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import type { ResponsiveCheckResult } from '@shared/responsive-check';
+import type { InstanceNode } from '@shared/types';
+import { FOUNDATION_AUTHOR } from './fixtures/packs';
+import { placeOnHome, servicesGrid } from './fixtures/inspection-ref-designs';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://responsive-health.test';
@@ -488,6 +491,9 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await rows().nth(row).getByRole('button', { name: 'Show on page' }).click();
     await page.evaluate('window.__close()');
   };
+  const carryOn = () => page.getByRole('button', { name: 'Carry on in Responsive layout' }).click();
+  const summary = () => page.locator('.health-summary .health-review-line').textContent();
+  const GONE = 'This element is no longer on the page.';
   const selected = () => page.evaluate('window.__store().selection.nodeId');
 
   it('lists the last check again when the author comes back from a finding, without measuring again (#6983)', async () => {
@@ -505,13 +511,14 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     expect(await section().locator('select').inputValue()).toBe(home);
     expect(await page.evaluate('window.__checks')).toHaveLength(1);
     // The summary carries on from the finding left, not the one above it that says the same.
-    await page.getByRole('button', { name: 'Carry on in Responsive layout' }).click();
+    expect(await summary()).toBe('You went to fix this: Too small to tap “Read more”');
+    await carryOn();
     expect(await rows().nth(1).getAttribute('class')).toContain('arrived');
     await leaveFrom(0);
     expect(await selected()).toBe(hero);
 
     // An edit made meanwhile: still listed, and said to be out of date until the page is checked again.
-    await page.evaluate('window.__edit(2)');
+    await page.evaluate(`window.__edit(2); window.__show({ pageId: ${json(other)} })`);
     await page.evaluate('window.__reopen()');
     await expect.poll(() => rows().count()).toBe(2);
     expect(await note()).toContain('The project has changed since');
@@ -521,10 +528,47 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
       ['w1', home],
       ['w1', home]
     ]);
-    const clean = { ...twoFound({ findings: [] }) };
-    await page.evaluate(`window.__answer(${json(clean)})`);
+    // What is still listed isn't known while it measures; the one left for has gone once a check no longer finds it.
+    await page.evaluate('window.__edit(2)');
+    expect(await summary()).toBe('You went to fix this: Too small to tap “Read more”');
+    await page.evaluate(`window.__answer(${json(twoFound({ findings: [] }))})`);
     await expect.poll(() => rows().allTextContents()).toEqual(['No layout problems found at phone, tablet or desktop width.']);
     expect(await section().locator('.health-note.stale').count()).toBe(0);
+    await expect.poll(summary).toBe('What you went to fix is no longer listed, so carry on with the next one.');
+  });
+
+  it('opens on the page last checked, not the one shown, and carries on by finding when their order changed (#6983)', async () => {
+    await open();
+    const other = state.site.pageOrder.find((id) => id !== home)!;
+    await section().locator('select').selectOption(other);
+    await section().getByRole('button', { name: 'Check responsive layout' }).click();
+    const roots = state.pages[other].rootIds;
+    const answer = (nodeIds: string[]) =>
+      json({
+        ok: true,
+        pageId: other,
+        widths: ['phone', 'tablet', 'desktop'].map((viewport, i) => ({
+          viewport,
+          width: [390, 834, 1280][i],
+          findings: nodeIds.map((nodeId) => ({
+            kind: 'small-tap-target',
+            message: 'Is 20px tall.',
+            text: 'Read more',
+            ref: { owner: { kind: 'page', id: other }, nodeId }
+          }))
+        }))
+      });
+    await page.evaluate(`window.__answer(${answer([roots[0], roots[1]])})`);
+    await expect.poll(() => rows().count()).toBe(2);
+    await leaveFrom(1);
+    await page.evaluate(`window.__show({ pageId: ${json(home)} }); window.__reopen()`);
+    expect(await section().locator('select').inputValue()).toBe(other);
+    await section().getByRole('button', { name: 'Check again' }).click();
+    expect((await page.evaluate<unknown[]>('window.__checks')).at(-1)).toEqual(['w1', other]);
+    await page.evaluate(`window.__answer(${answer([roots[1], roots[0]])})`);
+    await expect.poll(() => rows().count()).toBe(2);
+    await carryOn();
+    expect(await rows().nth(0).getAttribute('class')).toContain('arrived');
   });
 
   it('keeps the last completed check when a later one is cancelled, closed on or fails (#6983)', async () => {
@@ -534,7 +578,9 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await again();
     expect(await rows().count()).toBe(0);
     await section().getByRole('button', { name: 'Cancel' }).click();
-    await expect.poll(() => rows().count()).toBe(2);
+    await page.evaluate(`window.__answer(${json(twoFound({ findings: [] }))})`);
+    await page.waitForTimeout(50);
+    expect(await rows().count()).toBe(2);
 
     // Closed while it measures: called off, and its answer that comes anyway is no one's.
     await again();
@@ -551,10 +597,22 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     expect(await rows().nth(0).textContent()).toBe('Couldn’t check “Home”. The preview did not respond in time.');
     expect(await section().getByRole('status').textContent()).toBe('Couldn’t check “Home”. The preview did not respond in time.');
     expect(await rows().nth(1).textContent()).toContain('Too small to tap');
-    await page.evaluate('window.__close()');
+    // Left from the first finding under what failed: carried on there, though the rows have moved up.
+    await leaveFrom(1);
+    expect(await selected()).toBe(hero);
     await page.evaluate('window.__reopen()');
     await expect.poll(() => rows().count()).toBe(2);
-    expect(await rows().nth(0).textContent()).toContain('Too small to tap');
+    await carryOn();
+    expect(await rows().nth(0).getAttribute('class')).toContain('arrived');
+
+    // Another page that couldn't be checked is the one named, above the findings of this one.
+    const other = state.site.pageOrder.find((id) => id !== home)!;
+    await section().locator('select').selectOption(other);
+    await section().getByRole('button', { name: 'Check responsive layout' }).click();
+    await page.evaluate(`window.__answer(${json({ ok: false, message: 'The preview is unavailable.' })})`);
+    await expect.poll(() => rows().count()).toBe(3);
+    expect(await rows().nth(0).textContent()).toBe(`Couldn’t check “${state.pages[other].title}”. The preview is unavailable.`);
+    expect(await note()).toMatch(/^Checked the “?Home”? page\.$/);
   });
 
   it('says when a finding’s element, or the page checked, has gone since (#6983)', async () => {
@@ -567,11 +625,16 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await page.evaluate(`window.__project = ${json(without)}; window.__edit(2)`);
     await page.evaluate('window.__reopen()');
     await expect.poll(() => rows().count()).toBe(2);
-    expect(await rows().nth(0).textContent()).toContain('This element has since been removed or replaced.');
+    expect(await rows().nth(0).textContent()).toContain(GONE);
+    expect(await rows().nth(1).textContent()).not.toContain(GONE);
     expect(await rows().nth(0).getByRole('button').allTextContents()).toEqual(['Open page']);
     expect(await rows().nth(1).getByRole('button').allTextContents()).toEqual(['Show on page', ' Fix with AI']);
 
     const other = state.site.pageOrder.find((id) => id !== home)!;
+    await page.evaluate(`window.__show({ pageId: ${json(other)} })`);
+    await rows().nth(0).getByRole('button', { name: 'Open page' }).click();
+    expect(await page.evaluate('window.__store()')).toMatchObject({ modal: null, pageId: home, selection: null, viewport: 390 });
+
     const pages = { ...state.pages };
     delete pages[home];
     const gone = {
@@ -585,9 +648,49 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await expect.poll(() => rows().count()).toBe(2);
     expect(await note()).toMatch(/^The “?Home”? page this check measured has since been deleted\.$/);
     expect(await rows().getByRole('button').count()).toBe(0);
+    expect(await section().textContent()).not.toContain(GONE);
     // The picker has moved on to a page the site still has, which has not been checked.
     expect(await section().locator('select').inputValue()).toBe(other);
     expect(await section().getByRole('button', { name: 'Check responsive layout' }).count()).toBe(1);
+  });
+
+  it('says when a list’s item, or a header the page no longer shows, has gone since, though what held it is there (#6983)', async () => {
+    const before = structuredClone(state);
+    placeOnHome(before, servicesGrid(before));
+    const grid = Object.values(before.pages[home].nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && n.definitionId === FOUNDATION_AUTHOR.definitionId('project.features')
+    )!;
+    const items = grid.props.items as Array<{ id: string }>;
+    const owner = { kind: 'page', id: home };
+    const refs = [
+      { owner, nodeId: grid.id, partId: 'cardTitle', itemId: items[0].id },
+      { owner, nodeId: grid.id, partId: 'cardTitle', itemId: items[1].id },
+      { owner: { kind: 'shell', id: 'header' }, nodeId: before.site.shell.header.rootIds[0] },
+      // Named by a part the component never declared: the component is what is shown, then and now.
+      { owner, nodeId: grid.id, partId: 'undeclared' }
+    ];
+    const found = twoFound();
+    found.widths[0].findings = refs.map((ref) => ({ kind: 'small-tap-target', message: 'Is 20px tall.', text: 'Read more', ref })) as never;
+
+    await open();
+    await page.evaluate(`window.__project = ${json(before)}; window.__edit(1)`);
+    await section().getByRole('button', { name: 'Check responsive layout' }).click();
+    await page.evaluate(`window.__answer(${json(found)})`);
+    await expect.poll(() => rows().count()).toBe(4);
+    expect(await section().textContent()).not.toContain(GONE);
+
+    const after = applyOperations(before, [
+      { type: 'instance.setProp', owner, nodeId: grid.id, prop: 'items', value: items.slice(1) },
+      { type: 'page.update', pageId: home, showHeader: false }
+    ] as EditOperation[]).state;
+    await page.evaluate(`window.__project = ${json(after)}; window.__edit(2)`);
+    await expect.poll(() => rows().nth(0).textContent()).toContain(GONE);
+    expect(await rows().nth(0).getByRole('button').allTextContents()).toEqual(['Open page']);
+    expect(await rows().nth(1).textContent()).not.toContain(GONE);
+    expect(await rows().nth(2).textContent()).toContain(GONE);
+    expect(await rows().nth(2).getByRole('button').allTextContents()).toEqual(['Open page']);
+    expect(await rows().nth(3).textContent()).not.toContain(GONE);
+    expect(await rows().nth(3).getByRole('button').first().textContent()).toBe('Show on page');
   });
 
   it('lists nothing from the check of another project opening (#6983)', async () => {

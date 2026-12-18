@@ -12,6 +12,7 @@ import { CircleCheck, Eye, Info, TriangleAlert } from 'lucide-react';
 import { isContainerScope, refKey, type ElementRef, type ProjectState } from '@shared/types';
 import type { InspectionRef } from '@shared/inspection';
 import { refExists, treeFor } from '@shared/model';
+import { isShellPart, pagesShowing } from '@shared/page-shell';
 import { pageName, quoted } from '@shared/chatSuggestions';
 import { entryNounLower, entryPickerLabel, entryTitleCounts, siteEntries } from '@shared/collections';
 import { previewedEntry } from '@shared/inspect-target';
@@ -68,6 +69,34 @@ export function measuredElement(state: ProjectState, ref: InspectionRef): Elemen
     }
   }
   return refExists(state, base) ? base : null;
+}
+
+/** The same, on the page measured: null for a shared header's or footer's element that page no longer shows. */
+function elementOn(state: ProjectState, pageId: string, ref: InspectionRef): ElementRef | null {
+  const el = measuredElement(state, ref);
+  const part = el?.owner.kind === 'shell' ? el.owner.id : null;
+  if (!el || !isShellPart(part) || !Object.hasOwn(state.pages, pageId)) return el;
+  return pagesShowing(state, part, el.instancePath[0] ?? el.nodeId).some((p) => p.id === pageId) ? el : null;
+}
+
+/** The element each finding is on, as the project has it now, by its row's key. */
+function rowTargets(state: ProjectState, pageId: string, rows: readonly ResponsiveRow[]): Record<string, ElementRef> {
+  return Object.fromEntries(
+    rows.flatMap((row) => {
+      const el = row.ref && elementOn(state, pageId, row.ref);
+      return el ? [[row.key, el]] : [];
+    })
+  );
+}
+
+/**
+ * Whether the element a row was found on (`was`) has left the page since: removed, its header or footer turned off, or,
+ * for a component's part or a list's item, only the component around it left. One never resolved can't be said to have.
+ */
+function hasLeft(state: ProjectState, pageId: string, row: ResponsiveRow, was: ElementRef | undefined): boolean {
+  if (!was || !row.ref) return false;
+  const now = elementOn(state, pageId, row.ref);
+  return !now || now.instancePath.length !== was.instancePath.length;
 }
 
 /** A page the check can measure, as it is named: “the “Home” page”, “the “Spring classes” post”. */
@@ -163,7 +192,8 @@ type Asked = Pick<CompletedResponsiveCheck, 'workspaceKey' | 'pageId' | 'name' |
 /** The check asked for in this dialog. One that measured the page is kept in the store instead, and shown while idle. */
 type Run = { status: 'idle' } | ({ status: 'running' } & Asked) | ({ status: 'failed'; result: ResponsiveCheckResult } & Asked);
 
-export function ResponsiveLayout({ state }: { state: ProjectState }) {
+/** `onListed`: what it lists may have changed, for the dialog to find the row the author left from again. */
+export function ResponsiveLayout({ state, onListed }: { state: ProjectState; onListed(): void }) {
   const headId = useId();
   const pickId = useId();
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
@@ -226,6 +256,8 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     setRun((r) => (r.status !== 'idle' && r.workspaceKey !== opening ? { status: 'idle' } : r));
   }, [opening]);
 
+  useEffect(onListed);
+
   if (!local || !pageId) return null;
   const check = async () => {
     if (!pageId) return;
@@ -248,7 +280,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     if (!result.ok && result.stopped) return setRun({ status: 'idle' });
     // Nothing measured at any width: said, and the last completed check is still the one listed and come back to.
     if (!result.ok || result.widths.every((w) => w.error)) return setRun({ status: 'failed', ...at, result });
-    setState({ responsiveCheck: { ...at, result } });
+    setState({ responsiveCheck: { ...at, result, targets: rowTargets(state, pageId, responsiveRows(result.widths)) } });
     setRun({ status: 'idle' });
   };
   const cancel = () => {
@@ -303,14 +335,15 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     const at = checkedPage(now.state, done.pageId);
     if (!at) return;
     const width = responsiveWidth(row.viewports[0]);
-    const el = row.ref ? measuredElement(now.state, row.ref) : null;
+    const el =
+      row.ref && !hasLeft(now.state, done.pageId, row, kept?.targets[row.key]) ? measuredElement(now.state, row.ref) : null;
     // Found at one small size on an element the author can style: shown as choosing that size shows it, with that size
     // styled alone, so a repair made there leaves the desktop as it was (#6975). Anything else only changes the width.
     const preset = findingPreset(row, !!el && !contentMode(now) && !now.readOnly && !selectionLock(now.state, el));
     if (!preset) setViewport(width);
     // A container width being edited on the element shown stays, also where opening its layout selects it again.
     const was = getState();
-    const kept = el && was.selection && refKey(was.selection) === refKey(el) && isContainerScope(was.styleScope) ? was.styleScope : null;
+    const keptScope = el && was.selection && refKey(was.selection) === refKey(el) && isContainerScope(was.styleScope) ? was.styleScope : null;
     // An entry's page: its collection's layout on that entry, or, with no element to select or the design locked, the
     // page as visitors see it.
     if (at.collection && (!el || contentMode(now))) {
@@ -330,7 +363,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     // the size is then styled alone, as choosing it there does. A jump that went nowhere only changes the width.
     const landed = getState().selection;
     if (!landed || refKey(landed) !== refKey(el)) return setViewport(width);
-    if (kept && getState().styleScope !== kept) setState({ styleScope: kept });
+    if (keptScope && getState().styleScope !== keptScope) setState({ styleScope: keptScope });
     previewSize(preset, { revealSelection: false });
   };
   // What the live region says once a check ends: found, clean, or not all measured.
@@ -425,13 +458,14 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
             ) : (
               <>
                 {rows.map((row) => {
-                  // Its element removed since the check: only the page is left to go to, and nothing to ask the AI to fix.
-                  const there = !!row.ref && !!measuredElement(state, row.ref);
-                  const removed = stale && !!row.ref && !there;
+                  // Its element gone since the check: only the page is left to go to, and nothing to ask the AI to fix.
+                  const removed = hasLeft(state, done.pageId, row, kept?.targets[row.key]);
+                  const there = !removed && !!row.ref && !!measuredElement(state, row.ref);
                   const fix = removed ? null : offeredFix(offersAi, role, () => responsiveHandoff(state, done.pageId, row));
                   return (
                     <HealthRow
                       key={row.key}
+                      item={`responsive:${done.pageId}:${row.key}`}
                       tone={needsLook(row.kind) ? 'quiet' : 'warn'}
                       icon={needsLook(row.kind) ? <Eye /> : <TriangleAlert />}
                       actions={
@@ -454,7 +488,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
                       {row.text && <> “{row.text}”</>}
                       {row.count && row.count > 1 ? ` (${row.count} places)` : ''}
                       <span className="health-hint">{measuredWords(row)}</span>
-                      {removed && !gone && <span className="health-hint">This element has since been removed or replaced.</span>}
+                      {removed && !gone && <span className="health-hint">This element is no longer on the page.</span>}
                     </HealthRow>
                   );
                 })}

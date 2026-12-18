@@ -8,7 +8,8 @@ interface AppModule {
 }
 interface StoreModule {
   toast(text: string, kind?: 'info' | 'success' | 'error'): void;
-  getState(): { toasts: unknown[] };
+  getState(): { toasts: unknown[]; responsiveCheck: unknown };
+  setState(patch: object): void;
 }
 const APP_PATH = '../../src/renderer/src/App';
 const STORE_PATH = '../../src/renderer/src/store';
@@ -48,5 +49,12 @@ describe('notices across projects', () => {
     expect(store.getState().toasts).toHaveLength(1);
     app.openSnapshot(snap('b'));
     expect(store.getState().toasts).toEqual([]);
+  });
+
+  it('lets go of the last responsive check when another project opens (#6983)', () => {
+    app.openSnapshot(snap('a'));
+    store.setState({ responsiveCheck: { workspaceKey: 'a' } });
+    app.openSnapshot(snap('b'));
+    expect(store.getState().responsiveCheck).toBeNull();
   });
 });

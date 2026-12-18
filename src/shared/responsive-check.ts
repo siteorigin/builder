@@ -5,6 +5,7 @@
  * appeared at, and naming the element to show where the inspection could name one.
  */
 import { VIEWPORT_PRESETS, VIEWPORT_PRESET_NAMES } from './styles';
+import type { ElementRef } from './types';
 import type { InspectionChecks, InspectionIssue, InspectionRef } from './inspection';
 
 /** The widths a check measures, narrowest first. */
@@ -91,6 +92,8 @@ export interface CompletedResponsiveCheck {
   /** The project's revision the check was asked at. */
   revision: number;
   result: Extract<ResponsiveCheckResult, { ok: true }>;
+  /** The element each row (by its key) was found on, as the editor selected it then: one that no longer resolves so has gone. */
+  targets: Record<string, ElementRef>;
 }
 
 /** One width's report from the inspection, as the check lists it. */
