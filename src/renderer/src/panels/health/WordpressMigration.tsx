@@ -4,11 +4,12 @@
  * redirect, or lost, as the website would be published now (generator/migration-parity), and each one with where it
  * leads or why it leads nowhere. An unmapped one whose page or post is on the website elsewhere gets its redirect from
  * here, alone or with all the others (#5795, generator/migration-redirects); any other is settled in Redirects, opened at
- * it. Then how the search settings it brought stand (./MigrationCoverage), and what the import could not bring of its
+ * it. The ones that open something other than what was imported for them can be read together, from the notice that
+ * counts them (#6989). Then how the search settings it brought stand (./MigrationCoverage), and what the import could not bring of its
  * posts and pages (MigrationCleanup, #5797). Dismissing it puts it away, nothing else, with an Undo in the dialog's
  * footer; a later import brings it back. Read-only, it is read and not dismissed; a live session's guest never has it.
  */
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, CircleCheck, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import type { MigrationCleanupRow, MigrationUrlKind } from '@shared/wordpress-migration';
@@ -137,6 +138,8 @@ export function WordpressMigration({
   const [busy, setBusy] = useState(false);
   // The list chosen; until one is, the first with an address in it, what to put right before the rest.
   const [chosen, setChosen] = useState<ParityOutcome | null>(null);
+  // Or, from the notice, the ones that open something else, from whichever list (#6989).
+  const [asked, setAsked] = useState(false);
   // Where Redirects is offered: not with the design locked (Content mode).
   const redirects = useStore((s) => siteSettingsGroups(s).includes('redirects'));
   // Likewise Site details, where the Public URL a feed waits for is set.
@@ -146,8 +149,21 @@ export function WordpressMigration({
   const { counts, rows } = parity;
   const total = rows.length;
   const shown = chosen ?? (counts.unmapped ? 'unmapped' : counts.redirected ? 'redirected' : 'matched');
-  const list = useMemo(() => rows.filter((r) => r.outcome === shown), [rows, shown]);
-  const limit = batches.limit(shown);
+  // With none left to show, the lists are back.
+  if (asked && !parity.replaced) setAsked(false);
+  const replacedOnly = asked && parity.replaced > 0;
+  const key = replacedOnly ? 'replaced' : shown;
+  const list = useMemo(() => rows.filter((r) => (replacedOnly ? r.expected : r.outcome === shown)), [rows, shown, replacedOnly]);
+  const limit = batches.limit(key);
+  // The notice goes once nothing is replaced: focus on its button goes on to the chosen list.
+  const replacedButton = useCallback((button: HTMLButtonElement) => {
+    return () => {
+      if (document.activeElement !== button) return;
+      queueMicrotask(() => {
+        if (!button.isConnected) section.current?.querySelector<HTMLElement>('.migration-bar [role="radio"][tabindex="0"]')?.focus();
+      });
+    };
+  }, []);
   const snapshot = useStore((s) => s.snapshot);
   const state = snapshot?.state;
   // What can be added from here, with Redirects to undo or change it in: as the project is, which `parity` was read from.
@@ -222,16 +238,24 @@ export function WordpressMigration({
           </p>
           {parity.replaced > 0 && (
             // Working, but not with what was imported for them (#6100): fine when meant, so said, not counted as lost.
-            <p className="health-note" data-testid="migration-replaced">
-              {`${total === 1 ? 'It opens' : parity.replaced === 1 ? 'One of them opens' : `${parity.replaced.toLocaleString('en')} of them open`} something other than the page or post imported for ${parity.replaced === 1 ? 'it' : 'each'}. That is fine if you meant to replace what was there; otherwise, each says where its original is now.`}
-            </p>
+            <div className="migration-known" data-testid="migration-replaced">
+              <p className="health-note">
+                {`${total === 1 ? 'It opens' : parity.replaced === 1 ? 'One of them opens' : `${parity.replaced.toLocaleString('en')} of them open`} something other than the page or post imported for ${parity.replaced === 1 ? 'it' : 'each'}. That is fine if you meant to replace what was there; otherwise, each says where its original is now.`}
+              </p>
+              <button ref={replacedButton} className="btn btn-sm" onClick={() => setAsked(!replacedOnly)}>
+                {replacedOnly ? 'Back to URL lists' : parity.replaced === 1 ? 'Show affected URL' : 'Show affected URLs'}
+              </button>
+            </div>
           )}
           <div className="migration-bar">
             <Segmented<ParityOutcome>
               radio
               labelledBy={`${id}-urls`}
-              value={shown}
-              onChange={setChosen}
+              value={replacedOnly ? null : shown}
+              onChange={(o) => {
+                setAsked(false);
+                setChosen(o);
+              }}
               options={(['unmapped', 'redirected', 'matched'] as const).map((o) => ({
                 value: o,
                 label: (
@@ -256,7 +280,7 @@ export function WordpressMigration({
               </button>
             )}
           </div>
-          {shown === 'unmapped' && known > 0 && (
+          {!replacedOnly && shown === 'unmapped' && known > 0 && (
             <div className="migration-known">
               <p className="health-note">
                 {known === 1
@@ -277,7 +301,7 @@ export function WordpressMigration({
           {list.length === 0 ? (
             <p className="health-note">{EMPTY[shown]}</p>
           ) : (
-            <ul className="health-list" aria-label={OUTCOME_NAMES[shown]}>
+            <ul className="health-list" aria-label={replacedOnly ? 'URLs that open something else' : OUTCOME_NAMES[shown]}>
               {list.slice(0, limit).map((r, i) => {
                 const op = plan?.ops.get(r.from);
                 return (
@@ -299,7 +323,7 @@ export function WordpressMigration({
                   label="Show more URLs"
                   shown={limit}
                   total={list.length}
-                  onMore={() => batches.more(shown, () => section.current?.querySelectorAll<HTMLElement>('.health-row')[limit])}
+                  onMore={() => batches.more(key, () => section.current?.querySelectorAll<HTMLElement>('.health-row')[limit])}
                 />
               )}
             </ul>
