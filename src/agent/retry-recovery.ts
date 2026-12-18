@@ -16,10 +16,27 @@ export const RECOVERED = 'This try was refused, so the same change was tried aga
 
 /** What a call is checked against, never what it changes. */
 const EXPECTATIONS = ['expectedRevision', 'expectedHash'];
-/** Tools whose `scope` is the reach the call asks to be held to; on a style tool it is the screen size, part of the target. */
-const REACH_SCOPED = new Set(['apply_operations', 'apply_source_patch']);
-/** They move the whole project, so they are never the retry of a change. */
-const NEVER = new Set(['step_history', 'restore_version']);
+/**
+ * The tools a retry is told for: one write to the site's documents, which lands whole or not at all. Others can land with
+ * part of what was asked left out (a sync without its pictures, a site-wide replacement), so they never count. A page
+ * build can too, and says so in its result, which its caller reads.
+ */
+const WHOLE = new Set([
+  'apply_operations',
+  'edit_collection_layout',
+  'set_selected_style',
+  'set_selected_text',
+  'update_selected_props',
+  'edit_selected_list',
+  'edit_selected_table',
+  'style_selected_element',
+  'style_definition_element',
+  'edit_definition_node',
+  'bind_definition_field',
+  'edit_section',
+  'update_page_seo',
+  'upsert_page_with_sections'
+]);
 /** Operations that set any of a thing's fields at once. */
 const PATCHES: Record<string, readonly string[]> = {
   'page.update': ['type', 'pageId'],
@@ -164,12 +181,13 @@ interface Asked {
 
 /** Null: what the call changes can't be told. */
 function read({ name, args, page = null }: RetryCall): Asked | null {
-  if (NEVER.has(name)) return null;
+  if (!WHOLE.has(name)) return null;
   // Arguments nested too deeply to write out again are the tool's to refuse, never the end of the run.
   try {
     const parsed: unknown = JSON.parse(args);
     if (!isRecord(parsed)) return null;
-    const a = without(parsed, ...EXPECTATIONS, ...(REACH_SCOPED.has(name) ? ['scope'] : []));
+    // A batch's `scope` is the reach it asks to be held to; a style tool's is the screen size, part of the target.
+    const a = without(parsed, ...EXPECTATIONS, ...(name === 'apply_operations' ? ['scope'] : []));
     const targets = assigned(name, a);
     return { key: sorted([name, page, targets?.length ? targets : a]), args: a, repair: a.repair === true };
   } catch {

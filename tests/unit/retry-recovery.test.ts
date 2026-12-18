@@ -205,7 +205,14 @@ describe('which later call makes a refused one good', () => {
     expect(after(picture, entry({ body: 'New' }), picture)).toBe(false);
   });
 
-  it('never takes a History step or a call it cannot read', () => {
+  it('never takes a tool that can land with part of what was asked left out, a History step, or a call it cannot read', () => {
+    for (const [name, args] of [
+      ['sync_external_source', { sourceId: 'people' }],
+      ['replace_site_text', { find: 'Old', replace: 'New' }],
+      ['update_site_brand', { siteName: 'New' }],
+      ['install_shopify_endpoints', {}]
+    ] as const)
+      expect(after(asked(name, args), asked(name, args))).toBe(false);
     expect(after(asked('step_history', { direction: 'undo' }), asked('step_history', { direction: 'undo' }))).toBe(false);
     const broken = { name: 'apply_operations', args: '{"operations":' };
     expect(after(broken, broken)).toBe(false);
