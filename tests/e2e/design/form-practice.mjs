@@ -173,6 +173,14 @@ await shot('form-rest', async () => {
 });
 await shot('form-on-page', shows(panel), { themes: LIGHT, area: 'all' });
 
+// The page's own reports of practice sends, so the scripted ones below name the form the page lists: the panel drops
+// a practice result whose form the page no longer lists, which a made-up id never is.
+await win.evaluate(() => {
+  window.__practiceIds = [];
+  addEventListener('message', (e) => {
+    if (e.data?.type === 'formResult' && e.data.payload?.kind === 'practice') window.__practiceIds.push(e.data.payload.id);
+  });
+});
 // A real practice send from the page itself: the form's own reply, and the panel's, together.
 {
   const content = await page();
@@ -190,11 +198,13 @@ await shot('form-on-page', shows(panel), { themes: LIGHT, area: 'all' });
   );
 }
 
-// Practice sends, reported as the page reports them.
-await bridge('formResult', { id: 'capture', kind: 'practice', result: 'success' });
+// Practice sends, reported as the page reports them, about the form on the page.
+const practisedId = await win.evaluate(() => window.__practiceIds.at(-1));
+assert.ok(practisedId, 'the page reported its practice send');
+await bridge('formResult', { id: practisedId, kind: 'practice', result: 'success' });
 await shot('form-practice-sent', () => text(panel.locator('.form-practice-said'), /success message/));
 await option('Error').click();
-await bridge('formResult', { id: 'capture', kind: 'practice', result: 'error' });
+await bridge('formResult', { id: practisedId, kind: 'practice', result: 'error' });
 await shot('form-practice-error', () => text(panel.locator('.form-practice-said'), /error message/), { themes: LIGHT });
 await option('Success').click();
 await pause(200);
@@ -281,7 +291,7 @@ await shot(
   },
   { area: 'all' }
 );
-await bridge('formResult', { id: 'capture', kind: 'practice', result: 'success' });
+await bridge('formResult', { id: practisedId, kind: 'practice', result: 'success' });
 await foldButton().focus();
 await win.keyboard.press('Shift+Tab');
 await win.keyboard.press('Tab');
