@@ -246,7 +246,8 @@ describe('the file watch of an open project', () => {
     await vi.waitFor(() => expect(session.revision).toBe(revision + 1), { timeout: 5000, interval: 20 });
     expect(session.state.site.description).toBe('Written in another editor');
     expect(full).toHaveBeenCalledTimes(1);
-    expect(session.historyInfo().undoLabel).toBe('External change');
+    // The step is recorded just after the revision is raised.
+    await vi.waitFor(() => expect(session.historyInfo().undoLabel).toBe('External change'), { timeout: 5000, interval: 20 });
     // Undo takes back the change made outside the app, and only that.
     expect((await session.undo()).ok).toBe(true);
     expect(session.state.site.description).not.toBe('Written in another editor');
@@ -284,7 +285,8 @@ describe('the file watch of an open project', () => {
     await vi.waitFor(() => expect(session.revision).toBe(revision + 5), { timeout: 5000, interval: 20 });
     expect(session.state.pages[home].title).toBe('Retitled in another editor');
     expect(session.state.pages[home].seo?.description).toBe('Typed again');
-    expect(session.historyInfo().undoLabel).toBe('External change');
+    // The step is recorded just after the revision is raised.
+    await vi.waitFor(() => expect(session.historyInfo().undoLabel).toBe('External change'), { timeout: 5000, interval: 20 });
   });
 
   it('reads the whole project at the next change after a look that was refused, whatever that change is', async () => {
