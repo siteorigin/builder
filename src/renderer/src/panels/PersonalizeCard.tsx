@@ -298,7 +298,8 @@ export function PersonalizeCard() {
   const focusWasHere = !!cardRef.current?.contains(document.activeElement);
   useLayoutEffect(() => {
     const explicit = focusBrief.current && phase.kind === 'brief';
-    focusBrief.current = false;
+    // Kept until the brief is there: an Undo asked for is still on its way while what else moves focus here changes.
+    if (phase.kind === 'brief') focusBrief.current = false;
     const free = document.activeElement === document.body || document.activeElement === null;
     const inCard = !!cardRef.current?.contains(document.activeElement);
     // Read now as well as at render: a control elsewhere that took focus in between keeps it.

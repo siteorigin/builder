@@ -767,6 +767,9 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
         await page.waitForTimeout(100);
         expect(await review().count()).toBe(0);
         await findings(2, [price]);
+        await expect.poll(() => review().count()).toBe(1);
+        // Later edits move the project on, and the sample is still there to review.
+        await findings(3, [price]);
         await review().click();
         expect(await page.evaluate('window.useStore.getState().modal')).toEqual({ kind: 'health', section: 'samples' });
         expect(await drafted()).toBe(1);
@@ -774,16 +777,38 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       });
 
       it('offers no review once the last sample is kept', async () => {
+        const copy: Diagnostic = { ...price, code: 'SAMPLE_STARTER_COPY', message: 'Services page: the starter’s words.' };
         await draftSite();
-        await findings(2, [price]);
+        await findings(2, [copy]);
         await expect.poll(() => review().count()).toBe(1);
         await review().focus();
         // Kept in Project health: main lists it no more, at the same revision.
-        await findings(2, withoutKeptSamples([price], new Set([keptSampleKey(price)]), new Set()));
+        await findings(2, withoutKeptSamples([copy], new Set([keptSampleKey(copy)]), new Set()));
         await expect.poll(() => review().count()).toBe(0);
         await stillOffered();
         // Focus was on the control that went: it moves to the card's next step, never lost.
         await expect.poll(() => page.evaluate<string>("document.activeElement?.textContent?.trim() ?? ''")).toBe('Preview your site');
+      });
+
+      it('takes the author to the brief after an Undo that brings a sample back, wherever focus was', async () => {
+        await draftSite();
+        await findings(2, []);
+        // Pressed with focus nowhere and without the button taking it, as assistive technology may.
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        await page.getByRole('button', { name: 'Undo' }).evaluate((b: HTMLElement) => b.click());
+        await page.evaluate(
+          (diagnostics) => {
+            const store = (globalThis as unknown as { useStore: { getState(): { snapshot: object }; setState(p: unknown): void } })
+              .useStore;
+            const history = { canUndo: false, canRedo: true, entries: [{ id: 'e1', applied: false }] };
+            store.setState({ snapshot: { ...store.getState().snapshot, revision: 3, diagnostics, history } });
+          },
+          [price]
+        );
+        await expect.poll(() => brief().count()).toBe(1);
+        await expect
+          .poll(() => page.evaluate<string>("document.activeElement?.closest('label')?.textContent ?? ''"))
+          .toContain('What do you do, for whom, and where?');
       });
 
       it('offers no review on a site with none left', async () => {
@@ -827,6 +852,8 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       expect(batch.operations.filter((op) => op.type === 'instance.setProp')).toHaveLength(draft.sections.length - 1);
       await expect.poll(drafted).toBe(1);
       expect(await page.locator('.personalize-done').textContent()).toContain('1 part you had already changed');
+      // A part left to its author is not itself sample content (#6982): Project health lists none here.
+      expect(await page.getByRole('button', { name: 'Review sample content' }).count()).toBe(0);
     });
 
     it('waits for a settings change saving as the draft arrives, and writes nothing if it turned AI features off', async () => {
