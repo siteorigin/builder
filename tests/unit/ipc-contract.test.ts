@@ -229,12 +229,22 @@ describe('the IPC contract', () => {
       keptPublicUrl: null,
       pagePlaces: { home: ref },
       firstSteps: {
-        start: { themeId: 'foundation', colorIds: ['c'], colors: 'x', madeDark: {}, pages: ['home'], heading: undefined, headings: [] },
+        start: {
+          themeId: 'foundation',
+          colorIds: ['c'],
+          colors: 'x',
+          madeDark: {},
+          pages: ['home'],
+          heading: undefined,
+          headings: [],
+          sampleContacts: true
+        },
         previewed: true,
         online: false,
         folded: false,
         hidden: false,
-        skipPage: true
+        skipPage: true,
+        skipContact: true
       },
       altReviews: [
         {
@@ -403,6 +413,13 @@ describe('the IPC contract', () => {
         firstSteps: {
           start: { themeId: 'foundation', colorIds: [], colors: 'x', madeDark: {}, pages: ['home'], headings: [] },
           skipPage: 'yes'
+        }
+      },
+      // And so is skipping the contact details (#6855).
+      {
+        firstSteps: {
+          start: { themeId: 'foundation', colorIds: [], colors: 'x', madeDark: {}, pages: ['home'], headings: [] },
+          skipContact: 'yes'
         }
       },
       { chatTextFiles: { c1: [{ id: 'f1', name: 'n', text: 1n }] } },

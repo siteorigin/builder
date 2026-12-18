@@ -1468,6 +1468,8 @@ describe('the Get started list a new project opens with (#3768)', () => {
         expect(record!.start.heading).toBeUndefined();
         expect(record!.start.headings).toEqual([]);
       } else expect(record!.start.heading).toBeDefined();
+      // Only the Business starter comes with contact details of its own to replace (#6855).
+      expect(record!.start.sampleContacts).toBe(starter === 'business' ? true : undefined);
     });
   }
 

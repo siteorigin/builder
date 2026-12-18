@@ -1099,10 +1099,39 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'pages.get-started-contact',
+    area: 'pages',
+    intent: 'Replace the starter’s contact details from Get started, or leave the step out and bring it back later (#6855)',
+    start: 'A new Business site still showing the starter’s email address, phone number and street address',
+    routes: ['command:getstarted-contact'],
+    outcome:
+      'Add your contact details opens Project health at the first of them, and is ticked once each is replaced or kept; Skip adding contact details leaves the step out, and Bring back Add your contact details offers it again',
+    scenario: 'Business starter · none',
+    proof: [
+      {
+        test: 'tests/unit/first-steps.test.ts',
+        kind: 'unit',
+        step: 'asks a site whose starter came with sample contact details for its own, in place of a page (#6855)'
+      },
+      {
+        test: 'tests/unit/get-started-room-browser.test.ts',
+        kind: 'unit',
+        step: 'are the next step in place of a page, opening their review, and tick it once each is replaced or kept'
+      }
+    ],
+    gaps: [
+      {
+        missing:
+          'No test chooses Bring back Add your contact details from the command menu, or reopens a project whose contact step was skipped',
+        owner: 'pages'
+      }
+    ]
+  },
+  {
     id: 'pages.get-started-skip-page',
     area: 'pages',
     intent: 'Finish Get started without adding a page, and bring the step back later (#6819)',
-    start: 'A new Business or Blank site with Add a page still to do in Get started',
+    start: 'A new Blank site, or a kit’s with no sample contact details, with Add a page still to do in Get started',
     routes: ['command:getstarted-page'],
     outcome:
       'Skip adding a page leaves the step out of the list without ticking it, kept in the saved first-steps record; Bring back Add a page offers it again',

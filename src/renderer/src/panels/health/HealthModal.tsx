@@ -340,6 +340,8 @@ export function HealthModal() {
   const atWarnings = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'warnings');
   // Or at its sample content (from the export dialog's line about it).
   const atSamples = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'samples');
+  // Or at the first of the starter's contact details still to review (from Get started, #6855).
+  const atContacts = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'contacts');
   // Or at the theme's updates (from the Components tab).
   const askedUpdates = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'updates');
   // Or at the WordPress migration scorecard (from Redirects).
@@ -544,6 +546,13 @@ export function HealthModal() {
     body.addEventListener('keydown', onKey);
     body.addEventListener('focusout', onBlur);
     return stop;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Opened at the starter's contact details (#6855): the first of them, ready to act on, in whichever list has it (Review
+  // before publishing until the website first goes out, Warnings after, or the level its rule gives it). Run after the
+  // dialog has put focus on the summary, where it stays when none is left.
+  const toFirstContact = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (atContacts) toFirstContact.current?.();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // F6 goes from a sample item to the footer's Undo and back (#5886): the item it came from.
   const undoFrom = useRef<HTMLElement | null>(null);
@@ -1344,8 +1353,9 @@ export function HealthModal() {
    * Take the author to a row from the summary: brought into view, its meaningful action focused, and marked as where they
    * have arrived (a tint and ring) until they move on, since a row already in view would otherwise give no sign.
    */
-  const arrive = (row: HTMLElement, action?: HTMLElement) => {
-    row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  const arrive = (row: HTMLElement, action?: HTMLElement, opening = false) => {
+    const still = opening || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    row.scrollIntoView({ block: 'center', behavior: still ? 'instant' : 'smooth' });
     (action ?? rowAction(row) ?? row.closest('[data-group]')?.querySelector<HTMLElement>('h3'))?.focus({
       preventScroll: true,
       focusVisible: true
@@ -1360,6 +1370,10 @@ export function HealthModal() {
     };
     row.addEventListener('focusout', leave);
     bodyRef.current?.addEventListener('wheel', leave, { passive: true, once: true });
+  };
+  toFirstContact.current = () => {
+    const row = bodyRef.current?.querySelector<HTMLElement>('[data-item^="contact:"]');
+    if (row) arrive(row, undefined, true);
   };
   /** The next step: the list's first item, its first action focused; a list with no actions in reach, its heading. */
   const startAt = (key: string) => {

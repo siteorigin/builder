@@ -296,7 +296,8 @@ const firstStepsRecord = shape({
     madeDark: arg('a dark palette', (v): v is Record<string, DarkColorValue> => obj.is(v)),
     pages: strings,
     heading: opt(shape({ pageId: str, nodeId: str, prop: str, value: str })),
-    headings: strings
+    headings: strings,
+    sampleContacts: opt(bool)
   }),
   previewed: opt(bool),
   online: opt(bool),
@@ -304,6 +305,7 @@ const firstStepsRecord = shape({
   folded: opt(bool),
   hidden: opt(bool),
   skipPage: opt(bool),
+  skipContact: opt(bool),
   visitor: opt(
     shape({
       goal: opt(oneOf('contact', 'signup')),

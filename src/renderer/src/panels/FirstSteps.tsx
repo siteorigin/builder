@@ -22,7 +22,7 @@ import { openInsertOn } from '../lib/insert-focus';
 import { contentMode } from '../lib/content-mode';
 import { shownFirstSteps } from '../lib/first-steps-shown';
 import { useMadeDark } from '../lib/first-steps-made-dark';
-import { healthDiagnostics } from '../lib/sample-review';
+import { healthDiagnostics, unkeptSampleValues } from '../lib/sample-review';
 import { keepingPages } from '../lib/small-window-pages';
 import { headingCodeText, headingElement, headingRef, headingScope, requestHeadingEdit } from '../lib/first-heading';
 import { sameRef, type ElementRef } from '@shared/types';
@@ -39,7 +39,8 @@ import { VisitorRoutePanel, visitorStepHint, visitorStepTitle } from './VisitorR
  * (shared/first-steps), never by hand. The list folds to its heading, and Hide puts it away for good: in this project,
  * and for the projects made after it. It is not a tour: nothing points at the editor or waits on the author.
  * Content mode shows only the steps it allows, and counts only those (#4957). A site that shows a contact or signup
- * form has a route to make it work in place of adding a page (#5878, VisitorRoute), which opens under its step. Under
+ * form has a route to make it work in place of adding a page (#5878, VisitorRoute), which opens under its step. One whose
+ * starter came with sample contact details has its own to add (#6855), where Project health reviews them. Under
  * the steps, while the website still shows sample content, is a way to its review in Project health (#6367): no step of
  * its own, so it is never counted, ticked or asked for.
  */
@@ -47,6 +48,7 @@ import { VisitorRoutePanel, visitorStepHint, visitorStepTitle } from './VisitorR
 const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
   heading: { title: 'Rewrite the main heading', hint: 'Type your own words over the heading on your home page.' },
   style: { title: 'Choose your brand color', hint: 'In Site styles on the right, use the Brand color swatch.' },
+  contact: { title: 'Add your contact details', hint: 'Opens the starter’s details still on your site, to replace or keep each one.' },
   page: { title: 'Add a page', hint: 'Opens the new page form above your pages.' },
   visitors: { title: visitorStepTitle(null), hint: 'Shows every place your form appears, and whether each one can send.' },
   preview: { title: 'Preview your site', hint: 'Shows the site as visitors see it, with working links.' },
@@ -101,8 +103,26 @@ const formsStep = (route: VisitorRoute | null, record: FirstStepsRecord | null) 
 /** A live test the owner still has to send and confirm: the list stays open for it rather than folding itself. */
 const awaitsTest = (route: VisitorRoute | null) => !!route && ['unpublished', 'live', 'unverified', 'changed'].includes(route.stage);
 
-/** How many steps there are, in words: the list shows two to five. */
-const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five'];
+/** The contact details step as the shown steps take it (shownFirstSteps): null where the starter came with none (#6855). */
+const contactStep = (record: FirstStepsRecord | null) =>
+  !record?.start.sampleContacts ? null : record.skipContact ? 'dismissed' : 'offer';
+
+/**
+ * Whether none of the starter's contact details is left to review (#6855): each replaced or kept on purpose, or their
+ * check turned off in Project health. Worked out only while the list asks for them.
+ */
+function useContactSettled(): boolean {
+  return useStore(
+    (s) =>
+      !!s.snapshot &&
+      !s.firstSteps?.hidden &&
+      contactStep(s.firstSteps) === 'offer' &&
+      !unkeptSampleValues(s.snapshot.state, s.keptSamples).length
+  );
+}
+
+/** How many steps there are, in words: the list shows two to six. */
+const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 
 /** Change this project's record, in the editor and its workspace file. */
 function update(patch: Partial<FirstStepsRecord>) {
@@ -132,6 +152,32 @@ export function restorePageStep() {
   update({ skipPage: undefined, folded: false });
   setState({ leftTab: 'pages' });
 }
+
+/**
+ * Skip adding contact details (#6855): the list stops asking without ticking the step. The starter's details stay listed
+ * in Project health and the export's review until they are replaced or kept.
+ */
+function skipAddingContact() {
+  const opening = getState().snapshot?.workspaceKey;
+  update({ skipContact: true });
+  toast(`Get started won’t ask for your contact details. The starter’s stay listed in Project health.`, 'info', {
+    label: 'Undo',
+    opening,
+    run: () => update({ skipContact: undefined })
+  });
+}
+
+/** Add your contact details offered in the list again, from the command menu (#6855): the list opens in Pages to show it. */
+export function restoreContactStep() {
+  update({ skipContact: undefined, folded: false });
+  setState({ leftTab: 'pages' });
+}
+
+/** The steps the owner can leave out, and the button that does. */
+const SKIPS: Partial<Record<FirstStepId, { label: string; run: () => void }>> = {
+  contact: { label: 'Skip adding contact details', run: skipAddingContact },
+  page: { label: 'Skip adding a page', run: skipAddingPage }
+};
 
 /** Edit again, for a step taken in Preview: what Edit selects again leaves the list showing. */
 function backToEdit() {
@@ -194,6 +240,7 @@ function stepOpen(id: FirstStepId, s: ReturnType<typeof getState>, selected: Ele
   if (id === 'style') return s.dockOpen && s.rightTab === 'styles';
   if (id === 'preview') return s.mode === 'preview';
   if (id === 'publish') return s.modal?.kind === 'export';
+  if (id === 'contact') return s.modal?.kind === 'health';
   if (id === 'heading') return entryId ? s.post?.entryId === entryId : !!selected && sameRef(s.selection, selected);
   return null;
 }
@@ -213,6 +260,7 @@ function go(id: FirstStepId) {
     return;
   }
   if (id === 'style') return openColors();
+  if (id === 'contact') return setState({ modal: { kind: 'health', section: 'contacts' } });
   if (id === 'page') {
     backToEdit();
     return void window.dispatchEvent(new Event('builder-add-page'));
@@ -322,10 +370,16 @@ export function GetStartedStatus() {
   const content = useStore((s) => contentMode(s.snapshot));
   const route = useVisitorRoute(record, state, content);
   const madeDark = useMadeDark(state);
-  const done = record && !record.hidden && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage), madeDark) : null;
+  const contactDone = useContactSettled();
+  const done =
+    record && !record.hidden && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage), madeDark, contactDone) : null;
   const forms = formsStep(route, record);
   const skipped = !!record?.skipPage;
-  const shown = useMemo(() => (state ? shownFirstSteps(state, content, forms, skipped) : []), [state, content, forms, skipped]);
+  const contact = contactStep(record);
+  const shown = useMemo(
+    () => (state ? shownFirstSteps(state, content, forms, skipped, contact) : []),
+    [state, content, forms, skipped, contact]
+  );
   const steps = done ? shown : [];
   const [said, setSaid] = useState('');
   const last = useRef<{ opening?: string; done: Record<FirstStepId, boolean> } | null>(null);
@@ -402,16 +456,23 @@ export function FirstSteps() {
   const route = useVisitorRoute(record, state, content);
   const visitors = offersRoute(route, record);
   const madeDark = useMadeDark(state);
-  const done = record && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage), madeDark) : null;
+  const contactDone = useContactSettled();
+  const done = record && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage), madeDark, contactDone) : null;
   const forms = formsStep(route, record);
   const skipped = !!record?.skipPage;
-  const shown = useMemo(() => (state ? shownFirstSteps(state, content, forms, skipped) : []), [state, content, forms, skipped]);
+  const contact = contactStep(record);
+  const shown = useMemo(
+    () => (state ? shownFirstSteps(state, content, forms, skipped, contact) : []),
+    [state, content, forms, skipped, contact]
+  );
   const steps = done ? shown : [];
   const count = done ? steps.filter((id) => done[id]).length : 0;
   const allDone = !!done && steps.every((id) => done[id]);
   // Folded as the author left it or, until they choose, once the site has grown past its start (#5315); kept open while
-  // a live test of the form waits for the owner (#5878).
-  const folded = !!record && !!state && firstStepsFolded(state, record, visitors && awaitsTest(route));
+  // a live test of the form waits for the owner (#5878), or a site already out still shows the starter's contact details
+  // (#6855).
+  const unreachable = !!record?.online && steps.includes('contact') && !contactDone;
+  const folded = !!record && !!state && firstStepsFolded(state, record, (visitors && awaitsTest(route)) || unreachable);
   // The route under its step, opened from it (#5878).
   const [routeOpen, setRouteOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -432,7 +493,7 @@ export function FirstSteps() {
   const cardRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const focusWasHere = !!cardRef.current?.contains(document.activeElement);
-  const shownKey = `${steps.join()}${samples ? ':samples' : ''}${folded ? ':folded' : ''}`;
+  const shownKey = `${steps.join()}${samples ? ':samples' : ''}${folded ? ':folded' : ''}${allDone ? ':done' : ''}`;
   useLayoutEffect(() => {
     const active = document.activeElement;
     // A control taken away leaves focus on the page; one folded away is still focused until the browser notices.
@@ -554,6 +615,7 @@ export function FirstSteps() {
               const isDone = done[id];
               const isNext = id === next;
               const isRoute = id === 'visitors' && visitors;
+              const skip = SKIPS[id];
               // What a heading that isn't one text on the page is made of is said whenever the step can be taken (#6420).
               const lead = id === 'heading' && !isDone ? headingTarget(state!) : undefined;
               const hinted = isNext || (!!lead && !!headingScope(state!, lead));
@@ -567,7 +629,7 @@ export function FirstSteps() {
                       setUnderway(id);
                       go(id);
                     }}
-                    disabled={id === 'page' && held}
+                    disabled={(id === 'page' || id === 'contact') && held}
                     aria-labelledby={`${listId}-${id}`}
                     aria-describedby={hinted ? `${listId}-${id}-hint` : undefined}
                     {...(isRoute ? { 'aria-expanded': routeOpen, 'aria-controls': `${listId}-route` } : {})}
@@ -593,10 +655,11 @@ export function FirstSteps() {
                     )}
                   </button>
                   {isRoute && routeOpen && <VisitorRoutePanel route={route} id={`${listId}-route`} held={held} dismissable />}
-                  {/* A site whose pages are enough, a one-page site most often, can finish without another (#6819). */}
-                  {id === 'page' && !isDone && !held && (
-                    <button type="button" className="btn btn-ghost btn-sm gs-skip" onClick={skipAddingPage}>
-                      Skip adding a page
+                  {/* A site whose pages are enough, a one-page site most often, can finish without another (#6819), and one
+                      that gives no contact details without those (#6855). */}
+                  {skip && !isDone && !held && (
+                    <button type="button" className="btn btn-ghost btn-sm gs-skip" onClick={skip.run}>
+                      {skip.label}
                     </button>
                   )}
                 </li>

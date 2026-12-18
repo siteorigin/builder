@@ -18,6 +18,7 @@ import { applyOperations } from '@pipeline/apply';
 import { keptSampleKey, isSampleFinding } from '@pipeline/sample-content';
 import { validateState } from '@pipeline/validate';
 import { firstStepsStart } from '@shared/first-steps';
+import { SAMPLE_CONTACT } from '@shared/sample-contact';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://get-started-room.test';
@@ -109,6 +110,14 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
 const business = createStarterState('business', 'Harbour Lane Studio', false);
+// The same site with contact details of its own, which the list asks nothing about: it has Add a page (#6855).
+const ownDetails = JSON.parse(
+  JSON.stringify(business)
+    .replaceAll(SAMPLE_CONTACT.email, 'studio@kloof.example')
+    .replaceAll(SAMPLE_CONTACT.phoneDial, '+27215550199')
+    .replaceAll(SAMPLE_CONTACT.phone, '+27 21 555 0199')
+    .replaceAll(SAMPLE_CONTACT.address, '4 Dock Road, Cape Town')
+) as ProjectState;
 // A site whose Pages list runs on past the sidebar, so the header menu's order note lands at its foot.
 const longList = applyOperations(
   business,
@@ -310,7 +319,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
 
   // A step taken from Preview goes back to Edit, which selects again what was selected before.
   it('keeps the Pages view when a step leaves Preview in a small window', async () => {
-    const page = await open(business, 280, 820);
+    const page = await open(ownDetails, 280, 820);
     try {
       const home = business.site.homePageId;
       const nodeId = firstStepsStart(business, colorIds(business), {}).heading!.nodeId;
@@ -599,7 +608,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
   // #5215: a laptop's sidebar (a 1200x780 window), where the open card left the list about 330px, so Add page opened from
   // Get started showed its title field with Add page and Cancel cut off under the card.
   it('makes room for Add page and Cancel when Get started opens the form', async () => {
-    const page = await open(business, 200, 700, false, 1200);
+    const page = await open(ownDetails, 200, 700, false, 1200);
     try {
       await page.getByRole('button', { name: 'Add a page' }).click();
       await page.locator('#pages-add-form').waitFor();
@@ -729,7 +738,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
   // Far past any usual zoom (a 130px sidebar), the card still shows a step under its heading: a one-line
   // step fits whole.
   it('keeps a step in view in the shortest sidebar', async () => {
-    const page = await open(business, 200, 130);
+    const page = await open(ownDetails, 200, 130);
     try {
       const room = await measure(page);
       expect(room.cardHead).toBe(true);
@@ -788,7 +797,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         `window.store.setState((s) => { const r = s.firstSteps; return { firstSteps: { ...r, previewed: true, online: true, outcome: ${outcome ? json(outcome) : 'undefined'}, folded: false, visitor: { dismissed: true }, start: { ...r.start, heading: { ...r.start.heading, value: 'Before' }, headings: ['Before'], colors: '', pages: r.start.pages.slice(1) } } }; })`
       );
     const heading = () => page.evaluate<string>(`document.querySelector('.get-started-title').innerText`);
-    const page = await open(business, 280, 820);
+    const page = await open(ownDetails, 280, 820);
     try {
       await finish('exported');
       await page.locator('.get-started-done').waitFor();
@@ -806,7 +815,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     } finally {
       await page.context().close();
     }
-    const narrow = await open(business, 200, 820);
+    const narrow = await open(ownDetails, 200, 820);
     try {
       await narrow.evaluate(
         `window.store.setState((s) => { const r = s.firstSteps; return { firstSteps: { ...r, previewed: true, online: true, outcome: 'exported', folded: true, visitor: { dismissed: true }, start: { ...r.start, heading: { ...r.start.heading, value: 'Before' }, headings: ['Before'], colors: '', pages: r.start.pages.slice(1) } } }; })`
@@ -831,7 +840,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         `window.store.setState((s) => { const r = s.firstSteps; return { firstSteps: { ...r, ${patch}, start: { ...r.start, heading: { ...r.start.heading, value: 'Before' }, headings: ['Before'], colors: '' } } }; })`
       );
     const count = () => page.locator('.get-started-count').innerText();
-    const page = await open(business, 280, 820);
+    const page = await open(ownDetails, 280, 820);
     const skip = page.getByRole('button', { name: 'Skip adding a page' });
     try {
       // Offered whenever adding a page is still to do, not only once it is next.
@@ -868,6 +877,120 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     } finally {
       await page.context().close();
     }
+  });
+
+  describe('the starter’s contact details (#6855)', () => {
+    const step = (page: Page) => page.getByRole('button', { name: 'Add your contact details' });
+    const count = (page: Page) => page.locator('.get-started-count').innerText();
+    /** The issue's site: its heading rewritten and its color picked, as the list measures them. */
+    const begun = (page: Page, patch = '') =>
+      page.evaluate(
+        `window.store.setState((s) => { const r = s.firstSteps; return { firstSteps: { ...r, ${patch} start: { ...r.start, heading: { ...r.start.heading, value: 'Before' }, headings: ['Before'], colors: '' } } }; })`
+      );
+    const snapshot = (page: Page, patch: string) =>
+      page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, savedCopies: [], assetUsage: {}, ${patch} } }))`);
+    const health = (page: Page) => page.evaluate(`window.store.setState({ settings: { ai: { enabled: false } } }); window.showHealth()`);
+    /** The contact detail whose row holds the focus, and the button it is on. */
+    const at = (page: Page) =>
+      page.evaluate(
+        `(() => { const a = document.activeElement; return [a?.closest('[data-item^="contact:"]')?.dataset.item ?? null, a?.closest('[data-group]')?.dataset.group ?? null, a?.tagName]; })()`
+      );
+
+    it('are the next step in place of a page, opening their review, and tick it once each is replaced or kept', async () => {
+      const page = await open(business, 280, 1000, false, 1440);
+      try {
+        await snapshot(page, `diagnostics: ${json(validateState(business).filter(isSampleFinding))}`);
+        await begun(page);
+        await expect.poll(() => count(page)).toBe('2 of 5');
+        expect(await page.locator('.gs-step.next').innerText()).toContain('Add your contact details');
+        expect(await page.getByRole('button', { name: 'Add a page' }).count()).toBe(0);
+        // The general review keeps its own way in.
+        expect(await page.getByRole('button', { name: 'Review sample content' }).count()).toBe(1);
+        await health(page);
+        await step(page).click();
+        await page.locator('.modal').waitFor();
+        expect(await at(page)).toEqual(['contact:email', 'review', 'BUTTON']);
+        // Each kept on purpose: focus goes on to the next, and the step is ticked with the last.
+        const keep = page.locator('.modal [data-item^="contact:"]').getByRole('button', { name: 'Keep it' });
+        for (let left = 3; left > 0; left--) {
+          expect(await keep.count()).toBe(left);
+          await keep.first().click();
+        }
+        await expect.poll(() => keep.count()).toBe(0);
+        await page.keyboard.press('Escape');
+        await page.locator('.modal').waitFor({ state: 'detached' });
+        expect(await count(page)).toBe('3 of 5');
+        expect(await page.locator('.gs-step.next').innerText()).toContain('Preview your site');
+        expect(await page.getByRole('button', { name: 'Skip adding contact details' }).count()).toBe(0);
+        // Reviewed again, it is still to do; replaced on the site, it is done.
+        await page.evaluate(`window.store.setState({ keptSamples: [] })`);
+        await expect.poll(() => count(page)).toBe('2 of 5');
+        await snapshot(page, `state: ${json(ownDetails)}`);
+        await expect.poll(() => count(page)).toBe('3 of 5');
+        expect(await page.evaluate('window.errors')).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    });
+
+    it('keep the list open and lead to their rows among the warnings once the site has gone out', async () => {
+      const page = await open(business, 280, 1000, null, 1440);
+      try {
+        // Past the 20 warnings listed at first, and one problem: the details come after them all.
+        const warnings = Array.from({ length: 30 }, (_, i) => ({
+          severity: 'warning',
+          code: `OTHER_${i}`,
+          message: `Something else to check ${i}.`,
+          owner: { kind: 'page', id: business.site.homePageId }
+        }));
+        const problem = { severity: 'error', code: 'BROKEN', message: 'Something to fix.' };
+        await snapshot(page, `unexported: null, diagnostics: ${json([problem, ...warnings])}`);
+        await begun(page, `previewed: true, online: true, outcome: 'exported',`);
+        // The issue's finished guide: still one step short, and shown.
+        await expect.poll(() => count(page)).toBe('4 of 5');
+        expect(await page.locator('.get-started-toggle').getAttribute('aria-expanded')).toBe('true');
+        expect(await page.locator('.get-started-done').count()).toBe(0);
+        await health(page);
+        await step(page).click();
+        await page.locator('.modal').waitFor();
+        expect(await at(page)).toEqual(['contact:email', 'warnings', 'BUTTON']);
+        const row = (await page.locator('.modal [data-item="contact:email"]').boundingBox())!;
+        const body = (await page.locator('.modal .health-body').boundingBox())!;
+        expect(row.y).toBeGreaterThanOrEqual(body.y);
+        expect(row.y + row.height).toBeLessThanOrEqual(body.y + body.height);
+        await page.keyboard.press('Escape');
+        await page.locator('.modal').waitFor({ state: 'detached' });
+        // Settled, the list is finished and folds itself as any site's does once it is out.
+        await page.evaluate(
+          `window.store.setState({ keptSamples: ${json([SAMPLE_CONTACT.email, SAMPLE_CONTACT.phone, SAMPLE_CONTACT.address])} })`
+        );
+        await expect.poll(() => page.locator('.get-started-toggle').getAttribute('aria-expanded')).toBe('false');
+        expect(await count(page)).toBe('5 of 5');
+      } finally {
+        await page.context().close();
+      }
+    });
+
+    it('can be skipped, which asks for nothing in their place, and undone', async () => {
+      const page = await open(business, 280, 820);
+      try {
+        await begun(page);
+        await page.getByRole('button', { name: 'Skip adding contact details' }).click();
+        await expect.poll(() => count(page)).toBe('2 of 4');
+        expect(await step(page).count()).toBe(0);
+        expect(await page.getByRole('button', { name: 'Add a page' }).count()).toBe(0);
+        expect(await page.evaluate(`!!document.activeElement?.closest('.get-started')`)).toBe(true);
+        expect(await page.evaluate(`window.store.getState().keptSamples`)).toEqual([]);
+        await page.evaluate(`window.store.getState().toasts.at(-1).action.run()`);
+        await expect.poll(() => count(page)).toBe('2 of 5');
+        // Open read-only, nothing can be replaced or skipped.
+        await snapshot(page, `readOnly: { reason: 'Another copy has it open.' }`);
+        expect(await step(page).isDisabled()).toBe(true);
+        expect(await page.getByRole('button', { name: 'Skip adding contact details' }).count()).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    });
   });
 
   it('describes the heading step by what the author does, naming the page once (#6390)', async () => {
@@ -938,7 +1061,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     });
 
     it('stays with the finished list while sample content is left', async () => {
-      const page = await open(business, 280, 1000);
+      const page = await open(ownDetails, 280, 1000);
       try {
         await send(page, found);
         // Every step done, as the list measures them: against a start this site has since left.
