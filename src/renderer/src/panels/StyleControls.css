@@ -48,8 +48,8 @@
     margin-top: 10px;
   }
   /* The sizes are the app's segmented control (primitives.css .segmented, #2988) drawn as the toolbar's, All
-     sizes in words and the three screen sizes as the toolbar draws them; one size chosen takes the narrowed accent
-     there. The two menus follow at the row's end, flush with the property values' column. */
+     sizes in words and the three screen sizes as the toolbar draws them, with the size trays' light edge and heavier
+     chosen glyph (.segmented.sizes). The two menus follow at the row's end, flush with the property values' column. */
   .style-scope-row > .segmented {
     flex: none;
     margin-inline-end: auto;
@@ -96,6 +96,9 @@
     height: 12px;
     stroke-width: 2.33;
   }
+  .style-scope-row > .segmented button[aria-label^='Phone'][aria-checked='true'] svg {
+    stroke-width: 3.5;
+  }
   .style-scope-row > .segmented .seg-label {
     position: relative;
   }
@@ -134,7 +137,7 @@
   /* A chosen option's dark face is light enough to need a paler plum (forced colours draw the dot in its control's own
      ink, below). */
   @media (forced-colors: none) {
-    :where(:root[data-appearance='dark'] .editor.defining) .segmented:not(.narrowed) button[aria-checked='true'] .style-scope-dot {
+    :where(:root[data-appearance='dark'] .editor.defining) .segmented button[aria-checked='true'] .style-scope-dot {
       background: color-mix(in srgb, var(--plum) 72%, var(--text));
     }
   }
@@ -165,8 +168,8 @@
     --dot-halo: var(--bg);
   }
   /* Container width and State: quiet menu buttons beside the sizes, as Zoom sits beside the toolbar's (Toolbar.css): a
-     glyph or a word and a chevron on no frame, so the framed tray leads the row. A choice made takes the narrowed
-     accent the sizes take, and names itself (State: the state's name; Container width: the line under the row). */
+     glyph or a word and a chevron on no frame, so the framed tray leads the row. A choice made takes the
+     accent, and names itself (State: the state's name; Container width: the line under the row). */
   .style-scope-menu {
     position: relative;
     flex: none;

@@ -205,7 +205,7 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     ]);
     expect([await wide.getAttribute('aria-checked'), await desktop.getAttribute('aria-checked')]).toEqual(['true', 'false']);
     expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1920 px. Style changes go to wide screens only' });
-    // Wide alone at its width: Wide desktop carries the accent and the pencil.
+    // Wide alone at its width: Wide desktop is marked narrowed and carries the pencil.
     expect(await group.getAttribute('class')).toContain('narrowed');
     expect([await wide.locator('.narrowed-pencil').count(), await desktop.locator('.narrowed-pencil').count()]).toEqual([2, 0]);
     expect(await hoverTip(page, desktop)).toEqual({ name: 'Desktop', keys: ['⇧⌘H'], state: '1280 px. Choosing it styles all sizes' });
