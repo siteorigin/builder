@@ -176,7 +176,9 @@ describe.skipIf(!browserInstalled)('Make draft for a linked page (#6500)', { tim
   it('sends the links to the page chosen, its menu items kept when asked', () =>
     withPanel(async (page) => {
       await makeDraft(page, ABOUT);
-      await dialog(page).getByRole('combobox', { name: /^Send its/ }).selectOption(CONTACT);
+      await dialog(page)
+        .getByRole('combobox', { name: /^Send its/ })
+        .selectOption(CONTACT);
       await dialog(page).getByRole('checkbox', { name: 'Take its header and footer menu items out' }).uncheck();
       expect(await dialog(page).textContent()).toContain('will open “Contact” instead');
       expect(await dialog(page).textContent()).not.toContain('menu items are taken out');
