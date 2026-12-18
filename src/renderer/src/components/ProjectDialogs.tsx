@@ -1507,14 +1507,23 @@ function NewProjectForm({
       const left = leftGallery.current;
       returnTo.current = null;
       leftGallery.current = null;
-      // Back from the saved designs: the button that opened them, or where the gallery starts once the last of them is
-      // removed and the button with it, the gallery scrolled to where it was.
+      // Back from the saved designs: the button that opened them, or a card in sight once the last of them is removed and
+      // the button with it, the gallery scrolled to where it was.
       if (!back && left !== null) {
         (savedRef.current ?? galleryStart(formRef.current))?.focus({ preventScroll: true });
         if (body) body.scrollTop = left;
         // A long gallery is laid out to its whole height once it is drawn, outside this effect (WindowedGrid's reveal).
         const first = (redesign ? found : ordered)[0];
-        const frame = requestAnimationFrame(() => first && grid.reveal.current?.(first.key, left));
+        const frame = requestAnimationFrame(() => {
+          if (first) grid.reveal.current?.(first.key, left);
+          if (savedRef.current || !body) return;
+          // The focus is in sight too: on the first card shown whole, unless it was moved on meanwhile.
+          const at = document.activeElement;
+          if (at && at !== document.body && at !== galleryStart(formRef.current)) return;
+          const top = body.getBoundingClientRect().top;
+          const cards = [...body.querySelectorAll<HTMLElement>('.design-card')];
+          cards.find((c) => c.getBoundingClientRect().top >= top)?.focus({ preventScroll: true });
+        });
         return () => cancelAnimationFrame(frame);
       }
       return focusGallery(formRef.current, body, grid, back);

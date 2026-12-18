@@ -56,7 +56,8 @@ export function DesignShortlist({
   const unread = shown.some(({ now }) => now.state === 'checking' || (now.state === 'missing' && now.why === 'offline'));
   // What last held the focus, and the design it was of: the catalogue's answers draw a design's card, or the reason
   // there is none, in place of what was there, and Try again goes once it has worked. Focus that went with one of them
-  // goes to that design, else to the heading; anywhere else it stays put.
+  // goes to that design's preview, else to the heading, and never to Remove, which a key meant for the preview would
+  // press; anywhere else it stays put.
   const held = useRef<{ el: HTMLElement; tile: Element | null } | null>(null);
   useLayoutEffect(() => {
     const was = held.current;
@@ -64,7 +65,7 @@ export function DesignShortlist({
     held.current = null;
     const at = document.activeElement;
     if (at && at !== document.body) return;
-    const tile = was.tile?.isConnected ? was.tile.querySelector<HTMLElement>('button') : null;
+    const tile = was.tile?.isConnected ? was.tile.querySelector<HTMLElement>('button:not(.np-saved-remove)') : null;
     (tile ?? headingRef.current)?.focus();
   });
   // What a check asked for here found, said once it answers.

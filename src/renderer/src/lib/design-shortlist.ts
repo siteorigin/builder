@@ -154,11 +154,11 @@ export interface OfferedDesign {
 
 /**
  * Why the release a design was saved from can't be had now:
- * - `gone`: the catalogue doesn't list it any more; `withdrawn`: it was taken back;
+ * - `gone`: the catalogue, current, doesn't list it any more; `withdrawn`: it was taken back;
  * - `refused`: it is on this computer, and the engine can't make the kit from it;
  * - `held`: the open project uses an older version of its theme, which an update never replaces under it;
  * - `installed`: the version of its theme on this computer is kept over it;
- * - `offline`: it isn't on this computer, and there is no catalogue to find it in or download it from.
+ * - `offline`: it isn't on this computer, and there is no current catalogue to find it in or download it from.
  */
 export type MissingWhy = 'gone' | 'withdrawn' | 'refused' | 'held' | 'installed' | 'offline';
 
@@ -178,9 +178,8 @@ export type SavedDesignNow =
 export interface ThemesNow {
   /** The themes on offer, or null until they have been read. */
   choices: readonly ProjectThemeChoice[] | null;
-  /** What the catalogue lists: null when there is none that can be used. `fresh`: it can be downloaded from now. */
+  /** What the catalogue lists, while it is current: null for a saved copy, which can't say what has come or gone since. */
   catalogue: readonly Pick<ThemeCatalogueEntry, 'id' | 'releases'>[] | null;
-  fresh: boolean;
   checking: boolean;
   refused?: ReadonlyMap<string, ReadonlySet<string>>;
   revoked?: readonly RevokedRelease[];
@@ -200,7 +199,7 @@ function missingWhy(saved: SavedDesign, choice: ProjectThemeChoice | undefined, 
   // Listed, but the release on this computer is the one a site would be made from.
   if (pack && comparePackVersions(saved.release, pack.version) <= 0) return 'installed';
   if (choice?.kind === 'installed' && choice.newer !== undefined) return 'held';
-  return now.fresh ? 'installed' : 'offline';
+  return pack ? 'installed' : 'gone';
 }
 
 export function savedDesignNow(saved: SavedDesign, now: ThemesNow): SavedDesignNow {
@@ -249,9 +248,9 @@ export function missingText(saved: SavedDesign, now: Extract<SavedDesignNow, { s
     installed: copy
       ? `Another copy of ${version} is installed on this computer, so the one you saved can’t be used.`
       : `Version ${installed} of the theme is installed on this computer, so ${version} can’t be used.`,
-    offline: `Version ${saved.release} isn’t on this computer, and the theme catalog can’t be reached.`
+    offline: `The copy of ${version} you saved isn’t on this computer, and there’s no current theme catalog to look for it in.`
   }[why];
-  if (!other) return why === 'offline' ? said : `${said} No other version has this design.`;
+  if (!other) return why === 'offline' ? said : `${said} No other version can be used now.`;
   const instead =
     other.release === saved.release ? 'The copy there is now can be used instead' : `Version ${other.release} can be used instead`;
   const style = other.styleGone && saved.variationName ? ` It doesn’t have the ${saved.variationName} style.` : '';

@@ -2589,7 +2589,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await savedButton().click();
       await expect.poll(savedNames).toEqual(['Café', 'Gallery', 'Site 1']);
       expect(await focused()).toBe('Saved designs');
-      await expect.poll(() => why('Gallery')).toBe('Version 1.0.0 is no longer available. No other version has this design.');
+      await expect.poll(() => why('Gallery')).toBe('Version 1.0.0 is no longer available. No other version can be used now.');
       expect(await tile('Gallery').getByRole('button').allInnerTexts()).toEqual(['Remove']);
       // The other kit isn't opened at the new release unasked: it says so, and the author chooses.
       expect(await why('Café')).toBe('Version 1.0.0 is no longer available. Version 1.1.0 can be used instead, and its pages may differ.');
@@ -2610,7 +2610,10 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
 
       // Removed by keyboard, one at a time, the focus staying in the list and then on its heading.
       await tile('Gallery').getByRole('button', { name: 'Remove Gallery from Harbor' }).focus();
-      await page.keyboard.press('Enter');
+      // Held down, the key takes one away, not the next one the focus moves to.
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
       await expect.poll(savedNames).toEqual(['Café', 'Site 1']);
       expect(await focused()).toBe('Remove Site 1 from Theme 1');
       await page.keyboard.press('Enter');
@@ -2667,7 +2670,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       const none = view([], { state: 'unavailable', reason: 'The theme catalog could not be reached.', index: null, canCheck: true });
       await page.evaluate(`window.__view = ${json(none)}; window.__reopen()`);
       await savedButton().click();
-      const offline = 'Version 1.0.0 isn’t on this computer, and the theme catalog can’t be reached.';
+      const offline = 'The copy of version 1.0.0 you saved isn’t on this computer, and there’s no current theme catalog to look for it in.';
       await expect.poll(() => why('Café')).toBe(offline);
       await page.evaluate('window.__holdCheck = true');
       await page.getByRole('button', { name: 'Try again' }).focus();
@@ -2682,6 +2685,11 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
         .locator('.np-saved [role="status"]')
         .filter({ hasText: '1 of 1 saved designs can be previewed as saved.' })
         .waitFor({ state: 'attached' });
+      // A card that goes from under the focus, with nothing in its place, never hands it to Remove.
+      await tile('Café').locator('.design-card').focus();
+      await page.evaluate(`window.__emit('theme-catalog:changed', ${json(view([]))})`);
+      await expect.poll(() => why('Café')).toBe('Version 1.0.0 is no longer available. No other version can be used now.');
+      expect(await focused()).toBe('Saved designs');
     });
 
     it('opens and makes the very release saved while a newer one is offered, and holds its preview through a check', async () => {
@@ -2753,7 +2761,15 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await savedButton().click();
       await page.getByRole('button', { name: /^Remove / }).click();
       await page.getByRole('button', { name: 'Back to all designs' }).click();
-      await expect.poll(() => page.evaluate<number>(`${body}.scrollTop`)).toBe(top);
+      await expect.poll(at).toMatch(/ card$/);
+      expect(await page.evaluate<number>(`${body}.scrollTop`)).toBe(top);
+      // The focus is on a card in sight.
+      expect(
+        await page.evaluate<boolean>(`(() => {
+          const card = document.activeElement.getBoundingClientRect(), box = ${body}.getBoundingClientRect();
+          return card.top >= box.top && card.top < box.bottom;
+        })()`)
+      ).toBe(true);
     });
   });
 });

@@ -399,8 +399,7 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     (saved: SavedDesign) =>
       savedDesignNow(saved, {
         choices: offered?.choices ?? null,
-        catalogue: view?.state === 'fresh' || view?.state === 'stale' ? view.themes : null,
-        fresh: view?.state === 'fresh',
+        catalogue: view?.state === 'fresh' ? view.themes : null,
         checking,
         refused,
         revoked
