@@ -3,6 +3,7 @@ import { RESPONSIVE_SCOPES } from '@shared/responsive-scopes';
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { ExportFormat, ExportNote, RecentExport } from '@shared/api';
+import type { VisitorPrints } from '@shared/first-steps-record';
 import type { WebsitePrint } from './later-edits';
 import { readRegularFile } from './packs/files';
 import { atomicWrite, toJson } from './project/fsutil';
@@ -29,6 +30,8 @@ export interface WebsiteBaseline {
   format: ExportFormat;
   revision: number;
   print: WebsitePrint;
+  /** Where its contact and signup forms send (pipeline/visitor-action exportedPrints): none for a holding page (#6859). */
+  forms: VisitorPrints;
   /** It delivered the holding page alone (Coming soon or Maintenance), so no post is in the files (#5709). */
   holding?: true;
 }
@@ -114,6 +117,7 @@ const WEBSITE = z
     format: FORMAT,
     revision: z.number().int().nonnegative(),
     print: z.record(z.string().max(512), PART),
+    forms: z.object({ contact: z.string().optional(), signup: z.string().optional() }).strict(),
     holding: z.literal(true).optional()
   })
   .strict();

@@ -18,8 +18,10 @@ import { applyOperations } from '@pipeline/apply';
 import { keptSampleKey, isSampleFinding } from '@pipeline/sample-content';
 import { validateState } from '@pipeline/validate';
 import { planReplace, sampleContactMatches } from '@shared/find-content';
-import { firstStepsStart } from '@shared/first-steps';
+import { firstStepsStart, type VisitorPrints } from '@shared/first-steps';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
+import { installComponent, makeInstance } from '@engine/install';
+import { visitorPrints } from '@pipeline/visitor-action';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://get-started-room.test';
@@ -832,6 +834,42 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       ).toBe(true);
     } finally {
       await narrow.context().close();
+    }
+  });
+
+  // #6859: files exported before the form was as it is now are never offered to test.
+  it('leads to another export while the exported files don’t have the form as it is now', async () => {
+    const quoted = structuredClone(business);
+    const home = quoted.pages[quoted.site.homePageId];
+    const form = makeInstance(quoted.components[installComponent(quoted, 'contact.form')], {
+      provider: 'endpoint',
+      endpoint: 'https://forms.spoke.example/quotes'
+    });
+    home.nodes[form.id] = form;
+    home.rootIds.push(form.id);
+    const prints = visitorPrints(quoted, null);
+    expect(prints.contact).toBeTruthy();
+    const page = await open(quoted, 280, 820);
+    try {
+      const exportedForms = (forms: VisitorPrints) =>
+        page.evaluate(
+          `window.store.setState((s) => ({ snapshot: { ...s.snapshot, exportedForms: ${json(forms)} }, firstSteps: { ...s.firstSteps, previewed: true, online: true, outcome: 'exported', folded: false, visitor: { goal: 'contact' }, start: { ...s.firstSteps.start, heading: { ...s.firstSteps.start.heading, value: 'Before' }, headings: ['Before'], colors: '', pages: s.firstSteps.start.pages.slice(1) } } }))`
+        );
+      await exportedForms({});
+      const stage = page.getByTestId('gs-route-stage');
+      await expect.poll(() => stage.getAttribute('data-stage')).toBe('unexported');
+      expect(await stage.textContent()).toMatch(/^The files you last exported don’t have your contact form as it is now\./);
+      expect(await page.locator('.get-started-done p').first().textContent()).toMatch(/^Export your site again before you upload/);
+      expect(await page.getByRole('button', { name: 'It reached my inbox' }).count()).toBe(0);
+      await page.getByRole('button', { name: 'Export again' }).click();
+      expect(await page.evaluate(`window.store.getState().modal`)).toEqual({ kind: 'export', tab: 'files' });
+      await page.evaluate(`window.store.setState({ modal: null })`);
+      await exportedForms(prints);
+      await expect.poll(() => stage.getAttribute('data-stage')).toBe('exported');
+      expect(await page.getByRole('button', { name: 'It reached my inbox' }).count()).toBe(1);
+      expect(await page.getByRole('button', { name: 'Export again' }).count()).toBe(0);
+    } finally {
+      await page.context().close();
     }
   });
 

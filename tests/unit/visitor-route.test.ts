@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectSnapshot } from '@shared/api';
-import type { FirstStepsOutcome, FirstStepsRecord, VisitorActionRecord } from '@shared/first-steps';
+import type { FirstStepsOutcome, FirstStepsRecord, VisitorActionRecord, VisitorPrints } from '@shared/first-steps';
 import type { PreviewAt, VisitorHost, VisitorRoute } from '@pipeline/visitor-action';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
@@ -44,7 +44,8 @@ const lib = (await load('../../src/renderer/src/lib/visitor-route')) as {
     state: ProjectState,
     record: VisitorActionRecord | undefined,
     outcome: FirstStepsOutcome | undefined,
-    host: VisitorHost | null
+    host: VisitorHost | null,
+    exported: VisitorPrints | undefined
   ) => VisitorRoute;
   currentRoute: () => VisitorRoute | null;
   updateVisitor: (patch: Partial<VisitorActionRecord>) => void;
@@ -152,6 +153,21 @@ describe('the editor’s record of the form’s route (#5878)', () => {
     expect('confirmed' in visitor()!).toBe(false);
   });
 
+  it('takes no word of an arrival while the exported files send elsewhere, and takes it once exported again (#6859)', () => {
+    const { state } = site(QUOTES);
+    open(state);
+    store.setState({ firstSteps: { ...store.getState().firstSteps!, online: true, outcome: 'exported' } });
+    const exported = (exportedForms: VisitorPrints) => store.setState({ snapshot: { ...store.getState().snapshot!, exportedForms } });
+    exported({});
+    const [dest] = lib.currentRoute()!.places.map((p) => p.print);
+    expect(lib.currentRoute()!.stage).toBe('unexported');
+    expect(lib.confirmVisitorAction(OPENING, dest)).toBeNull();
+    exported({ contact: lib.currentRoute()!.print });
+    expect(lib.currentRoute()!.stage).toBe('exported');
+    expect(lib.confirmVisitorAction(OPENING, dest)).not.toBeNull();
+    expect(lib.currentRoute()!.stage).toBe('confirmed');
+  });
+
   it('reads the host from the publish status, and works the route out once for the same project', () => {
     expect(lib.visitorHostOf(null)).toBeNull();
     expect(
@@ -160,8 +176,8 @@ describe('the editor’s record of the form’s route (#5878)', () => {
       } as unknown as ProjectSnapshot)
     ).toEqual({ provider: 'netlify', url: 'https://x.example.net/', checkFailed: 'HTTP 500' });
     const { state } = site(QUOTES);
-    const a = lib.routeFor(state, undefined, undefined, { provider: 'netlify' });
-    expect(lib.routeFor(state, undefined, undefined, { provider: 'netlify' })).toBe(a);
-    expect(lib.routeFor(state, undefined, 'live', { provider: 'netlify' })).not.toBe(a);
+    const a = lib.routeFor(state, undefined, undefined, { provider: 'netlify' }, undefined);
+    expect(lib.routeFor(state, undefined, undefined, { provider: 'netlify' }, undefined)).toBe(a);
+    expect(lib.routeFor(state, undefined, 'live', { provider: 'netlify' }, undefined)).not.toBe(a);
   });
 });

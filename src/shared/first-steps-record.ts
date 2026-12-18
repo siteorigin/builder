@@ -4,6 +4,9 @@ import type { DarkColorValue } from './types';
 /** What the main visitor action on the site is (#5878): sending the owner a message, or signing up to their list. */
 export type VisitorGoal = 'contact' | 'signup';
 
+/** Where the website's forms of each goal send, as fingerprints (pipeline/visitor-action visitorPrints). */
+export type VisitorPrints = Partial<Record<VisitorGoal, string>>;
+
 /** What a project keeps about making its main visitor action work (#5878). */
 export interface VisitorActionRecord {
   /** The goal the owner chose, for a site that shows both kinds of form. */
@@ -16,7 +19,7 @@ export interface VisitorActionRecord {
    * Each goal's destinations as the live site has them: noted whenever the host is up to date with the project, so a
    * test is only asked for, and only taken, while the live site sends where the forms do now.
    */
-  live?: Partial<Record<VisitorGoal, string>>;
+  live?: VisitorPrints;
   /** The owner's word that a real one reached them, by the destination it went through (VisitorPlace print): when (ISO 8601). */
   confirmed?: Record<string, string>;
 }

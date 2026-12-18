@@ -8,6 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { partOf } from './controller-parts';
 
@@ -69,6 +70,8 @@ const { createStarterState } = await import('@catalogue/starters');
 const { endpointParts, laterWebsiteEdits, unexportedChanges, withEndpoints } = await import('../../src/main/later-edits');
 const { endpointDigests } = await import('../../src/main/project/endpoints');
 const { applyOperations } = await import('@pipeline/apply');
+const { visitorPrints } = await import('@pipeline/visitor-action');
+const { installComponent, makeInstance } = await import('@engine/install');
 const { updateSettings } = await import('../../src/main/settings');
 
 const dirs: string[] = [];
@@ -352,6 +355,49 @@ describe('website changes not exported yet (#2137)', () => {
     expect((await c.exportSource('folder')).ok).toBe(true);
     expect(c.snapshot()!.recentExports[0].kind).toBe('source');
     expect(c.snapshot()!.unexported).toEqual(missing);
+  });
+});
+
+describe('where the exported website’s forms send (#6859)', () => {
+  it('keeps what the files themselves have, not an edit saved while they were built, and has it once reopened', async () => {
+    const state = createStarterState('business', 'Spoke Cycles', false);
+    const home = state.pages[state.site.homePageId];
+    const form = makeInstance(state.components[installComponent(state, 'contact.form')], {
+      provider: 'endpoint',
+      endpoint: 'https://forms.spoke.example/quotes'
+    });
+    home.nodes[form.id] = form;
+    home.rootIds.push(form.id);
+    const c = await openProject(state);
+    expect('exportedForms' in c.snapshot()!).toBe(false);
+    const quotes = visitorPrints(c.snapshot()!.state, null);
+    expect(quotes.contact).toContain('https://forms.spoke.example/quotes');
+    const owner = { kind: 'page' as const, id: home.id };
+    const edit = async (operations: EditOperation[]) => {
+      const r = await c.apply({ operations });
+      expect(r.ok, JSON.stringify(r)).toBe(true);
+    };
+    env.pick = async () => temp('out');
+    env.duringBuild = () =>
+      edit([{ type: 'instance.setProp', owner, nodeId: form.id, prop: 'endpoint', value: 'https://forms.spoke.example/book' }]);
+    const r = await c.exportStatic('folder');
+    expect(r.ok, r.message).toBe(true);
+    expect(c.snapshot()!.exportedForms).toEqual(quotes);
+    const book = visitorPrints(c.snapshot()!.state, null);
+    expect(book).not.toEqual(quotes);
+    const again = await c.exportStatic('folder');
+    expect(again.ok, again.message).toBe(true);
+    expect(c.snapshot()!.exportedForms).toEqual(book);
+
+    const dir = c.session!.dir;
+    await c.close();
+    const reopened = new Controller(() => null);
+    reopened.send = () => undefined;
+    partOf(reopened, 'runtime').startRuntime = async () => undefined;
+    controllers.push(reopened);
+    expect((await reopened.trustAndOpen(dir)).ok).toBe(true);
+    await vi.waitFor(() => expect(reopened.snapshot()).not.toBeNull());
+    expect(reopened.snapshot()!.exportedForms).toEqual(book);
   });
 });
 

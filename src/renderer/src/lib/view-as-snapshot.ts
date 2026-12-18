@@ -131,6 +131,7 @@ function copyEditorSnapshot(raw: ProjectSnapshot, view: ViewAs): ProjectSnapshot
     aiRunId: null,
     recentExports: [],
     unexported: undefined,
+    exportedForms: undefined,
     publishStatus: undefined,
     performance: undefined,
     versions: undefined,

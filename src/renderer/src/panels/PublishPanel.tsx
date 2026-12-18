@@ -1168,12 +1168,13 @@ function FirstPublishSteps({
   const provider = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
   const hostUrl = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.url);
   const checkFailed = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.checkFailed);
+  const exported = useStore((s) => s.snapshot?.exportedForms);
   const route = useMemo(
     () =>
       record && state && !record.visitor?.dismissed
-        ? routeFor(state, record.visitor, record.outcome, provider ? { provider, url: hostUrl, checkFailed } : null)
+        ? routeFor(state, record.visitor, record.outcome, provider ? { provider, url: hostUrl, checkFailed } : null, exported)
         : null,
-    [record, state, provider, hostUrl, checkFailed]
+    [record, state, provider, hostUrl, checkFailed, exported]
   );
   const goal = route?.goal ?? null;
   const goalPage =

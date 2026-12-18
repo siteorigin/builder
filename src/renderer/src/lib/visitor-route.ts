@@ -1,4 +1,4 @@
-import type { FirstStepsOutcome, VisitorActionRecord } from '@shared/first-steps';
+import type { FirstStepsOutcome, VisitorActionRecord, VisitorPrints } from '@shared/first-steps';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import {
@@ -31,11 +31,12 @@ export function routeFor(
   state: ProjectState,
   record: VisitorActionRecord | undefined,
   outcome: FirstStepsOutcome | undefined,
-  host: VisitorHost | null
+  host: VisitorHost | null,
+  exported: VisitorPrints | undefined
 ): VisitorRoute {
-  const args = [state, record, outcome, host?.provider, host?.url, host?.checkFailed];
+  const args = [state, record, outcome, host?.provider, host?.url, host?.checkFailed, exported?.contact, exported?.signup];
   if (last && last.args.every((a, i) => a === args[i])) return last.route;
-  const route = visitorRoute(state, record, outcome, host);
+  const route = visitorRoute(state, record, outcome, host, exported);
   last = { args, route };
   return route;
 }
@@ -45,7 +46,7 @@ export function currentRoute(): VisitorRoute | null {
   const s = getState();
   const r = s.firstSteps;
   const state = s.snapshot?.state;
-  return r && state ? routeFor(state, r.visitor, r.outcome, visitorHostOf(s.snapshot)) : null;
+  return r && state ? routeFor(state, r.visitor, r.outcome, visitorHostOf(s.snapshot), s.snapshot?.exportedForms) : null;
 }
 
 /** Change the visitor action's record, in the editor and the project's workspace file. */
@@ -104,7 +105,7 @@ export function noteFormPractised(opening: string | undefined, at: PreviewAt | n
 
 /**
  * The owner's word that a real one reached them (an inbox, or their list) through the destination `print`, one of the
- * goal's now, while the live site sends where the forms do: a change of where it sends asks for a fresh test. Returns
+ * goal's now, while the live site (or the exported files) sends where the forms do: a change of where it sends asks for a fresh test. Returns
  * its Undo, or null when nothing was recorded.
  */
 export function confirmVisitorAction(opening: string | undefined, print: string): { undo: () => void } | null {

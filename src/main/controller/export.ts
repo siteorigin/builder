@@ -54,6 +54,7 @@ import { todayDate } from '@shared/dates';
 import { exportDay, onExportDay } from '../export-day';
 import { apiActionButtons, formNameNotes, searchSocketNote, shopUnconnectedNote, websiteFormNotes } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
+import { exportedPrints } from '@pipeline/visitor-action';
 import { builtStore, emptyCollectionIndexes, exportedCounts, siteOwnRoutes } from '@shared/export-summary';
 import { holdingState, HOLDING_PAGE_CLASS } from '@generator/holding';
 import { basePath, nodeRedirectAnswer, notFoundLanguageSections } from '@generator/index';
@@ -3365,6 +3366,7 @@ export class ExportCoordinator {
       format,
       revision,
       print: exportedPrint,
+      forms: holding ? {} : exportedPrints(state, pagesForms ? 'cloudflare' : null),
       ...(holding ? { holding: true as const } : {})
     });
     if (!holding) await this.notePublished(s, live, warn, (n) => void notes.push(n), snap.day);

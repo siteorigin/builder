@@ -17,6 +17,7 @@ import {
   practiceAt,
   practisedGoal,
   untested,
+  exportedPrints,
   visitorConfirmable,
   visitorGoals,
   visitorLivePage,
@@ -34,7 +35,8 @@ import {
   firstStepsStart,
   readFirstSteps,
   type FirstStepsRecord,
-  type VisitorActionRecord
+  type VisitorActionRecord,
+  type VisitorPrints
 } from '@shared/first-steps';
 import { checkIpcArgs } from '@shared/ipc-contract';
 import { shownFirstSteps } from '../../src/renderer/src/lib/first-steps-shown';
@@ -116,8 +118,13 @@ const record = (s: ProjectState, extra: Partial<FirstStepsRecord> = {}): FirstSt
   ),
   ...extra
 });
-const stageOf = (s: ProjectState, r: FirstStepsRecord, host: VisitorHost | null = null) =>
-  visitorRoute(s, r.visitor, r.outcome, host).stage;
+/** The stage, with the website last exported (when it was) as it is now unless `exported` says otherwise. */
+const stageOf = (
+  s: ProjectState,
+  r: FirstStepsRecord,
+  host: VisitorHost | null = null,
+  exported: VisitorPrints | undefined = visitorPrints(s, null)
+) => visitorRoute(s, r.visitor, r.outcome, host, exported).stage;
 
 /** Live at a host, up to date with the project: the live site has each goal's destinations as they are now. */
 const upToDate = (s: ProjectState, extra: Partial<VisitorActionRecord> = {}): VisitorActionRecord => ({
@@ -145,7 +152,7 @@ describe('the plumber’s quote form (#5878)', () => {
   it('flags the form until it can send, and ticks the step once it can', () => {
     const { s, form } = plumbing();
     const r = record(s);
-    const route = visitorRoute(s, r.visitor, r.outcome, null);
+    const route = visitorRoute(s, r.visitor, r.outcome, null, undefined);
     expect(route.goal).toBe('contact');
     expect(route.places).toEqual([
       expect.objectContaining({
@@ -163,7 +170,7 @@ describe('the plumber’s quote form (#5878)', () => {
     expect(firstStepsDone(s, r, visitorSetUp(route.stage)).visitors).toBe(false);
 
     form.props = { ...form.props, ...QUOTES };
-    const now = visitorRoute(s, r.visitor, r.outcome, null);
+    const now = visitorRoute(s, r.visitor, r.outcome, null, undefined);
     expect(now.places[0]).toMatchObject({ problem: null, destination: 'forms.example.com/f/quotes' });
     expect(now.stage).toBe('ready');
     expect(firstStepsDone(s, r, visitorSetUp(now.stage)).visitors).toBe(true);
@@ -194,7 +201,7 @@ describe('the plumber’s quote form (#5878)', () => {
   it('tells a practice send, exported files, an unverified deployment and the owner’s word apart', () => {
     const { s, form } = plumbing(QUOTES);
     const r = record(s);
-    const route = visitorRoute(s, undefined, undefined, null);
+    const route = visitorRoute(s, undefined, undefined, null, undefined);
     const [dest] = untested(route.places, undefined);
     expect(stageOf(s, r)).toBe('ready');
     expect(stageOf(s, { ...r, visitor: { rehearsed: route.print } })).toBe('rehearsed');
@@ -226,6 +233,45 @@ describe('the plumber’s quote form (#5878)', () => {
     expect(stageOf(s, record(s, { outcome: 'live', visitor: upToDate(s) }), HOST)).toBe('live');
     // A host bound but never published to: nothing live to compare.
     expect(stageOf(s, record(s), { provider: 'netlify' })).toBe('ready');
+  });
+
+  it('asks for another export before a test while the files last exported lack the form, or send it elsewhere (#6859)', () => {
+    const { s, form } = plumbing(QUOTES);
+    const exported = record(s, { online: true, outcome: 'exported' });
+    const before = structuredClone(s);
+    delete before.pages.pg_quote.nodes[form.id];
+    before.pages.pg_quote.rootIds = before.pages.pg_quote.rootIds.filter((id) => id !== form.id);
+    // Exported before the form was added: those files have none to test, and no arrival can be recorded.
+    expect(visitorPrints(before, null)).toEqual({});
+    expect(stageOf(s, exported, null, visitorPrints(before, null))).toBe('unexported');
+    expect(visitorSetUp('unexported')).toBe(true);
+    expect(visitorConfirmable('unexported')).toBe(false);
+
+    // Exported while it couldn't send, to the same place: the fix isn't in those files either.
+    const broken = structuredClone(s);
+    broken.pages.pg_quote.nodes[form.id] = { ...form, props: { ...form.props, endpoint: 'not an address' } };
+    expect(visitorPlaces(broken, 'contact')[0].problem).not.toBeNull();
+    expect(exportedPrints(broken, null)).toEqual({});
+    expect(exportedPrints(s, null)).toEqual(visitorPrints(s, null));
+
+    // Exported again: to upload and test. An edit to the page's words changes nothing about where the form sends.
+    const files = visitorPrints(s, null);
+    expect(stageOf(s, exported, null, files)).toBe('exported');
+    s.pages.pg_quote.title = 'Ask for a quote';
+    form.props = { ...form.props, heading: 'Tell us about the job' };
+    expect(stageOf(s, exported, null, files)).toBe('exported');
+
+    // Its destination changed: the files still send to the old one, whose confirmation is kept but isn't the new one's.
+    const [quotes] = untested(visitorPlaces(s, 'contact'), undefined);
+    const tested = { ...exported, visitor: { confirmed: { [quotes]: at } } };
+    expect(stageOf(s, tested, null, files)).toBe('confirmed');
+    form.props = { ...form.props, endpoint: 'https://forms.example.com/f/book' };
+    expect(stageOf(s, tested, null, files)).toBe('unexported');
+    expect(stageOf(s, tested, null, visitorPrints(s, null))).toBe('changed');
+    // Put back, the files are right again. A live site is compared with what was published, whatever was exported.
+    form.props = { ...form.props, endpoint: QUOTES.endpoint };
+    expect(stageOf(s, tested, null, files)).toBe('confirmed');
+    expect(stageOf(s, { ...exported, visitor: upToDate(s) }, HOST, {})).toBe('live');
   });
 
   it('links to the live page the form is on, and to the live site itself for a form on its home page', () => {
@@ -263,7 +309,7 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
   it('shows every place a signup form appears, the shared layout with the pages it reaches, and flags each one not connected', () => {
     const { s, home, subscribe, layout } = newsletter();
     const r = record(s, { visitor: { goal: 'signup' } });
-    const route = visitorRoute(s, r.visitor, r.outcome, null);
+    const route = visitorRoute(s, r.visitor, r.outcome, null, undefined);
     expect(route.places.map((p) => [p.label, p.shared, p.pages, p.problem])).toEqual([
       [s.pages[s.site.homePageId].title, false, 1, 'Not connected yet'],
       ['Subscribe', false, 1, 'Not connected yet'],
@@ -274,7 +320,7 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
     // An interrupted setup: two places connected, the layout's left for later.
     home.props = { ...home.props, ...list('usefulonfridays') };
     subscribe.props = { ...subscribe.props, ...list('usefulonfridays') };
-    const partway = visitorRoute(s, r.visitor, r.outcome, null);
+    const partway = visitorRoute(s, r.visitor, r.outcome, null, undefined);
     expect(partway.places.map((p) => p.problem)).toEqual([null, null, 'Not connected yet']);
     expect(partway.stage).toBe('setup');
     // Reopening the project reads the choice back as it was kept, and the route picks up where it stopped.
@@ -283,7 +329,7 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
     expect(stageOf(s, reopened)).toBe('setup');
 
     layout.props = { ...layout.props, ...list('usefulonfridays') };
-    const done = visitorRoute(s, reopened.visitor, reopened.outcome, null);
+    const done = visitorRoute(s, reopened.visitor, reopened.outcome, null, undefined);
     expect(done.stage).toBe('ready');
     expect(done.places.every((p) => p.destination === 'Buttondown, usefulonfridays')).toBe(true);
   });
@@ -296,31 +342,31 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
     // The editions go to a list of their own on purpose: connected, not flagged.
     layout.props = { ...layout.props, ...list('fridayeditions') };
     const live = upToDate(s, { goal: 'signup' });
-    const signup = visitorRoute(s, live, 'live', HOST);
+    const signup = visitorRoute(s, live, 'live', HOST, undefined);
     expect(signup.stage).toBe('live');
     const [main, editions] = untested(signup.places, live);
     expect([main, editions].every(Boolean)).toBe(true);
     // The contact form's inbox is no part of the signup route, and the other way round.
     expect(signup.places.some((p) => p.label === 'Contact')).toBe(false);
-    const enquiries = visitorRoute(s, { ...live, goal: 'contact' }, 'live', HOST);
+    const enquiries = visitorRoute(s, { ...live, goal: 'contact' }, 'live', HOST, undefined);
     expect(enquiries.places.map((p) => [p.label, p.destination])).toEqual([['Contact', 'Web3Forms, key ending 4c5d']]);
     expect(enquiries.stage).toBe('live');
 
     // A sign-up from the Subscribe page reached the main list: the editions' list is still to test, from its own page.
     const one = { ...live, confirmed: { [main]: at } };
-    expect(visitorRoute(s, one, 'live', HOST).stage).toBe('live');
+    expect(visitorRoute(s, one, 'live', HOST, undefined).stage).toBe('live');
     expect(visitorLivePage('signup', signup.places, LIVE, s.site, one)).toMatchObject({ title: 'Edition 1', print: editions });
     const both = { ...live, confirmed: { [main]: at, [editions]: at } };
-    expect(visitorRoute(s, both, 'live', HOST).stage).toBe('confirmed');
+    expect(visitorRoute(s, both, 'live', HOST, undefined).stage).toBe('confirmed');
     // Confirming the sign-ups says nothing about the inbox.
-    expect(visitorRoute(s, { ...both, goal: 'contact' }, 'live', HOST).stage).toBe('live');
+    expect(visitorRoute(s, { ...both, goal: 'contact' }, 'live', HOST, undefined).stage).toBe('live');
     // A different inbox for the contact form changes nothing the sign-ups were confirmed for.
     contact.props = { ...contact.props, accessKey: '9e8d7c6b-5a49-4b3c-8d2e-1f0a9b8c7d6e' };
-    expect(visitorRoute(s, { ...both, live: visitorPrints(s, 'netlify') }, 'live', HOST).stage).toBe('confirmed');
+    expect(visitorRoute(s, { ...both, live: visitorPrints(s, 'netlify') }, 'live', HOST, undefined).stage).toBe('confirmed');
     // A new list for the editions does, once it is live.
     layout.props = { ...layout.props, buttondownUsername: 'editions2027' };
-    expect(visitorRoute(s, both, 'live', HOST).stage).toBe('unpublished');
-    expect(visitorRoute(s, { ...both, live: visitorPrints(s, 'netlify') }, 'live', HOST).stage).toBe('changed');
+    expect(visitorRoute(s, both, 'live', HOST, undefined).stage).toBe('unpublished');
+    expect(visitorRoute(s, { ...both, live: visitorPrints(s, 'netlify') }, 'live', HOST, undefined).stage).toBe('changed');
   });
 
   it('names a MailerLite form by the account and form its snippets give, never by the pasted code (#5777)', () => {
@@ -329,7 +375,7 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
       "<script>(function(w,d,e,u,f,l,n){w[f]=w[f]||function(){(w[f].q=w[f].q||[]).push(arguments);},l=d.createElement(e),l.async=1,l.src=u,n=d.getElementsByTagName(e)[0],n.parentNode.insertBefore(l,n);})(window,document,'script','https://assets.mailerlite.com/js/universal.js','ml');ml('account', '1234567');</script>" +
       '<div class="ml-embedded" data-form="a1b2D3"></div>';
     for (const n of [home, subscribe, layout]) n.props = { ...n.props, provider: 'mailerlite', mailerliteForm: snippets };
-    const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), 'live', HOST);
+    const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), 'live', HOST, undefined);
     expect([...new Set(route.places.map((p) => p.destination))]).toEqual(['MailerLite, account 1234567, form a1b2D3']);
     // Pasted again with other line breaks it is the same form; another form is another destination.
     const prints = (typed: string) => {
@@ -345,7 +391,7 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
     const id = 'edf41519-9892-48c8-ae15-411e4bd20d5e';
     const code = `<script async src="https://subscribe-forms.beehiiv.com/v3/loader.js" data-beehiiv-form="${id}"></script>`;
     for (const n of [home, subscribe, layout]) n.props = { ...n.props, provider: 'beehiiv', beehiivForm: code };
-    const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), 'live', HOST);
+    const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), 'live', HOST, undefined);
     expect([...new Set(route.places.map((p) => p.destination))]).toEqual([`Beehiiv, subscribe-forms.beehiiv.com/v3/forms/${id}`]);
     // The same form pasted as its address is the same destination, confirmed already; another form is not.
     const confirmed = upToDate(s, { goal: 'signup' });
@@ -359,7 +405,7 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
     const { s, home, subscribe, layout } = newsletter();
     for (const n of [home, subscribe, layout]) n.props = { ...n.props, ...list('usefulonfridays') };
     const host = { provider: 'netlify', url: LIVE, checkFailed: 'The live site answered HTTP 500 at /.' };
-    const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), undefined, host);
+    const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), undefined, host, undefined);
     expect(route.stage).toBe('unverified');
     expect(visitorLivePage('signup', route.places.slice(1), LIVE, s.site)).toMatchObject({
       form: 'signup',
@@ -412,7 +458,7 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
     home.props = { ...home.props, buttondownUsername: 'fridayeditions' };
     subscribe.props = { ...subscribe.props, buttondownUsername: 'usefulonfridays' };
     expect(new Set(visitorPlaces(s, 'signup').map((p) => p.print))).toEqual(new Set(places.map((p) => p.print)));
-    expect(visitorRoute(s, live, 'live', HOST).stage).toBe('unpublished');
+    expect(visitorRoute(s, live, 'live', HOST, undefined).stage).toBe('unpublished');
   });
 });
 
@@ -449,8 +495,8 @@ describe('the route’s record (#5878)', () => {
   it('takes the setup from the route, never from a step ticked by hand', () => {
     const { s } = plumbing(QUOTES);
     const r = record(s);
-    expect(visitorSetUp(visitorStage({ goal: 'contact', places: [], print: '' }, undefined, undefined, null))).toBe(false);
-    expect(visitorSetUp(visitorStage({ goal: null, places: [], print: '' }, undefined, undefined, null))).toBe(false);
+    expect(visitorSetUp(visitorStage({ goal: 'contact', places: [], print: '' }, undefined, undefined, null, undefined))).toBe(false);
+    expect(visitorSetUp(visitorStage({ goal: null, places: [], print: '' }, undefined, undefined, null, undefined))).toBe(false);
     expect(firstStepsDone(s, r).visitors).toBe(false);
   });
 });
