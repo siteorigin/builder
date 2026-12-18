@@ -291,6 +291,7 @@ const live = create<State>((set) => ({
   chatReveal: null,
   keptSamples: [],
   keptPublicUrl: null,
+  publishChoice: null,
   keptSampleContent: [],
   altReviews: [],
   carriedAlts: [],

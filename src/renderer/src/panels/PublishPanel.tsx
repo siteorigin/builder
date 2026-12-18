@@ -75,7 +75,9 @@ import type { ExportNote } from '@shared/api';
 import { handoverPublication } from '@shared/handover-note';
 import { websiteFormNotes, websiteTrees } from '@pipeline/validate';
 import { publishedState } from '@engine/published-state';
-import { api, getState, toast, useStore } from '../store';
+import { api, getState, setState, toast, useStore } from '../store';
+import { publicUrlUnset } from '@shared/public-url';
+import { contentMode } from '../lib/content-mode';
 import { DESIGN_CHANGED } from '../lib/canvas-branch';
 import {
   hostingStageText,
@@ -1367,9 +1369,16 @@ export function PublishPanel({
   // The other way of publishing's target, when this way has none yet: named, so the author knows it is kept.
   const otherMode: HostingPublishMode = mode === 'full' ? 'static' : 'full';
   const other = binding ? null : hosting.bindings[otherMode];
-  const [chosen, setChosen] = useState<HostingProviderId | null>(null);
+  // The destination chosen the last time Publish was open, while the project has nowhere to publish yet (#6835).
+  const [openedWith] = useState(() => {
+    const { snapshot, publishChoice } = getState();
+    const key = snapshot?.workspaceKey;
+    return { key, destination: key && publishChoice?.workspaceKey === key ? publishChoice.destination : null };
+  });
+  const restored = useRef(!!openedWith.destination);
+  const [chosen, setChosen] = useState<HostingProviderId | null>(openedWith.destination === 'git' ? null : openedWith.destination);
   // A Git repository chosen as the destination in place of a host.
-  const [gitChosen, setGitChosen] = useState(false);
+  const [gitChosen, setGitChosen] = useState(openedWith.destination === 'git');
   // Whether a repository is connected, once the Git destination has read it: a project that publishes there (and to no
   // host) opens on it, once, until another destination is chosen.
   const [gitConnected, setGitConnected] = useState<boolean | undefined>(undefined);
@@ -1377,8 +1386,23 @@ export function PublishPanel({
   useEffect(() => {
     if (gitDefaulted.current || gitConnected === undefined || !connections) return;
     gitDefaulted.current = true;
-    if (gitConnected && !binding && !chosen) setGitChosen(true);
+    if (gitConnected && !binding && (!chosen || restored.current)) {
+      setChosen(null);
+      setGitChosen(true);
+    }
   }, [gitConnected, connections, binding, chosen]);
+  // A target the project turns out to have comes before the destination remembered from before it had one.
+  useEffect(() => {
+    if (!binding || !restored.current) return;
+    restored.current = false;
+    setChosen(null);
+    setGitChosen(false);
+  }, [binding]);
+  useEffect(() => {
+    if (!openedWith.key) return;
+    const destination = binding || gitConnected ? null : gitChosen ? 'git' : chosen;
+    setState({ publishChoice: destination ? { workspaceKey: openedWith.key, destination } : null });
+  }, [openedWith, binding, gitConnected, gitChosen, chosen]);
   const [working, setWorking] = useState(false);
   // Each time the author asks to try the website in a subfolder of the web server folder first (#2659).
   const [subfolder, setSubfolder] = useState(0);
@@ -1780,6 +1804,7 @@ export function PublishPanel({
   const freeHost = CLOUD_HOSTING_PROVIDERS.find((p) => !hostOff(p));
   const chooseDestination = (v: Destination) => {
     if (locked || working || hosting.held) return;
+    restored.current = false;
     if (v === 'git') setGitChosen(true);
     else {
       setGitChosen(false);
@@ -1791,6 +1816,18 @@ export function PublishPanel({
     hostChoice && !gitChosen && siteSettings && choice.code && !choice.pending && !choice.saving && !(mode === 'static' && staticBlocked)
       ? hostFitLines(shown, siteSettings, hostForms)
       : [];
+  // Before a first publish to a hosting service, with no Public URL to keep: the host's own address is enough to start
+  // with (#6835), and is set as the Public URL by the publish (usePublicAddress), but never in Content mode.
+  const startsAtHost =
+    !binding &&
+    !other &&
+    !gitChosen &&
+    !gitConnected &&
+    shown !== 'web-server' &&
+    (!!connections || !!problem) &&
+    !!siteSettings &&
+    publicUrlUnset(siteSettings.baseUrl);
+  const addressSettable = useStore((s) => !contentMode(s.snapshot));
   // What the way it publishes now means; the way SiteOrigin Studio picks is said under it, as the recommendation.
   const modeAbout = DEPLOY_TARGET_DETAILS[mode === 'full' ? 'node' : 'static'];
   // Only a developer can add server code, so only a developer has a choice to make (#2798). Outside Developer mode the
@@ -2696,6 +2733,12 @@ export function PublishPanel({
                 what it is stays said (#2659). A Git repository says what it is here too, until it is connected. */}
             {!gitChosen && (chosen || connections || problem) && (!shownConnection?.connected || shown === 'web-server') && (
               <HostPlan provider={shown} mode={mode} recommended={recommended(shown)} />
+            )}
+            {startsAtHost && (
+              <p className="publish-dest-fit" data-testid="publish-host-address">
+                No web address yet? Your website can start at one {HOSTING_PROVIDER_LABELS[shown]} gives it, and use a domain you own later.
+                {addressSettable && ' SiteOrigin Studio can fill in the Public URL when you publish.'}
+              </p>
             )}
             {gitChosen && gitConnected === false && (
               <p className="host-plan" data-testid="git-plan">

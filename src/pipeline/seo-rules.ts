@@ -164,7 +164,8 @@ const baseUrl: SeoAuditRule = {
           code: 'SEO_BASE_URL_MISSING',
           message: 'No public site URL is set.',
           site: 'baseUrl',
-          explanation: why,
+          // Where the address comes from (#6835): a host gives one as the website is published there (#2641).
+          explanation: `${why} No address yet? Leave it empty: when you publish with a supported host, such as Cloudflare, SiteOrigin Studio can use the address the host gives you, and you can use a domain you own later. If you export files or publish with Git, enter the address once you know where the website will be served.`,
           aiFixable: false,
           destination
         })

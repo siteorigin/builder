@@ -141,8 +141,14 @@ describe('baseline rules', () => {
       })
     ]);
     expect(missing[0].owner).toBeUndefined();
+    // Someone with no address learns where one comes from (#6835); one who typed something is told only what it is for.
+    const fromHost = /No address yet\? Leave it empty: when you publish with a supported host.*If you export files or publish with Git/;
+    expect(missing[0].explanation).toMatch(fromHost);
+    const folder = only(run(state, { type: 'site.update', baseUrl: '/handbook' }), 'SEO_BASE_URL_MISSING');
+    expect(folder[0].explanation).not.toMatch(fromHost);
     const bad = copy(state);
     bad.site.baseUrl = 'ftp://example.com';
+    expect(only(bad, 'SEO_BASE_URL_INVALID')[0].explanation).not.toMatch(fromHost);
     expect(only(bad, 'SEO_BASE_URL_INVALID')).toEqual([
       expect.objectContaining({
         message: expect.stringContaining('“ftp://example.com” can’t be used'),
