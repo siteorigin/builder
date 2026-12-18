@@ -97,6 +97,12 @@ function aboutOf(turn: LiveAiTurn): About | null {
   return { text: `${where} → ${a.selection ?? 'Selection'}`, reach: a.shell && !turn.ask ? 'shared' : '' };
 }
 
+/** A Stop this guest pressed, and what it does to the request's changes. */
+interface StopAsked {
+  runId: string;
+  how: StopMode;
+}
+
 /**
  * The AI panel in the remote shell (#769): a collaborator's own requests to the host's AI, in Chat's composer and
  * transcript (#1806). Off until the host allows it, which the panel says; once allowed, every request runs on the host's

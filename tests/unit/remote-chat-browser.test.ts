@@ -469,7 +469,8 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
       `(() => { const s = window.__store, ai = s.getState().remoteAi; s.setState({ remoteAi: { ...ai, turns: ai.turns.map((t) => ({ ...t, status: 'validating', keeping: true })) } }); })()`
     );
     expect(await strip.locator('.run-phase').innerText()).toBe('Stopping and keeping changes');
-    expect(await strip.getByRole('button').allInnerTexts()).toEqual(['Stop and undo']);
+    expect(await strip.getByRole('button').count()).toBe(1);
+    expect(await undo.isVisible()).toBe(true);
   });
 
   it('says what each choice allows when a guest’s widening question also offers one page alone (#3179)', async () => {

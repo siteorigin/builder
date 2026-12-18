@@ -140,7 +140,9 @@ describe('Stop and keep (#6943)', () => {
   it('undoes the changes, and names each error, when they do not build', async () => {
     const env = await setup((e) => [() => [gap('s1', e.session)], silent(() => void e.keep())], {
       compileAll: async (session) =>
-        session.revision >= 1 ? [{ severity: 'error', message: 'Hero does not build.', owner: { kind: 'component', id: 'c' } }] : []
+        session.revision >= 1
+          ? [{ severity: 'error', code: 'COMPILE', message: 'Hero does not build.', owner: { kind: 'component', id: 'c' } }]
+          : []
     });
     const before = JSON.stringify(home(env.session));
     const { result } = await env.run('Give the hero more room');
@@ -323,7 +325,7 @@ describe('Stop and keep (#6943)', () => {
       compileAll: async (session) => {
         if (session.revision < 1) return [];
         void env.keep();
-        return [{ severity: 'error', message: 'Hero does not build.', owner: { kind: 'component', id: 'c' } }];
+        return [{ severity: 'error', code: 'COMPILE', message: 'Hero does not build.', owner: { kind: 'component', id: 'c' } }];
       }
     });
     const { result } = await env.run('Give the hero more room');

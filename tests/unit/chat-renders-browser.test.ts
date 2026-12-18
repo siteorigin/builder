@@ -133,7 +133,12 @@ const ENTRY = [
   '  }),',
   '  chatImages: () => useStore.getState().chatImages,',
   // The live turn as an edit at work, in its own thread or seen from another (#6943): stopped and kept so far with `keeping`.
-  "  editing: (status, more) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status, mode: 'edit', ...more })),",
+  '  editing: (status, more) => flushSync(() => {',
+  '    const conversation = useStore.getState().conversation;',
+  "    const messages = conversation.messages.map((m) => (m.id === 'm_q' ? { ...m, context: { ...m.context, mode: 'edit', scope: 'site' } } : m));",
+  "    useStore.setState({ chatMode: 'edit', conversation: { ...conversation, messages } });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status, mode: 'edit', ...more });",
+  '  }),',
   "  otherThread: () => flushSync(() => useStore.setState({ conversation: { id: 'c_other', title: 'Other', createdAt: time, messages: [] } })),",
   // The live turn, an edit, captures the client review edition it queued (#1984), then ends with it captured.
   '  capturing: () => flushSync(() => {',
@@ -631,10 +636,11 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate("so.editing('running')");
     await page.evaluate('so.otherThread()');
     const strip = page.locator('.run-strip.elsewhere');
-    expect(await strip.getByRole('button').allInnerTexts()).toEqual(['Go to conversation', 'Stop and keep', 'Stop and undo']);
+    const names = async () => (await strip.getByRole('button').allInnerTexts()).map((t) => t.trim());
+    expect(await names()).toEqual(['Go to conversation', 'Stop and keep', 'Stop and undo']);
     await page.evaluate("so.editing('running', { keeping: true })");
     expect(await strip.locator('.run-phase').innerText()).toBe('Stopping in another conversation');
-    expect(await strip.getByRole('button').allInnerTexts()).toEqual(['Go to conversation', 'Stop and undo']);
+    expect(await names()).toEqual(['Go to conversation', 'Stop and undo']);
     await page.evaluate("so.editing('running')");
     await strip.getByRole('button', { name: 'Stop and keep' }).click();
     expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live', 'keep']]);

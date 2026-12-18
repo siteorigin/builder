@@ -11,6 +11,7 @@ import type { ChatState } from './useChatState';
 import type { ChatModelState } from './useChatModel';
 import type { ChatRun } from './useChatRun';
 import type { ChatRecipient } from './useChatRecipient';
+import { StopAndKeep } from './StopAndKeep';
 import type { MessageTarget } from './messageTarget';
 import type { RunStripParts } from './runStripParts';
 import type { ModelMenu } from './useModelMenu';
