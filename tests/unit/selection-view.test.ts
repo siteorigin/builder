@@ -75,6 +75,8 @@ describe('a selection a zoom cut off at the foot of the frame (#6978)', () => {
   it('leaves one whose foot still shows where it is', () => {
     expect(downReveal({ top: 300, height: 200 }, room)).toBe(0);
     expect(downReveal({ top: 400, height: 200 }, room)).toBe(0);
+    // A pixel past the foot is cut off.
+    expect(downReveal({ top: 401, height: 200 }, room)).toBe(601 + REVEAL_GAP - 600);
   });
 
   it('scrolls the page the least that shows it whole again, with a small gap', () => {
@@ -90,5 +92,7 @@ describe('a selection a zoom cut off at the foot of the frame (#6978)', () => {
     // right below the header.
     expect(downReveal({ top: 300, height: 530 }, room)).toBe(830 + 5 - 600);
     expect(downReveal({ top: 300, height: 540 }, room)).toBe(240);
+    // Half of an odd spare pixel is kept as it is.
+    expect(downReveal({ top: 300, height: 531 }, room)).toBe(831 + 4.5 - 600);
   });
 });

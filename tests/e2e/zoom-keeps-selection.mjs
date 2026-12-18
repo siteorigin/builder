@@ -64,7 +64,7 @@ async function zoomKey(key, to) {
 /** Zoom from the toolbar's Zoom menu, and wait for the page to be drawn at `to`. */
 async function zoomMenu(name, to) {
   await zoomLabel.click();
-  await win.getByRole('menuitemradio', { name, exact: true }).click();
+  await win.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click();
   await eventually(async () => assert.ok(Math.abs((await scale()) - to) < 0.01, `drawn at ${to} (${await scale()})`));
   await win.waitForTimeout(800);
 }

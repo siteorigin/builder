@@ -59,7 +59,7 @@ export function SelectionToolbar(canvas: {
   const { openContextMenu } = canvas.menus;
   const { onGrip, onStep } = canvas.moves;
   const { resizing } = canvas.resize;
-  const { defRoot, selLabel, isPart, canMoveSelection, toBox, z, frameW, measuredFor } = canvas.basis;
+  const { defRoot, selLabel, isPart, canMoveSelection, toBox, z, frameW } = canvas.basis;
   const { rectsFor } = canvas.hovers;
   const { firstSel, selBoxes, selRtl } = canvas.outlines;
   const { chipShown, boxSmall, selUseful, sideView, selHeaders } = canvas.controls;
@@ -78,8 +78,14 @@ export function SelectionToolbar(canvas: {
   const zoomSetting = useStore((s) => s.zoom);
   const roomWas = useRef(roomOn);
   const zoomWas = useRef({ setting: zoomSetting, z });
-  const usefulWas = useRef(false);
-  const sidewaysOwed = useRef<{ until: number; viewWidth: number | null; key: string | null; asked: number } | null>(null);
+  const usefulWas = useRef<string | null>(null);
+  const sidewaysOwed = useRef<{
+    until: number;
+    viewWidth: number | null;
+    key: string | null;
+    asked: number;
+    left?: number;
+  } | null>(null);
   const selKey = selection ? refKey(selection) : null;
   const zoomed = zoomWas.current.setting !== zoomSetting && Math.abs(zoomWas.current.z - z) > 1e-6;
   if (zoomWas.current.setting !== zoomSetting || zoomWas.current.z !== z) zoomWas.current = { setting: zoomSetting, z };
@@ -91,7 +97,7 @@ export function SelectionToolbar(canvas: {
     // which the step between may have drawn partly out of sight.
     const owed = sidewaysOwed.current;
     const stillOwed = !!owed && owed.viewWidth === null && owed.key === selKey && Date.now() <= owed.until;
-    if (usefulWas.current || stillOwed)
+    if (usefulWas.current === selKey || stillOwed)
       sidewaysOwed.current = { until: Date.now() + 1500, viewWidth: null, key: selKey, asked: stillOwed ? owed.asked : Date.now() };
   }
   useEffect(() => {
@@ -108,8 +114,8 @@ export function SelectionToolbar(canvas: {
     };
   }, [scrollRef]);
   useLayoutEffect(() => {
-    // Whether the selection shows as this commit draws it: what a zoom after it keeps in sight.
-    usefulWas.current = !!selKey && selUseful && getState().mode === 'edit';
+    // The selection, when it shows as this commit draws it: what a zoom after it keeps in sight.
+    usefulWas.current = selKey && selUseful && getState().mode === 'edit' ? selKey : null;
     const owed = sidewaysOwed.current;
     if (!owed) return;
     const r = rects.selected[0];
@@ -130,14 +136,19 @@ export function SelectionToolbar(canvas: {
     // this selection: a report from before, or for the last one picked while a zoom key is held, is not where it is.
     const el = scrollRef.current;
     const wrap = wrapRef.current;
-    if (!r || !el || !wrap || pageHeight === null || Math.abs(pageHeight - frameH) > 1) return;
-    if (!measuredFor(rectsFor.current.selected, descFor(selection))) return;
+    if (!el || !wrap) return;
+    // Where the zoom left the canvas across: scrolled since (a sideways gesture over the page, which the canvas never
+    // hears), it stays where the author took it.
+    owed.left ??= el.scrollLeft;
+    if (!r || pageHeight === null || Math.abs(pageHeight - frameH) > 1) return;
+    // The item of a repeated part included: the page names exactly what it measured.
+    if (JSON.stringify(rectsFor.current.selected) !== JSON.stringify(descFor(selection))) return;
     sidewaysOwed.current = null;
     const b = toBox(r);
     // The canvas is laid out at the new scale, but its view may not be measured since: read as it is now.
     const left = el.scrollLeft - wrap.offsetLeft;
     const view = { left: Math.max(0, left), right: Math.min(frameW, left + el.clientWidth) };
-    const dx = view.right > view.left ? sidewaysReveal(b, view, selRtl) : 0;
+    const dx = view.right > view.left && Math.abs(el.scrollLeft - owed.left) <= 1 ? sidewaysReveal(b, view, selRtl) : 0;
     if (dx) el.scrollLeft += dx;
     const roomTop = shownTop({ left: b.left, top: 0, width: b.width, height: 0 }, selHeaders);
     const dy = b.height ? downReveal(b, { top: roomTop, bottom: frameH * z }) : 0;
