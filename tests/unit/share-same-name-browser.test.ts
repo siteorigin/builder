@@ -378,9 +378,8 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
       const long = `https://${'harbour-lane-studio-'.repeat(6)}site.example/`;
       const p = await idle(ofHost({ url: long, state: 'changes', changes }));
       await p.setViewportSize({ width: 900, height: 420 });
-      const copy = section(p).getByRole('button', { name: 'Copy published address' });
       // Reached from the way chosen by Tab alone, past its panel, and pressed there.
-      const onCopy = () => copy.evaluate((el) => el === el.ownerDocument.activeElement);
+      const onCopy = async () => (await p.evaluate('document.activeElement?.textContent?.trim()')) === 'Copy published address';
       for (let i = 0; i < 12 && !(await onCopy()); i++) await p.keyboard.press('Tab');
       expect(await onCopy()).toBe(true);
       await p.keyboard.press('Enter');
