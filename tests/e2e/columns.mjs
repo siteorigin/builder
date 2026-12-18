@@ -586,8 +586,8 @@ try {
   await row('layout').locator('select').selectOption('grid');
   await row('gridTemplate').waitFor();
   await row('gridTemplate').locator('select').first().selectOption('1fr 2fr');
-  // A grid's list is long, so the rarer rows, the separate gaps among them, open from the Layout heading.
-  const more = columnLayout.locator('.style-group[data-group="layout"] .style-group-toggle');
+  // A grid's list is long, so the rarer rows, the separate gaps among them, open from the line under its rows.
+  const more = columnLayout.locator('.style-group[data-group="layout"] :is(.style-group-toggle, .style-group-more)');
   assert.equal(await row('gridTemplateRows').count(), 0);
   await more.click();
   await row('rowGap').locator('select').first().selectOption('token:space.xl');
@@ -719,7 +719,11 @@ try {
     await layer(id).click();
     await eventually(async () => assert.equal(await layer(id).getAttribute('aria-selected'), 'true', 'the paragraph is selected'));
     await inspector.locator('.style-group').first().waitFor();
-    assert.equal(await inspector.locator('.style-group-toggle[aria-expanded="true"]').count(), 0, 'no group is open');
+    assert.equal(
+      await inspector.locator(':is(.style-group-toggle, .style-group-more)[aria-expanded="true"]').count(),
+      0,
+      'no group is open'
+    );
   };
   await pick(gridMade.one, gridMade.first);
   await eventually(async () => assert.equal(await spanRows.count(), 3, 'the start and both spans show for a grid item'), 10000);

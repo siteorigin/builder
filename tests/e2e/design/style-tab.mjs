@@ -220,9 +220,9 @@ await addBasic('Stack');
 await openStyle('prim-style');
 await pickToken('Gap', 1);
 await openStyle('prim-style');
-await shot('element-rest', ['.style-row.set', '.style-group-toggle']);
+await shot('element-rest', ['.style-row.set', '.style-group-toggle', '.style-group-more']);
 // Effects: a transform and an animated change.
-await dock.locator('[data-group="motion"] .style-group-toggle').click();
+await dock.locator('[data-group="motion"] :is(.style-group-toggle, .style-group-more)').click();
 await pause(400);
 await typed('Scale', '1.05');
 await typed('Rotate', '-2');
@@ -256,7 +256,7 @@ await pause(300);
   await win.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
 }
 // Every group open at once: the longest the list gets.
-const closed = dock.locator('.style-group-toggle[aria-expanded="false"]');
+const closed = dock.locator(':is(.style-group-toggle, .style-group-more)[aria-expanded="false"]');
 while (await closed.count()) {
   await closed.first().click();
   await pause(150);

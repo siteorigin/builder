@@ -113,7 +113,7 @@ await openInspector(win);
 const styleHead = dock.locator('.section-head', { hasText: 'Style' }).first();
 await styleHead.waitFor();
 if ((await styleHead.getAttribute('aria-expanded')) === 'false') await styleHead.click();
-const motionToggle = dock.locator('[data-group="motion"] .style-group-toggle').first();
+const motionToggle = dock.locator('[data-group="motion"] :is(.style-group-toggle, .style-group-more)').first();
 await motionToggle.waitFor();
 if ((await motionToggle.getAttribute('aria-expanded')) === 'false') await motionToggle.click();
 const group = dock.locator('[data-group="motion"]').first();

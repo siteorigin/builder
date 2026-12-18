@@ -280,7 +280,8 @@
   .editor.defining .style-scope-link {
     color: var(--plum);
   }
-  /* Groups are separated by a straight rule; a group with more options than it shows opens from its heading. */
+  /* Groups are separated by a straight rule; a group that shows no rows opens from its heading, and
+     one that shows some offers the rest under them. */
   .style-group {
     display: flex;
     flex-direction: column;
@@ -351,7 +352,7 @@
     font-weight: 600;
     color: var(--text);
   }
-  /* A group whose header offers actions (Layout's quick restructuring) keeps its name and count on the left. */
+  /* A group whose header offers actions (Layout's quick restructuring) keeps its name on the left. */
   .style-group-head {
     display: flex;
     align-items: center;
@@ -384,24 +385,14 @@
   .style-group-toggle:hover {
     background: var(--hover);
   }
-  /* One idea, one pair of words: a closed group counts its options and its chevron points into it; a group showing its
-     common rows counts the rest ("4 more") and its chevron points down to where they open; once open, "Fewer" (or the
-     chevron alone, for a group that shows nothing closed) and the chevron turned back. */
-  .style-group-count {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-2);
-  }
-  .style-group-count svg {
+  .style-group-toggle svg {
     width: 14px;
     height: 14px;
     flex: none;
+    color: var(--text-2);
     transition: transform 120ms;
   }
-  .style-group-toggle[aria-expanded='true'] .style-group-count svg {
+  .style-group-toggle[aria-expanded='true'] svg {
     transform: rotate(90deg);
   }
   .style-row {
@@ -486,6 +477,11 @@
   .style-pair-toggle.is-told:hover {
     background: none;
     color: var(--text-2);
+  }
+  /* The same line under a group's rows shows the rest of the group (#7024), its chevron on the rows' labels' edge. */
+  .style-group-more {
+    align-self: flex-start;
+    margin-block-start: 2px;
   }
   .style-pair-mark {
     flex: none;

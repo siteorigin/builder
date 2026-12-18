@@ -46,7 +46,7 @@ await win.keyboard.press('ArrowRight');
 await layer(made.text).click();
 await openInspector(win);
 const row = (prop) => win.locator(`.style-row[data-prop="${prop}"]`).first();
-const appearance = win.locator('[data-group="appearance"] .style-group-toggle').first();
+const appearance = win.locator('[data-group="appearance"] :is(.style-group-toggle, .style-group-more)').first();
 await appearance.waitFor({ timeout: 15000 });
 if ((await appearance.getAttribute('aria-expanded')) !== 'true') await appearance.click();
 await row('filter').waitFor({ timeout: 15000 });
