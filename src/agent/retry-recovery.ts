@@ -110,7 +110,7 @@ function assigned(name: string, a: Args): string[] | null {
     case 'set_selected_text':
       return [sorted(without(a, 'text'))];
     case 'update_selected_props':
-      if (!Object.values({ ...without(a, 'props', 'variant'), ...(isRecord(a.props) ? a.props : {}) }).every(plain)) return null;
+      if (![without(a, 'props', 'variant'), a.props ?? {}].every((fields) => Object.values(fields).every(plain))) return null;
       return [
         ...named('prop', a.props),
         ...patched('field', without(a, 'props', 'variant')),

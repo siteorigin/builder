@@ -437,11 +437,13 @@ function notOffered(message: string, ask: boolean, mutating: boolean) {
 }
 
 /** Whether a change that landed left out some of what it was asked for: a locked section, or a link its menu didn't take. */
-function leftSomeOut({ content, results }: Extract<ResultOutcome, { ok: true }>): boolean {
+function leftSomeOut({ content, results }: ResultOutcome): boolean {
   const { navigation, lockedSections, keptSections } = content as Record<string, unknown>;
   const links = Object.values(navigation ?? {});
   if (lockedSections || keptSections || links.some((status) => status !== 'added' && status !== 'present')) return true;
-  return !!results?.some((r) => r.addedToNavigation === false || r.addedToFooter === false);
+  return !!(results as Array<Record<string, unknown>> | undefined)?.some(
+    (r) => r?.addedToNavigation === false || r?.addedToFooter === false
+  );
 }
 
 /** The refused pages held for a repair, each a new object every time one is refused (macros.ts). */

@@ -211,6 +211,9 @@ describe('which later call makes a refused one good', () => {
     expect(after(props({ heading: 'New', items: [{ title: 'A' }] }), props({ heading: 'New', items: [] }))).toBe(false);
     expect(after(props({}, { anchor: 'top', webmcpToolName: 'b' }), props({}, { anchor: 'top', webmcpToolName: '' }))).toBe(false);
     expect(after(props({}, { anchor: 'to p' }), props({}, { anchor: 'top' }))).toBe(true);
+    expect(after(props({}, { anchor: 'to p' }), props({}, { anchor: ' ' }))).toBe(false);
+    // A component's own property may have a placement field's name.
+    expect(after(props({ anchor: 'plans' }, { anchor: 'pricing' }), props({ anchor: 'plans' }, { anchor: '' }))).toBe(false);
   });
 
   it('never takes a tool that can land with part of what was asked left out, a History step, or a call it cannot read', () => {
