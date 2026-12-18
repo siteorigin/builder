@@ -254,7 +254,7 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     // Sent for the project it was shown on alone, so a destination saved meanwhile is never written over.
     expect(await page.evaluate('window.edits')).toEqual([{ operations: [], separate: true, expectedRevision: 1 }]);
     await expect.poll(() => field.inputValue()).toBe('ann@shop.test');
-    expect(await field.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    expect(await page.evaluate<string>(`document.activeElement?.getAttribute('aria-label')`)).toBe('Profile email address');
     expect(await emailButton().count()).toBe(0);
     expect(await page.locator('.field-error').count()).toBe(0);
     await context.close();
