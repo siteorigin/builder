@@ -206,27 +206,25 @@ describe.skipIf(!browserInstalled)('Insert from a Components card, and Insert’
     const search = insert.getByRole('combobox', { name: 'Search sections and elements' });
     await search.waitFor();
     // Title, search, tabs and the category menu, in that order, and no other control above the list.
-    const order = await insert.evaluate((el) =>
-      [
-        ...el.querySelectorAll(
-          ':scope > .insert-title, :scope > .insert-search, :scope > [role="tablist"], :scope > .insert-category, :scope > .insert-body'
-        )
-      ].map((n) => n.className.split(' ').find((c) => c.startsWith('insert-')) ?? n.getAttribute('role'))
-    );
+    const order = await page.evaluate<
+      string[]
+    >(`[...document.querySelectorAll('.insert-panel > :is(.insert-title, .insert-search, [role="tablist"], .insert-category, .insert-body)')]
+      .map((n) => n.className.split(' ').find((c) => c.startsWith('insert-')))`);
     expect(order).toEqual(['insert-title', 'insert-search', 'insert-tabs', 'insert-category', 'insert-body']);
     expect(await insert.locator(':scope > :not(.insert-body) button:not([role="tab"])').count()).toBe(0);
     expect(await insert.getByRole('tab').allTextContents()).toEqual(['Sections', 'Elements']);
     expect(await insert.getByRole('tab', { name: 'Sections' }).getAttribute('aria-selected')).toBe('true');
     // One line across the panel: under the tabs (a field's own frame is not a line across it).
-    const lines = await insert.evaluate((el) =>
-      [el, ...el.querySelectorAll<HTMLElement>(':scope > *')]
+    const lines = await page.evaluate<string[]>(`(() => {
+      const el = document.querySelector('.insert-panel');
+      return [el, ...el.querySelectorAll(':scope > *')]
         .filter((n) => {
           if (n !== el && n.offsetWidth < el.offsetWidth - 1) return false;
           const cs = getComputedStyle(n);
           return [cs.borderTopWidth, cs.borderBottomWidth].some((w) => parseFloat(w) > 0);
         })
-        .map((n) => n.getAttribute('role') ?? n.className)
-    );
+        .map((n) => n.getAttribute('role') ?? n.className);
+    })()`);
     expect(lines).toEqual(['tablist']);
     // Every category under All sections, each with its heading; one chosen, its heading is for screen readers only.
     const category = insert.getByRole('combobox', { name: 'Category' });
@@ -238,9 +236,9 @@ describe.skipIf(!browserInstalled)('Insert from a Components card, and Insert’
     await expect.poll(() => insert.locator('.insert-body .insert-group').count()).toBe(1);
     expect(await insert.locator('.insert-body .insert-group h4').getAttribute('class')).toBe('sr-only');
     // One picture to a row.
-    const tops = await insert
-      .locator('.insert-body .insert-tile.section')
-      .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+    const tops = await page.evaluate<number[]>(
+      `[...document.querySelectorAll('.insert-body .insert-tile.section')].map((e) => Math.round(e.getBoundingClientRect().top))`
+    );
     expect(tops.length).toBeGreaterThan(1);
     expect(new Set(tops).size).toBe(tops.length);
     // Elements holds the layouts and basic elements; the category menu is for sections only.
