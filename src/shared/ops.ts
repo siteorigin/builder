@@ -1475,6 +1475,18 @@ export const OPERATION_SCHEMAS = operationSchemas({
           .describe(
             'true keeps the page as a draft: still editable and previewed, but left out of the exported website. false publishes it. The Home page cannot be a draft.'
           ),
+        linksTo: z
+          .string()
+          .optional()
+          .describe(
+            'Internal, with draft: true: the published page that links to this one now open instead, apart from those on drafts and in synced entries (#6928). A section is kept only where that page has it. Editor-only, not offered to the model.'
+          ),
+        dropMenuItems: z
+          .literal(true)
+          .optional()
+          .describe(
+            "Internal, with draft: true: the page's own header and footer menu items are taken out, as deleting it takes them out. Editor-only, not offered to the model."
+          ),
         showHeader: z
           .boolean()
           .optional()

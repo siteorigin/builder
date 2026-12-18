@@ -934,7 +934,7 @@ export const headerMenuRoom = (state: ProjectState, language?: string) => shellM
 /** The footer links' room for a new link (#1882; see shellMenuRoom). */
 export const footerMenuRoom = (state: ProjectState, language?: string) => shellMenuRoom(state, 'footer', language);
 
-type ShellMenu = { node: InstanceNode; schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }> };
+export type ShellMenu = { node: InstanceNode; schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }> };
 
 /** The first of the top-level nodes `ids` whose `links` list (label + link items) is a menu. */
 function menuAmong(state: ProjectState, shell: NodeTree, ids: readonly string[]): ShellMenu | null {

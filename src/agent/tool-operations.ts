@@ -251,6 +251,9 @@ export function offeredOperations(
                                   OPERATION_SCHEMAS[t].omit({
                                     translationUpToDate: true,
                                     liveAddress: true,
+                                    // Pointing links elsewhere as a page becomes a draft is the author's choice in Make draft (#6928).
+                                    linksTo: true,
+                                    dropMenuItems: true,
                                     ...(only ? { route: true, linkTranslationTo: true } : {})
                                   })
                                 : t === 'page.duplicate'

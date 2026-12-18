@@ -10,7 +10,18 @@ import { isBinding, type InstanceNode, type LinkValue, type PageDoc, type Projec
 import { pageLanguage } from '@shared/languages';
 import { isDraftPage } from './published-state';
 import { lockedAt } from './locks';
-import { headerMenu, headerMenuSlot, isSubItem, menuGroups, shellMenu, shellMenuRoom, shellMenus, shownUnder, topLevelCount } from './tree';
+import {
+  headerMenu,
+  headerMenuSlot,
+  isSubItem,
+  menuGroups,
+  shellMenu,
+  shellMenuRoom,
+  shellMenus,
+  shownUnder,
+  topLevelCount,
+  type ShellMenu
+} from './tree';
 
 /** A shared part's menu: its placement, and the list it shows. */
 type Menu = NonNullable<ReturnType<typeof headerMenu>>;
@@ -299,12 +310,15 @@ export function dropHeaderLinks(state: ProjectState, pageId: string, duplicateOf
  * page (a link to one of its sections is content, and is pointed at the replacement like any other). A header that
  * follows the pages drops every link to it, as `dropHeaderLinks` does. Returns the header's and the footer's labels.
  */
-export function dropOwnMenuLinks(state: ProjectState, pageId: string): { header: string[]; footer: string[] } {
-  // From every language's own header and footer too (shared/shell-languages.ts).
-  return {
-    header: shellMenus(state, 'header').flatMap((menu) => dropMenuLinks(menu, pageId, undefined, !followsPageOrder(state))),
-    footer: shellMenus(state, 'footer').flatMap((menu) => dropMenuLinks(menu, pageId, undefined, true))
-  };
+export function dropOwnMenuLinks(
+  state: ProjectState,
+  pageId: string,
+  keep?: (menu: ShellMenu, part: 'header' | 'footer') => boolean
+): { header: string[]; footer: string[] } {
+  // From every language's own header and footer too (shared/shell-languages.ts). A menu `keep` names is left as it is.
+  const drop = (part: 'header' | 'footer', plainOnly: boolean) =>
+    shellMenus(state, part).flatMap((menu) => (keep?.(menu, part) ? [] : dropMenuLinks(menu, pageId, undefined, plainOnly)));
+  return { header: drop('header', !followsPageOrder(state)), footer: drop('footer', true) };
 }
 
 function dropMenuLinks(menu: ReturnType<typeof headerMenu>, pageId: string, duplicateOf?: string, plainOnly = false): string[] {

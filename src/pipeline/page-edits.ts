@@ -4,14 +4,18 @@ import { newPageAt, routeFolder } from '@shared/page-tree';
 import { translationClash, translationClashMessage, translationGroup } from '@shared/languages';
 import { normalizeRoute } from '@shared/routes';
 import { translationAddress, translationCopyProblem } from '@shared/translation-copy';
-import { isDraftPage } from '@engine/published-state';
+import { isDraftPage, publishedState } from '@engine/published-state';
 import { newId } from '@shared/ids';
-import { redirectsToPage, redirectTargetKey, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
+import { liveRedirects, redirectsToPage, redirectTargetKey, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
+import { archivePages } from '@shared/archives';
 import { refuseSyncedHolders } from '@engine/collections';
-import { pageIds, NO_SHELL_IDS } from '@generator/checks';
+import { isSyncedCollection } from '@shared/collections';
+import { publicUrl } from '@shared/public-url';
+import { pageIds, NO_SHELL_IDS, ownSiteAddress, publicationPlan, redirectKey } from '@generator/checks';
 import { createSectionCheck } from '@generator/redirect-sections';
 import { copySubtree, leaveTranslations, linkTranslation } from '@engine/apply-pages';
-import { type PageLinkUse, pageLinkUses } from '@engine/page-links';
+import { type PageLinkUse, pageLinkUses, pageLinkUsesInPlace } from '@engine/page-links';
+import { lockedAt, parentMap } from '@engine/locks';
 import type { ReviewBaseline } from '@engine/translation-review';
 import { followsPageOrder, dropOwnMenuLinks, dropHeaderLinks } from '@engine/header-order';
 import { fail, EngineError } from '@engine/tree';
@@ -19,6 +23,7 @@ import { clone } from '@engine/install';
 import type { OpResult } from '@engine/apply-types';
 import { autoRoute, canKeepAddress, claimRoute, dropAddress, keptPublishedAt, own } from '@engine/apply-helpers';
 import { dropNotFoundLinks } from '@engine/apply-site';
+import { settleOldUrls } from '@engine/old-urls';
 
 export function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult {
   const src = own(state.pages, op.pageId) ?? fail(`Page "${op.pageId}" does not exist.`);
@@ -128,6 +133,130 @@ function sectionsOnReplacement(
     chosen.set(from, to);
   }
   return (anchor) => (ids.has(anchor) ? anchor : (chosen.get(anchor) ?? ''));
+}
+/** What a link is pointed at while pointDraftLinks asks which ones the website export reports: a page ID and address of its own. */
+const PROBE = 'so-draft-probe-';
+
+/**
+ * Making a page a draft with its links pointed elsewhere (#6928): `op.linksTo` takes every link to the page that would
+ * stop the website export, a typed address of the page's on the site's own public URL included, and `op.dropMenuItems`
+ * takes its header and footer menu items out first, as deleting it would. Which links stop the export is asked of the
+ * export itself (publicationPlan): each is pointed at a draft of its own, a probe, and only those it reports move, so
+ * links on drafts, in a design nothing published shows or in a default no one uses stay as they are. So do those the
+ * author has to change elsewhere: in an entry synced from an external source, or inside a locked node. A section is
+ * kept only where the chosen page has it, and a page list's card for the page stays, opening the chosen page. Runs
+ * once the page is a draft (pageUpdate).
+ */
+export function pointDraftLinks(state: ProjectState, op: Op<'page.update'>, review?: ReviewBaseline): void {
+  if (op.linksTo === undefined && !op.dropMenuItems) return;
+  const page = own(state.pages, op.pageId) ?? fail(`Page "${op.pageId}" does not exist.`);
+  if (op.draft !== true) fail('Links are pointed elsewhere, or menu items taken out, only when the page is made a draft.');
+  const to = op.linksTo;
+  const dest = to === undefined ? undefined : (own(state.pages, to) ?? fail('The page for its links does not exist.'));
+  if (dest?.id === page.id) fail('Its links need another page to go to.');
+  if (dest && isDraftPage(state, dest)) fail(`"${dest.title}" is a draft too: choose a published page for its links.`);
+  const parents = new WeakMap<object, ReturnType<typeof parentMap>>();
+  const locked = (s: ProjectState, owner: PageLinkUse['owner'], nodeId: string | undefined) => {
+    const tree = owner.kind === 'page' ? own(s.pages, owner.id) : owner.kind === 'shell' ? own(s.site.shell, owner.id) : undefined;
+    if (!tree || nodeId === undefined || !Object.hasOwn(tree.nodes, nodeId)) return false;
+    if (!parents.has(tree)) parents.set(tree, parentMap(tree));
+    return !!lockedAt(tree, nodeId, parents.get(tree));
+  };
+  // A locked menu keeps its items: they are left for the author with the rest of what is locked.
+  if (op.dropMenuItems) dropOwnMenuLinks(state, page.id, (menu, part) => locked(state, { kind: 'shell', id: part }, menu.node.id));
+  if (!dest) return;
+  // The page's own address and the old addresses that lead to it, as a typed link on the site's public URL names them,
+  // apart from one an archive page or a redirect the website keeps still answers at, as the export reads them.
+  // The addresses are settled once, on the project: an old address parked behind the page goes back to work once the
+  // batch is applied (settleOldUrls), so it is read as the batch will leave it.
+  const settled: ProjectState = { ...state, site: { ...state.site } };
+  settleOldUrls(settled);
+  // An old address the export still reads as the page's before they settle counts too: the probes say which are shown.
+  const routes = new Set([page.route, ...[state, settled].flatMap((s) => redirectsToPage(s, page.id).map((r) => r.from))].map(redirectKey));
+  for (const p of archivePages(settled)) routes.delete(redirectKey(p.route));
+  for (const r of liveRedirects(publishedState(settled))) routes.delete(redirectKey(r.from));
+  // The same addresses on the translation review's copy of the project, which holds the pages alone.
+  const scan = (s: ProjectState) =>
+    pageLinkUsesInPlace(s, page.id, (v) => v.type === 'url' && routes.has(ownSiteAddress(state, v.target)?.route.toLowerCase() ?? ''));
+  const all = scan(state);
+  const editable = all.filter(
+    (u) =>
+      !locked(state, u.owner, u.nodeId) &&
+      (u.owner.kind !== 'entry' || !isSyncedCollection(own(state.collections, u.owner.collectionId)?.settings))
+  );
+  if (!editable.length) return;
+  // Each link pointed at a probe of its own, a draft copy of the page at an address of its own, and the export asked once.
+  const base = publicUrl(state.site);
+  const atPath = (target: string, route: string, hash: string) => {
+    const url = new URL(target);
+    url.pathname = `${new URL(base!).pathname.replace(/\/+$/, '')}${route}`;
+    url.hash = hash;
+    return url.href;
+  };
+  const was = editable.map(({ link }) => ({ target: link.target, anchor: link.anchor }));
+  // IDs and addresses nothing in the project has, so no page, archive or kept address answers for a probe.
+  const taken = new Set([
+    ...Object.values(state.pages).flatMap((p) => [p.id, redirectKey(p.route)]),
+    ...archivePages(state).map((p) => redirectKey(p.route)),
+    ...liveRedirects(state).map((r) => redirectKey(r.from))
+  ]);
+  let n = 0;
+  const fresh = () => {
+    while (taken.has(`${PROBE}${n}`) || taken.has(`/${PROBE}${n}/`)) n++;
+    return `${PROBE}${n++}`;
+  };
+  const probeIds = editable.map(fresh);
+  const probes: Record<string, PageDoc> = {};
+  editable.forEach(({ link }, i) => {
+    const id = probeIds[i];
+    probes[id] = { ...page, id, route: `/${id}/`, draft: true };
+    link.target = link.type === 'page' ? id : atPath(link.target, `/${id}/`, new URL(link.target).hash);
+  });
+  const view = {
+    ...state,
+    pages: { ...state.pages, ...probes },
+    site: { ...state.site, pageOrder: [...state.site.pageOrder, ...Object.keys(probes)] }
+  };
+  const reported = new Set(publicationPlan(view).draftLinks.flatMap((l) => l.pageId ?? []));
+  editable.forEach(({ link }, i) => {
+    link.target = was[i].target;
+    if (was[i].anchor !== undefined) link.anchor = was[i].anchor;
+  });
+  const moving = editable.filter((_, i) => reported.has(probeIds[i]));
+  const ids = pageIds(state, dest.id);
+  const follow = (links: PageLinkUse[]) => {
+    for (const { link } of links) {
+      if (link.type === 'url') {
+        const hash = new URL(link.target).hash;
+        let section = '';
+        try {
+          section = decodeURIComponent(hash.slice(1));
+        } catch {
+          // A malformed section names none the page has.
+        }
+        link.target = atPath(link.target, dest.route, section && ids.has(section) ? hash : '');
+        continue;
+      }
+      link.target = dest.id;
+      if (link.anchor && !ids.has(link.anchor)) delete link.anchor;
+    }
+  };
+  follow(moving);
+  // Not an edit of the pages that held them: their translations' review stays as it was. The links each page held
+  // that moved are found again by their place among the page's links, which the baseline holds as the batch began.
+  const picked = new Map<string, Set<number>>();
+  const onPage = (uses: PageLinkUse[]) => {
+    const out = new Map<string, PageLinkUse[]>();
+    for (const u of uses) if (u.owner.kind === 'page') out.set(u.owner.id, [...(out.get(u.owner.id) ?? []), u]);
+    return out;
+  };
+  const moved = new Set(moving);
+  for (const [id, list] of onPage(all)) picked.set(id, new Set(list.flatMap((u, i) => (moved.has(u) ? [i] : []))));
+  review?.repeat(
+    moving,
+    (s) => [...onPage(scan(s))].flatMap(([id, list]) => list.filter((_, i) => picked.get(id)?.has(i))),
+    (held) => follow(held)
+  );
 }
 /** Takes each card out of the page list that holds it. */
 function dropCards(cards: PageLinkUse[]) {

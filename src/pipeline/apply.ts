@@ -97,7 +97,7 @@ import {
   shellLocalize,
   shellUnlocalize
 } from '@engine/apply-pages';
-import { pageDuplicate, pageRemove } from './page-edits';
+import { pageDuplicate, pageRemove, pointDraftLinks } from './page-edits';
 import { pageIds } from '@generator/checks';
 import {
   ROOT_IS_COMPONENT,
@@ -252,8 +252,11 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
   switch (op.type) {
     case 'page.create':
       return pageCreate(state, op);
-    case 'page.update':
-      return pageUpdate(state, op, ctx);
+    case 'page.update': {
+      const done = pageUpdate(state, op, ctx);
+      pointDraftLinks(state, op, ctx.reviewBaseline);
+      return done;
+    }
     case 'page.duplicate':
       return pageDuplicate(state, op);
     case 'page.reorder': {
