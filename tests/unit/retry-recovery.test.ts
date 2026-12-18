@@ -173,6 +173,19 @@ describe('which later call makes a refused one good', () => {
     expect(fix({ ...good, index: 4 })).toBe(false);
     for (const props of [{ items }, { heading: 'New', items: [] }, { heading: 'New', items: [{ title: 'Care' }] }])
       expect(fix({ ...grid, props })).toBe(false);
+    expect(fix({ ...good, placement: { anchor: 'care' } })).toBe(true);
+    expect(fix({ ...good, placement: { anchor: 'services' } })).toBe(false);
+    // On a page that exists, an item without its ID is matched to a stored one by what it says.
+    const listed = (was: object, now: object, pageId: string | null = 'pg_a') =>
+      repaired(
+        { pageId, sections: [{ ...grid, props: { items: [was] } }] },
+        { sections: [{ index: 0, ...grid, props: { items: [now] } }] }
+      );
+    expect(listed({ id: 'i_1', icon: 'nope' }, { id: 'i_1', icon: 'leaf' })).toBe(true);
+    expect(listed({ id: 'i_1', icon: 'nope' }, { id: 'i_2', icon: 'leaf' })).toBe(false);
+    expect(listed({ title: 'Care' }, { title: 'Support' })).toBe(false);
+    expect(listed({ title: 'Care' }, { title: 'Care' })).toBe(true);
+    expect(listed({ title: 'Care' }, { title: 'Support' }, null)).toBe(true);
     // A component's repair merges its parts in ways its arguments don't show.
     const offer = { args: { name: 'Offer', nodes: [{ id: 'a', text: 'A' }] } };
     expect(repaired(offer, { name: 'Offer', nodes: [{ id: 'a', text: 'B' }] }, 'upsert_managed_component')).toBe(false);

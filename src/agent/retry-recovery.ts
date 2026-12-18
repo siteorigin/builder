@@ -129,11 +129,20 @@ export interface RetryCall {
   drafts?: { before: readonly object[]; after: readonly object[] };
 }
 
-/** Whether one value has the parts another had, whatever each is now. */
-function sameParts(was: unknown, now: unknown): boolean {
-  if (Array.isArray(was)) return Array.isArray(now) && now.length === was.length && was.every((w, i) => sameParts(w, now[i]));
+/**
+ * Whether one value has the parts another had, whatever each is now. A list item is told by its ID. On a page that
+ * exists (`stored`), one without an ID is matched to a stored item by what it says (withStoredFields), so it has to
+ * say the same.
+ */
+function sameParts(was: unknown, now: unknown, stored: boolean): boolean {
+  if (Array.isArray(was)) {
+    const same = (w: unknown, n: unknown) =>
+      stored && isRecord(w) && w.id === undefined ? sorted([w]) === sorted([n]) : sameParts(w, n, stored);
+    return Array.isArray(now) && now.length === was.length && was.every((w, i) => same(w, now[i]));
+  }
   if (!isRecord(was)) return !Array.isArray(now) && !isRecord(now) && now !== undefined;
-  return isRecord(now) && sorted(parts(was)) === sorted(parts(now)) && Object.entries(was).every(([k, w]) => sameParts(w, now[k]));
+  if (!isRecord(now) || was.id !== now.id || sorted(parts(was)) !== sorted(parts(now))) return false;
+  return Object.entries(was).every(([k, w]) => sameParts(w, now[k], stored));
 }
 /**
  * Whether a repair changes nothing of its draft but the values in its sections' props. Each section it sends again
@@ -148,7 +157,12 @@ function onlyCorrects(draft: Args, repair: Args): boolean {
     const was: unknown = isRecord(section) ? held[Number(section.index)] : undefined;
     if (!isRecord(section) || !isRecord(was)) return false;
     const kept = ['props', 'placement', 'samplePrices'];
-    return sorted(without(section, 'index', ...kept)) === sorted(without(was, ...kept)) && sameParts(was.props ?? {}, section.props ?? {});
+    const placed = isRecord(was.placement) ? was.placement : {};
+    if (Object.entries(section.placement ?? {}).some(([k, v]) => sorted([v]) !== sorted([placed[k]]))) return false;
+    return (
+      sorted(without(section, 'index', ...kept)) === sorted(without(was, ...kept)) &&
+      sameParts(was.props ?? {}, section.props ?? {}, typeof draft.pageId === 'string')
+    );
   });
 }
 
