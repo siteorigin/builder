@@ -1196,6 +1196,32 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.addStyleTag({ content: [layers, ...sheets].join('\n') });
   };
 
+  for (const width of [260, 300])
+    it(`keeps a paused edit's two stops whole under its words in a ${width}px chat (#6943)`, async () => {
+      await loadChatStyles();
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate("so.ask(); so.editing('awaiting-input')");
+      const strip = page.locator('.run-strip.asking');
+      await strip.waitFor();
+      type Side = { left: number; right: number; top: number; bottom: number; cut: boolean };
+      const at = await page.evaluate<{ strip: number; phase: Side; keep: Side; undo: Side }>(`(() => {
+        const el = document.querySelector('.run-strip.asking');
+        const box = (s) => {
+          const n = el.querySelector(s);
+          const b = n.getBoundingClientRect();
+          return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, cut: n.scrollWidth > n.clientWidth + 0.5 };
+        };
+        return { strip: el.getBoundingClientRect().right, phase: box('.run-phase'), keep: box('.run-keep'), undo: box('.run-stop') };
+      })()`);
+      expect(await strip.locator('.run-phase').innerText()).toBe('Paused');
+      expect(at.phase.cut).toBe(false);
+      for (const stop of [at.keep, at.undo]) {
+        expect(stop.cut).toBe(false);
+        expect(stop.right).toBeLessThanOrEqual(at.strip + 0.5);
+        expect(stop.top).toBeGreaterThanOrEqual(at.phase.bottom - 0.5);
+      }
+    });
+
   // What each command does wraps in its column at the chat's narrowest rather than being cut short (#5432): the menu is
   // as wide as the composer, a little under the chat panel's 300px least and 320px default.
   for (const width of [260, 300])

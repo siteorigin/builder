@@ -59,6 +59,8 @@ const ENTRY = [
   // The part a placement's Style → Part edits, as its Inspector marks it (#4179).
   '  stylePart: (v) => flushSync(() => useStore.setState({ stylePart: v })),',
   '  dock: (open) => flushSync(() => useStore.setState({ dockOpen: open })),',
+  // An edit the AI is making, as its notice over the page reads it.
+  "  editing: (more) => flushSync(() => useStore.setState({ runStatus: 'running', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c1', ...more })),",
   "  serve: (url) => flushSync(() => useStore.setState({ runtime: { state: 'ready', url } })),",
   // The preview server in any other state: stopped and starting again, or failed.
   '  runtime: (runtime) => flushSync(() => useStore.setState({ runtime })),',
@@ -582,6 +584,15 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await rects({ hovered: [{ x: 40, y: 200, width: 300, height: 40 }], hoveredDesc: second });
     await expect.poll(() => topOf(hoverBox())).toBe('200px');
     await page.locator('.ov-hover-name .ov-label').waitFor();
+  });
+
+  it('moves focus to the canvas as Stop and keep leaves the AI’s notice while its request keeps its status (#6943)', async () => {
+    await page.evaluate('so.editing({})');
+    const keep = page.locator('.canvas-notice.ai-run').getByRole('button', { name: 'Stop and keep' });
+    await keep.focus();
+    await page.evaluate('so.editing({ runKeeping: true })');
+    expect(await keep.count()).toBe(0);
+    expect(await page.evaluate("document.activeElement === document.querySelector('main.canvas')")).toBe(true);
   });
 
   it('draws the hover’s name after the selection’s outline, and moves it off the text around its element (#4940)', async () => {

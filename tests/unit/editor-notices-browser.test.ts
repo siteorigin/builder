@@ -272,7 +272,7 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await page.locator('#behind').focus();
     await say('Removed Hero', 'info', 'Undo');
     await notice('Removed Hero').getByRole('button', { name: 'Undo' }).focus();
-    // Enter acts at once (a Stop AI can't wait), and while it is held its repeats press nothing that takes focus next.
+    // Enter acts at once (a stop can't wait), and while it is held its repeats press nothing that takes focus next.
     await page.evaluate("document.querySelector('#behind').addEventListener('click', () => window.ran.push('behind'))");
     await page.keyboard.down('Enter');
     expect(await page.evaluate('window.ran')).toEqual(['Undo']);
@@ -466,12 +466,12 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     expect(await shown()).toEqual(['Part of the post is not saved']);
   });
 
-  it('offers Stop AI only for the request it was raised during', async () => {
+  it('offers Stop and undo only for the request it was raised during', async () => {
     const running = (aiRunId: string) => snapshot('k', aiRunId);
     await running('a');
     await page.evaluate(`so.edit()`);
     await page.evaluate(`so.edit()`);
-    const stop = page.getByRole('button', { name: 'Stop AI' });
+    const stop = page.getByRole('button', { name: 'Stop and undo' });
     await expect.poll(() => stop.count()).toBe(1);
     expect(await shown()).toHaveLength(1);
     await running('b');

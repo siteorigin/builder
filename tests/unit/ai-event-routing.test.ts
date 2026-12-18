@@ -40,6 +40,7 @@ interface ChatState {
   activeRunId: string | null;
   runMode: ChatMode | null;
   runConversationId: string | null;
+  runKeeping?: boolean;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as {
@@ -1388,6 +1389,17 @@ describe('the editor tracks each request by its own ID (#5167)', () => {
     status('r_keep', 'c_here', 'cancelled');
     expect(store.getState()).toMatchObject({ runKeeping: false, runStatus: null });
     store.setState({ chatQueue: {} } as unknown as Partial<ChatState>);
+  });
+
+  it('learns from a read that a request is being stopped and kept, when the event saying so was missed (#6943)', async () => {
+    reset();
+    status('r_keep_read', 'c_live', 'validating');
+    expect(store.getState()).toMatchObject({ runKeeping: false, runStatus: 'validating' });
+    const run = { runId: 'r_keep_read', status: 'validating' as const, mode: 'edit' as const, conversationId: 'c_live', keeping: true };
+    w().builder.ai = { readConversation: vi.fn(() => Promise.resolve({ conversation: thread('c_live'), runs: [run] })) };
+    await store.showConversation(thread('c_live'), 'w1', () => true);
+    await until(() => store.getState().runKeeping === true, 'the read to say it is keeping');
+    status('r_keep_read', 'c_live', 'partial');
   });
 
   it('lets go of a request main no longer has once a read says so, unless its status came while it was read', async () => {

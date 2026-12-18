@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { AiEvent } from '@shared/api';
+import type { AgentLibrary } from '@agent/orchestrator';
 import type { ModelEvent } from '@agent/types';
 import { STOPPED_ANSWER } from '@agent/orchestrator-prompts';
 import type { ChatRecord } from '@agent/learning';
@@ -308,7 +309,7 @@ describe('Stop and keep (#6943)', () => {
     expect(asked?.answered).toBeUndefined();
   });
 
-  it('finishes as it would have when the model had said its last word, and the checks find nothing to fix', async () => {
+  it('ends partial when the model had said its last word too, never claiming what was still to be checked', async () => {
     const env = await setup((e) => [() => [gap('s1', e.session)], () => finish('The hero has more room.')], {
       compileAll: async (session) => {
         if (session.revision >= 1) void env.keep();
@@ -316,8 +317,176 @@ describe('Stop and keep (#6943)', () => {
       }
     });
     const { result } = await env.run('Give the hero more room');
-    expect(result).toMatchObject({ status: 'completed', summary: 'The hero has more room.', canUndo: true });
-    expect(result?.incomplete).toBeUndefined();
+    expect(result).toMatchObject({ status: 'partial', incomplete: true, canUndo: true });
+    expect(result?.summary).toMatch(/^This request was stopped before it finished\. The changes so far are checked and kept/);
+    expect(env.adapter.requests).toHaveLength(2);
+  });
+
+  it('measures again, in time of its own, a page its final check ran out of time for as it was stopped', async () => {
+    const measured = new Set<string>();
+    const env = await setup((e) => [() => [gap('s1', e.session)], () => finish('The hero has more room.')], {
+      inspectLayout: async (pageId, width) => {
+        if (sessionOf(env).revision < 1) return clean(width);
+        // The request's own time is up for the first look at each page; the one after it finds what the change broke.
+        const first = !measured.has(`${pageId} ${width}`);
+        measured.add(`${pageId} ${width}`);
+        if (!first) return wide(width);
+        void env.keep();
+        throw new Error('The request reached its time limit.');
+      }
+    });
+    const before = JSON.stringify(home(env.session));
+    const { result } = await env.run('Give the hero more room');
+    expect(result).toMatchObject({ status: 'failed', canUndo: false });
+    expect(result?.summary).toMatch(/^This request was stopped, and the changes so far caused problems in the preview\./);
+    expect(JSON.stringify(home(env.session))).toBe(before);
+  });
+
+  it('keeps the changes without the version and the review edition still to be made after them, and says so', async () => {
+    const captured: string[] = [];
+    const env = await setup(
+      (e) => [
+        () => [call('v', 'save_version', { name: 'Launch', when: 'after_changes' })],
+        () => [call('q', 'capture_review_edition', { routes: ['/'] })],
+        () => [gap('s1', e.session)],
+        () => finish('The hero has more room.')
+      ],
+      {
+        compileAll: async (session) => {
+          if (session.revision >= 1) void env.keep();
+          return [];
+        },
+        review: {
+          reviewEditions: async () => [],
+          captureReviewEdition: async (runId) => (captured.push(runId), { ok: false, message: 'Never asked.' })
+        }
+      }
+    );
+    const { result } = await env.run(
+      'Give the hero more room, save a version called Launch when you are done, then capture a client review edition of Home'
+    );
+    const sent = env.adapter.requests[2].items.filter((i) => i.kind === 'tool_result').map((i) => JSON.parse(i.content));
+    expect(sent.map((r) => r.ok)).toEqual([true, true]);
+    expect(result).toMatchObject({ status: 'partial', incomplete: true, canUndo: true });
+    expect(env.session.versionsInfo().list).toEqual([]);
+    expect(result?.versionsSaved).toBeUndefined();
+    expect(captured).toEqual([]);
+    expect(result?.checks?.map((c) => c.text).join('\n')).toMatch(/“?"?Launch"?”? was not saved/);
+    expect(result?.checks?.map((c) => c.text).join('\n')).toMatch(/The client review edition was not captured/);
+  });
+
+  it('inserts no saved component whose page was still being measured', async () => {
+    const inserted: string[] = [];
+    const library: AgentLibrary = {
+      list: async () => [
+        {
+          id: 'saved_est',
+          digest: 'b'.repeat(24),
+          name: 'Estimator',
+          role: 'section',
+          kind: 'managed',
+          code: false,
+          savedAt: '2026-11-01T00:00:00.000Z',
+          from: 'Sunny Roofs'
+        }
+      ],
+      save: async () => ({ ok: false, message: 'Never asked.' }),
+      insert: async (_run, id, _digest, _place, revision) => {
+        inserted.push(id);
+        return { ok: true, name: 'Estimator', definitionId: 'def_x', nodeId: 'n_x', revision };
+      }
+    };
+    let measuring = 0;
+    const env = await setup(
+      (e) => [
+        () => [gap('s1', e.session)],
+        () => [
+          call('i', 'insert_saved_component', {
+            savedId: 'saved_est',
+            digest: 'b'.repeat(24),
+            expectedRevision: e.session.revision,
+            pageId: '/about/'
+          })
+        ]
+      ],
+      {
+        library,
+        inspectLayout: async (pageId, width) => {
+          if (pageId !== home(sessionOf(env)).id && !measuring++) void env.keep();
+          return clean(width);
+        }
+      }
+    );
+    const { result } = await env.run('More room for the hero, then insert the Estimator from my library on the About page');
+    expect(measuring).toBeGreaterThan(0);
+    expect(inserted).toEqual([]);
+    expect(result).toMatchObject({ status: 'partial', canUndo: true });
+    expect(result?.changes).toHaveLength(1);
+  });
+
+  it('calls off a lookup that changes nothing at once, however slow it is', async () => {
+    const env = await setup((e) => [() => [gap('s1', e.session)], () => [call('b1', 'update_site_brand', { headingFont: 'Montserrat' })]], {
+      fontLibrary: () => ({
+        add: async () => ({ ok: false, message: 'Never asked.' }),
+        // Answers only once it is called off.
+        fontsource: (signal) =>
+          new Promise((r) => {
+            signal.addEventListener('abort', () => r({ ok: false, message: 'Canceled' }), { once: true });
+            void env.keep();
+          })
+      })
+    });
+    const { result } = await env.run('Give the hero more room and use Montserrat for the headings');
+    expect(result).toMatchObject({ status: 'partial', canUndo: true });
+    expect(result?.changes).toHaveLength(1);
+  });
+
+  it('lists what a change that failed part way had landed, which is kept with the rest', async () => {
+    const listing = (id: string, family: string) => ({
+      id,
+      family,
+      category: 'sans-serif',
+      subsets: ['latin'],
+      italic: false,
+      weights: [400, 700],
+      variable: false
+    });
+    const env = await setup(() => [() => [call('b1', 'update_site_brand', { headingFont: 'Montserrat', bodyFont: 'Poppins' })]], {
+      fontLibrary: (session) => ({
+        fontsource: async () => ({ ok: true, families: [listing('montserrat', 'Montserrat'), listing('poppins', 'Poppins')] }),
+        add: async (runId, ref) => {
+          if (ref.id === 'poppins') {
+            void env.keep();
+            return { ok: false, message: 'Poppins could not be downloaded.' };
+          }
+          // A change of the run's, standing in for the font's files.
+          const ops = [{ type: 'page.create' as const, title: 'Montserrat', route: '/montserrat/' }];
+          await session.apply({ operations: ops }, { label: 'Add font', source: 'ai', runId, history: false });
+          return { ok: true, family: 'Montserrat', stack: "'Montserrat', sans-serif", ops };
+        }
+      })
+    });
+    const { result } = await env.run('Use Montserrat for the headings and Poppins for the text');
+    expect(result).toMatchObject({ status: 'partial', canUndo: true });
+    expect(pageAtRoute(env.session.state, '/montserrat/')).toBeDefined();
+    expect(result?.changes.map((c) => c.label).join('\n')).toMatch(/Montserrat/);
+  });
+
+  it('keeps a file it made when nothing else changed, unless Stop and undo follows before it has ended', async () => {
+    const file = () => call('d1', 'create_download', { filename: 'checklist', format: 'md', content: '# Launch\n' });
+    const kept = await setup((e) => [() => [file()], silent(() => void e.keep())]);
+    const ended = await kept.run('Give me a launch checklist I can download');
+    expect(ended.result).toMatchObject({ status: 'no-changes', files: [expect.objectContaining({ name: 'checklist.md' })] });
+
+    const env = await setup((e) => [() => [file()], silent(() => void e.keep())]);
+    const abort = env.session.abortRun.bind(env.session);
+    env.session.abortRun = async (...args: Parameters<typeof abort>) => {
+      void env.undo();
+      return abort(...args);
+    };
+    const { result } = await env.run('Give me a launch checklist I can download');
+    expect(result).toMatchObject({ status: 'cancelled', summary: 'Stopped.' });
+    expect(result?.files).toBeUndefined();
   });
 
   it('asks the model for no repair once stopped, and undoes what it would have had to fix', async () => {
@@ -343,9 +512,12 @@ describe('Stop and keep (#6943)', () => {
         return [{ type: 'error', code: 'rate_limit', message: 'Slow down.', retryAfterMs: 60_000 }];
       }
     ]);
+    const asked = Date.now();
     const { result } = await env.run('Give the hero more room');
     expect(result).toMatchObject({ status: 'partial', canUndo: true });
     expect(env.adapter.requests).toHaveLength(2);
+    // At once, not once the wait is over.
+    expect(Date.now() - asked).toBeLessThan(10_000);
   });
 
   it('keeps the changes when the provider fails as it comes', async () => {

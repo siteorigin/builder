@@ -19,7 +19,7 @@ import { denyAccess } from './deny-access';
 import { renameLabels } from '../../src/renderer/src/lib/page-navigation';
 
 /**
- * The "Stop AI and apply my edit" handoff end to end: the renderer store, talking through a stand-in for
+ * The "Undo the AI’s changes and apply my edit" handoff end to end: the renderer store, talking through a stand-in for
  * the preload bridge to a real orchestrator and project session, so cancellation and rollback are real.
  */
 
@@ -104,6 +104,7 @@ interface StoreState {
   runStatus: RunStatus | null;
   runMode: 'ask' | 'edit' | null;
   runSaveable: boolean;
+  runKeeping?: boolean;
   pendingSave: number;
   toasts: Array<{ text: string; kind: string; action?: { label: string }; here?: true }>;
   renameOffer: { opening: string; pageId: string; from: string; to: string; route: string; revision: number; also?: string } | null;
@@ -348,7 +349,7 @@ async function commitWhileBusy(op: EditOperation, label = 'Change browser title'
   return held;
 }
 
-/** "Stop AI and apply my edit", for the request the row shows. */
+/** "Undo the AI’s changes and apply my edit", for the request the row shows. */
 const stopAndApply = (id: number) => store.applyHeld(id, { stopRunId: store.getState().snapshot!.aiRunId! });
 
 const outcomeText = () => saveAnnouncement('working', 'saved', store.getState().aiOutcome);
@@ -410,7 +411,7 @@ describe('Save now while the AI waits for an answer (#1281)', () => {
   });
 });
 
-describe('Stop AI and apply my edit', () => {
+describe('Undo the AI’s changes and apply my edit', () => {
   it('saves an edit typed while a read-only question runs, never holding it or treating the question as an edit (#203)', async () => {
     const g = gate();
     const { session, orch, about, send } = await setup([
@@ -868,7 +869,16 @@ describe('Stop AI and apply my edit', () => {
       )
     ).toBeNull();
     expect(store.getState().heldEdits).toEqual([]);
-    expect(store.getState().toasts.at(-1)?.action?.label).toBe('Stop AI');
+    // Its name says what becomes of the AI's changes.
+    expect(store.getState().toasts.at(-1)?.action?.label).toBe('Stop and undo');
+    // Stopped already, its changes being checked and kept (#6943): nothing here undoes them.
+    store.setState({ runKeeping: true });
+    expect(await store.applyOps([{ type: 'page.remove', pageId: about }], 'Delete page About')).toBeNull();
+    expect(store.getState().toasts.at(-1)).toMatchObject({
+      text: 'The AI is stopping and its changes are being checked. Edit again in a moment.'
+    });
+    expect(store.getState().toasts.at(-1)?.action).toBeUndefined();
+    store.setState({ runKeeping: false });
     expect(applyCalls).toBe(0);
     g.release();
   });

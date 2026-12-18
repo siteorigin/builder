@@ -449,7 +449,8 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     const stops = () => page!.evaluate('window.__stops.map((s) => s.args)');
     await keep.click();
     expect(await stops()).toEqual([['j1', 'run-1', 'keep']]);
-    // At once, before the host says so: the one left is Stop and undo.
+    // Said aloud, and shown at once, before the host says so: the one left is Stop and undo.
+    await page!.getByText('Stopping. Its changes so far are being checked, then kept.', { exact: true }).waitFor({ state: 'attached' });
     expect(await strip.locator('.run-phase').innerText()).toBe('Stopping and keeping changes');
     expect(await keep.count()).toBe(0);
     await undo.click();
@@ -464,6 +465,11 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     expect(await strip.getByRole('button').count()).toBe(0);
     await page!.evaluate('window.__stops[1].answer(false)');
     await undo.waitFor();
+    // Stop and keep reached the host all the same: it is not offered again, and the strip goes on saying so.
+    expect(await keep.count()).toBe(0);
+    expect(await strip.locator('.run-phase').innerText()).toBe('Stopping and keeping changes');
+    const toasts = () => page!.evaluate('window.__store.getState().toasts.map((t) => t.text)');
+    expect(await toasts()).toEqual(['Its changes couldn’t be undone. Try again.']);
     // Told by the host that it is keeping them, the strip says it however the panel was opened.
     await page!.evaluate(
       `(() => { const s = window.__store, ai = s.getState().remoteAi; s.setState({ remoteAi: { ...ai, turns: ai.turns.map((t) => ({ ...t, status: 'validating', keeping: true })) } }); })()`
@@ -471,6 +477,22 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     expect(await strip.locator('.run-phase').innerText()).toBe('Stopping and keeping changes');
     expect(await strip.getByRole('button').count()).toBe(1);
     expect(await undo.isVisible()).toBe(true);
+  });
+
+  it('says nothing of a Stop and keep that failed once Stop and undo was pressed, and offers both again when both did (#6943)', async () => {
+    await open();
+    await running('run-1');
+    const strip = page!.locator('.run-strip');
+    const toasts = () => page!.evaluate('window.__store.getState().toasts.map((t) => t.text)');
+    await strip.getByRole('button', { name: 'Stop and keep' }).click();
+    await strip.getByRole('button', { name: 'Stop and undo' }).click();
+    await page!.evaluate('window.__stops[0].answer(false)');
+    expect(await toasts()).toEqual([]);
+    expect(await strip.locator('.run-phase').innerText()).toBe('Stopping and undoing changes');
+    await page!.evaluate('window.__stops[1].answer(false)');
+    await strip.getByRole('button', { name: 'Stop and keep' }).waitFor();
+    expect(await strip.getByRole('button').count()).toBe(2);
+    expect(await toasts()).toEqual(['It couldn’t be stopped. Try again.']);
   });
 
   it('says what each choice allows when a guest’s widening question also offers one page alone (#3179)', async () => {

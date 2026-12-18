@@ -191,6 +191,45 @@ const converterFile = (dir: string) => join(dir, 'siteorigin/sources/crew/conver
 const fp = (s: { state: { sources?: Record<string, unknown> } }) => sourceFingerprint(s.state.sources!.crew as never);
 
 describe('in an AI turn', () => {
+  it('stops reading a source at once when the run is stopped to keep its changes, and never calls off a sync for it (#6943)', async () => {
+    const { s } = await setup();
+    const asked: Record<string, AbortSignal> = {};
+    const calledOff = (name: string, signal: AbortSignal) =>
+      new Promise<{ ok: false; message: string; recoverable: boolean }>((r) => {
+        asked[name] = signal;
+        signal.addEventListener('abort', () => r({ ok: false, message: 'Canceled', recoverable: false }), { once: true });
+        void orch.stopRun(orch.runId!, 'keep');
+      });
+    const adapter = new FakeAdapter([() => [call('c1', 'inspect_source_sample', { sourceId: 'crew' })]]);
+    const ended: string[] = [];
+    const orch: InstanceType<typeof Orchestrator> = new Orchestrator({
+      session: () => s,
+      adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
+      emit: (e) => void (e.kind === 'message' && e.message?.result && ended.push(e.message.result.status)),
+      compileAll: async () => [],
+      inspectLayout: async () => ({ issues: [] }),
+      onBusyChange: () => undefined,
+      sources: (signal) => ({
+        inspect: () => calledOff('inspect', signal),
+        verify: () => calledOff('verify', signal),
+        approve: async () => false,
+        sync: () => calledOff('sync', signal)
+      })
+    });
+    const r = await orch.send('Map the Crew API into the Team collection', {
+      pageId: s.state.site.homePageId,
+      pageTitle: 'Home',
+      selection: null,
+      selectionLabel: null,
+      viewport: 1280,
+      scope: 'site'
+    });
+    expect(r.message).toBeUndefined();
+    while (orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(Object.keys(asked)).toEqual(['inspect']);
+    expect(ended.at(-1)).toBe('cancelled');
+  });
+
   it('reads the API’s records, has an unsafe and a broken converter refused, and saves a verified one, undone in one step', async () => {
     const env2 = await setup();
     const { s, dir } = env2;
