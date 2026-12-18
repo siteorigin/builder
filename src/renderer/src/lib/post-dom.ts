@@ -1002,7 +1002,9 @@ export function pasteClipboard(
   command(() => {
     if (into) return void (into(), tell());
     if (pasted.length && pasteArticle(root, pasted, state, devUrl, plain)) return tell();
-    if (plain) root.ownerDocument.execCommand('insertText', false, plain);
+    if (!plain) return;
+    readyHeading(root);
+    root.ownerDocument.execCommand('insertText', false, plain);
   });
 }
 
@@ -1273,6 +1275,7 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
     // The break that holds a block's last line open is the block's, not the words'.
     if (spans.at(-1)?.text.endsWith('\n')) words.lastChild?.remove();
     // What is selected goes first, so the blocks or list items it ran across join, as typing over it joins them.
+    readyHeading(root);
     if (!sel.isCollapsed) doc.execCommand('delete');
     return doc.execCommand('insertHTML', false, words.innerHTML);
   }
@@ -1285,6 +1288,7 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   const splits = (n: Node) => n === root || (n instanceof HTMLElement && (SPLITS.has(n.tagName) || n.tagName === 'FIGURE'));
   if (!splits(topOf(r.startContainer)) || !splits(topOf(r.endContainer))) return false;
   // What is selected goes first, as typing over it would take it: the blocks it ran across join, as the browser joins them.
+  readyHeading(root);
   if (!sel.isCollapsed) doc.execCommand('delete');
   // Everything deleted, a table or a rule among it, leaves no paragraph to paste into (#6519).
   wrapLooseLines(root);
@@ -2391,6 +2395,109 @@ export function quoteEnter(root: HTMLElement): (() => boolean) | null {
     scrollToSelection(p);
     return true;
   };
+}
+
+/**
+ * Whether nothing stands before the point in `within` (or after it, a break that holds its line open aside). Spaces there
+ * do not count, but in a block of code, where they are its indentation.
+ */
+function atEdge(within: Node, node: Node, offset: number, side: 'before' | 'after'): boolean {
+  const blank = (t: Node, data: string) => !data || (!t.parentElement?.closest('pre') && !/\S/.test(data));
+  const none = (nodes: Node[]) =>
+    nodes.every((n, i) => (n.nodeType === Node.TEXT_NODE ? blank(n, (n as Text).data) : side === 'after' && !i && n.nodeName === 'BR'));
+  const beside = (parent: Node, i: number) => [...parent.childNodes].slice(...(side === 'before' ? [0, i] : [i]));
+  if (node.nodeType === Node.TEXT_NODE) {
+    const { data } = node as Text;
+    if (!blank(node, side === 'before' ? data.slice(0, offset) : data.slice(offset))) return false;
+  } else if (!none(beside(node, offset))) return false;
+  for (let n = node; n !== within; n = n.parentNode!) {
+    const i = [...n.parentNode!.childNodes].indexOf(n as ChildNode);
+    if (!none(beside(n.parentNode!, side === 'before' ? i : i + 1))) return false;
+  }
+  return true;
+}
+
+/**
+ * Before a selection that covers a whole heading is replaced (#6921). One that runs on into the words of a later block, or
+ * over a whole picture, table or rule, makes the heading a paragraph: the browser keeps the first block it deletes into, so the new words would take the style
+ * of a heading that is gone. One that only reaches the start of the next block, as a triple click on the heading makes
+ * it, ends with the heading instead: the browser would pull that block's words into it. Any other is left as it is.
+ * `before` runs just before the text changes.
+ */
+export function readyHeading(root: HTMLElement, before: () => void = () => {}): void {
+  const doc = root.ownerDocument;
+  const sel = doc.getSelection();
+  if (!sel?.rangeCount || sel.isCollapsed) return;
+  const range = sel.getRangeAt(0);
+  const { startContainer, startOffset, endContainer, endOffset } = range;
+  if (!root.contains(range.commonAncestorContainer)) return;
+  let heading: Node | null = startContainer === root ? (root.childNodes[startOffset] ?? null) : startContainer;
+  while (heading && heading.parentNode !== root) heading = heading.parentNode;
+  if (!(heading instanceof HTMLElement) || !/^H[1-6]$/.test(heading.tagName)) return;
+  if (startContainer !== root && !atEdge(heading, startContainer, startOffset, 'before')) return;
+  const later = doc.createRange();
+  later.setStartAfter(heading);
+  if (range.comparePoint(later.startContainer, later.startOffset) !== 0) return;
+  later.setEnd(endContainer, endOffset);
+  const whole = [...root.children].some((el) => {
+    const held = doc.createRange();
+    held.selectNode(el);
+    return (
+      /^(HR|FIGURE|TABLE)$/.test(el.tagName) &&
+      later.comparePoint(held.startContainer, held.startOffset) === 0 &&
+      later.comparePoint(held.endContainer, held.endOffset) === 0
+    );
+  });
+  if (!whole && !/\S/.test(later.toString())) {
+    const next = heading.nextElementSibling;
+    const reaches = later.collapsed || (!!next?.contains(endContainer) && atEdge(next, endContainer, endOffset, 'before'));
+    if (reaches && /\S/.test(heading.textContent ?? ''))
+      sel.setBaseAndExtent(startContainer, startOffset, heading, heading.childNodes.length);
+    return;
+  }
+  before();
+  const p = doc.createElement('p');
+  const at = (node: Node, offset: number) => [node === heading ? p : node, offset] as const;
+  const anchor = at(sel.anchorNode!, sel.anchorOffset);
+  const focus = at(sel.focusNode!, sel.focusOffset);
+  heading.replaceWith(p);
+  p.append(...heading.childNodes);
+  sel.setBaseAndExtent(...anchor, ...focus);
+}
+
+/**
+ * Deleting everything in the writer, as a function that leaves one empty paragraph with the caret in it: the browser
+ * would leave the first block, an empty heading or list item, as if the text had been started (#6921). Null when the
+ * selection leaves anything out.
+ */
+function clearing(root: HTMLElement): (() => void) | null {
+  const sel = root.ownerDocument.getSelection();
+  if (!sel?.rangeCount || sel.isCollapsed) return null;
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return null;
+  if (!atEdge(root, range.startContainer, range.startOffset, 'before') || !atEdge(root, range.endContainer, range.endOffset, 'after'))
+    return null;
+  return () => {
+    const p = emptyParagraph(root.ownerDocument);
+    root.replaceChildren(p);
+    caretTo(p, 0);
+  };
+}
+
+/**
+ * What a `beforeinput` event is about to do to the selection: a function that clears the writer when it deletes
+ * everything (the writer cancels the event, runs it, and counts it as typed), else null, with a heading it covers made
+ * ready (readyHeading). Words dragged are left to the browser, which still has to find them, and so is a correction, whose
+ * words may not be the ones selected. `before` runs just before either changes the text, so the words typed until then are
+ * an undo step of their own.
+ */
+export function replaceInput(root: HTMLElement, e: Pick<InputEvent, 'inputType' | 'isComposing'>, before: () => void): (() => void) | null {
+  const deletes = /^delete(?!ByDrag)/.test(e.inputType);
+  if (e.isComposing || (!deletes && !/^insert(Text|Paragraph|LineBreak)$/.test(e.inputType))) return null;
+  const clear = deletes ? clearing(root) : null;
+  if (clear) return () => (before(), clear());
+  readyHeading(root, before);
+  return null;
 }
 
 /** The code element `node` is in, within `root`, if it is in one. */
