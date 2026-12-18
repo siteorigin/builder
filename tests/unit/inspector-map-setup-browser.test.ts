@@ -118,23 +118,29 @@ describe.skipIf(!browserInstalled)('setting up a Map section in the Inspector (#
     expect(errors).toEqual([]);
   });
 
-  const show = async ({ state, owner, nodeId }: ReturnType<typeof project>) => {
+  /** The Inspector's word on a map that failed to show, or (`todo`) on one with no place given yet (#6771). */
+  const problemOf = (todo = false) =>
+    page.locator(
+      todo ? '.insp-scope.todo' : '.insp-scope.danger',
+      todo ? { hasText: 'Add the place to finish this' } : { hasText: 'Visitors see no map yet.' }
+    );
+  const show = async ({ state, owner, nodeId }: ReturnType<typeof project>, todo = false) => {
     const selection = { owner, instancePath: [], nodeId };
     await page.evaluate(([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { selection: sel }), [
       state,
       selection
     ] as const);
-    await page.locator('.insp-scope.danger', { hasText: 'Visitors see no map yet.' }).waitFor();
+    await problemOf(todo).waitFor();
   };
   const sent = () =>
     page.evaluate(() => (globalThis as unknown as { sent: Array<{ operations: unknown[] }> }).sent.flatMap((b) => b.operations));
 
-  it('says an empty map takes a pasted link or coordinate pair, at the problem and at the fields', async () => {
-    await show(project({}));
-    const problem = page.locator('.insp-scope.danger', { hasText: 'Visitors see no map yet.' });
-    expect(await problem.innerText()).toMatch(
-      /Paste a link to the place from Google Maps or OpenStreetMap, a map’s embed code, or a “latitude, longitude” pair such as 51\.4545, -2\.5879 into Address\./
-    );
+  it('asks for an empty map’s place as a step to take, and says at the fields that they take a pasted link or coordinate pair', async () => {
+    await show(project({}), true);
+    const problem = problemOf(true);
+    expect(await problem.locator('.grow').innerText()).toBe('Add the place to finish this section.');
+    // Nothing has failed yet, so nothing is marked as a problem.
+    expect(await page.locator('.insp-scope.danger').count()).toBe(0);
     expect(await problem.getByRole('button').innerText()).toBe('Add the place');
     const text = await page.locator('#dock-panel-inspect').innerText();
     expect(text).toContain('Paste a link to the place from Google Maps or OpenStreetMap, or a map’s embed code, to fill in the place.');
@@ -145,8 +151,12 @@ describe.skipIf(!browserInstalled)('setting up a Map section in the Inspector (#
   it('says what an OpenStreetMap map with only an address needs, and switches it to Google Maps in one edit', async () => {
     const placed = project({ provider: 'openstreetmap', address: '12 Harbour Street, Bristol' });
     await show(placed);
-    const problem = page.locator('.insp-scope.danger', { hasText: 'Visitors see no map yet.' });
-    expect(await problem.innerText()).toContain('OpenStreetMap can’t find a place from an address alone.');
+    const problem = problemOf();
+    expect(await problem.locator('.grow').innerText()).toBe('Visitors see no map yet. OpenStreetMap needs coordinates for this address.');
+    // Why, and the other way out of it, at the field.
+    expect(await page.locator('#dock-panel-inspect').innerText()).toContain(
+      'OpenStreetMap can’t find a place from an address alone: it needs the latitude and longitude. Paste a link to the place or a “latitude, longitude” pair into Address'
+    );
     await problem.getByRole('button', { name: 'Use Google Maps' }).click();
     await page.waitForFunction(() => (globalThis as unknown as { sent: unknown[] }).sent.length > 0);
     expect(await sent()).toEqual([
@@ -165,7 +175,7 @@ describe.skipIf(!browserInstalled)('setting up a Map section in the Inspector (#
     const addressOnly = { provider: 'openstreetmap', address: '12 Harbour Street, Bristol' };
     const content = project(addressOnly);
     await show({ ...content, state: { ...content.state, manifest: { ...content.state.manifest, editingMode: 'content' } } });
-    const problem = page.locator('.insp-scope.danger', { hasText: 'Visitors see no map yet.' });
+    const problem = problemOf();
     expect(await problem.getByRole('button', { name: 'Use Google Maps' }).count()).toBe(0);
     const only = project(addressOnly);
     const node = only.state.pages[only.owner.id].nodes[only.nodeId] as { definitionId: string };
@@ -189,7 +199,7 @@ describe.skipIf(!browserInstalled)('setting up a Map section in the Inspector (#
 
   it('offers no switch when Google Maps couldn’t show the place either', async () => {
     await show(project({ provider: 'openstreetmap', address: '12 Harbour Street', latitude: '51.4545' }));
-    const problem = page.locator('.insp-scope.danger', { hasText: 'Visitors see no map yet.' });
+    const problem = problemOf();
     expect(await problem.getByRole('button', { name: 'Use Google Maps' }).count()).toBe(0);
     expect(await problem.getByRole('button', { name: 'Go to the setting' }).count()).toBe(1);
   });
