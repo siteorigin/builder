@@ -4,10 +4,11 @@
  * the target keeps is shown with its address, to open or copy; publishing it live builds the project again and goes
  * ahead only when that is the very website previewed; discarding it removes it at the host.
  */
-import { useId } from 'react';
-import { Copy, ExternalLink } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Copy, ExternalLink, QrCode as QrCodeIcon } from 'lucide-react';
 import type { HostingBinding } from '@shared/hosting';
 import { api } from '../store';
+import { QrCode } from '../components/QrCode';
 import { CopiedAddress, useCopyAddress } from './CopyAddress';
 
 /** When a preview was made, as the card (and Share, #6991) says it. */
@@ -52,6 +53,11 @@ export function PublishPreview({
   const noteId = useId();
   const preview = binding.preview;
   const [copied, copy] = useCopyAddress();
+  // The code is shown for one preview only (#6990): a replaced or discarded preview starts hidden, so a code never outlives its address.
+  const qrId = useId();
+  const [qrFor, setQrFor] = useState<string | null>(null);
+  // Hidden as soon as the preview is being discarded, whatever the host answers.
+  const qr = !!preview && qrFor === preview.deployId && !discarding;
   const off = disabled || discarding;
   const newOff = off || protectedSite || protectedPages;
   const discardOff = discardDisabled || discarding;
@@ -87,6 +93,17 @@ export function PublishPreview({
             <button
               type="button"
               className="btn"
+              data-testid="publish-preview-qr-toggle"
+              aria-expanded={qr}
+              aria-controls={qrId}
+              aria-describedby={urlId}
+              onClick={() => setQrFor(qr ? null : preview.deployId)}
+            >
+              <QrCodeIcon size={13} aria-hidden /> {qr ? 'Hide QR code' : 'Show QR code'}
+            </button>
+            <button
+              type="button"
+              className="btn"
               data-testid="publish-preview-promote"
               aria-describedby={noteId}
               aria-disabled={off || undefined}
@@ -113,6 +130,14 @@ export function PublishPreview({
               {discarding ? 'Discarding…' : 'Discard preview'}
             </button>
             <CopiedAddress copied={copied} />
+          </span>
+          <span id={qrId} className="publish-preview-qr" hidden={!qr}>
+            {qr && (
+              <>
+                <QrCode text={preview.url} label={`QR code for the preview at ${preview.url}`} testId="publish-preview-qr" />
+                <span className="faint">Opens this preview, not the live site. It is made on this computer.</span>
+              </>
+            )}
           </span>
         </div>
       ) : (
