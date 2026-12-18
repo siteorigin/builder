@@ -488,12 +488,12 @@ export function FirstSteps() {
     to?.scrollIntoView({ block: 'nearest' });
   }, [allDone]);
   // Content mode turned on or off takes controls with it (a step, or Hide this list), as does the last sample item
-  // replaced or kept (the way to their review), and the list folding itself takes them all: focus that was on one of
+  // replaced or kept (the way to their review) or the last contact detail (its step's Skip), and the list folding itself takes them all: focus that was on one of
   // them goes to the heading. Read as the list is drawn again, while the control is still there.
   const cardRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const focusWasHere = !!cardRef.current?.contains(document.activeElement);
-  const shownKey = `${steps.join()}${samples ? ':samples' : ''}${folded ? ':folded' : ''}${allDone ? ':done' : ''}`;
+  const shownKey = `${steps.join()}${samples ? ':samples' : ''}${folded ? ':folded' : ''}${allDone ? ':done' : ''}${contactDone ? ':contact' : ''}`;
   useLayoutEffect(() => {
     const active = document.activeElement;
     // A control taken away leaves focus on the page; one folded away is still focused until the browser notices.

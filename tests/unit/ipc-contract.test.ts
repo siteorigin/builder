@@ -422,6 +422,11 @@ describe('the IPC contract', () => {
           skipContact: 'yes'
         }
       },
+      {
+        firstSteps: {
+          start: { themeId: 'foundation', colorIds: [], colors: 'x', madeDark: {}, pages: ['home'], headings: [], sampleContacts: 'yes' }
+        }
+      },
       { chatTextFiles: { c1: [{ id: 'f1', name: 'n', text: 1n }] } },
       { pagePlaces: { home: { nodeId: 'n1' } } },
       { viewport: Number.NaN },

@@ -17,6 +17,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { keptSampleKey, isSampleFinding } from '@pipeline/sample-content';
 import { validateState } from '@pipeline/validate';
+import { planReplace, sampleContactMatches } from '@shared/find-content';
 import { firstStepsStart } from '@shared/first-steps';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
 
@@ -110,14 +111,12 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
 const business = createStarterState('business', 'Harbour Lane Studio', false);
-// The same site with contact details of its own, which the list asks nothing about: it has Add a page (#6855).
-const ownDetails = JSON.parse(
-  JSON.stringify(business)
-    .replaceAll(SAMPLE_CONTACT.email, 'studio@kloof.example')
-    .replaceAll(SAMPLE_CONTACT.phoneDial, '+27215550199')
-    .replaceAll(SAMPLE_CONTACT.phone, '+27 21 555 0199')
-    .replaceAll(SAMPLE_CONTACT.address, '4 Dock Road, Cape Town')
-) as ProjectState;
+// The same site with contact details of its own, replaced as Find and Replace does: it has Add a page (#6855).
+const OWN: Record<string, string> = { email: 'studio@kloof.example', phone: '+27 21 555 0199', address: '4 Dock Road, Cape Town' };
+const ownDetails = sampleContactMatches(business).reduce((state, { key }) => {
+  const group = sampleContactMatches(state).find((g) => g.key === key)!;
+  return applyOperations(state, planReplace(state, group.matches, OWN[group.kind]).operations).state;
+}, business);
 // A site whose Pages list runs on past the sidebar, so the header menu's order note lands at its foot.
 const longList = applyOperations(
   business,
@@ -212,7 +211,10 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     ).newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const record = { start: firstStepsStart(state, colorIds(state), {}), ...(folded === null ? {} : { folded }) };
+    const record = {
+      start: firstStepsStart(state, colorIds(state), {}, state.tokens, sampleContactMatches(state).length > 0),
+      ...(folded === null ? {} : { folded })
+    };
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js')
@@ -914,7 +916,10 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         const keep = page.locator('.modal [data-item^="contact:"]').getByRole('button', { name: 'Keep it' });
         for (let left = 3; left > 0; left--) {
           expect(await keep.count()).toBe(left);
+          // Every one is needed: the step is still to do while any is left.
+          expect(await count(page)).toBe('2 of 5');
           await keep.first().click();
+          if (left > 1) await expect.poll(() => at(page)).toEqual([left === 3 ? 'contact:phone' : 'contact:address', 'review', 'BUTTON']);
         }
         await expect.poll(() => keep.count()).toBe(0);
         await page.keyboard.press('Escape');
@@ -966,6 +971,20 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         );
         await expect.poll(() => page.locator('.get-started-toggle').getAttribute('aria-expanded')).toBe('false');
         expect(await count(page)).toBe('5 of 5');
+      } finally {
+        await page.context().close();
+      }
+    });
+
+    it('show their whole Skip in the narrowest sidebar, and hand its focus on once settled', async () => {
+      const page = await open(business, 200, 820);
+      try {
+        const skip = page.getByRole('button', { name: 'Skip adding contact details' });
+        expect(await skip.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+        await skip.focus();
+        await snapshot(page, `state: ${json(ownDetails)}`);
+        await skip.waitFor({ state: 'detached' });
+        expect(await page.evaluate<string>('document.activeElement.className')).toBe('get-started-toggle');
       } finally {
         await page.context().close();
       }

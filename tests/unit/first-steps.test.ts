@@ -19,12 +19,15 @@ import {
   readFirstSteps,
   type FirstStepsRecord
 } from '@shared/first-steps';
+import { sampleContactMatches } from '@shared/find-content';
 import { shownFirstSteps } from '../../src/renderer/src/lib/first-steps-shown';
 import { featuredPost, listedPosts, postsLead, promisedTitle, splitTitle, writtenTitle } from './helpers/title-sections';
 
 const fresh = () => createStarterState('business', 'Harbour Lane Studio', false);
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
-const recordOf = (s: ProjectState): FirstStepsRecord => ({ start: firstStepsStart(s, colorIds(s), madeDarkPalette(s)) });
+const recordOf = (s: ProjectState): FirstStepsRecord => ({
+  start: firstStepsStart(s, colorIds(s), madeDarkPalette(s), s.tokens, sampleContactMatches(s).length > 0)
+});
 /** As New project records it: measured against the starter's tokens, with the dark palette made from them. */
 const startOf = (s: ProjectState): FirstStepsRecord => {
   const base = starterBaseTokens(s, 'business');

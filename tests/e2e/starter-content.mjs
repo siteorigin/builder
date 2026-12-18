@@ -144,9 +144,23 @@ try {
   await replaceAll('studio@kloof.example', 5);
   await openExport();
   assert.equal(await email.count(), 0, 'the email is no longer reviewed');
-  await openSamples();
-  await phone.getByRole('button', { name: 'Replace everywhere…' }).click();
+  await closeDialog(exportDialog);
+
+  step('Get started leads to the detail still left, and ticks its step once that is replaced (#6855)');
+  await win.evaluate(() => document.querySelector('.rail [aria-label="Pages"][aria-pressed="false"]')?.click());
+  const started = win.locator('.get-started-toggle');
+  // Exported, with the number still the starter's: the list stays open for it.
+  await eventually(async () => assert.match(await started.innerText(), /1 of\s*\/?5/));
+  assert.equal(await started.getAttribute('aria-expanded'), 'true', 'the list is open while a detail is left');
+  await win.getByRole('button', { name: 'Add your contact details' }).click();
+  const health = win.getByRole('dialog', { name: 'Project health' });
+  const left = health.locator('[data-item^="contact:"]');
+  await left.waitFor();
+  assert.match(await left.innerText(), /\+1 555 0134/);
+  assert.equal(await left.evaluate((el) => el.contains(document.activeElement)), true, 'focus is on the detail');
+  await left.getByRole('button', { name: 'Replace everywhere…' }).click();
   await replaceAll('+27 21 555 0199', 4);
+  await eventually(async () => assert.match(await started.innerText(), /2 of\s*\/?5/, 'the step is ticked'));
 
   step('a kept detail can be put back under review, and kept again');
   await openExport();

@@ -722,10 +722,20 @@ export class ProjectCreation {
             }
           })()
         : staged.state.tokens;
+      // Whether the starter shows contact details to replace (#6855). The scan is loaded only here, and one that can't read
+      // the site leaves the step out rather than undoing the project.
+      const sampleContacts =
+        seed && (await import('@shared/find-content').then((m) => m.sampleContactMatches(staged.state).length > 0).catch(() => false));
       const firstSteps = seed
         ? {
             firstSteps: {
-              start: firstStepsStart(staged.state, colorIds, madeDarkPalette({ ...staged.state, tokens: baseTokens }), baseTokens),
+              start: firstStepsStart(
+                staged.state,
+                colorIds,
+                madeDarkPalette({ ...staged.state, tokens: baseTokens }),
+                baseTokens,
+                sampleContacts
+              ),
               ...(hidden ? { hidden: true } : {})
             }
           }

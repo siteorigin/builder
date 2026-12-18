@@ -1,7 +1,6 @@
 import type { DarkColorValue, GraphNode, ProjectState, TokensDoc } from './types';
 import { headingText, pageTitles, type PageTitle } from './page-title';
 import type { FirstStepsRecord, FirstStepsStart } from './first-steps-record';
-import { sampleContactMatches } from './find-content';
 
 export * from './first-steps-record';
 
@@ -112,12 +111,15 @@ function colorsOf(tokens: TokensDoc, ids: string[], ...madeDark: Record<string, 
 /**
  * The site as it is now, to measure later changes against. `colorIds` are its theme's colour tokens, and `madeDark` the
  * dark palette Studio would make from `baseTokens` (engine madeDarkPalette), which only the engine can make.
+ * `sampleContacts` is whether it shows sample contact details (shared/find-content's sampleContactMatches, whose scan the
+ * caller loads).
  */
 export function firstStepsStart(
   state: ProjectState,
   colorIds: string[],
   madeDark: Record<string, DarkColorValue>,
-  baseTokens: TokensDoc = state.tokens
+  baseTokens: TokensDoc = state.tokens,
+  sampleContacts = false
 ): FirstStepsStart {
   const ownMade = Object.fromEntries(colorIds.filter((id) => Object.hasOwn(madeDark, id)).map((id) => [id, madeDark[id]]));
   const lead = homeHeading(state);
@@ -136,7 +138,7 @@ export function firstStepsStart(
     pages: [...state.site.pageOrder],
     heading: lead && { pageId: lead.pageId, nodeId: lead.nodeId, prop: lead.prop, value: lead.value },
     headings: [...new Set([...headings, ...entries])].filter(Boolean),
-    ...(sampleContactMatches(state).length ? { sampleContacts: true } : {})
+    ...(sampleContacts ? { sampleContacts: true } : {})
   };
 }
 
