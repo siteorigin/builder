@@ -1127,11 +1127,7 @@ export function VariantsSection({
                 />
               </div>
               <Tooltip label="Remove" state="Its options go with it">
-                <button
-                  className="icon-btn md contract-choice-remove"
-                  aria-label={`Remove ${a.label}`}
-                  onClick={() => void removeChoice(axis, a.label)}
-                >
+                <button className="icon-btn" aria-label={`Remove ${a.label}`} onClick={() => void removeChoice(axis, a.label)}>
                   <Trash2 />
                 </button>
               </Tooltip>

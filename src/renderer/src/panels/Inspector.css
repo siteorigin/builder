@@ -795,10 +795,6 @@
     padding-top: 10px;
     border-top: 1px solid var(--border);
   }
-  /* A choice's Remove beside its 30px name field: the options' 26px column, centred on the taller field. */
-  .contract-row > .contract-choice-remove {
-    margin-top: 2px;
-  }
   /* What Style styles (#6873): the base design or one option, each a row of its name, its paintbrush and Remove, with
      its facts under them across the whole row (styled, where placements start, how many show it, what its styles set),
      so a fact wraps whole rather than under the name field alone. The row being styled is tinted in the definition hue
