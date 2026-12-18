@@ -311,7 +311,7 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     expect(await s.apply({ operations: swap(p) }, { label: 'Swap (Ann)', ...access })).toMatchObject({ ok: true });
     expect(await s.apply({ operations: swap(q) }, { label: 'Host swap' })).toMatchObject({ ok: true });
     const marks = structuredClone(s.state.manifest.starterEntries!);
-    expect([marks[one.id].length, marks[two.id].length]).toEqual([2, 2]);
+    expect([marks[one.id].whole.length, marks[two.id].whole.length]).toEqual([2, 2]);
     const undone = await s.stepGuestHistory({
       grant: 'grant-Ann',
       name: 'Ann',

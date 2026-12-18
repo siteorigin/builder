@@ -1,4 +1,4 @@
-import type { Diagnostic, EditorDestination, ExportNote } from '@shared/api';
+import type { Diagnostic, EditorDestination, EntryFieldPlace, ExportNote } from '@shared/api';
 import type {
   ComponentDefinition,
   ElementRef,
@@ -349,13 +349,21 @@ function isFormattedText(state: ProjectState, owner: OwnerRef, at: Extract<Sampl
   return inner?.type === 'richtext';
 }
 
+/** Where a field of a starter's entry is replaced (SampleNaming.fields). An entry that went since leads nowhere. */
+export function sampleFieldDestination(
+  state: ProjectState,
+  entry: Pick<Extract<SamplePlace, { kind: 'entry' }>, 'collectionId' | 'entryId'>,
+  at: EntryFieldPlace
+): EditorDestination | null {
+  return findEntry(state, entry.entryId) ? { kind: 'entry', collectionId: entry.collectionId, entryId: entry.entryId, ...at } : null;
+}
+
 /** Where a sample finding (pipeline/sample-content.ts) is fixed. */
 function sampleDestination(state: ProjectState, d: Diagnostic, at: SamplePlace): EditorDestination | null {
   if (at.kind === 'site') return { kind: 'site', field: at.field };
   if (at.kind === 'pageSeo') return { kind: 'pageSeo', pageId: at.pageId, field: at.field };
-  // An entry of the starter's: the entry itself, at its title. One that went since leads nowhere.
-  if (at.kind === 'entry')
-    return findEntry(state, at.entryId) ? { kind: 'entry', collectionId: at.collectionId, entryId: at.entryId, field: 'title' } : null;
+  // An entry of the starter's: the entry itself, at the first field still holding the starter's, or its title.
+  if (at.kind === 'entry') return sampleFieldDestination(state, at, d.sample?.fields?.[0]?.at ?? { field: 'title' });
   const owner = d.owner && ['page', 'shell', 'template', 'archive'].includes(d.owner.kind) ? (d.owner as OwnerRef) : null;
   if (!owner) return null;
   if (at.kind === 'element') return { kind: 'element', owner, nodeId: at.nodeId };

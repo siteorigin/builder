@@ -4,7 +4,7 @@
  * store's keepSamples remembers with the workspace). Project health counts them with the
  * project's own findings, so the status bar never says "No problems" over a detail the Export dialog asks about.
  */
-import type { Diagnostic, ProjectSnapshot } from '@shared/api';
+import type { Diagnostic, ProjectSnapshot, SampleEntryField } from '@shared/api';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import { isSampleFinding, samplePlace } from '@pipeline/sample-content';
 import { isDraftPage } from '@engine/published-state';
@@ -135,6 +135,8 @@ export interface SampleItem {
   words: string;
   /** What else of the same sample a list item written over in part still shows, kept with it (#6851); empty for nothing. */
   also: ReadonlyArray<{ label: string; words: string }>;
+  /** The fields of a starter's entry edited in part that still hold the starter's (#6931); empty for nothing. */
+  fields: readonly SampleEntryField[];
   /** For a sample photo, its ID in the library; null for words. */
   photo: string | null;
 }
@@ -271,7 +273,14 @@ export function sampleInventory(state: ProjectState, diagnostics: readonly Diagn
       section = { section: { key: sKey || `none:${built.sections.size}`, name: sName, items: [] }, rank: sRank };
       built.sections.set(sKey, section);
     }
-    section.section.items.push({ d, what, words: d.sample?.words ?? '', also: d.sample?.also ?? [], photo: d.sample?.photo ?? null });
+    section.section.items.push({
+      d,
+      what,
+      words: d.sample?.words ?? '',
+      also: d.sample?.also ?? [],
+      fields: d.sample?.fields ?? [],
+      photo: d.sample?.photo ?? null
+    });
     built.area.count++;
   }
   // Only a page that shares its name with another place says its address.

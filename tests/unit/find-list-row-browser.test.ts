@@ -1,7 +1,8 @@
 /**
  * Find and replace's Open on a match in a row of an entry's list field (#6407): the row opens in the writer and its
- * field takes focus, in the column of a structured record and in the Inspector beside a post. The real writer and store
- * run in a real browser.
+ * field takes focus, in the column of a structured record and in the Inspector beside a post. And each field a starter's
+ * entry edited in part still has of the starter's, opened from Project health (#6931). The real writer and store run in a
+ * real browser.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -26,6 +27,8 @@ const ENTRY = [
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { openContentMatch } from ${src('renderer/src/panels/FindReplace')};`,
   `import { findContent } from ${src('shared/find-content')};`,
+  `import { openEditorDestination } from ${src('renderer/src/lib/open-destination')};`,
+  'window.go = (destination) => openEditorDestination(destination);',
   'window.mount = (state, collectionId, entryId) => {',
   '  flushSync(() => useStore.setState({',
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
@@ -93,6 +96,7 @@ const FIELDS = {
     }
   }
 };
+const PICTURE = { assetId: 'a_works', alt: 'Two fitters at a boiler' };
 const ROWS = [
   { id: 'i_mail', label: 'Email', value: 'jobs@harbour.example', link: { type: 'email', target: 'jobs@harbour.example' } },
   { id: 'i_call', label: 'Call', value: '(555) 010-0142', link: { type: 'tel', target: '+15550100142' }, note: 'Day and night.' }
@@ -189,6 +193,61 @@ describe.skipIf(!browserInstalled)('opening a match in a row of an entry’s lis
       await expect.poll(focused).toEqual(['list-item-i_call', 'note', 'Day and night.']);
       await open(kind, 'jobs@harbour.example', 'link');
       await expect.poll(focused).toEqual(['list-item-i_mail', 'link', 'jobs@harbour.example']);
+    });
+
+  for (const kind of ['structured', 'editorial'] as const)
+    it(`opens each field a starter’s entry still has of the starter’s (${kind})`, async () => {
+      const own = { collectionId: kind, entryId: `en_${kind}` };
+      const record = { id: 'a_works', name: 'Boiler', kind: 'image', file: 'static/assets/a_works.webp', mime: 'image/webp' };
+      const state = structuredClone(start);
+      state.assets.assets.a_works = { ...record, width: 800, height: 600, bytes: 10, hash: 'a', createdAt: '' } as never;
+      const { card, hours } = FIELDS;
+      const picture = { type: 'image', label: 'Picture', default: { assetId: null, alt: '' } };
+      const works = run(
+        state,
+        {
+          type: 'collection.update',
+          collectionId: kind,
+          fields: {
+            hours,
+            card: { ...card, fields: { ...card.fields, picture } },
+            scope: { type: 'string', label: 'Scope', default: '' },
+            shot: picture
+          }
+        } as unknown as EditOperation,
+        {
+          type: 'entry.update',
+          ...own,
+          excerpt: 'Same-day repairs.',
+          featuredImage: 'a_works',
+          body: 'First.\n\nWe call before we come, every time.',
+          values: { card: [ROWS[0], { ...ROWS[1], picture: PICTURE }], scope: 'Taps and pipes.', shot: PICTURE }
+        } as unknown as EditOperation
+      );
+      await mount(works, kind);
+      const go = (at: object) =>
+        page.evaluate((d) => (globalThis as unknown as { go(d: object): void }).go(d), { kind: 'entry', ...own, ...at });
+      /** The field the focus is in, and the control in it. */
+      const at = () =>
+        page.evaluate(`(() => {
+          const el = document.activeElement;
+          const field = el?.closest('[data-field]')?.dataset.field ?? el?.closest('[data-entry-value]')?.dataset.entryValue ?? el?.closest('[data-entry-field]')?.dataset.entryField;
+          return [field, el?.tagName === 'BUTTON' ? el.textContent : el?.value];
+        })()`);
+      await go({ field: 'excerpt' });
+      await expect.poll(at).toEqual(['excerpt', 'Same-day repairs.']);
+      await go({ field: 'body', value: 'scope' });
+      await expect.poll(at).toEqual(['scope', 'Taps and pipes.']);
+      await go({ field: 'featuredImage', control: 'replace' });
+      await expect.poll(at).toEqual(['featuredImage', 'Change…']);
+      await go({ field: 'body', value: 'shot', control: 'replace' });
+      await expect.poll(at).toEqual(['shot', 'Change…']);
+      await go({ field: 'body', value: 'shot', control: 'alt' });
+      await expect.poll(at).toEqual(['shot', 'Two fitters at a boiler']);
+      await go({ field: 'body', value: 'card', row: { id: 'i_call', cell: 'picture' }, control: 'replace' });
+      await expect.poll(at).toEqual(['picture', 'Change…']);
+      await go({ field: 'body', text: { block: 1, words: 'We call before we come, every time.' } });
+      await expect.poll(() => page.evaluate('String(getSelection())')).toBe('We call before we come, every time.');
     });
 
   it('opens the row of a synced entry, to read', async () => {

@@ -230,6 +230,26 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(entries.find((d) => d.sample!.words === title)!)]);
   });
 
+  it('names each field of a starter’s entry still the starter’s, each a way to it, and keeps the entry at once (#6931)', async () => {
+    const journal = createStarterState('journal', 'Kitchen notes', true);
+    const entry = Object.values(journal.collections.journal.entries).find((e) => e.title.startsWith('Three questions'))!;
+    const project = applyOperations(journal, [
+      { type: 'entry.update', collectionId: 'journal', entryId: entry.id, title: 'Our first job' }
+    ]).state;
+    const samples = validateState(project).filter((d) => d.code === 'SAMPLE_STARTER_ENTRY');
+    await open(false, { project, diagnostics: [...contacts, ...samples] });
+    const item = row('Our first job');
+    expect(await item.locator('.sample-fields').textContent()).toBe('. Still from the starter: Excerpt, Featured image and Text');
+    expect(await item.locator('.sample-fields button').allTextContents()).toEqual(['Excerpt', 'Featured image', 'Text']);
+    if (process.env.SHOT) await panel().screenshot({ path: process.env.SHOT });
+    await item.getByRole('button', { name: 'Keep as is, Post “Our first job”' }).click();
+    expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(samples.find((d) => d.owner!.id === entry.id)!)]);
+    await page.context().close();
+    await open(false, { project, diagnostics: [...contacts, ...samples] });
+    await row('Our first job').getByRole('button', { name: 'Featured image, Post “Our first job”' }).click();
+    await expect.poll(() => page.evaluate('window.__where()')).toEqual([null, 'posts']);
+  });
+
   it('shows every detail left of a sample row written over in part, and keeps them together (#6851)', async () => {
     const blank = createStarterState('blank', 'Spokes', false);
     const owner = { kind: 'page' as const, id: blank.site.homePageId };

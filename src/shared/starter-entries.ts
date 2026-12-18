@@ -1,9 +1,12 @@
-import type { EntryDoc, ProjectState } from './types';
+import type { EntryDoc, ProjectState, StarterEntryMarks } from './types';
+import { stableHash } from './ids';
+import { isImageBlock, isRichBlock, isTextBlock, spanRuns, spansText } from './richtext';
 import { sha256Hex } from './sha256';
 import { canonicalJson } from './starter-parts';
 
-// The collection entries a site's kit made, as marks to tell one nobody has changed since by (#6443): what Project health
-// offers to review while the website still includes it (pipeline/sample-content.ts).
+// The collection entries a site's kit made, as marks to tell one nobody has changed since by (#6443), and what is left of
+// the kit's in one changed in part (#6931): what Project health offers to review while the website still includes it
+// (pipeline/sample-content.ts).
 
 /**
  * What an entry says and shows, as a mark: its title, words, pictures, fields and search settings. How it is filed is
@@ -17,6 +20,93 @@ export function starterEntryMark(entry: EntryDoc): string {
   )}`;
 }
 
+/** One piece of what an entry says or shows: a line of text, a paragraph or list item of its text, a picture, or its alt text. */
+export interface EntryPiece {
+  kind: 'words' | 'picture' | 'alt';
+  /** The words, on one line, or the picture's asset ID. */
+  value: string;
+  /** In a list or a gallery: the row, and the cell of it. */
+  row?: { id: string; cell: string };
+  /** In formatted text: the paragraph, list item or table cell, and its words as they are written. */
+  text?: { block: number; item?: number; words: string };
+  /** In formatted text: which of its pictures this is, or is said of, from 1. */
+  picture?: number;
+}
+
+/** The fields of an entry's own that hold words or a picture, apart from its collection's. */
+export type OwnEntryField = 'title' | 'excerpt' | 'body' | 'featuredImage';
+
+const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/** The pieces a value of any kind of field says or shows; none for a choice, a switch, a link, a reference or a recording. */
+export function valuePieces(v: unknown): EntryPiece[] {
+  if (typeof v === 'string' || typeof v === 'number') {
+    const value = oneLine(String(v));
+    return value ? [{ kind: 'words', value }] : [];
+  }
+  if (!v || typeof v !== 'object') return [];
+  if (!Array.isArray(v)) {
+    const { assetId, alt, decorative } = v as { assetId?: unknown; alt?: unknown; decorative?: unknown };
+    // A recording has no alt text; a description with no picture, or of a decorative one, is shown to nobody.
+    if (typeof assetId !== 'string' || !assetId || typeof alt !== 'string') return [];
+    const words = decorative === true ? '' : oneLine(alt);
+    return [{ kind: 'picture', value: assetId }, ...(words ? [{ kind: 'alt' as const, value: words }] : [])];
+  }
+  let pictures = 0;
+  return v.flatMap((x, block): EntryPiece[] => {
+    if (isRichBlock(x)) {
+      if (isImageBlock(x)) {
+        const picture = ++pictures;
+        return [...valuePieces(x), ...valuePieces(x.caption)].map((p) => ({ ...p, picture }));
+      }
+      return spanRuns(x).flatMap((run, item): EntryPiece[] => {
+        const words = spansText(run);
+        if (!oneLine(words)) return [];
+        return [{ kind: 'words', value: oneLine(words), text: { block, ...(isTextBlock(x) ? {} : { item }), words } }];
+      });
+    }
+    if (!x || typeof x !== 'object' || typeof (x as { id?: unknown }).id !== 'string') return [];
+    const { id, ...cells } = x as { id: string } & Record<string, unknown>;
+    return Object.entries(cells).flatMap(([cell, c]) => valuePieces(c).map(({ kind, value }) => ({ kind, value, row: { id, cell } })));
+  });
+}
+
+/** The pieces of one of an entry's own fields. */
+export function ownPieces(entry: EntryDoc, field: OwnEntryField): EntryPiece[] {
+  return field === 'featuredImage'
+    ? valuePieces({ assetId: entry.featuredImage, alt: entry.featuredImageAlt ?? '', decorative: entry.featuredImageDecorative })
+    : valuePieces(entry[field]);
+}
+
+/**
+ * A piece as the kit's marks hold it: by its field (a list's by its cell as well, not its row, so a row moved or copied
+ * is still the kit's) and what it says. Formatting and where a link goes are left out, so neither makes the words the
+ * author's.
+ */
+const pieceMark = (field: string, p: EntryPiece) => stableHash(JSON.stringify([field, p.row?.cell ?? '', p.kind, p.value]));
+
+/** The name a field's pieces are marked under: an entry's own by its name, a collection's apart from those. */
+export const customField = (name: string) => `values.${name}`;
+
+const OWN_FIELDS: readonly OwnEntryField[] = ['title', 'excerpt', 'body', 'featuredImage'];
+
+/** What the kit made of an entry: the whole of it, and each piece of it. */
+function marksFor(entry: EntryDoc): StarterEntryMarks {
+  const pieces = [
+    ...OWN_FIELDS.flatMap((f) => ownPieces(entry, f).map((p) => pieceMark(f, p))),
+    ...Object.entries(entry.values ?? {}).flatMap(([name, v]) => valuePieces(v).map((p) => pieceMark(customField(name), p)))
+  ];
+  return { whole: [starterEntryMark(entry)], pieces: [...new Set(pieces)] };
+}
+
+/** Whether a piece of an entry's field (an own field's name, or customField's) is one the kit wrote there. */
+export function starterPieces(state: ProjectState, entryId: string): (field: string, p: EntryPiece) => boolean {
+  const marks = marksOf(state);
+  const pieces = marks && Object.hasOwn(marks, entryId) ? marks[entryId]?.pieces : undefined;
+  const kits = new Set(Array.isArray(pieces) ? pieces : []);
+  return (field, p) => kits.has(pieceMark(field, p));
+}
+
 type Marks = NonNullable<ProjectState['manifest']['starterEntries']>;
 
 const marksOf = (state: ProjectState): Marks | null => {
@@ -24,7 +114,7 @@ const marksOf = (state: ProjectState): Marks | null => {
   return marks && typeof marks === 'object' && !Array.isArray(marks) ? marks : null;
 };
 const has = (marks: Marks | null, id: string, mark: string): boolean =>
-  !!marks && Object.hasOwn(marks, id) && Array.isArray(marks[id]) && marks[id].includes(mark);
+  !!marks && Object.hasOwn(marks, id) && Array.isArray(marks[id]?.whole) && marks[id].whole.includes(mark);
 
 /** The entry `id` names, in whichever collection holds it; undefined for none, or a damaged one. */
 function entryOf(state: ProjectState, id: string): EntryDoc | undefined {
@@ -38,7 +128,7 @@ function entryOf(state: ProjectState, id: string): EntryDoc | undefined {
 /** The marks of every entry a site has now, as its kit made them (ProjectManifest.starterEntries). */
 export function starterEntryMarks(state: ProjectState): Marks {
   return Object.fromEntries(
-    Object.values(state.collections ?? {}).flatMap((c) => Object.values(c.entries).map((e) => [e.id, [starterEntryMark(e)]] as const))
+    Object.values(state.collections ?? {}).flatMap((c) => Object.values(c.entries).map((e) => [e.id, marksFor(e)] as const))
   );
 }
 
@@ -58,8 +148,8 @@ export const isStarterEntry = (state: ProjectState, entryId: string): boolean =>
  * The marks `after` has, a change of `before`, its entries made from that one's: an entry no one edited keeps its place
  * in the review. Replacing a picture everywhere, taking a field away, or sending links on from a page that went rewrites
  * entries nobody opened, whose words are still the kit's, so each is marked as it reads now as well. One edited itself
- * (`edited`) gains no mark. Those it had stay, and a removed entry's do too: restoring a saved version brings entries back
- * as they were and leaves the manifest as it is. The very marks `before` has when nothing was added.
+ * (`edited`) gains no mark, and the pieces the kit wrote stay those it wrote. Those it had stay, and a removed entry's do
+ * too: restoring a saved version brings entries back as they were and leaves the manifest as it is. The very marks `before` has when nothing was added.
  */
 export function carriedStarterEntries(
   before: ProjectState,
@@ -75,7 +165,7 @@ export function carriedStarterEntries(
     const now = entryOf(after, id);
     if (!was || !now || was === now || !isUntouchedStarterEntry(before, was)) continue;
     const mark = starterEntryMark(now);
-    if (!has(marks, id, mark)) out = { ...out, [id]: [...marks[id], mark] };
+    if (!has(marks, id, mark)) out = { ...out, [id]: { ...marks[id], whole: [...marks[id].whole, mark] } };
   }
   return out;
 }

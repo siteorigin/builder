@@ -76,10 +76,25 @@ export type EditorDestination =
       collectionId: string;
       entryId: string;
       field:
-        'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'socialTitle' | 'socialDescription' | 'canonical' | 'structuredType' | 'body';
+        | 'title'
+        | 'excerpt'
+        | 'featuredImage'
+        | 'seoTitle'
+        | 'seoDescription'
+        | 'socialTitle'
+        | 'socialDescription'
+        | 'canonical'
+        | 'structuredType'
+        | 'body';
       picture?: number;
+      /** Words of its text (`body`), found again there: the paragraph, list item or table cell that holds them. */
+      text?: { block: number; item?: number; words: string };
       /** One of the collection's own fields, by name, in place of `field`. */
       value?: string;
+      /** In a list or a gallery (`value`): the row to open, and the cell of it. */
+      row?: { id: string; cell: string };
+      /** A picture's alt text, or the button that changes the picture, rather than its first box to type in. */
+      control?: 'alt' | 'replace';
     }
   /**
    * A collection, listed in Content with its entries, whose options hold its settings (the switch for its index page
@@ -116,6 +131,15 @@ export type EditorDestination =
       scope?: StyleScope;
       state?: StyleState;
     };
+
+/** A field of an entry, and where in it, as the editor opens it. */
+export type EntryFieldPlace = Omit<Extract<EditorDestination, { kind: 'entry' }>, 'kind' | 'collectionId' | 'entryId'>;
+
+/** A field of a starter's entry that still holds what the starter gave it (SampleNaming.fields). */
+export interface SampleEntryField {
+  label: string;
+  at: EntryFieldPlace;
+}
 
 /**
  * The editor's views the assistant can open when the author asks it to, each needing nothing named (open_in_editor,
