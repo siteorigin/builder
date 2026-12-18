@@ -5,12 +5,12 @@
  */
 import type { Op } from '@shared/ops';
 import type { OwnerRef, ProjectState } from '@shared/types';
-import { dropIndexItems, indexMenuItems } from './header-order';
+import { dropIndexItems, followsPageOrder, indexMenuItems, menuItems } from './header-order';
 import { refuseLockedNodes } from './locks';
 import { indexLinkUses, pointAtPage, type PageLinkUse } from './page-links';
 import { isDraftPage } from './published-state';
 import type { ReviewBaseline } from './translation-review';
-import { fail } from './tree';
+import { fail, shellMenus } from './tree';
 
 export type IndexLinks = NonNullable<Op<'collection.update'>['indexLinks']>;
 
@@ -40,6 +40,16 @@ export function settleIndexLinks(state: ProjectState, collectionId: string, choi
     state,
     indexLinksChanged(state, collectionId, choice).flatMap((u) => (u.nodeId ? [{ owner: u.owner as OwnerRef, nodeId: u.nodeId }] : []))
   );
+  // A header that shows its design's own list and follows the pages may be put in another order by it, which is its content too.
+  if (pageId !== undefined && followsPageOrder(state)) {
+    const links = new Set(indexLinkUses(state, collectionId).map((u): unknown => u.link));
+    refuseLockedNodes(
+      state,
+      shellMenus(state, 'header')
+        .filter((menu) => menuItems(menu)?.some((it) => links.has(it?.link)))
+        .map((menu) => ({ owner: { kind: 'shell', id: 'header' }, nodeId: menu.node.id }))
+    );
+  }
   if (choice.removeMenuItems) dropIndexItems(state, collectionId);
   if (pageId === undefined) return;
   const point = (uses: PageLinkUse[]) =>

@@ -101,6 +101,9 @@
     padding-top: 14px;
     border-top: 1px solid var(--border);
   }
+  .cs-index-links:focus {
+    outline: none;
+  }
   .cs-index-links .cs-note {
     margin-top: 4px;
   }

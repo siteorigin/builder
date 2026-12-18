@@ -284,22 +284,46 @@ const settings = win.locator('.modal');
 await settings.getByLabel('One entry is called').fill('Build');
 await settings.getByRole('switch', { name: 'A page listing them all' }).click();
 const held = settings.locator('[data-index-links]');
-assert.equal(await held.locator('.cs-links li').count(), 2, 'both links are named');
+assert.deepEqual(
+  await held.locator('.cs-links li').evaluateAll((rows) => rows.map((r) => [...r.children].slice(0, 2).map((c) => c.textContent))),
+  [
+    ['Header', `“${headerMenu.props.links.at(-1).label}”`],
+    ['Clay house (Projects)', '“every project”']
+  ],
+  'both links are named'
+);
+// Turning entry pages off takes the index too, so the links are still in the way.
+await settings.getByRole('switch', { name: 'A page for each entry' }).click();
+assert.equal(await held.locator('.cs-links li').count(), 2, 'still named with entry pages off');
+await settings.getByRole('switch', { name: 'A page for each entry' }).click();
 // Nothing chosen: refused, with nothing typed lost and no link changed.
 await settings.getByTestId('schema-save').click();
 await settings.getByRole('alert').filter({ hasText: '2 links go to the Projects index' }).waitFor();
 assert.deepEqual((await snapshot()).state, linkedState, 'a refused save changes nothing');
 assert.equal(await settings.getByLabel('One entry is called').inputValue(), 'Build');
+await eventually(async () =>
+  assert.equal(
+    await held
+      .getByRole('switch')
+      .first()
+      .evaluate((el) => el === document.activeElement),
+    true,
+    'the choice takes focus'
+  )
+);
 await held.getByRole('switch', { name: 'Point the links at another page' }).click();
 assert.equal(await held.getByLabel('Page they open').inputValue(), home.id, 'Home to begin with');
 await held.getByRole('switch', { name: 'Take the menu item out' }).click();
 assert.deepEqual(await held.locator('.cs-links-then').allInnerTexts(), ['Leaves the menu', 'Will open Home']);
+const other = Object.values(linkedState.pages).find((p) => p.id !== home.id && !p.draft);
+await held.getByLabel('Page they open').selectOption(other.id);
+assert.deepEqual(await held.locator('.cs-links-then').allInnerTexts(), ['Leaves the menu', `Will open ${other.title}`]);
 await settings.getByTestId('schema-save').click();
 await settings.waitFor({ state: 'detached' });
 const turnedOff = (await snapshot()).state;
 assert.equal(turnedOff.collections.projects.settings.pages.archive, false);
 assert.equal(turnedOff.collections.projects.settings.singularName, 'Build');
-assert.match(JSON.stringify(turnedOff.collections.projects.entries.en_clay.body), new RegExp(`"type":"page","target":"${home.id}"`));
+assert.match(JSON.stringify(turnedOff.collections.projects.entries.en_clay.body), new RegExp(`"type":"page","target":"${other.id}"`));
 assert.equal((await menuOf()).props.links.length, headerMenu.props.links.length - 1);
 await win.evaluate(() => window.builder.project.undo());
 await eventually(async () => assert.deepEqual((await snapshot()).state, linkedState, 'one undo brings back the index and its links'));

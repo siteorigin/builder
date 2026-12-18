@@ -119,7 +119,15 @@ import { isCellValue, listCellDefaults, listCellLabel, listFieldCells, listField
 import { libraryAlt } from '@shared/asset-alt';
 import { bindingSlots, checkPropName, normalizePropSchema } from './schema';
 import { listFieldValue, normalizeListField } from './list-field';
-import { collectionLinkUses, entryLinkUses, pointFieldDefaults, settleTermLinks, type LinkHolder, type PageLinkUse } from './page-links';
+import {
+  collectionLinkUses,
+  entryLinkUses,
+  linkAddress,
+  pointFieldDefaults,
+  settleTermLinks,
+  type LinkHolder,
+  type PageLinkUse
+} from './page-links';
 import { indexLinksChanged, settleIndexLinks } from './index-links';
 import type { ReviewBaseline } from './translation-review';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
@@ -1503,9 +1511,7 @@ function everyLink(state: ProjectState, uses: PageLinkUse[]): string {
     // Two pages or entries of one title are told apart by where each one is.
     let at: string | undefined;
     if (named.some((o) => o.name === name && o.holder !== holder)) {
-      if (u.owner.kind === 'page') at = `at ${state.pages[u.owner.id]?.route}`;
-      else if (u.owner.kind === 'entry' && 'collectionId' in u.owner)
-        at = `with the slug ${state.collections[u.owner.collectionId]?.entries[u.owner.id]?.slug}`;
+      at = linkAddress(state, u.owner);
     }
     const full = at ? `${name} ${at}` : name;
     counts.set(full, (counts.get(full) ?? 0) + 1);
@@ -1543,20 +1549,23 @@ export function collectionUpdate(
   // shown as words alone meanwhile would be lost, and a post's text holding one could no longer be saved.
   const indexOff = was.archive && !pages.archive;
   if (op.indexLinks && !indexOff) fail(`Links to the ${name} index can be changed with its settings only as the index is turned off.`);
+  // Whatever link is left, to the archives of its terms and authors as well: the website has those only with the index.
+  const refuseHeld = () => {
+    const held = collectionLinkUses(state, c.settings.id);
+    if (!held.length) return;
+    const archives = held.every((u) => u.link.term || u.link.authorId);
+    fail(
+      `${held.length} link${held.length === 1 ? '' : 's'} go${held.length === 1 ? 'es' : ''} to ${archives ? `the archives of ${name}’s terms or authors, which go with its index` : `the ${name} index`}: ${everyLink(state, held)}. Point ${held.length === 1 ? 'it' : 'them'} elsewhere before turning the index off.`,
+      { references: held.length, linksTo: was.route }
+    );
+  };
   if (indexOff) {
     // The author says where they go, or that menus let go of them: changed with the settings, as one step (#6929).
     if (op.indexLinks) {
       refuseSyncedHolders(state, indexLinksChanged(state, c.settings.id, op.indexLinks), `the ${name} index`);
       settleIndexLinks(state, c.settings.id, op.indexLinks, review);
     }
-    // Whatever is left, the archives of its terms and authors among them: the website has those only with the index.
-    const held = collectionLinkUses(state, c.settings.id);
-    const archives = held.every((u) => u.link.term || u.link.authorId);
-    if (held.length)
-      fail(
-        `${held.length} link${held.length === 1 ? '' : 's'} go${held.length === 1 ? 'es' : ''} to ${archives ? `the archives of ${name}’s terms or authors, which go with its index` : `the ${name} index`}: ${everyLink(state, held)}. Point ${held.length === 1 ? 'it' : 'them'} elsewhere before turning the index off.`,
-        { references: held.length, linksTo: c.settings.route }
-      );
+    refuseHeld();
   }
   if (pages.detail && route === undefined) fail(`The ${name} collection needs an address for its pages, such as "/${c.settings.id}/".`);
   // The collection's pages take every address they did not have: moved, or turned on.
@@ -1845,6 +1854,8 @@ export function collectionUpdate(
   if (op.archiveTemplate === 'start') setArchiveLayout(state, c, 'start');
   if (op.linkTranslationTo === null) leaveCollectionTranslations(state, c);
   else if (op.linkTranslationTo !== undefined) linkCollectionTranslation(state, c, op.linkTranslationTo);
+  // Nor may the rest of the change have brought one (a layout given with it).
+  if (indexOff) refuseHeld();
   return { collectionId: c.settings.id, ...(c.settings.route !== undefined ? { route: c.settings.route } : {}) };
 }
 
@@ -2052,7 +2063,8 @@ export function refuseSyncedHolders(state: ProjectState, holders: ReadonlyArray<
   if (synced)
     throw new EngineError(
       'VALIDATION_FAILED',
-      `${synced.where} links to ${what}, and its collection is synced from an external source, so its entries are read-only here. Change that link in the source, or detach the collection first.`
+      `${synced.where} links to ${what}, and its collection is synced from an external source, so its entries are read-only here. Change that link in the source, or detach the collection first.`,
+      { synced: true }
     );
 }
 

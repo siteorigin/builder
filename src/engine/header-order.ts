@@ -327,6 +327,7 @@ function dropMenuLinks(menu: ReturnType<typeof headerMenu>, pageId: string, dupl
 /** Whether a menu may lose the items `goes` picks: it has some, and keeps as many links as it must hold. */
 function canTakeOut(menu: Menu, items: MenuItem[], goes: (it: MenuItem) => boolean): boolean {
   const left = items.filter((it) => !goes(it)).length;
+  if (menu.schema.required && !left) return false;
   return left < items.length && (menu.schema.min === undefined || left >= menu.schema.min);
 }
 
@@ -338,23 +339,26 @@ function takeItemsOut(menu: Menu, items: MenuItem[], goes: (it: MenuItem) => boo
   const out = structuredClone(kept);
   // Every link left of a submenu whose link went is top-level now, so none of them joins the submenu above.
   let headGone = false;
+  // The first of each such submenu stands in the place of the link that went.
+  let first = false;
   const promoted: MenuItem[] = [];
   let k = 0;
   items.forEach((it, i) => {
-    if (!under[i]) headGone = goes(it);
+    if (!under[i]) first = headGone = goes(it);
     if (goes(it)) return;
     const row = out[k++];
     if (under[i] && headGone) {
       // Said outright: a list whose rows sit under the one above by default would keep it there.
       row.sub = false;
-      promoted.push(row);
+      if (!first) promoted.push(row);
+      first = false;
     }
   });
   // A header whose top level is full keeps the later ones under the first, as a deletion may not grow the top level.
   const most = menu.schema.maxTopLevel;
-  if (most !== undefined && topLevelCount(menu.schema, out) > Math.max(most, topLevelCount(menu.schema, items))) {
-    for (let n = promoted.length - 1; n > 0 && topLevelCount(menu.schema, out) > Math.max(most, topLevelCount(menu.schema, items)); n--)
-      promoted[n].sub = true;
+  if (most !== undefined) {
+    const room = Math.max(most, topLevelCount(menu.schema, items));
+    for (let n = promoted.length - 1; n >= 0 && topLevelCount(menu.schema, out) > room; n--) promoted[n].sub = true;
   }
   menu.node.props.links = out;
   const label = (it: MenuItem) => (typeof it?.label === 'string' && it.label.trim() ? it.label.trim() : 'Link');

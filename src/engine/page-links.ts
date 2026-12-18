@@ -26,6 +26,14 @@ export interface PageLinkUse {
   card?: { items: unknown[]; item: object };
 }
 
+/** Where a page or entry that holds a link is, to tell it from another of the same title. */
+export function linkAddress(state: ProjectState, owner: LinkHolder): string | undefined {
+  if (owner.kind === 'page') return `at ${state.pages[owner.id]?.route}`;
+  if (owner.kind === 'entry' && 'collectionId' in owner)
+    return `with the slug ${state.collections[owner.collectionId]?.entries[owner.id]?.slug}`;
+  return undefined;
+}
+
 const text = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 
 /**

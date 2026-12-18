@@ -106,7 +106,14 @@ import {
   fillCommentSettings
 } from '@shared/comments';
 import { bulkReplacementChoices } from '../lib/page-removal';
-import { chosenIndexPage, indexLinksChosen, reviewIndexLinks, type IndexLinkChoice, type IndexLinkReview } from '../lib/index-links';
+import {
+  chosenIndexPage,
+  indexLinksChosen,
+  linkPlaces,
+  reviewIndexLinks,
+  type IndexLinkChoice,
+  type IndexLinkReview
+} from '../lib/index-links';
 import { languageName } from './VisitorText';
 import './CollectionSchemaDialog.css';
 
@@ -357,8 +364,8 @@ export function CollectionSchemaDialog({
     const r = await claimRefusals(
       (e) => {
         refused = e.message;
-        const details = e.details as { references?: number; locked?: boolean } | undefined;
-        linksHold = !!(details?.references || details?.locked || op.indexLinks);
+        const details = e.details as { references?: number; locked?: boolean; synced?: boolean } | undefined;
+        linksHold = !!(details?.references || details?.locked || details?.synced);
         return true;
       },
       () => commitOps([op], `Change ${c.settings.name} settings`, undefined, at.revision)
@@ -384,7 +391,13 @@ export function CollectionSchemaDialog({
     } else if (said) {
       setError(said);
       // The links in the way are listed under Pages, with what can become of them.
-      if (linksHold) requestAnimationFrame(() => document.getElementById(`${uid}-index-links`)?.scrollIntoView({ block: 'nearest' }));
+      // Save was disabled under the focus that pressed it: the first choice there takes it, or the list of links alone.
+      if (linksHold)
+        requestAnimationFrame(() => {
+          const el = document.getElementById(`${uid}-index-links`);
+          el?.scrollIntoView({ block: 'nearest' });
+          (el?.querySelector<HTMLElement>('[role="switch"]') ?? el)?.focus({ preventScroll: true });
+        });
     } else if (getState().snapshot?.revision !== at.revision && !sameSettings(getState().snapshot?.state.collections[collectionId]))
       changedMeanwhile();
     else setError('The settings could not be saved.');
@@ -1018,6 +1031,7 @@ function IndexLinks({
   const now = choice ?? { key, point: false, remove: false };
   const pageId = chosenIndexPage(state, now);
   const pages = bulkReplacementChoices(state, []);
+  const places = linkPlaces(state, [...links.map((l) => l.use), ...archives]);
   const menu = links.filter((l) => l.removable).length;
   const titled = (pid: string) => {
     // Pages that share a title are told apart by their address.
@@ -1040,7 +1054,7 @@ function IndexLinks({
     </ul>
   );
   return (
-    <div id={id} className="cs-index-links" data-index-links="">
+    <div id={id} className="cs-index-links" data-index-links="" tabIndex={-1}>
       {links.length > 0 && (
         <>
           <div>
@@ -1051,12 +1065,12 @@ function IndexLinks({
             </p>
           </div>
           {list(
-            links.map(({ use, removable }) => ({ where: use.where, label: use.label, then: becomes(removable) })),
+            links.map(({ use, removable }, i) => ({ where: places[i], label: use.label, then: becomes(removable) })),
             `${id}-to`
           )}
           <SwitchRow
             checked={now.point}
-            onChange={(point) => onChange({ ...now, point })}
+            onChange={(point) => onChange({ ...now, point, pageId: pageId ?? state.site.homePageId })}
             label="Point the links at another page"
             hint="Saving changes them with the settings. Their words stay as they are."
           />
@@ -1106,7 +1120,10 @@ function IndexLinks({
               index. Change {archives.length === 1 ? 'it where it is' : 'them where they are'} before turning the index off.
             </p>
           </div>
-          {list(archives, `${id}-archives`)}
+          {list(
+            archives.map((use, i) => ({ where: places[links.length + i], label: use.label })),
+            `${id}-archives`
+          )}
         </>
       )}
     </div>

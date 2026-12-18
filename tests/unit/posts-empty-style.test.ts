@@ -25,7 +25,7 @@ describe('the collection settings dialog’s lists (#895)', () => {
 
   it('uses classes of its own, which the component settings’ bordered item-field box does not style', () => {
     expect(dialog).toContain("import './CollectionSchemaDialog.css';");
-    expect(new Set(listClasses)).toEqual(new Set(['cs-fields', 'cs-field', 'cs-groups', 'cs-group', 'cs-cells', 'cs-cell']));
+    expect(new Set(listClasses)).toEqual(new Set(['cs-fields', 'cs-field', 'cs-groups', 'cs-group', 'cs-cells', 'cs-cell', 'cs-links']));
     for (const c of listClasses) {
       expect(propSchema, c).not.toMatch(new RegExp(`\\.${c}\\b`));
       expect(rulesFor(c), c).not.toHaveLength(0);
