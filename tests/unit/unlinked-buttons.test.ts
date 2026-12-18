@@ -1141,10 +1141,37 @@ describe('buttons with a destination waiting for a label', () => {
     both.link = { $prop: 'secondaryLink' };
     delete both.when;
     expect(waiting(s, hero)).toEqual([{ prop: 'secondaryLabel' }]);
+    // Nor does the same drawing node shown already, going somewhere else (a component placed twice).
+    const actionsNode = def.tree!.nodes.actions as { kind: 'element'; children: string[] };
+    expect(actionsNode.children).toEqual(['primary', 'secondary']);
     both.link = { $prop: 'primaryLink' };
     primary.label = primary.when = { $prop: 'primaryLabel' };
     actions.when = { $prop: 'primaryLabel' };
     expect(waiting(s, hero)).toEqual([]);
+  });
+
+  it('asks for the label of one copy of a component placed twice while the other already shows', () => {
+    const s = fresh();
+    const def = heroDesign(s);
+    const outer = bannerDesign(s);
+    outer.properties = { words: def.properties.secondaryLabel, a: def.properties.primaryLink, b: def.properties.secondaryLink };
+    const copy = (id: string, link: string, when?: unknown) => ({
+      id,
+      kind: 'instance' as const,
+      definitionId: def.id,
+      props: { primaryLabel: '', secondaryLabel: { $prop: 'words' }, secondaryLink: { $prop: link } },
+      ...(when ? { when } : {})
+    });
+    delete def.tree!.nodes.secondary.when;
+    delete def.tree!.nodes.primary.when;
+    def.tree!.nodes.primary.kind === 'link' && (def.tree!.nodes.primary.link = { type: 'none', target: '' });
+    outer.tree!.nodes = {
+      root: { ...outer.tree!.nodes.root, children: ['one', 'two'] } as never,
+      one: copy('one', 'a') as never,
+      two: copy('two', 'b', { $prop: 'words' }) as never
+    };
+    const node = place(s, outer, { words: '', a: email, b: email });
+    expect(waiting(s, node)).toEqual([{ prop: 'words' }]);
   });
 
   it('leaves quiet a link the component starts with, and a button no label would show', () => {

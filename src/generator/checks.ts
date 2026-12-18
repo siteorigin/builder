@@ -1874,7 +1874,7 @@ export function unlabelledButtonsAt(state: ProjectState, tree: NodeTree, nodeId:
   for (const fields of names.values())
     for (const b of shownWith(withWords(def, node.props, fields))) {
       if (!b.words || !b.to || !fields.some((f) => sameValue(f, b.label)) || !resolveLink(b.link, { state })) continue;
-      if (!now.some((n) => n.by === b.by && sameValue(n.label, b.label))) add(b.label, b.to, b.link);
+      if (!now.some((n) => n.by === b.by && sameValue(n.label, b.label) && sameValue(n.to, b.to))) add(b.label, b.to, b.link);
     }
   return out;
 }
