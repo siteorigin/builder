@@ -168,7 +168,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
   const view = () => page.getByTestId('version-view');
   const frame = () => view().locator('.version-view-frame');
   /** How wide the saved page itself is laid out. */
-  const innerWidth = () => page.frameLocator('.version-view-frame iframe').locator('body').evaluate<number>('innerWidth');
+  const innerWidth = () => page.frameLocator('.version-view-frame iframe').locator('body').evaluate('innerWidth');
   const foot = () => page.locator('#foot');
   const key = (n: number) => `k${String(n).padStart(23, '0')}`;
   const focused = () => page.evaluate<string | null>('document.activeElement?.textContent ?? null');
@@ -239,9 +239,9 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
       page.evaluate(
         '(({ viewport, selection, styleScope, pageId, snapshot }) => ({ viewport, selection, styleScope, pageId, revision: snapshot.revision }))(window.store.getState())'
       );
-    await run("window.store.setState({ selection: { nodeId: 'n_kept' }, styleScope: 'tablet', pageId: 'p_kept' })");
+    await run("window.store.setState({ selection: { nodeId: 'n_kept' }, styleScope: 'desktop', pageId: 'p_kept' })");
     const before = await editor();
-    expect(before).toMatchObject({ viewport: 1280, selection: { nodeId: 'n_kept' }, styleScope: 'tablet', pageId: 'p_kept' });
+    expect(before).toMatchObject({ viewport: 1280, selection: { nodeId: 'n_kept' }, styleScope: 'desktop', pageId: 'p_kept' });
     await page.clock.install();
     await page.getByRole('button', { name: 'View “Before launch” as it was saved' }).click();
     await frame().and(page.locator('[data-state="ready"]')).waitFor();
