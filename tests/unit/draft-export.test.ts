@@ -226,6 +226,9 @@ describe('exporting a project with a draft', () => {
       { type: 'page.update', pageId: 'pg_winter01', draft: true },
       { type: 'node.insert', newNodeId: 'n_winter', owner: home, parentId: null, componentId: 'cta.banner' },
       { type: 'instance.setProp', owner: home, nodeId: 'n_winter', prop: 'primaryLink', value: { type: 'page', target: 'pg_winter01' } },
+      { type: 'node.insert', newNodeId: 'n_enquire', owner: home, parentId: null, componentId: 'contact.form' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_enquire', prop: 'provider', value: 'endpoint' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_enquire', prop: 'endpoint', value: 'https://forms.books.example/ask' },
       { type: 'site.update', visibility: 'coming-soon', holdingTitle: 'The bookshop opens in May' }
     ]).state;
     state.site.redirects = [{ from: '/old-about/', pageId: Object.values(state.pages).find((p) => p.route === '/about/')!.id }];
@@ -266,10 +269,13 @@ describe('exporting a project with a draft', () => {
     expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).not.toContain('so-holding');
     // The files hold no post, and the record says so, after a reopening too (#5709).
     expect(c.snapshot()!.heldExport).toBe(true);
+    // Nor any form (#6859).
+    expect(c.snapshot()!.exportedForms).toEqual({});
     await vi.waitFor(() => expect(readFileSync(join(dir, '.siteorigin/export-history.json'), 'utf8')).toContain('"holding": true'));
     await c.close();
     c = await open(dir);
     expect(c.snapshot()!.heldExport).toBe(true);
+    expect(c.snapshot()!.exportedForms).toEqual({});
 
     // Public again, the next export is the whole website.
     expect(
@@ -298,6 +304,7 @@ describe('exporting a project with a draft', () => {
       ])
     );
     expect(c.snapshot()!.heldExport).toBeUndefined();
+    expect(c.snapshot()!.exportedForms?.contact).toContain('https://forms.books.example/ask');
     expect(readFileSync(join(whole.path!, 'index.html'), 'utf8')).not.toContain('so-holding');
   });
 

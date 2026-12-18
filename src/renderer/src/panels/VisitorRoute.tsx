@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react';
 import { Check, ExternalLink, TriangleAlert } from 'lucide-react';
 import type { VisitorGoal } from '@shared/first-steps';
+import { holdingMode, SITE_VISIBILITY_LABELS, type HoldingMode } from '@shared/site-visibility';
 import {
   practiceAt,
   untested,
@@ -10,7 +11,7 @@ import {
   type VisitorRoute as Route,
   type VisitorStage
 } from '@pipeline/visitor-action';
-import { api, getState, toast, useStore } from '../store';
+import { api, getState, setState, toast, useStore } from '../store';
 import { Segmented } from '../components/ui';
 import { leaveStudio, openLayout, selectPage, setMode } from '../lib/actions';
 import { openEditorDestination } from '../lib/open-destination';
@@ -58,9 +59,18 @@ function whereText(goal: VisitorGoal, places: readonly VisitorPlace[]): string {
 
 /**
  * What the route says the owner has done, and what is left, by stage: a practice, an export and a live test differ.
- * `page` is where the next test is sent from; `left` and `of` count the destinations still to confirm.
+ * `page` is where the next test is sent from; `left` and `of` count the destinations still to confirm. While the site is
+ * held (`holding`), an export has the holding page alone, so none would have the form.
  */
-function stageText(stage: VisitorStage, route: Route, page: string | null, left: number, of: number, confirmedAt?: string): string {
+function stageText(
+  stage: VisitorStage,
+  route: Route,
+  page: string | null,
+  left: number,
+  of: number,
+  holding: HoldingMode | null,
+  confirmedAt?: string
+): string {
   const one = route.goal ? VISITOR_WORDS[route.goal].one : 'a message';
   const from = page ? `from the ${page} page` : 'from the live site';
   // Each list or inbox the forms send to is tested on its own.
@@ -79,6 +89,10 @@ function stageText(stage: VisitorStage, route: Route, page: string | null, left:
       return `Connected. Try a practice send in Preview, which sends nothing, then publish and send ${one} for real.`;
     case 'rehearsed':
       return `Practiced in Preview, which sends nothing. Publish or export the site, then send ${one} for real.`;
+    case 'unexported':
+      if (holding)
+        return `${SITE_VISIBILITY_LABELS[holding]} is on, so an export has the holding page alone. Make the site Public, export the website again and put the new files on your host, then send ${one} to test it.`;
+      return `The files you last exported don’t have your ${route.goal ? VISITOR_WORDS[route.goal].form : 'form'} as it is now. Export the website again and put the new files on your host, then send ${one} to test it.`;
     case 'exported':
       return `The website’s files are exported. Once a host serves them, send ${one} ${page ? `from the ${page} page` : 'from the site'} and check that it arrives.${more}`;
     case 'pushed':
@@ -146,6 +160,7 @@ export function VisitorRoutePanel({
   const site = useStore((s) => s.snapshot?.state.site);
   const record = useStore((s) => s.firstSteps?.visitor);
   const { goal, places, stage } = route;
+  const holding = holdingMode(site);
   const live = goal && liveUrl && site ? visitorLivePage(goal, places, liveUrl, site, record) : null;
   const prints = [...new Set(places.map((p) => p.print))];
   const left = untested(places, record);
@@ -238,7 +253,7 @@ export function VisitorRoutePanel({
         </>
       )}
       <p ref={stageRef} tabIndex={-1} className="gs-route-stage" data-testid="gs-route-stage" data-stage={stage}>
-        {stageText(stage, route, nextPage, left.length, prints.length, lastConfirmed)}
+        {stageText(stage, route, nextPage, left.length, prints.length, holding, lastConfirmed)}
       </p>
       {testing && next && prints.length > 1 && (
         <p className="gs-route-note">Test the form that sends to {places.find((p) => p.print === next.print)?.destination}.</p>
@@ -247,6 +262,16 @@ export function VisitorRoutePanel({
         {(stage === 'ready' || stage === 'rehearsed') && (
           <button type="button" className="btn btn-sm" onClick={() => practise(places)}>
             Practice in Preview
+          </button>
+        )}
+        {stage === 'unexported' && !holding && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={held}
+            onClick={() => setState({ modal: { kind: 'export', tab: 'files' } })}
+          >
+            Export again
           </button>
         )}
         {live && stage !== 'unpublished' && (testing || stage === 'confirmed') && (

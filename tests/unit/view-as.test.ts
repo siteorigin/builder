@@ -118,6 +118,7 @@ function snapshot(
     state,
     history: history([entry('before', true)]),
     recentExports: [{ dir: '/tmp/out' }],
+    exportedForms: { contact: '["contact"]' },
     publishStatus: { kind: 'published' },
     conflicts: [{ path: 'site.json' }],
     ...over
@@ -168,6 +169,7 @@ describe('the project a preview shows', () => {
     expect(shown.state.manifest.editingMode).toBeUndefined();
     expect(raw.state.manifest.editingMode).toBe('content');
     expect(shown.recentExports).toEqual([]);
+    expect(shown.exportedForms).toBeUndefined();
     expect(shown.publishStatus).toBeUndefined();
     expect(shown.conflicts).toEqual([]);
     expect(shown.history.entries).toEqual([]);

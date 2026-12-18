@@ -18,8 +18,10 @@ import { applyOperations } from '@pipeline/apply';
 import { keptSampleKey, isSampleFinding } from '@pipeline/sample-content';
 import { validateState } from '@pipeline/validate';
 import { planReplace, sampleContactMatches } from '@shared/find-content';
-import { firstStepsStart } from '@shared/first-steps';
+import { firstStepsStart, type ExportedForms } from '@shared/first-steps';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
+import { installComponent, makeInstance } from '@engine/install';
+import { exportedPrints } from '@pipeline/visitor-action';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://get-started-room.test';
@@ -832,6 +834,57 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       ).toBe(true);
     } finally {
       await narrow.context().close();
+    }
+  });
+
+  // #6859: files exported before the form was as it is now are never offered to test.
+  it('leads to another export while the exported files don’t have the form as it is now', async () => {
+    const quoted = structuredClone(business);
+    const home = quoted.pages[quoted.site.homePageId];
+    const form = makeInstance(quoted.components[installComponent(quoted, 'contact.form')], {
+      provider: 'endpoint',
+      endpoint: 'https://forms.spoke.example/quotes'
+    });
+    home.nodes[form.id] = form;
+    home.rootIds.push(form.id);
+    const prints = exportedPrints(quoted);
+    expect(prints.contact).toBeTruthy();
+    const page = await open(quoted, 280, 820);
+    try {
+      // The record first, then each export on its own, as the editor hears of one; never folded by the author.
+      await page.evaluate(
+        `window.store.setState((s) => ({ firstSteps: { ...s.firstSteps, previewed: true, online: true, outcome: 'exported', folded: undefined, visitor: { goal: 'contact' }, start: { ...s.firstSteps.start, heading: { ...s.firstSteps.start.heading, value: 'Before' }, headings: ['Before'], colors: '', pages: s.firstSteps.start.pages.slice(1), sampleContacts: false } } }))`
+      );
+      const exportedForms = (forms: ExportedForms) =>
+        page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, exportedForms: ${json(forms)} } }))`);
+      await exportedForms({});
+      const stage = page.getByTestId('gs-route-stage');
+      await expect.poll(() => stage.getAttribute('data-stage')).toBe('unexported');
+      expect(await page.locator('.get-started-toggle').getAttribute('aria-expanded')).toBe('true');
+      expect(await stage.textContent()).toMatch(/^The files you last exported don’t have your contact form as it is now\./);
+      expect(await page.locator('.get-started-done p').first().textContent()).toMatch(/^Export your site again before you upload/);
+      expect(await page.getByRole('button', { name: 'It reached my inbox' }).count()).toBe(0);
+      await page.getByRole('button', { name: 'Export again' }).click();
+      expect(await page.evaluate(`window.store.getState().modal`)).toEqual({ kind: 'export', tab: 'files' });
+      await page.evaluate(`window.store.setState({ modal: null })`);
+      const visibility = (v: string) =>
+        page.evaluate(
+          `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, visibility: ${json(v)} } } } }))`
+        );
+      await visibility('coming-soon');
+      await expect.poll(() => stage.textContent()).toMatch(/^Coming soon is on, so an export has the holding page alone\./);
+      expect(await page.getByRole('button', { name: 'Export again' }).count()).toBe(0);
+      await visibility('public');
+      await exportedForms(prints);
+      await expect.poll(() => stage.getAttribute('data-stage')).toBe('exported');
+      // Nothing to do in the editor now: the list folds itself, and opened it takes the owner's word.
+      const toggle = page.locator('.get-started-toggle');
+      await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('false');
+      await toggle.click();
+      expect(await page.getByRole('button', { name: 'It reached my inbox' }).count()).toBe(1);
+      expect(await page.getByRole('button', { name: 'Export again' }).count()).toBe(0);
+    } finally {
+      await page.context().close();
     }
   });
 

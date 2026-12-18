@@ -33,7 +33,8 @@ const website = {
   path: '/exports/site-1',
   format: 'folder' as const,
   revision: 1,
-  print: { 'page:pg_home': { h: 'abc', n: 'Home' }, header: { h: 'def' }, 'asset:a_font': { h: 'ghi', n: 'Serif', f: true as const } }
+  print: { 'page:pg_home': { h: 'abc', n: 'Home' }, header: { h: 'def' }, 'asset:a_font': { h: 'ghi', n: 'Serif', f: true as const } },
+  forms: { contact: '["contact","page:pg_home:n_form"]', host: 'cloudflare' as const, reach: ['footer:n_form:/'] }
 };
 
 describe('the export history file', () => {

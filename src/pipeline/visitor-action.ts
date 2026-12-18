@@ -15,7 +15,7 @@ import {
   NEWSLETTER_PROVIDERS,
   newsletterDestination
 } from '@shared/form-contract';
-import type { FirstStepsOutcome, VisitorActionRecord, VisitorGoal } from '@shared/first-steps';
+import type { ExportedForms, FirstStepsOutcome, VisitorActionRecord, VisitorGoal, VisitorPrints } from '@shared/first-steps';
 import type { HostingFormPage } from '@shared/hosting';
 import { pagesShowing } from '@shared/page-shell';
 import type { OwnerRef, ProjectState } from '@shared/types';
@@ -69,6 +69,8 @@ export type VisitorStage =
   | 'ready'
   /** A practice send in Preview, which never leaves the editor. */
   | 'rehearsed'
+  /** The website's files exported, but without the goal's forms as they are now: export again first (#6859). */
+  | 'unexported'
   /** The website's files exported: they still have to be put on a host. */
   | 'exported'
   /** Pushed to a Git repository: a host still has to build it. */
@@ -242,9 +244,40 @@ export function visitorPrint(goal: VisitorGoal, places: readonly VisitorPlace[])
 }
 
 /** Each goal's destinations as the website has them now (visitorPrint): what the live site has, once it is up to date. */
-export function visitorPrints(state: ProjectState, provider: string | null): Partial<Record<VisitorGoal, string>> {
+export function visitorPrints(state: ProjectState, provider: string | null): VisitorPrints {
   return Object.fromEntries(visitorGoals(state).map((g) => [g, visitorPrint(g, visitorPlaces(state, g, provider))]));
 }
+
+/** The shared header's or footer's form as a page has it, for what an export shows and where (ExportedForms.reach). */
+const reachOf = (p: Pick<VisitorPlace, 'owner' | 'nodeId'>, route = '') => `${p.owner.id}:${p.nodeId}:${route}`;
+
+/**
+ * Where the forms in a website export of `state` send (#6859): only of a goal whose every place can send from those
+ * files, since one fixed since has to be exported again before it can be tested. `host` is the host they are made for.
+ */
+export function exportedPrints(state: ProjectState, host?: ExportedForms['host']): ExportedForms {
+  const live = publishedState(state);
+  const out: ExportedForms = host ? { host } : {};
+  const reach = new Set<string>();
+  for (const goal of visitorGoals(state)) {
+    const places = visitorPlaces(state, goal, host ?? null);
+    if (places.some((p) => p.problem)) continue;
+    out[goal] = visitorPrint(goal, places);
+    for (const p of places) {
+      if (p.owner.kind !== 'shell') continue;
+      const pages = pagesShowing(live, p.owner.id as 'header' | 'footer', p.nodeId);
+      // With no page showing it, it is reached from any entry's; with no entry either, only from an archive.
+      const shown = pages.length ? pages : siteEntries(live);
+      for (const { route } of shown) reach.add(reachOf(p, route));
+      if (!shown.length) reach.add(reachOf(p));
+    }
+  }
+  return reach.size ? { ...out, reach: [...reach] } : out;
+}
+
+/** Whether an export has the goal's forms as they are now, each shared one on the page a visitor is sent to for it too. */
+const exportHas = (exported: ExportedForms | undefined, goal: VisitorGoal, places: readonly VisitorPlace[], print: string): boolean =>
+  exported?.[goal] === print && places.every((p) => p.owner.kind !== 'shell' || !!exported.reach?.includes(reachOf(p, p.at?.route)));
 
 /** The goal the route follows: the owner's choice while the site still shows that kind, else the only kind it shows. */
 export function chosenGoal(goals: readonly VisitorGoal[], record: VisitorActionRecord | undefined): VisitorGoal | null {
@@ -263,19 +296,22 @@ export function untested(places: readonly VisitorPlace[], record: VisitorActionR
 
 /**
  * How far the owner has got: choosing and setting up first, since nothing else can work before; then whether the live
- * site sends where the forms do now, since a test there would otherwise test somewhere else; then the owner's own word,
+ * site, or with none the files last exported (`exported`, by goal), sends where the forms do now, since a test there
+ * would otherwise test somewhere else; then the owner's own word,
  * for every destination the forms have; then how far the site got, from the furthest.
  */
 export function visitorStage(
   route: Pick<VisitorRoute, 'goal' | 'places' | 'print'>,
   record: VisitorActionRecord | undefined,
   outcome: FirstStepsOutcome | undefined,
-  host: VisitorHost | null
+  host: VisitorHost | null,
+  exported: ExportedForms | undefined
 ): VisitorStage {
   const { goal, places } = route;
   if (!goal) return 'choose';
   if (!places.length || places.some((p) => p.problem)) return 'setup';
   if (host?.url && record?.live?.[goal] !== route.print) return 'unpublished';
+  if (outcome === 'exported' && !host?.url && !exportHas(exported, goal, places, route.print)) return 'unexported';
   const left = untested(places, record);
   if (!left.length) return 'confirmed';
   const now = new Set(places.map((p) => p.print));
@@ -292,20 +328,24 @@ export function visitorRoute(
   state: ProjectState,
   record: VisitorActionRecord | undefined,
   outcome: FirstStepsOutcome | undefined,
-  host: VisitorHost | null
+  host: VisitorHost | null,
+  exported: ExportedForms | undefined
 ): VisitorRoute {
   const goals = visitorGoals(state);
   const goal = chosenGoal(goals, record);
-  const places = goal ? visitorPlaces(state, goal, host?.provider ?? null) : [];
+  // Files exported for a host are put there, until the site is live somewhere.
+  const provider = (outcome === 'exported' && !host?.url ? exported?.host : undefined) ?? host?.provider ?? null;
+  const places = goal ? visitorPlaces(state, goal, provider) : [];
   const print = goal ? visitorPrint(goal, places) : '';
-  return { goals, goal, places, print, stage: visitorStage({ goal, places, print }, record, outcome, host) };
+  return { goals, goal, places, print, stage: visitorStage({ goal, places, print }, record, outcome, host, exported) };
 }
 
 /** Whether every place of the goal can send: what ticks the step. */
 export const visitorSetUp = (stage: VisitorStage): boolean => stage !== 'choose' && stage !== 'setup';
 
-/** Whether the owner can say a real one arrived now: set up, and the live site (when there is one) sends where the forms do. */
-export const visitorConfirmable = (stage: VisitorStage): boolean => visitorSetUp(stage) && stage !== 'unpublished';
+/** Whether the owner can say a real one arrived now: set up, and the live site, or the exported files, send where the forms do. */
+export const visitorConfirmable = (stage: VisitorStage): boolean =>
+  visitorSetUp(stage) && stage !== 'unpublished' && stage !== 'unexported';
 
 /** A live page to send a real one from, and the destination a test from it confirms. */
 export interface VisitorLivePage extends HostingFormPage {

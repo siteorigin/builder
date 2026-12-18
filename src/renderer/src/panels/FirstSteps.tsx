@@ -12,6 +12,7 @@ import {
   type Heading,
   type VisitorGoal
 } from '@shared/first-steps';
+import { holdingMode } from '@shared/site-visibility';
 import { visitorSetUp, type VisitorRoute } from '@pipeline/visitor-action';
 import { isSampleFinding } from '@pipeline/sample-content';
 import { getState, saveLocal, setState, toast, useStore } from '../store';
@@ -30,6 +31,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
 import { Tooltip } from '../components/Tooltip';
+import { useScheduleTick } from '../lib/schedule-tick';
 import { noteLiveDestinations, routeFor } from '../lib/visitor-route';
 import { VisitorRoutePanel, visitorStepHint, visitorStepTitle } from './VisitorRoute';
 
@@ -83,12 +85,14 @@ function useVisitorRoute(
   const provider = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
   const url = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.url);
   const checkFailed = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.checkFailed);
+  const exported = useStore((s) => s.snapshot?.exportedForms);
+  const clock = useScheduleTick();
   return useMemo(
     () =>
       record && !record.hidden && state && !content
-        ? routeFor(state, record.visitor, record.outcome, provider ? { provider, url, checkFailed } : null)
+        ? routeFor(state, record.visitor, record.outcome, provider ? { provider, url, checkFailed } : null, exported)
         : null,
-    [record, state, content, provider, url, checkFailed]
+    [record, state, content, provider, url, checkFailed, exported, clock]
   );
 }
 
@@ -100,8 +104,9 @@ const offersRoute = (route: VisitorRoute | null, record: FirstStepsRecord | null
 const formsStep = (route: VisitorRoute | null, record: FirstStepsRecord | null) =>
   !route?.goals.length ? null : record?.visitor?.dismissed ? 'dismissed' : 'offer';
 
-/** A live test the owner still has to send and confirm: the list stays open for it rather than folding itself. */
-const awaitsTest = (route: VisitorRoute | null) => !!route && ['unpublished', 'live', 'unverified', 'changed'].includes(route.stage);
+/** A test the owner still has to send and confirm, or to publish or export again for: the list stays open for it rather than folding itself. */
+const awaitsTest = (route: VisitorRoute | null) =>
+  !!route && ['unpublished', 'unexported', 'live', 'unverified', 'changed'].includes(route.stage);
 
 /** The contact details step as the shown steps take it (shownFirstSteps): null where the starter came with none (#6855). */
 const contactStep = (record: FirstStepsRecord | null) =>
@@ -296,7 +301,8 @@ export function useFirstStepsTracking() {
           !canvasCovered(activeWorkspace(s))
         )
           update({ previewed: true });
-        if (!r.outcome && s.snapshot?.recentExports.some((e) => e.kind === 'site')) update({ online: true, outcome: 'exported' });
+        if (!r.outcome && (s.snapshot?.exportedForms || s.snapshot?.recentExports.some((e) => e.kind === 'site')))
+          update({ online: true, outcome: 'exported' });
         // What the live site's forms send to, whenever the host is up to date with the project (#5878).
         if (s.snapshot?.publishStatus?.hostTarget?.state === 'live') noteLiveDestinations();
       }),
@@ -326,11 +332,15 @@ function doneTitle(outcome: FirstStepsOutcome | undefined): { full: string; shor
   return { full: 'All set', short: 'All set' };
 }
 
-/** What the finished list says is left, by how far the site got: what still stands between it and visitors first. */
-function doneText(outcome: FirstStepsOutcome | undefined, steps: number): string {
+/**
+ * What the finished list says is left, by how far the site got: what still stands between it and visitors first.
+ * `stale` is an export whose files don't have the form the route follows as it is now (#6859).
+ */
+function doneText(outcome: FirstStepsOutcome | undefined, steps: number, stale: boolean): string {
   const all = `You’ve done all ${COUNT_WORDS[steps]} steps`;
   if (outcome === 'live') return `${all}, and visitors can reach your site.`;
   if (outcome === 'pushed') return `Connect a host that builds from your Git repository so visitors can reach your site. ${all}.`;
+  if (stale) return `Export your site again before you upload its files to a host. ${all}.`;
   if (outcome === 'exported') return `Upload your site’s files to a host so visitors can reach it. ${all}.`;
   // Every step shown is done and none of them published (Content mode leaves publishing out): nothing is owed.
   return `${all}.`;
@@ -591,7 +601,7 @@ export function FirstSteps() {
           <div className="get-started-done">
             {/* A website export or a push to a repository ticks the step too, but neither puts the site where visitors
                 can reach it: said, so nobody sends a client to a site that was never deployed. */}
-            <p>{doneText(record.outcome, steps.length)}</p>
+            <p>{doneText(record.outcome, steps.length, visitors && route.stage === 'unexported' && !holdingMode(state!.site))}</p>
             {/* What is left of the form's route once every step is done: a real test from the live site, confirmed. */}
             {visitors && <VisitorRoutePanel route={route} id={`${listId}-route`} held={held} dismissable={false} />}
             <div className="get-started-close-row">

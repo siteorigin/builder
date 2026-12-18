@@ -6,13 +6,14 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectSnapshot } from '@shared/api';
-import type { FirstStepsOutcome, FirstStepsRecord, VisitorActionRecord } from '@shared/first-steps';
+import type { ExportedForms, FirstStepsOutcome, FirstStepsRecord, VisitorActionRecord } from '@shared/first-steps';
 import type { PreviewAt, VisitorHost, VisitorRoute } from '@pipeline/visitor-action';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { firstStepsStart } from '@shared/first-steps';
+import { exportedPrints } from '@pipeline/visitor-action';
 
 const saved: unknown[] = [];
 vi.stubGlobal('window', {
@@ -44,7 +45,8 @@ const lib = (await load('../../src/renderer/src/lib/visitor-route')) as {
     state: ProjectState,
     record: VisitorActionRecord | undefined,
     outcome: FirstStepsOutcome | undefined,
-    host: VisitorHost | null
+    host: VisitorHost | null,
+    exported: ExportedForms | undefined
   ) => VisitorRoute;
   currentRoute: () => VisitorRoute | null;
   updateVisitor: (patch: Partial<VisitorActionRecord>) => void;
@@ -152,6 +154,55 @@ describe('the editor’s record of the form’s route (#5878)', () => {
     expect('confirmed' in visitor()!).toBe(false);
   });
 
+  it('takes no word of an arrival while the exported files send elsewhere, and takes it once exported again (#6859)', () => {
+    const { state } = site(QUOTES);
+    open(state);
+    store.setState({ firstSteps: { ...store.getState().firstSteps!, online: true, outcome: 'exported' } });
+    const exported = (exportedForms: ExportedForms) => store.setState({ snapshot: { ...store.getState().snapshot!, exportedForms } });
+    exported(exportedPrints(site({ ...QUOTES, endpoint: 'https://forms.example.com/f/old' }).state));
+    const [dest] = lib.currentRoute()!.places.map((p) => p.print);
+    expect(lib.currentRoute()!.stage).toBe('unexported');
+    expect(lib.confirmVisitorAction(OPENING, dest)).toBeNull();
+    exported(exportedPrints(state));
+    expect(lib.currentRoute()!.stage).toBe('exported');
+    expect(lib.confirmVisitorAction(OPENING, dest)).not.toBeNull();
+    expect(lib.currentRoute()!.stage).toBe('confirmed');
+  });
+
+  it('works the route out again for an export that shows the same footer form on another page (#6859)', () => {
+    const state = createStarterState('blank', 'Harbour Plumbing', false);
+    const form = makeInstance(state.components[installComponent(state, 'contact.form')], QUOTES);
+    state.site.shell.footer.nodes[form.id] = form;
+    state.site.shell.footer.rootIds.push(form.id);
+    const files = exportedPrints(state);
+    expect(files.reach).toEqual([`footer:${form.id}:/`]);
+    expect(lib.routeFor(state, undefined, 'exported', null, files).stage).toBe('exported');
+    expect(lib.routeFor(state, undefined, 'exported', null, { ...files, reach: [`footer:${form.id}:/about/`] }).stage).toBe('unexported');
+  });
+
+  it('works the route out again once a scheduled entry’s time comes, whose form the exported files don’t have (#6859)', () => {
+    const { state: quotes } = site(QUOTES);
+    const state = applyOperations(quotes, [
+      { type: 'collection.create', collectionId: 'jobs', name: 'Jobs' },
+      { type: 'entry.create', collectionId: 'jobs', entryId: 'en_job1', title: 'A new boiler', draft: false }
+    ]).state;
+    const form = makeInstance(state.components[installComponent(state, 'contact.form')], QUOTES);
+    const layout = state.collections.jobs.settings.template!;
+    layout.nodes[form.id] = form;
+    layout.rootIds.push(form.id);
+    state.collections.jobs.entries.en_job1.publishAt = '2026-12-20T09:00:00.000Z';
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-19T09:00:00.000Z') });
+    try {
+      const files = exportedPrints(state);
+      const now = () => lib.routeFor(state, undefined, 'exported', null, files);
+      expect(now().stage).toBe('exported');
+      vi.setSystemTime(new Date('2026-12-20T09:00:01.000Z'));
+      expect(now().stage).toBe('unexported');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reads the host from the publish status, and works the route out once for the same project', () => {
     expect(lib.visitorHostOf(null)).toBeNull();
     expect(
@@ -160,8 +211,8 @@ describe('the editor’s record of the form’s route (#5878)', () => {
       } as unknown as ProjectSnapshot)
     ).toEqual({ provider: 'netlify', url: 'https://x.example.net/', checkFailed: 'HTTP 500' });
     const { state } = site(QUOTES);
-    const a = lib.routeFor(state, undefined, undefined, { provider: 'netlify' });
-    expect(lib.routeFor(state, undefined, undefined, { provider: 'netlify' })).toBe(a);
-    expect(lib.routeFor(state, undefined, 'live', { provider: 'netlify' })).not.toBe(a);
+    const a = lib.routeFor(state, undefined, undefined, { provider: 'netlify' }, undefined);
+    expect(lib.routeFor(state, undefined, undefined, { provider: 'netlify' }, undefined)).toBe(a);
+    expect(lib.routeFor(state, undefined, 'live', { provider: 'netlify' }, undefined)).not.toBe(a);
   });
 });
