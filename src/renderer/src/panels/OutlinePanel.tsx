@@ -134,6 +134,9 @@ function flagHint(r: OutlineRow, titled = false, g?: LevelGroup, outline?: PageO
 /** Why a flagged Heading 1 keeps its level, `only` being the sizes a lower one would leave without a title, and what to do instead. */
 export function keepHint(r: OutlineRow, only: Size[]): string {
   const lead = r.onlyOnceChanged ? 'Once the other flagged Heading 1s are changed, a lower level' : 'A lower level';
+  // In a collection's layout, the only title on some entries' pages: which one titles each is the author's to check.
+  if (r.onlyForEntries)
+    return `${lead} could leave some entries without a Heading 1${only.length < SIZES.length ? ` ${sizesText(only)}` : ''}, so keep it Heading 1. Check in Preview which heading titles each entry’s page.`;
   // Where it is another title: which of the two should title the page there is the author's to check, not hide blind.
   const both = (r.extraAt ?? r.heading.sizes ?? SIZES).filter((z) => !only.includes(z));
   return `${lead} could leave no Heading 1 ${sizesText(only)}, so keep it Heading 1${both.length ? `. Check in Preview which heading titles the page ${sizesText(both)}` : ''}.`;
