@@ -815,7 +815,11 @@ export function reviewHeadings(
     // Unknown for the entries that show a break between: judged where an entry showing both may show none of them.
     const between = (opts.breaks ?? []).filter((b) => b.at > (before?.index ?? -1) && b.at <= index);
     const unknown =
-      between.length > 0 && !canLeaveNone([[...(before?.h.conditions ?? []), ...(h.conditions ?? [])]], between.map((b) => b.conditions ?? []));
+      between.length > 0 &&
+      !canLeaveNone(
+        [[...(before?.h.conditions ?? []), ...(h.conditions ?? [])]],
+        between.map((b) => b.conditions ?? [])
+      );
     if (after && !unknown && h.level > after + 1) skips.push({ index, after, suggest: after + 1 });
   });
   // Code whose headings cannot be read may hold the title, at the sizes it shows at (every size, when not said).

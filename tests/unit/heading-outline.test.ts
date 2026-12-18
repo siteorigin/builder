@@ -2839,7 +2839,9 @@ describe('collection layouts (#2305)', () => {
     const body = Object.values(layout.nodes).find((n) => n.kind === 'text' && n.rich)!;
     const box: GraphNode = { id: 'n_box', kind: 'element', tag: 'div', children: [body.id], when: { $entry: 'field.role' } } as GraphNode;
     layout.nodes.n_box = box;
-    const parent = Object.values(layout.nodes).find((n) => (n as { children?: string[] }).children?.includes(body.id) && n.id !== 'n_box') as {
+    const parent = Object.values(layout.nodes).find(
+      (n) => (n as { children?: string[] }).children?.includes(body.id) && n.id !== 'n_box'
+    ) as {
       children: string[];
     };
     parent.children.splice(parent.children.indexOf(body.id), 1, 'n_box');
