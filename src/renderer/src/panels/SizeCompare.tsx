@@ -23,16 +23,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { CircleAlert, Crosshair, Eye, Monitor, Pencil, Smartphone, Tablet, X } from 'lucide-react';
 import { acceptMessage, newSessionId, postToFrame, staleFor, viewAfter, type FrameView } from '@shared/bridge';
-import type { BridgeDesc } from '@shared/model';
+import { descOf, type BridgeDesc } from '@shared/model';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { shownView } from '@shared/template-view';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
-import { api, previewSize, setState, useStore } from '../store';
+import { api, getState, previewSize, setState, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { COMPARE_SETTLE_MS, compareGridPaneCap, compareLayout, compareTarget, sizeOnCanvas, type CompareCard } from '../lib/size-compare';
 import { comparePick, onShowCompareSelection, showCompareSelection, useCompareSelection } from '../lib/compare-pick';
 import { commentModeOn } from '../lib/comment-pins';
+import { addStylePreviewPage } from '../lib/style-preview';
 import { shownDockView } from '../lib/right-rail';
 import { rectList, sameRects, type FrameRect } from '../lib/payload';
 import './SizeCompare.css';
@@ -502,6 +503,33 @@ function CompareFrame({
     showUntil.current = -Infinity;
     if (view.current) postToFrame(el.current, origin, session, 'track', { selected: want.current }, view.current);
   }, [wantKey, origin, session]);
+
+  // A picture's focus chosen in the Inspector shows here before its save, as on the canvas (lib/style-preview, #6935):
+  // only on the page the canvas shows now, and only in Edit.
+  useEffect(() => {
+    if (!pickable || !ready || failed) return;
+    const send = (payload: Record<string, unknown>) =>
+      postToFrame(
+        el.current,
+        origin,
+        session,
+        'stylePreview',
+        { ...payload, navigationId: view.current?.navigationId ?? '' },
+        view.current
+      );
+    return addStylePreviewPage(card.size, {
+      show: (id, seq, pick, media) => {
+        const s = getState();
+        const state = s.snapshot?.state;
+        if (!view.current || !state || s.definitionMode) return false;
+        const { ref, decls, base, times, important, cls, edge, rule } = pick;
+        send({ id, seq, desc: descOf(state, ref), decls, base, times, important, cls, edge, rule, media });
+        return true;
+      },
+      handoff: (id, seq, revision) => send({ id, seq, handoff: revision }),
+      clear: (id, seq) => send({ id, seq, clear: true })
+    });
+  }, [origin, session, card.size, pickable, ready, failed]);
 
   // In Edit, a press on the page asks it what is there, at the page's own scale: the canvas picks it (#5506). Each press
   // of a double-click is asked about, then the double-click, as the canvas's own page reports them.

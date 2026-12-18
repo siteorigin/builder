@@ -2287,6 +2287,8 @@ export function StyleControls({
         fit={fit}
         image={image}
         onSet={(v, rev) => onSet(p.id, v, rev)}
+        // The page's picture follows the point as it is dragged or stepped (#6935).
+        onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
       />
     );
   };

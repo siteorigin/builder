@@ -9,8 +9,10 @@ import { repeatedPartList } from '@shared/item-styles';
 import { pickGate, sendHeldPicks } from '../../src/renderer/src/lib/pick-gate';
 import { MEDIA_QUERIES } from '@shared/styles';
 import {
+  addStylePreviewPage,
   endPick,
   endPointedPick,
+  endStep,
   handOverShown,
   pickRef,
   pointPick,
@@ -19,6 +21,7 @@ import {
   setStylePreviewSink,
   showPick,
   showStep,
+  styleStepping,
   stylePreview,
   stylePreviewDecls,
   type StylePick,
@@ -103,6 +106,106 @@ function savedDecls(state: ProjectState, nodeId: string, partId: string, media: 
     return [k, v] as [string, string];
   });
 }
+
+// First in the file: what is being stepped is the whole editor's, and no other test has a pick up yet.
+describe('style preview: a picture’s focus, on the canvas and on Compare sizes’ pages (#6935)', () => {
+  /** A page shown: what it was told, as [kind, control, ...]. */
+  const page = () => {
+    const calls: unknown[][] = [];
+    return {
+      calls,
+      sink: {
+        show: (id: string, seq: number, p: StyleShow, media: string) => (calls.push(['show', id, seq, p.decls, media]), true),
+        handoff: (id: string, seq: number, revision: number) => void calls.push(['handoff', id, seq, revision]),
+        clear: (id: string, seq: number) => void calls.push(['clear', id, seq])
+      }
+    };
+  };
+  /** The canvas at `canvas`, with a page beside it at each size, and a focus step of the picture at `scope`. */
+  function setup(canvas: StylePick['size'] = 'desktop') {
+    const { state, owner } = withBox();
+    const main = page();
+    const beside = { desktop: page(), tablet: page(), phone: page() };
+    setStylePreviewSink(main.sink);
+    const stops = (['desktop', 'tablet', 'phone'] as const).map((size) => addStylePreviewPage(size, beside[size].sink));
+    const focus = (value: string | null, more: Partial<StylePick> = {}, s: ProjectState = state): StylePick => ({
+      ...pick(s, owner, 'pic'),
+      partId: undefined,
+      property: 'objectPosition',
+      value,
+      size: canvas,
+      ...more
+    });
+    const done = () => {
+      endPick('focus');
+      stops.forEach((stop) => stop());
+      setStylePreviewSink(null);
+    };
+    return { state, owner, main, beside, stops, focus, done };
+  }
+  const shows = (p: ReturnType<typeof page>) => p.calls.filter((c) => c[0] === 'show').map((c) => [c[3], c[4]]);
+  const at = (value: string): Array<[string, string]> => [['object-position', value]];
+
+  it('shows a step on the canvas and on every size it reaches, each at its own width', () => {
+    const { main, beside, focus, done } = setup();
+    showStep('focus', focus('30% 60%'));
+    expect(shows(main)).toEqual([[at('30% 60%'), MEDIA_QUERIES.desktop]]);
+    for (const size of ['desktop', 'tablet', 'phone'] as const)
+      expect(shows(beside[size]), size).toEqual([[at('30% 60%'), MEDIA_QUERIES[size]]]);
+    // Let go where it began, or called off: every page is told.
+    showStep('focus', focus('31% 60%'));
+    endStep('focus');
+    for (const p of [main, beside.desktop, beside.tablet, beside.phone]) expect(p.calls.at(-1)?.[0]).toBe('clear');
+    done();
+  });
+
+  it('leaves a size the scope does not reach, and one that keeps its own focus, as they are', () => {
+    const { state, owner, main, beside, focus, done } = setup('phone');
+    showStep('focus', focus('30% 60%', { scope: 'phone' }));
+    expect(shows(beside.phone)).toEqual([[at('30% 60%'), MEDIA_QUERIES.phone]]);
+    expect(beside.tablet.calls).toEqual([]);
+    expect(beside.desktop.calls).toEqual([]);
+    endPick('focus');
+    // All sizes, edited with the canvas at the size that keeps its own: the others still follow.
+    const own = applyOperations(state, [
+      { type: 'node.setStyle', owner, nodeId: 'pic', scope: 'phone', property: 'objectPosition', value: '10% 10%' }
+    ]).state;
+    for (const p of [main, beside.phone]) p.calls.length = 0;
+    showStep('focus', focus('30% 60%', {}, own));
+    expect(main.calls).toEqual([]);
+    expect(beside.phone.calls).toEqual([]);
+    expect(shows(beside.tablet)).toEqual([[at('30% 60%'), MEDIA_QUERIES.tablet]]);
+    expect(shows(beside.desktop)).toEqual([[at('30% 60%'), MEDIA_QUERIES.desktop]]);
+    // Nothing of it is on the canvas, so its handles stay.
+    expect(styleStepping.get()).toBe(false);
+    done();
+  });
+
+  it('hands every page’s step to the save, and leaves a page that has gone alone', async () => {
+    const { main, beside, stops, focus, done } = setup();
+    savePick(
+      'focus',
+      () => focus('30% 60%'),
+      () => Promise.resolve({ ok: true, revision: 4 })
+    );
+    stops[2]();
+    await new Promise((r) => setTimeout(r));
+    for (const p of [main, beside.desktop, beside.tablet, beside.phone])
+      expect(p.calls.at(-1)).toEqual(['handoff', 'focus', expect.any(Number), 4]);
+    beside.phone.calls.length = 0;
+    showStep('focus', focus('40% 40%'));
+    expect(beside.phone.calls).toEqual([]);
+    done();
+  });
+
+  it('shows other styles on the canvas alone', () => {
+    const { main, beside, focus, done } = setup();
+    showStep('focus', focus(null, { property: 'opacity', value: 0.5 }));
+    expect(main.calls).toHaveLength(1);
+    for (const p of Object.values(beside)) expect(p.calls).toEqual([]);
+    done();
+  });
+});
 
 describe('style preview: the declarations a pick shows before its save', () => {
   it('shows exactly what the saved stylesheet gives the part, for colour, a text style and a size', () => {
