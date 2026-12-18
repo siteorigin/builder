@@ -24,6 +24,7 @@ import {
   setDraft,
   settle,
   trackApply,
+  unfinishedDraftNote,
   type ApplyOutcome
 } from '../../src/renderer/src/lib/pending';
 import { announcementText, saveStatusAnnouncement } from '../../src/renderer/src/lib/announce';
@@ -59,6 +60,18 @@ describe('refused text inside a list about to be replaced (#575)', () => {
     retainRefused('gone', 'What you typed in Label can’t be saved.', { ...field(footer), isConnected: false });
     retainRefused('closed', 'What you typed in Label can’t be saved.', field(footer));
     expect(refusedWithin(footer)).toBeNull();
+  });
+});
+
+describe('a draft only its own Save, Add or Discard settles (#6842)', () => {
+  it('says what is unfinished, and nothing of text that saves as it is left', () => {
+    setDraft('title', true);
+    setDraft(CANVAS_DRAFT, true);
+    expect(unfinishedDraftNote()).toBeUndefined();
+    setDraft(PAGE_ADD_DRAFT, true);
+    expect(unfinishedDraftNote()).toBe('The page you started adding has not been created yet.');
+    setDraft(PAGE_ADD_DRAFT, false);
+    expect(unfinishedDraftNote()).toBeUndefined();
   });
 });
 

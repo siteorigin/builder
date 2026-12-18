@@ -101,6 +101,10 @@ export const refusedDraftCount = () => [...notes.keys()].filter((k) => drafts.ha
 /** What the first such draft says about why it is still open (its field's words, or the post writer's note). */
 export const refusedDraftNote = (): string | undefined => [...notes].find(([k]) => drafts.has(k))?.[1];
 export const hasDraft = (key: string) => drafts.has(key);
+/** What an open draft that only its own Save, Add or Discard settles has to say (LEFT_OPEN), which stops whatever waits for
+ *  edits to settle. Text open on the canvas is none: settling commits it. */
+export const unfinishedDraftNote = (): string | undefined =>
+  Object.entries(LEFT_OPEN).find(([key]) => key !== CANVAS_DRAFT && drafts.has(key))?.[1];
 export function onDraftsChange(fn: () => void): () => void {
   draftListeners.add(fn);
   return () => void draftListeners.delete(fn);

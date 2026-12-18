@@ -77,7 +77,7 @@ import {
 } from '../lib/actions';
 import { treeFor } from '@shared/model';
 import { goToRefused, settleEdits } from '../lib/leave';
-import { afterEditsSettle, refusedTarget, type Refocusable } from '../lib/pending';
+import { afterEditsSettle, refusedTarget, unfinishedDraftNote, type Refocusable } from '../lib/pending';
 import type { SampleContactGroup, SampleIdentityField } from '@shared/find-content';
 import { neverPublished, reviewBeforePublishing, sampleWhere, unkeptSamples } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
@@ -93,7 +93,14 @@ import {
 } from '@pipeline/validate';
 import { hostFormNotes, pagesRunsForms, withHostFormNotes } from '@pipeline/website-forms';
 import { publishedState } from '@engine/published-state';
-import { holdingStatus, isPasswordHost, passwordProtected, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import {
+  holdingStatus,
+  isPasswordHost,
+  passwordDeliveryStop,
+  passwordProtected,
+  sitePassword,
+  SITE_VISIBILITY_LABELS
+} from '@shared/site-visibility';
 import { protectsAnyRoute } from '@shared/route-protection';
 import { destinationForDiagnostic, destinationLabel, entryTextDestination } from '../lib/destinations';
 import { todayDate } from '@shared/dates';
@@ -265,8 +272,10 @@ const UNEXPECTED_FAILURE = 'The export could not be completed.';
 /** Why the website card waits while the website tools are set up (#1395), said in the dialog and announced. */
 const TOOLS_NOTE =
   'SiteOrigin Studio is still setting up the website tools. The website can be exported once they are ready; the editable project can be exported now.';
-const TOOLS_NOTE_SHORT = 'SiteOrigin Studio is still setting up the website tools. The website can be exported once they are ready.';
+const TOOLS_NOTE_SHORT = 'SiteOrigin Studio is still setting up the website tools, and the website export waits for them.';
 const NOT_STARTED = 'The export didn’t start, because a change isn’t saved yet. Save or discard it, then export again.';
+/** What to do about a change that can't be saved as it is, said before anything is started (#6842). */
+const REFUSAL_NEXT = 'Save or discard it before you publish or export.';
 let reports = 0;
 /** A new export report's id: unique for this editor's lifetime, across every opening of the dialog. */
 const newReportId = () => `${Date.now().toString(36)}-${++reports}`;
@@ -1740,9 +1749,12 @@ export function ExportModal() {
   // Publishing to a Git repository (#2289) works in its own section too, and likewise holds everything else back.
   const [gitBusy, setGitBusy] = useState<GitBusy | null>(null);
   const sideBusy = !!gitBusy;
-  // What fields keep refused, followed so an export it stopped leads back to it only while it is still there.
-  useStore((s) => s.checkRefusal);
-  useStore((s) => s.checkRefusalShown);
+  // Why a change can't be saved (#6842), known before anything is started: text a field's check refused, text too long, or
+  // something only its own Save or Discard settles (a page being added). An edit that will save as it is left is none.
+  // Followed too so an export it stopped leads back only while it is there.
+  const refusal = useStore((s) => s.checkRefusal ?? (s.refusedDrafts ? s.refusedNote : undefined) ?? unfinishedDraftNote());
+  const refusalShown = useStore((s) => s.checkRefusalShown);
+  const saveFailed = useStore((s) => !!s.snapshot?.saveFailure);
   // How the Git section stops its publish, for Escape while it runs.
   const gitStop = useRef<(() => void) | null>(null);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
@@ -1882,24 +1894,23 @@ export function ExportModal() {
   }, [shown, state]);
   // Or the collection layout it was working in, for an entry's page or an index page.
   const failedLayout = useMemo(() => (shown && !shown.ok && state ? failedExportLayout(shown, state) : null), [shown, state]);
+  /** Close the dialog on the field keeping text it refused, found again as it is chosen (see refusedTarget). */
+  const backToRefused = (target?: Refocusable) => {
+    const field = refusedTarget(target);
+    if (!field) return;
+    claimDialogFocus();
+    setState({ modal: null });
+    void goToRefused(field);
+  };
   // The settings a failed build names as the cause (#1867) lead, the most direct one as the primary action: a page it
   // was building is only where the build stopped, not what to change.
+  const leadsToRefused = !!shown && !shown.ok && shown.refused?.draftKey !== undefined && !!refusedTarget(shown.refused);
   const fix =
-    shown && !shown.ok && shown.refused?.draftKey !== undefined && refusedTarget(shown.refused) ? (
+    shown && leadsToRefused ? (
       // Text a field refused and keeps stopped it: the field, wherever it is (a panel that is closed, a page not
       // selected), found again as it is chosen (its field may have handed over to its place since). Nothing is closed
       // when none is left. Text the project refused (no draft to follow) is put back once the export has stopped.
-      <button
-        className="btn btn-sm btn-primary export-fix"
-        disabled={sideBusy}
-        onClick={() => {
-          const field = refusedTarget(shown.refused);
-          if (!field) return;
-          claimDialogFocus();
-          setState({ modal: null });
-          void goToRefused(field);
-        }}
-      >
+      <button className="btn btn-sm btn-primary export-fix" disabled={sideBusy} onClick={() => backToRefused(shown.refused)}>
         Go to the field
       </button>
     ) : shown && !shown.ok && shown.fixes?.length ? (
@@ -2050,7 +2061,7 @@ export function ExportModal() {
   const orDue = withheld.scheduled && !withheld.drafts ? ', or until the scheduled time has come' : '';
   // Links to drafts stop the website (unless it is held) and the editable project with published content only.
   const draftsShown = draftsStopWebsite || (publishedOnly && draftLinks.length > 0);
-  const otherBlocker = heldBack || draftsShown || toolsSettingUp;
+  const otherBlocker = heldBack || !!refusal || draftsShown || toolsSettingUp;
   const aiNote = otherBlocker
     ? awaiting
       ? 'The AI is waiting for your answer in the AI panel. Exporting waits until you answer and it finishes.'
@@ -2066,17 +2077,19 @@ export function ExportModal() {
         ? deletedCode || !conflicts
           ? conflictText
           : 'A project file changed outside SiteOrigin Studio. Resolve it in Project health before exporting.'
-        : draftsStopWebsite
-          ? publishedOnly
-            ? `Neither the website nor the published content can be exported until the links to ${linksTo} are changed${orDue}.`
-            : `The website cannot be exported until its links to ${linksTo} are changed${orDue}. The editable project can still be exported.`
-          : draftsShown
-            ? `The published content cannot be exported until the links to ${linksTo} are changed${orDue}. The website can still be exported.`
-            : toolsSettingUp
-              ? TOOLS_NOTE
-              : sectionsStopWebsite
-                ? 'Both exports are available. The website’s build will stop on its links to missing sections until they are changed.'
-                : 'Both exports are available.');
+        : refusal
+          ? `A change isn’t saved yet. ${refusal} ${REFUSAL_NEXT}`
+          : draftsStopWebsite
+            ? publishedOnly
+              ? `Neither the website nor the published content can be exported until the links to ${linksTo} are changed${orDue}.`
+              : `The website cannot be exported until its links to ${linksTo} are changed${orDue}. The editable project can still be exported.`
+            : draftsShown
+              ? `The published content cannot be exported until the links to ${linksTo} are changed${orDue}. The website can still be exported.`
+              : toolsSettingUp
+                ? TOOLS_NOTE
+                : sectionsStopWebsite
+                  ? 'Both exports are available. The website’s build will stop on its links to missing sections until they are changed.'
+                  : 'Both exports are available.');
   const [announced, setAnnounced] = useState('');
   const lastAvailability = useRef(availability);
   useEffect(() => {
@@ -2311,28 +2324,6 @@ export function ExportModal() {
   const checksShown = checksOpen && !locked;
   // Once the website has gone out, what is listed is worth checking on it rather than before it.
   const publishedOnce = !!hosting.binding?.receipt || hosting.outcome?.kind === 'live';
-  const checks = publishChecksText({
-    forms: new Set(visitorForms.map(formKeyOf)).size,
-    formKinds: formKindsOf(visitorForms),
-    sampleContacts: samplesToReview,
-    search: !!searchNote,
-    shop: shopNotes.length > 0,
-    localUrls: localUrlNotes.length,
-    apiActions: apiActionNotes.length,
-    paymentLinks: paymentLinkNotes.length,
-    protectedPages: protectedPageNotes.length,
-    notices: noticeNotes.length,
-    sourceSyncs: sourceSyncs.length,
-    publicUrl: tab === 'files' && !!publicUrlBefore,
-    tasks: openTasks,
-    openNotes: openNoteCount,
-    problems: health?.problems ?? 0,
-    warnings: health?.warnings ?? 0,
-    seo: health?.seo ?? 0,
-    other: health?.other ?? 0,
-    samples: health?.samples ?? 0,
-    seoUnchecked: !!health?.seoUnchecked
-  });
   const backToOptions = (contacts = false) => {
     settle.current = contacts ? 'contacts' : 'setup';
     // A result's contact details lead to their review, opened, each time.
@@ -2341,10 +2332,15 @@ export function ExportModal() {
     setResult(null);
     setCancelled('');
   };
+  // Said above the tabs, unless the export it just stopped says it below, with the way back to the field where there is one.
+  const refusalSaid =
+    tab === 'files' && shown?.message === NOT_STARTED && !!refusal && shown.warnings.includes(refusal) && (leadsToRefused || !refusalShown);
+  const refusalNoted = !!refusal && !refusalSaid;
   const blockedBy = [
     readOnly && 'export-blocked-read-only',
     aiBusy && !readOnly && 'export-blocked-ai',
-    heldBack && 'export-blocked-conflict'
+    heldBack && 'export-blocked-conflict',
+    refusalNoted && 'export-blocked-unsaved'
   ].filter(Boolean) as string[];
   const websiteBlockedBy = [
     ...blockedBy,
@@ -2476,6 +2472,50 @@ export function ExportModal() {
     void changeMode(wantedMode, true).then((asked) => void (asked && followed.current.set(key, 2)));
   });
   const pickPending = !!wantedMode && wantedMode !== mode;
+  // A password the delivery chosen here would check, with none set, or a host that can't check one (main/controller/export.ts):
+  // the whole site's (#2618), or that of its protected pages (#5515), which a full site on a host goes out without.
+  const gatedFiles = node || (pagesGateOffer && forPages);
+  const sitePasswordStops =
+    tab === 'files'
+      ? gatedFiles && !!passwordDeliveryStop(state?.site, node ? 'node' : 'static')
+      : !!boundHost && !isPasswordHost(boundHost) && !!passwordDeliveryStop(state?.site, 'host', boundHost);
+  const pagePasswordMissing =
+    !!state && !sitePassword(state.site) && (tab === 'files' ? gatedFiles : !node && boundHost === 'cloudflare') && protectsAnyRoute(state);
+  // Anything that stops the website, or the export chosen here, keeps the checks' summary from giving the all-clear
+  // (#6842): what the notes above the tabs say, a save that failed, a password it waits for, or Deployment yet to follow its pick.
+  const stopped =
+    !!refusal ||
+    saveFailed ||
+    websiteUnavailable ||
+    (tab === 'files' && draftsShown) ||
+    sectionsStopWebsite ||
+    serverEndpoints.length > 0 ||
+    sitePasswordStops ||
+    pagePasswordMissing ||
+    (tab === 'publish' && pickPending);
+  const checks = publishChecksText({
+    forms: new Set(visitorForms.map(formKeyOf)).size,
+    formKinds: formKindsOf(visitorForms),
+    sampleContacts: samplesToReview,
+    search: !!searchNote,
+    shop: shopNotes.length > 0,
+    localUrls: localUrlNotes.length,
+    apiActions: apiActionNotes.length,
+    paymentLinks: paymentLinkNotes.length,
+    protectedPages: protectedPageNotes.length,
+    notices: noticeNotes.length,
+    sourceSyncs: sourceSyncs.length,
+    publicUrl: tab === 'files' && !!publicUrlBefore,
+    tasks: openTasks,
+    openNotes: openNoteCount,
+    problems: health?.problems ?? 0,
+    warnings: health?.warnings ?? 0,
+    seo: health?.seo ?? 0,
+    other: health?.other ?? 0,
+    samples: health?.samples ?? 0,
+    seoUnchecked: !!health?.seoUnchecked,
+    blocked: stopped
+  });
   // Password protected, published to Vercel or Netlify (#2620): the author confirms the host's own protection is on, for
   // this project's opening, target and way of publishing. Kept through an attempt that put nothing live; asked again
   // once one did, or once any of those changed.
@@ -3415,9 +3455,7 @@ export function ExportModal() {
                     : [
                         state && !seoReport
                           ? 'Search and AI readiness is still being checked.'
-                          : samplesKept.length
-                            ? 'Nothing left to check. Sample contact details are kept as you chose.'
-                            : 'Nothing left to check.'
+                          : `Nothing ${stopped ? 'else' : 'left'} to check.${samplesKept.length ? ' Sample contact details are kept as you chose.' : ''}`
                       ]
                   ).map((line, i) => (
                     <span key={i}>{line} </span>
@@ -3436,12 +3474,16 @@ export function ExportModal() {
                 {/* Behind what visitors would meet, a quieter line of its own: that none of it stops the website going
                     out, then what is optional, named, so a long count of suggestions never reads as work standing
                     between the author and Publish. */}
-                {checks.advisory && (
+                {checks.advisory && (!stopped || checks.optional) && (
                   <>
                     {' '}
                     <span className="publish-checks-also is-own-line" data-testid="publish-checks-optional">
-                      {tab === 'files' ? 'These checks don’t prevent exporting.' : 'These checks don’t prevent publishing.'}
-                      {checks.optional && ` ${checks.optional}`}
+                      {[
+                        !stopped && (tab === 'files' ? 'These checks don’t prevent exporting.' : 'These checks don’t prevent publishing.'),
+                        checks.optional
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
                     </span>
                   </>
                 )}
@@ -3602,13 +3644,15 @@ export function ExportModal() {
               ? 'export-blocked-ai'
               : heldBack
                 ? 'export-blocked-conflict'
-                : draftsShown
-                  ? 'export-draft-links-summary'
-                  : sectionsStopWebsite
-                    ? 'export-section-links-summary'
-                    : toolsSettingUp
-                      ? 'export-blocked-tools'
-                      : undefined
+                : refusalNoted
+                  ? 'export-blocked-unsaved'
+                  : draftsShown
+                    ? 'export-draft-links-summary'
+                    : sectionsStopWebsite
+                      ? 'export-section-links-summary'
+                      : toolsSettingUp
+                        ? 'export-blocked-tools'
+                        : undefined
       }
       onClose={close}
       opener={opener}
@@ -3776,12 +3820,33 @@ export function ExportModal() {
                 )}
               </div>
             )}
+            {refusalNoted && (
+              <div className="scope-note danger export-blocker" data-testid="export-blocked-unsaved">
+                <CircleAlert aria-hidden />
+                <span className="export-note-body export-blocker-text" id="export-blocked-unsaved">
+                  <strong>A change isn’t saved yet.</strong>
+                  <span>
+                    {refusal} {REFUSAL_NEXT}
+                  </span>
+                </span>
+                {refusalShown && !locked && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    aria-describedby="export-blocked-unsaved"
+                    onClick={() => backToRefused()}
+                  >
+                    Go to the field
+                  </button>
+                )}
+              </div>
+            )}
             {toolsSettingUp && (
               <div className="scope-note info export-blocker" data-testid="export-blocked-tools">
                 <Info aria-hidden />
                 <span className="export-note-body export-blocker-text" id="export-blocked-tools">
                   {/* With something else in the way too, its own note says what else waits. */}
-                  {blocked || draftsShown ? TOOLS_NOTE_SHORT : TOOLS_NOTE}
+                  {blocked || refusal || draftsShown ? TOOLS_NOTE_SHORT : TOOLS_NOTE}
                 </span>
               </div>
             )}
@@ -3851,6 +3916,7 @@ export function ExportModal() {
                             ? `publish ${withheld.drafts === 1 ? 'the draft' : 'those drafts'} and wait until ${withheld.until}, when the last scheduled entry is due.`
                             : `wait until ${withheld.until}${draftTargets === 1 ? '.' : ', when the last scheduled entry is due.'}`}
                         {!blocked &&
+                          !refusal &&
                           !held &&
                           (publishedOnly
                             ? ' They stop the editable project with published content only too.'
@@ -3911,7 +3977,7 @@ export function ExportModal() {
                       <span>
                         The website’s build checks every link to a section, and stops on one whose page has no section with that ID. Change{' '}
                         {sectionLinks.length === 1 ? 'it' : 'them'}, or give the page that section.
-                        {!blocked && ' The editable project isn’t affected.'}
+                        {!blocked && !refusal && ' The editable project isn’t affected.'}
                       </span>
                     </span>
                   </div>

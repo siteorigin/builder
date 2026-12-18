@@ -1057,6 +1057,15 @@ describe('Before you publish, folded to one line (#4050)', () => {
     );
   });
 
+  it('never says only optional checks remain while something stops the website or an export (#6842)', () => {
+    const optional = publishChecksText({ ...none, blocked: true, tasks: 2, other: 1 });
+    expect(optional).toMatchObject({ lead: 'Optional: 2 open tasks and 1 note.', optional: '', kinds: 2, advisory: false });
+    expect(optional.text).toBe('Optional: 2 open tasks and 1 note.');
+    // What visitors would meet, and a failed search and AI check, read as they do without it.
+    for (const c of [{ ...none, warnings: 3, seo: 1 }, { ...none, forms: 1 }, { ...none, seoUnchecked: true }, none])
+      expect(publishChecksText({ ...c, blocked: true })).toEqual(publishChecksText(c));
+  });
+
   it('says only optional checks remain when nothing else is named, calmly', () => {
     const quiet = publishChecksText({ ...none, seo: 4, other: 7 });
     expect(quiet.lead).toBe('Only optional checks remain: 4 search and sharing suggestions and 7 notes.');

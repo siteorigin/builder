@@ -48,6 +48,8 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   `import { ConfirmHost } from ${renderer('components/ConfirmDialog')};`,
   "import { flushSync } from 'react-dom';",
+  `import { retainRefused } from ${renderer('lib/pending')};`,
+  `import { markDraft } from ${renderer('store')};`,
   `import { ExportModal } from ${renderer('panels/ExportModal')};`,
   `import { useStore } from ${renderer('store')};`,
   // The shown project's notes read as the app reads them (#4037), for a test to start.
@@ -58,6 +60,9 @@ const ENTRY = [
   // Opened on Export files unless a test asks for the dialog another way (#2497).
   // Developer mode on when a test asks (#2798): the Publish dialog then shows the way it publishes as a choice.
   'if (window.__developer) useStore.setState((s) => ({ settings: { ...s.settings, developerMode: true } }));',
+  // A field with no draft of its own to follow (a collection table's cell) keeps text it refused.
+  'window.__refuse = (message) => flushSync(() => { markDraft("cell", true); retainRefused("cell", message, { focus: () => undefined, isConnected: true }); });',
+  'window.__unfinished = (key, on) => flushSync(() => markDraft(key, on));',
   'window.__setDeveloper = (on) => flushSync(() => useStore.setState((s) => ({ settings: { ...s.settings, developerMode: on } })));',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: window.__ask ?? { kind: 'export', tab: 'files' }, keptSamples: [], firstSteps: window.__steps ?? null, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, unexported: window.__unexported, diagnostics: [] } }));",
   "const root = createRoot(document.getElementById('root'));",
@@ -2130,6 +2135,155 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.evaluate(`window.__setReadOnly('Another window has it open.')`);
     expect(await lines.allInnerTexts()).toEqual(['The project is open read-only, so neither export can start.']);
     expect(await page.getByTestId('export-why').getByRole('button').count()).toBe(0);
+  });
+
+  it('never says only optional checks remain while something stops the website, and does again once it is cleared (#6842)', async () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    // An open task, and no Public URL on Export files: optional checks alone.
+    const tasked = (s: ProjectState): ProjectState => ({
+      ...s,
+      tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Ask Ana for the hall key', done: false }] }
+    });
+    const line = () => poll(() => page.locator('#publish-checks-line').innerText());
+    const poll = <T>(fn: () => Promise<T>) => expect.poll(fn, { timeout: 5_000 });
+    const unsaved = () => page.getByTestId('export-blocked-unsaved');
+    const set = (patch: string) => page.evaluate(`window.__store.setState(${patch})`);
+    const snapshot = (patch: string) => set(`(s) => ({ snapshot: { ...s.snapshot, ${patch} } })`);
+    const tab = (name: string) => page.getByRole('tab', { name }).click();
+    const files = {
+      clear: 'Only optional checks remain: no usable Public URL and 1 open task.',
+      stopped: 'Optional: no usable Public URL and 1 open task.'
+    };
+    await open(1480, 920, { quiet: true, state: tasked(blank) });
+    await line().toBe(files.clear);
+
+    // A field whose text can't be saved: said above both tabs, with the checks still there to read.
+    await set(`{ checkRefusal: 'What you typed in Number can’t be saved.', checkRefusalShown: false }`);
+    await poll(() => unsaved().innerText()).toContain('What you typed in Number can’t be saved.');
+    expect(await unsaved().getByRole('button').count()).toBe(0);
+    await line().toBe(files.stopped);
+    await openChecks(page);
+    expect(await page.getByTestId('export-public-url-note').isVisible()).toBe(true);
+    await tab('Publish to web');
+    expect(await unsaved().isVisible()).toBe(true);
+    await tab('Export files');
+    await set(`{ checkRefusal: undefined }`);
+    await poll(() => unsaved().count()).toBe(0);
+    await line().toBe(files.clear);
+    // The tools still being set up beside it: their note promises no export once they are ready.
+    await page.evaluate(`window.__setRuntime({ state: 'preparing', message: 'Setting up website tools…' })`);
+    const tools = page.getByTestId('export-blocked-tools');
+    await poll(() => tools.innerText()).toContain('can be exported');
+    await set(`{ checkRefusal: 'What you typed in Number can’t be saved.' }`);
+    await poll(() => tools.innerText()).not.toContain('can be exported');
+    await set(`{ checkRefusal: undefined }`);
+    await page.evaluate(`window.__setRuntime({ state: 'ready' })`);
+    await line().toBe(files.clear);
+    // Text too long to save; an edit still being typed, which saves as it is left, stops nothing.
+    await set(`{ drafting: 1, refusedDrafts: 1, refusedNote: 'What you typed in Text is too long.' }`);
+    await poll(() => unsaved().innerText()).toContain('What you typed in Text is too long.');
+    await line().toBe(files.stopped);
+    await set(`{ drafting: 1, refusedDrafts: 0, refusedNote: undefined }`);
+    await poll(() => unsaved().count()).toBe(0);
+    await line().toBe(files.clear);
+
+    // Saved problems: a file conflict, and a save that failed.
+    for (const [on, off] of [
+      [`conflicts: [{ path: 'siteorigin/site.json' }]`, 'conflicts: []'],
+      [`saveFailure: { message: 'The disk is full.' }`, 'saveFailure: null']
+    ]) {
+      await snapshot(on);
+      await line().toBe(files.stopped);
+      await snapshot(off);
+      await line().toBe(files.clear);
+    }
+
+    // Links to a draft, beside a field's text: the editable project is not said to be ready to export.
+    await open(1480, 920, { quiet: true, state: tasked(draftLinked) });
+    await line().toBe(files.stopped);
+    const links = page.locator('#export-draft-links-summary');
+    expect(await links.innerText()).toContain('The editable project can still be exported.');
+    await set(`{ checkRefusal: 'What you typed in Number can’t be saved.' }`);
+    await poll(() => links.innerText()).not.toContain('can still be exported');
+
+    // Held, they stop the editable project with published content only.
+    const held = applyOperations(draftLinked, [{ type: 'site.update', visibility: 'coming-soon' } as EditOperation]).state;
+    await open(1480, 920, { quiet: true, state: tasked(held) });
+    const cleared = await page.locator('#publish-checks-line').innerText();
+    expect(cleared).toMatch(/^Only optional checks remain: /);
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    await line().toMatch(/^Optional: /);
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    await line().toBe(cleared);
+
+    // A link to a section its page doesn't have, which the website's build stops on.
+    const home = { kind: 'page' as const, id: blank.site.homePageId };
+    const { state } = applyOperations(blank, [
+      { type: 'node.insert', newNodeId: 'n_link', owner: home, parentId: null, componentId: 'cta.banner' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_link', prop: 'primaryLabel', value: 'Prices' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_link', prop: 'primaryLink', value: { type: 'anchor', target: 'prices' } }
+    ] as EditOperation[]);
+    await open(1480, 920, { quiet: true, state: tasked(state) });
+    expect(await page.getByTestId('export-section-links').count()).toBe(1);
+    await line().toBe(files.stopped);
+  });
+
+  it('keeps the way back to a refused table cell once the export it stopped says so, and tells of a page not added (#6842)', async () => {
+    await open(1480, 920, { quiet: true, state: createStarterState('blank', 'Test Studio', false) });
+    const unsaved = page.getByTestId('export-blocked-unsaved');
+    await page.evaluate(`window.__unfinished('page-add', true)`);
+    expect(await unsaved.innerText()).toContain('The page you started adding has not been created yet.');
+    await page.evaluate(`window.__unfinished('page-add', false)`);
+    expect(await unsaved.count()).toBe(0);
+    await page.evaluate(`window.__refuse('What you typed in Price can’t be saved.')`);
+    await page.locator('.export-card:not(.secondary)').click();
+    await page.locator('.export-failure').waitFor();
+    await page.getByRole('button', { name: 'Go to the field' }).click();
+    await page.waitForFunction('window.__modal === null');
+  });
+
+  it('gives no all-clear while an endpoint stops a static website (#6842)', async () => {
+    await open(1480, 920, { quiet: true, bridge: ENDPOINTS_BRIDGE, state: createStarterState('blank', 'Test Studio', false) });
+    await page.getByTestId('export-server-endpoints').waitFor();
+    await expect.poll(() => page.locator('#publish-checks-line').innerText()).toBe('Optional: no usable Public URL.');
+  });
+
+  it('gives no all-clear while the password an export would check is not set (#6842)', async () => {
+    const start = createStarterState('blank', 'Test Studio', false);
+    const line = () => expect.poll(() => page.locator('#publish-checks-line').innerText());
+    const locked = (deployTarget: 'node' | 'static'): ProjectState => ({
+      ...start,
+      site: { ...start.site, visibility: 'password', deployTarget }
+    });
+    await open(1480, 920, { quiet: true, state: locked('node') });
+    await line().toMatch(/^Optional: /);
+    // Files for any host check none, until they are asked to on Cloudflare Pages.
+    await open(1480, 920, { quiet: true, state: locked('static') });
+    await line().toMatch(/^Only optional checks remain: /);
+    await page.getByTestId('export-pages-gate').getByRole('switch').click();
+    await line().toMatch(/^Optional: /);
+    // A page of a Public site that asks for one: its warning leads, and is never called harmless.
+    const about = applyOperations(start, [
+      { type: 'page.create', pageId: 'pg_club', title: 'Members', route: '/members/' }
+    ] as EditOperation[]).state;
+    const pages = { ...about.pages, pg_club: { ...about.pages.pg_club, passwordProtected: true } } as ProjectState['pages'];
+    await open(1480, 920, { quiet: true, state: { ...about, pages, site: { ...about.site, deployTarget: 'node' } } });
+    await line().toContain('password protected pages');
+    expect(await page.locator('#publish-checks-line').innerText()).not.toContain('don’t prevent');
+  });
+
+  it('never says the checks don’t prevent exporting while something else does, and says so again after (#6842)', async () => {
+    const warning = { severity: 'warning', code: 'EMPTY_SECTION', message: 'A section is empty.' };
+    await open(1480, 920, { quiet: true, state: createStarterState('blank', 'Test Studio', false) });
+    const line = () => expect.poll(() => page.locator('#publish-checks-line').innerText(), { timeout: 5_000 });
+    const snapshot = (patch: string) => page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, ${patch} } }))`);
+    await snapshot(`diagnostics: ${JSON.stringify([warning])}`);
+    await line().toContain('These checks don’t prevent exporting. Optional: no usable Public URL.');
+    await snapshot(`conflicts: [{ path: 'siteorigin/site.json' }]`);
+    await line().not.toContain('don’t prevent');
+    await line().toContain('Optional: no usable Public URL.');
+    await snapshot('conflicts: []');
+    await line().toContain('These checks don’t prevent exporting.');
   });
 
   it('says one line for links to drafts that stop both exports (#2752)', async () => {
@@ -6122,7 +6276,26 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLabel', value: 'Bridge plan' },
       { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLink', value: { type: 'page', target: 'pg_plan' } }
     ] as EditOperation[]);
-    await open({ developer: true, state });
+    const tasks = { schemaVersion: 1 as const, items: [{ id: 'task_aaaa', title: 'Ask Ana for the hall key', done: false }] };
+    const line = () => expect.poll(() => page.locator('#publish-checks-line').innerText());
+    await open({ developer: true, state: { ...start, tasks } });
+    await line().toContain('Only optional checks remain: 1 open task');
+    // A field's text that can't be saved, then a page being added, each said above and counted (#6842).
+    const unsaved = page.getByTestId('export-blocked-unsaved');
+    await page.evaluate(`window.__store.setState({ checkRefusal: 'What you typed in Number can’t be saved.' })`);
+    await expect.poll(() => unsaved.innerText()).toContain('What you typed in Number can’t be saved.');
+    await line().toMatch(/^Optional: 1 open task/);
+    await page.evaluate('window.__store.setState({ checkRefusal: undefined })');
+    await line().toMatch(/^Only optional checks remain: 1 open task/);
+    await page.evaluate(`window.__unfinished('page-add', true)`);
+    await line().toMatch(/^Optional: 1 open task/);
+    await page.evaluate(`window.__unfinished('page-add', false)`);
+    await line().toMatch(/^Only optional checks remain: 1 open task/);
+    await page.context().close();
+    await open({ developer: true, state: { ...state, tasks } });
+    // The checks behind it give no all-clear (#6842).
+    await line().toContain('Optional: 1 open task');
+    await line().not.toContain('Only optional');
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
     expect((await publishButton().getAttribute('aria-describedby'))?.split(' ')).toContain('export-draft-links-summary');
     expect(await page.locator('#export-draft-links-summary').count()).toBe(1);
@@ -7257,6 +7430,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // A server hook alone: nothing else holds a static site's Publish, only the pick Deployment doesn't say yet.
       await open({
         developer: false,
+        state: { ...blank(), tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Ask Ana for the hall key', done: false }] } },
         setup:
           "window.__hook = 'src/hooks.server.ts'; window.__refuseApply = true; window.__other = { ...window.__binding, id: 'hb_fedcba9876543210fedcba98', siteId: 'site-2', siteName: 'test-api', mode: 'full' };"
       });
@@ -7268,6 +7442,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await publishButton().click({ force: true });
       await page.evaluate('new Promise((r) => setTimeout(r, 150))');
       expect(await page.evaluate('window.__publishes.length')).toBe(0);
+      await expect.poll(() => page.locator('#publish-checks-line').innerText()).toMatch(/^Optional: 1 open task/);
       // Tried once on its own for that pick, and once more for another the site's server code gives it.
       expect(await page.evaluate('window.__applied.length')).toBe(1);
       await page.evaluate("window.__routes = ['/api/contact']; window.dispatchEvent(new Event('focus'))");
