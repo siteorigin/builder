@@ -9,7 +9,6 @@
 import type { ElementRef, ProjectState } from '@shared/types';
 import { hasArchivePages, inSentence } from '@shared/collections';
 import { entryFieldLabel } from '@shared/entry-fields';
-import { revealEntryField } from './open-destination';
 import { possessive } from './sources';
 import { getState, latestOwnRevision, setState, shownAt, toast, type State } from '../store';
 import { OPEN_ENTRY_NOT_SAVED, contentChoiceCount, noteContentChoice, openInContent, revealSection, selectPage } from './actions';
@@ -109,7 +108,8 @@ export async function openEntryFrom(
   const back = jumpOrigin(getState(), from);
   const collectionId = at.collection.settings.id;
   const ok = await openInContent(collectionId, at.entry.id, () => ({ contentReturn: back, contentRequest: null }));
-  if (ok && field) revealEntryField(collectionId, at.entry.id, field);
+  // Loaded only when asked for: the Inspector's ways there are more than this module needs.
+  if (ok && field) (await import('./open-destination')).revealEntryField(collectionId, at.entry.id, field);
   return ok;
 }
 
