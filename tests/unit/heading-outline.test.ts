@@ -1029,7 +1029,9 @@ describe('a section setting that chooses several headings’ levels together (#6
     expect(groupRule(g)).toBe(`Its ${one} sits one level below its heading.`);
     expect(groupRule(about('Repairs', 'h5', ['Monday']))).toContain(`Its ${one} is Heading 6, the lowest level`);
     expect(groupRule(about('Repairs', 'h6', ['Monday']))).toBe(`Heading 6 is the lowest level, so its ${one} is Heading 6 too.`);
-    expect(groupRule(about('', 'h2', ['Monday']))).toBe(`With no heading of its own, only its ${one} shows, one level below the level chosen here.`);
+    expect(groupRule(about('', 'h2', ['Monday']))).toBe(
+      `With no heading of its own, only its ${one} shows, one level below the level chosen here.`
+    );
     const two = about('Repairs', 'h2', ['Monday', 'Tuesday']);
     expect(groupItems(two)).toBe(`both ${one}s`);
     expect(groupRule(two)).toBe(`Its ${one}s sit one level below its heading.`);
