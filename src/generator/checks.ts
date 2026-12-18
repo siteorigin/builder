@@ -316,14 +316,10 @@ export interface Visit {
   ) => void;
   /**
    * Content of the slot named (as in `Scope.slots`) is shown again, by another slot of the same name, in this scope.
-   * `shown`: what the content was walked under, through the first slot, and what it shows under through this one,
-   * before anything inside it asks more (Visit.entryValues), and the slots it is shown through here besides this one.
+   * `shown` (Visit.entryValues): what the content was walked under, through the first slot, and what it shows under
+   * through this one, before anything inside it asks more.
    */
-  again?: (
-    slot: string,
-    scope: Scope,
-    shown: { first: readonly EntryCondition[]; now: readonly EntryCondition[]; slots: readonly string[] }
-  ) => void;
+  again?: (slot: string, scope: Scope, shown: { first: readonly EntryCondition[]; now: readonly EntryCondition[] }) => void;
   /** An image node about to render; `inDef` when it is a component definition's node rather than the tree's own. */
   image?: (n: GraphNode & { kind: 'image' }, scope: Scope, reportId: string, inDef: boolean) => void;
   /**
@@ -744,11 +740,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         // It shows only where both what supplies it and the design around the slot do.
         const conditions = [...new Set([...(from.frame.scope.conditions ?? []), ...(frame.scope.conditions ?? [])])];
         if (walked.has(k)) {
-          visit.again?.(slot, frame.scope, {
-            first: slotConditions.get(slot) ?? [],
-            now: conditions,
-            slots: [...new Set([...(from.frame.scope.slots ?? []), ...(frame.scope.slots ?? [])])]
-          });
+          visit.again?.(slot, frame.scope, { first: slotConditions.get(slot) ?? [], now: conditions });
           break;
         }
         slotConditions.set(slot, conditions);

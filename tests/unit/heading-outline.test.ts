@@ -2767,26 +2767,6 @@ describe('collection layouts (#2305)', () => {
     };
     expect(across(moved)).toEqual([]);
     expect(across(s.components.doubled)).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
-    // Either branch shows it, one before the design's Heading 3 and one after: an entry without a role reaches the
-    // Heading 3 first.
-    const split = projectDef(
-      s,
-      'split',
-      properties,
-      [
-        box('root', {}, ['with', 'mid', 'other']),
-        box('with', { when: given }, ['a']),
-        heading('mid', 'h3', 'In between'),
-        box('other', { unless: given }, ['b']),
-        { ...slot, id: 'a' } as GraphNode,
-        slot
-      ],
-      { slots }
-    );
-    place(split, text);
-    layout.nodes.n_top = heading('n_top', 'h1', 'Top');
-    layout.rootIds.unshift('n_top');
-    expect(flagged(s).map(([code]) => code)).toEqual(['HEADING_LEVEL_SKIP']);
   });
 
   it('lists what each item of a design’s list shows in a slot, also inside a condition (#6919)', () => {

@@ -336,25 +336,16 @@ function headingsIn(
   // `asks`: what the break itself asks of the entry besides its conditions (a list of the entry's rows, that it has some).
   const brk = (scope: Scope | undefined, own?: string, asks: EntryCondition[] = []) => {
     const conditions = [...(scope?.conditions ?? []), ...asks].filter((c) => !own || c.key.slice(c.key.indexOf(':') + 1) !== own);
-    addBreak(conditions, own, scope?.slots ?? []);
-  };
-  // A break where the walk is, shown through `slots`. One like it already there adds nothing: slots shown again in
-  // others, once per row, would otherwise repeat it many times over.
-  const seenBreaks = new Set<string>();
-  const addBreak = (conditions: readonly EntryCondition[], own: string | undefined, slots: readonly string[]) => {
-    const key = JSON.stringify([out.length, slots, conditions.map((c) => [c.key, c.test, c.value])]);
-    if (seenBreaks.has(key)) return;
-    seenBreaks.add(key);
     const b: HeadingBreak = { at: out.length, ...(conditions.length ? { conditions } : {}) };
     breaks.push(b);
-    for (const slot of slots) {
+    for (const slot of scope?.slots ?? []) {
       const list = breaksBySlot.get(slot);
-      if (list) list.push({ b, own });
-      else breaksBySlot.set(slot, [{ b, own }]);
+      if (list) list.push(b);
+      else breaksBySlot.set(slot, [b]);
     }
   };
-  // The breaks shown through each slot, which a slot shown again shows where it is too.
-  const breaksBySlot = new Map<string, Array<{ b: HeadingBreak; own?: string }>>();
+  // The breaks shown through each slot, which a slot shown again shows too.
+  const breaksBySlot = new Map<string, HeadingBreak[]>();
   // The headings shown through each slot: a slot shown again (by a second slot of that name) repeats them.
   const bySlot = new Map<string, OutlineHeading[]>();
   let showing: ScreenSize[][] = [];
@@ -459,7 +450,7 @@ function headingsIn(
         around.pop();
         if (hiding.pop()) hidden--;
       },
-      again: (slot, scope, { first, now, slots }) => {
+      again: (slot, scope, { first, now }) => {
         // Two slots ask the same of an entry in conditions of their own: alike when they test the field alike.
         const asked = (c: EntryCondition) => !!scope.conditions?.some((x) => x.key === c.key && x.test === c.test && x.value === c.value);
         for (const h of bySlot.get(slot) ?? []) {
@@ -468,12 +459,13 @@ function headingsIn(
           // Either slot may show it: only what both ask of the entry still says when it shows.
           h.conditions = h.conditions?.filter(asked);
         }
-        // A break shows here too, for the entries this slot shows it to: what this slot asks, and what the content
-        // asks inside it.
-        // Shown through the slots around this one, a slot further out shown again shows it again too.
-        for (const { b, own } of [...(breaksBySlot.get(slot) ?? [])]) {
-          const inner = (b.conditions ?? []).filter((c) => !first.includes(c));
-          addBreak([...now.filter((c) => !own || c.key.slice(c.key.indexOf(':') + 1) !== own), ...inner], own, slots);
+        // A break shows for the entries either slot shows it to, still read where it first shows: what the content
+        // asks of the entry inside the slot, and what both slots ask.
+        const both = (c: EntryCondition) => now.some((x) => x.key === c.key && x.test === c.test && x.value === c.value);
+        for (const b of breaksBySlot.get(slot) ?? []) {
+          const kept = b.conditions?.filter((c) => !first.includes(c) || both(c));
+          if (kept?.length) b.conditions = kept;
+          else delete b.conditions;
         }
       },
       node: (n, scope, reportId, inDef) => {
