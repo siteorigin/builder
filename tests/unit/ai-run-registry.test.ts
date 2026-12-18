@@ -6,7 +6,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiEvent, ChatContext, ChatMessage, Conversation } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type OrchestratorDeps, type RunHost, type RunSession } from '@agent/orchestrator';
@@ -124,6 +124,53 @@ async function setup(adapters: ScriptAdapter[], opts: { deps?: Partial<Orchestra
   const stored = (id: string) => JSON.parse(readFileSync(file(id), 'utf8')) as Conversation;
   return { session, orch, events, busy, ctx, start, statuses, status, turn, question, file, stored };
 }
+
+describe('how long a request has worked (#6942)', () => {
+  it('counts its work, never its wait for the author’s answer, and says nothing while it waits', async () => {
+    const real = Date.now.bind(Date);
+    let later = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + later);
+    try {
+      const working = new Gate();
+      const resumed = new Gate();
+      const env = await setup([
+        new ScriptAdapter([
+          [working, ...asks('Which tone should the site take?')],
+          [resumed, ...done('Kept warm.')]
+        ])
+      ]);
+      const a = await env.start('Change the tone');
+      const since = () => env.events.findLast((e) => e.runId === a.runId && e.kind === 'status')!.workingSince;
+      const worked = async () => {
+        const run = (await env.orch.readConversation(a.conv)).runs![0];
+        expect(run.workingSince).toBe(since());
+        return Date.now() - since()!;
+      };
+      await until(() => working.reached, 'the model to work');
+      later += 40_000;
+      expect(await worked()).toBeGreaterThanOrEqual(40_000);
+
+      working.release();
+      await until(() => env.status(a.runId) === 'awaiting-input', 'the request to ask');
+      expect(since()).toBeUndefined();
+      expect((await env.orch.readConversation(a.conv)).runs![0]).not.toHaveProperty('workingSince');
+      later += 300_000;
+
+      expect(env.orch.answer(a.runId, env.question(a.runId)!.id!, 'Warm')).toBe(true);
+      await until(() => resumed.reached, 'the model to work again');
+      later += 20_000;
+      const total = await worked();
+      expect(total).toBeGreaterThanOrEqual(60_000);
+      expect(total).toBeLessThan(120_000);
+      resumed.release();
+      await until(() => !env.orch.busy, 'the request to end');
+      // Once it has ended nothing is counted, and a request stopped from its question never counts again.
+      expect(since()).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
 
 describe('the run registry (#5167)', () => {
   it('keeps each request by its run and conversation, and lets each end alone', async () => {
@@ -268,7 +315,9 @@ describe('the run registry (#5167)', () => {
     // The close gave up waiting for it: the next opening reads it as holding the app, in none of its threads.
     env.orch.reset();
     const next = (await env.orch.newConversation()).id;
-    expect((await env.orch.readConversation(next)).runs).toEqual([{ runId: a.runId, status: 'running', mode: 'edit', conversationId: '' }]);
+    expect((await env.orch.readConversation(next)).runs).toEqual([
+      { runId: a.runId, status: 'running', mode: 'edit', conversationId: '', workingSince: expect.any(Number) }
+    ]);
     expect(env.orch.busy).toBe(true);
     streaming.release();
     await until(() => !env.orch.busy, 'the request to end');

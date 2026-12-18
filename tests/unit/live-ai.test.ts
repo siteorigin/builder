@@ -697,6 +697,12 @@ describe('a collaborator’s turn as it is sent', () => {
       at: 3,
       text: 'more'
     });
+    expect(readAiTurnEvent({ kind: 'turn', turn: { ...turn, workingMs: 95_000 } })).toEqual({
+      kind: 'turn',
+      turn: { ...turn, workingMs: 95_000 }
+    });
+    for (const workingMs of [-1, 1.5, '3000', null])
+      expect(readAiTurnEvent({ kind: 'turn', turn: { ...turn, workingMs } }), String(workingMs)).toBeNull();
     const ended = (result: Record<string, unknown>) => ({
       kind: 'turn',
       turn: { ...turn, status: 'failed', result: { status: 'failed', summary: '', changes: [], ...result } }

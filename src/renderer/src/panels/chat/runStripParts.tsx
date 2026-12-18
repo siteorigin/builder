@@ -8,6 +8,7 @@ import { Spinner } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 import { queuedLabel } from '../../lib/conversations';
 import { PHASE, currentStep, StripParts } from './turn';
+import { RunWorkingFor } from '../../components/WorkingFor';
 import { scopeOf, openFrom, readOnlyAbout } from './scope';
 import type { ChatState } from './useChatState';
 import type { ChatModelState } from './useChatModel';
@@ -163,7 +164,10 @@ export function runStripParts(chat: {
       <span className="run-icon" aria-hidden="true">
         {waiting ? <CircleHelp /> : queuedHere ? <Clock /> : <Spinner key={runStatus === 'stopping' ? 'stopping' : 'working'} decorative />}
       </span>
-      <span className="run-phase">{stripAsking ? 'Paused' : phase}</span>
+      <span className="run-phase">
+        {stripAsking ? 'Paused' : phase}
+        <RunWorkingFor runId={activeRunId} />
+      </span>
       {stripAsking ? (
         <span className="run-meta">
           {stripTarget}

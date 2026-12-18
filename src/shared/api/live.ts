@@ -208,6 +208,8 @@ export interface RemoteAi {
   turns: LiveAiTurn[];
   /** This app's request the host's AI is working on, until it ends. */
   activeRunId: string | null;
+  /** While that request works (#6942): what its working time counts from, by this computer's clock. */
+  workingSince?: number;
 }
 
 export type RemoteAiSendResult = { ok: true; runId: string } | { ok: false; message: string };

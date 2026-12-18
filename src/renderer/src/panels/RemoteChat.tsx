@@ -46,6 +46,7 @@ import { pastedImageFiles } from '../lib/chatDrafts';
 import { questionHint } from '../lib/chatQuestions';
 import { registerUnsent } from '../lib/pending';
 import { Spinner, useMenu } from '../components/ui';
+import { WorkingFor } from '../components/WorkingFor';
 import { Tooltip } from '../components/Tooltip';
 import { CopyText } from '../components/CopyText';
 import { ImageChoices, MissingImageChoices } from '../components/ChatImages';
@@ -685,7 +686,10 @@ export function RemoteChat() {
         <span className="run-icon" aria-hidden="true">
           {waiting ? <CircleHelp /> : <Spinner key={stopping ? 'stopping' : 'working'} decorative />}
         </span>
-        <span className="run-phase">{phase}</span>
+        <span className="run-phase">
+          {phase}
+          <WorkingFor since={stopping || waiting || hostAway ? undefined : ai?.workingSince} />
+        </span>
         {about && (
           <span className={`run-target${about.reach ? ` ${about.reach}` : ''}`}>
             <span className="sr-only">{runAsk ? 'About: ' : 'May change: '}</span>

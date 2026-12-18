@@ -348,6 +348,37 @@ describe('AI events reach only their own conversation', () => {
     store.setState({ runStatus: null, activeRunId: null, runConversationId: null });
   });
 
+  it('keeps what each request’s working time counts from beside the other requests, until it stops working (#6942)', () => {
+    store.setState({ conversation: null, ...store.detachedRun() });
+    const clock = (runId: string) => store.getState().aiRuns?.[runId]?.workingSince;
+    store.applyAiEvent({
+      runId: 'r_clocked',
+      conversationId: 'c_one',
+      kind: 'status',
+      status: 'running',
+      mode: 'edit',
+      workingSince: 1000
+    });
+    // Another's status rebuilds the registry, the request holding the app read back from the run fields.
+    store.applyAiEvent({
+      runId: 'r_clocked_ask',
+      conversationId: 'c_two',
+      kind: 'status',
+      status: 'running',
+      mode: 'ask',
+      workingSince: 2000
+    });
+    expect([clock('r_clocked'), clock('r_clocked_ask')]).toEqual([1000, 2000]);
+    store.applyAiEvent({ runId: 'r_clocked', conversationId: 'c_one', kind: 'status', status: 'awaiting-input', mode: 'edit' });
+    expect([clock('r_clocked'), clock('r_clocked_ask')]).toEqual([undefined, 2000]);
+    for (const [runId, conversationId] of [
+      ['r_clocked', 'c_one'],
+      ['r_clocked_ask', 'c_two']
+    ])
+      store.applyAiEvent({ runId, conversationId, kind: 'status', status: 'cancelled', mode: 'edit' });
+    expect(store.getState().aiRuns).toEqual({});
+  });
+
   it('shows a request waiting its turn only in its own thread, holding nothing, and ends it quietly if cancelled (#5169)', () => {
     const shown: Conversation = { id: 'c_shown', title: 'Shown', createdAt: '2026-11-24T00:00:00.000Z', messages: [] };
     const state = () => store.getState() as ChatState & { aiOutcome?: unknown };
