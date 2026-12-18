@@ -2,7 +2,7 @@ import { useMemo, useRef, type CSSProperties } from 'react';
 import { Plus } from 'lucide-react';
 import { findSiteTheme } from '@catalogue/index';
 import { siteLookVars } from '@catalogue/site-look';
-import { openInsertSearch } from '../../lib/insert-focus';
+import { openInsertOn } from '../../lib/insert-focus';
 import { insertHere, insertionPoint } from '../../lib/actions';
 import { getState } from '../../store';
 import { fieldControl, firstInspectorControl } from '../../lib/inspector-focus';
@@ -105,7 +105,7 @@ export function EmptyPageCard(canvas: {
             </ul>
           )}
           <div className="empty-actions">
-            <button className="btn btn-primary" onClick={() => openInsertSearch('sections')}>
+            <button className="btn btn-primary" onClick={() => openInsertOn('sections')}>
               <Plus /> {starts.length ? 'Browse all sections' : 'Add a section'}
             </button>
             {writeWithAi('btn')}

@@ -71,7 +71,7 @@ import { createComponentTarget } from '@shared/model';
 import { api, commitOps, getState, setState, toast, undoAction, useStore, type State } from '../store';
 import { copiedHere, copyComponent } from '../lib/clipboard';
 import { useMenu, type MenuItem } from '../components/ui';
-import { componentLibrary, type InstalledEntry, type LibraryEntry } from '../lib/component-library';
+import { componentLibrary, type InstalledEntry, type LibraryEntry, type SavedEntry } from '../lib/component-library';
 import {
   badgeOf,
   cardCopy,
@@ -100,9 +100,8 @@ import {
   updateInLibrary
 } from '../lib/saved-components';
 import type { SavedComponent } from '@shared/api';
-import type { InsertAt } from '@shared/insert-at';
 import { addWithNotice } from '../lib/insert-notice';
-import { beginInsertDrag, watchPress } from '../lib/insert-drag';
+import { beginInsertDrag, watchPress, type InsertDrag } from '../lib/insert-drag';
 import { codeParents, overviewPlaces, showOverviewPlace, type OverviewPlace } from '../lib/component-overview';
 import { askAiAboutComponent, currentOwner, insert, liveGroup, openComponentStudio } from '../lib/actions';
 import { editWithAiOffered, shellRole } from '../lib/remote-session';
@@ -519,6 +518,24 @@ export function ComponentsPanel() {
     closeComponentPreview();
     void addWithNotice(entry.name, run).finally(() => (adding.current = false));
   };
+  /** A saved card's drag: placed by its role, and imported where it is dropped, planned on the project the drag began on. */
+  const savedDrag = (entry: SavedEntry, tile: HTMLElement): InsertDrag => {
+    const one = entry.saved;
+    return {
+      spec: {},
+      name: entry.name,
+      tile,
+      saved: {
+        role: one.role,
+        drop: (place, planned) => {
+          adding.current = true;
+          void addWithNotice(entry.name, (landed) => insertSavedAt(one, place, tile, landed, planned)).finally(
+            () => (adding.current = false)
+          );
+        }
+      }
+    };
+  };
   /** A press on a card that can be added (or its Insert) that moves is dragged onto the page, as an Insert tile is. A
    *  saved one is imported and placed where it is dropped, as one change. */
   const dragCard = (entry: LibraryEntry) =>
@@ -529,23 +546,7 @@ export function ComponentsPanel() {
             watchPress(e, (at) => {
               if (adding.current) return;
               const drag =
-                entry.source === 'own'
-                  ? { spec: { definitionId: entry.def.id }, name: entry.def.name, tile }
-                  : {
-                      spec: {},
-                      name: entry.name,
-                      tile,
-                      saved: {
-                        role: entry.saved.role,
-                        drop: (place: InsertAt) => {
-                          const one = entry.saved;
-                          adding.current = true;
-                          void addWithNotice(entry.name, (landed) => insertSavedAt(one, place, tile, landed)).finally(
-                            () => (adding.current = false)
-                          );
-                        }
-                      }
-                    };
+                entry.source === 'own' ? { spec: { definitionId: entry.def.id }, name: entry.def.name, tile } : savedDrag(entry, tile);
               // The page under a theme component's preview is the one it goes on: shown before it is aimed at.
               closeComponentPreview();
               if (!beginInsertDrag(drag, at)) return;

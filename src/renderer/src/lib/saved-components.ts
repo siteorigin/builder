@@ -2,7 +2,14 @@
  * The personal component library (#372) and component files, from any menu that offers them: the Components panel,
  * the Inspector's component menu, and the canvas's and Layers' context menus all save, export and insert the same way.
  */
-import type { ComponentExportResult, ComponentImportResult, SavedComponent, SavedInsertResult, SaveToLibraryResult } from '@shared/api';
+import type {
+  ComponentExportResult,
+  ComponentImportResult,
+  ProjectSnapshot,
+  SavedComponent,
+  SavedInsertResult,
+  SaveToLibraryResult
+} from '@shared/api';
 import type { ComponentDefinition, ElementRef, ProjectState } from '@shared/types';
 import { api, getState, setState, shownAt, toast, undoAction } from '../store';
 import { placedPanel } from './right-rail';
@@ -167,17 +174,19 @@ export async function insertSaved(
 
 /**
  * Insert a saved component at `at` (where insertSaved puts it, or where it was dropped on the page, #6828) as
- * insertSaved does, planned on the project as it is now. `selected`: told the node selected and the name it went in
- * under, once it is.
+ * insertSaved does. `planned`: the project the place was worked out on (a drag's, from when it began), so a project
+ * changed since is refused rather than inserted into another gap; the project as it is now otherwise. `selected`: told
+ * the node selected and the name it went in under, once it is.
  */
 export async function insertSavedAt(
   entry: SavedComponent,
   at: InsertAt | null,
   tile?: unknown,
-  selected?: (ref: ElementRef, called: string) => void
+  selected?: (ref: ElementRef, called: string) => void,
+  planned?: ProjectSnapshot
 ): Promise<string | undefined> {
   const start = getState();
-  const snap = start.snapshot;
+  const snap = planned ?? start.snapshot;
   if (!snap || !at) return;
   const place = {
     owner: at.owner,

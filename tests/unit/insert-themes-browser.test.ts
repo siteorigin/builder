@@ -335,6 +335,16 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     expect(await heads()).toContain('Blocks');
   });
 
+  it('opens a block’s Manage menu on a right-click under Elements, as a section picture’s does', async () => {
+    await show();
+    await elementsTab();
+    const block = panel().locator('.insert-group[data-group="blocks"] .insert-tile').first();
+    await block.waitFor();
+    await block.click({ button: 'right' });
+    await expect.poll(() => page.getByRole('menu').count()).toBe(1);
+    expect(await page.getByRole('menu').getAttribute('aria-label')).toMatch(/^Manage /);
+  });
+
   it('finds both themes’ designs of one name in search, each named by its theme, and places the other theme’s from it', async () => {
     await show();
     await panel().getByRole('combobox', { name: 'Search sections and elements' }).fill(hero);

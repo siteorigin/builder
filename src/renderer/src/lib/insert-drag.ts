@@ -7,6 +7,7 @@
 import type { InsertSpec } from '@shared/insert-search';
 import type { InsertAt, InsertRole } from '@shared/insert-at';
 import type { PlaceCheck } from './insert-drop';
+import type { ProjectSnapshot } from '@shared/api';
 
 /** What is being dragged: what it inserts, and its name ("Gallery", "Centered hero (Dark)"). */
 export interface InsertDrag {
@@ -19,7 +20,7 @@ export interface InsertDrag {
    * dropped, so the drag places it by its role alone and the drop hands the place to `drop`, which imports and places it
    * as one change. `spec` is then unused.
    */
-  saved?: { role: InsertRole; drop: (at: InsertAt) => void };
+  saved?: { role: InsertRole; drop: (at: InsertAt, planned: ProjectSnapshot) => void };
 }
 
 /** Where the drag is in the window, and the pointer that is dragging it. */
