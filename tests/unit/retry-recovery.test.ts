@@ -68,12 +68,6 @@ describe('which later call makes a refused one good', () => {
     expect(after(refused, ops([style('color', 'red'), style('background', 'red')]))).toBe(true);
     expect(after(refused, ops([style('background', 'red')]), ops([style('color', 'red')]))).toBe(false);
     expect(after(refused, ops([style('color', 'red'), style('gap', '1rem'), style('background', 'red')]))).toBe(false);
-    const text = (value: object) => ops([{ type: 'token.set', tokenId: 'text.h1', value }]);
-    expect(after(text({ size: 'x' }), text({ weight: '600' }))).toBe(false);
-    expect(after(text({ size: 'x' }), text({ size: '2rem' }))).toBe(true);
-    const item = (value: object) => ops([{ type: 'instance.setProp', owner, nodeId: 'n_a', prop: 'items', itemId: 'i_1', value }]);
-    expect(after(item({ title: true }), item({ description: 'New' }))).toBe(false);
-    expect(after(item({ title: true }), item({ title: 'New' }))).toBe(true);
   });
 
   it('takes a change that adds, moves or resets something only as the same whole call', () => {
@@ -203,6 +197,20 @@ describe('which later call makes a refused one good', () => {
     const picture = entry({ bodyPicture: { block: 1, caption: 'The hall' } });
     expect(after(picture, picture)).toBe(true);
     expect(after(picture, entry({ body: 'New' }), picture)).toBe(false);
+  });
+
+  it('takes an object or an empty value for a retry only when the whole call is the same, since some of it may set nothing', () => {
+    const set = (type: string, value: unknown) => ops([{ type, owner, nodeId: 'n_a', name: 'x', value }]);
+    for (const type of ['instance.setProp', 'token.set']) {
+      expect(after(set(type, 4), set(type, 'New'))).toBe(true);
+      expect(after(set(type, { size: '??', body: 'A' }), set(type, { size: '3rem', body: 'A' }))).toBe(false);
+      expect(after(set(type, { size: '3rem' }), set(type, { size: '3rem' }))).toBe(true);
+      expect(after(set(type, { size: 'x' }), set(type, { weight: '600' }))).toBe(false);
+    }
+    const props = (props: object, more: object = {}) => asked('update_selected_props', { props, ...more });
+    expect(after(props({ heading: 'New', items: [{ title: 'A' }] }), props({ heading: 'New', items: [] }))).toBe(false);
+    expect(after(props({}, { anchor: 'top', webmcpToolName: 'b' }), props({}, { anchor: 'top', webmcpToolName: '' }))).toBe(false);
+    expect(after(props({}, { anchor: 'to p' }), props({}, { anchor: 'top' }))).toBe(true);
   });
 
   it('never takes a tool that can land with part of what was asked left out, a History step, or a call it cannot read', () => {
@@ -350,6 +358,23 @@ describe('a refused change in a run', () => {
     await env.run('Build a page for our story with two feature sections');
     expect(Object.values(env.session.state.pages).some((p) => p.title === 'Our story')).toBe(true);
     expect(steps(env.events, 'upsert_page_with_sections').map((a) => a.status)).toEqual([first, 'done']);
+  });
+
+  it('keeps its marking when the batch tried again made its page without the menu link asked for', async () => {
+    const page = (expectedRevision: number) => ({
+      expectedRevision,
+      operations: [{ type: 'page.create', title: 'Prices', addToNavigation: true }]
+    });
+    const env = await setup([
+      () => [call('c1', 'apply_operations', page(99))],
+      () => [call('c2', 'apply_operations', page(env.session.revision))],
+      () => finish('Made the page.')
+    ]);
+    const nodeId = env.session.state.site.shell.header.rootIds[0];
+    const lock = { type: 'node.setLocked' as const, owner: { kind: 'shell' as const, id: 'header' as const }, nodeId, locked: true };
+    expect((await env.session.apply({ operations: [lock] }, { label: 'Lock' })).ok).toBe(true);
+    await env.run('Add a Prices page to the menu');
+    expect(steps(env.events, 'apply_operations').map((a) => a.status)).toEqual(['error', 'done']);
   });
 
   it('in a question, says a question only reads the site', async () => {

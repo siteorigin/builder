@@ -54,6 +54,8 @@ const sorted = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (isRecord(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 /** The parts a value sets: an object may be a patch of only the fields it names. */
 const parts = (v: unknown) => (isRecord(v) ? Object.keys(v).sort() : null);
+/** A value that is set as it is given. An engine leaves out a field of an object it doesn't know, and an empty one may set nothing. */
+const plain = (v: unknown): boolean => (typeof v === 'string' ? v.trim() !== '' : typeof v === 'number' || typeof v === 'boolean');
 /** One target for each field given, by its name and the parts of it that are set. */
 const named = (on: unknown, fields: unknown): string[] =>
   Object.entries(isRecord(fields) ? fields : {})
@@ -81,9 +83,10 @@ function operationTargets(op: unknown): string[] | null {
     case 'node.setStyle':
       return [sorted(without(op, 'value'))];
     case 'node.setContent':
+      return [sorted([without(op, 'value'), parts(op.value)])];
     case 'instance.setProp':
     case 'token.set':
-      return [sorted([without(op, 'value'), parts(op.value)])];
+      return plain(op.value) ? [sorted(without(op, 'value'))] : null;
     case 'instance.editTable':
       return TABLE_ASSIGNS.has(String(op.action)) ? [sorted(without(op, 'value'))] : null;
   }
@@ -107,6 +110,7 @@ function assigned(name: string, a: Args): string[] | null {
     case 'set_selected_text':
       return [sorted(without(a, 'text'))];
     case 'update_selected_props':
+      if (!Object.values({ ...without(a, 'props', 'variant'), ...(isRecord(a.props) ? a.props : {}) }).every(plain)) return null;
       return [
         ...named('prop', a.props),
         ...patched('field', without(a, 'props', 'variant')),

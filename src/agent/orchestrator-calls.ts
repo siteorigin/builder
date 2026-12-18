@@ -436,11 +436,12 @@ function notOffered(message: string, ask: boolean, mutating: boolean) {
   return refusal;
 }
 
-/** Whether a page build that landed left out some of what it was asked for: a locked section, or a link its menu didn't take. */
-function leftSomeOut(content: object): boolean {
+/** Whether a change that landed left out some of what it was asked for: a locked section, or a link its menu didn't take. */
+function leftSomeOut({ content, results }: Extract<ResultOutcome, { ok: true }>): boolean {
   const { navigation, lockedSections, keptSections } = content as Record<string, unknown>;
   const links = Object.values(navigation ?? {});
-  return !!lockedSections || !!keptSections || links.some((status) => status !== 'added' && status !== 'present');
+  if (lockedSections || keptSections || links.some((status) => status !== 'added' && status !== 'present')) return true;
+  return !!results?.some((r) => r.addedToNavigation === false || r.addedToFooter === false);
 }
 
 /** The refused pages held for a repair, each a new object every time one is refused (macros.ts). */
@@ -536,7 +537,7 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
     failures.delete(key);
     // One that left everything as it was made nothing good. What reaches outside the documents says so itself.
     if (outcome.mutated && attempt.retries.pending && (REACHES_OUTSIDE.has(call.name) || !isDeepStrictEqual(before, readState(attempt)))) {
-      if (leftSomeOut(outcome.content)) attempt.retries.forget();
+      if (leftSomeOut(outcome)) attempt.retries.forget();
       else attempt.retries.landed(retry);
     }
     if (outcome.mutated || (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined)) attempt.deviceWriteFailures = 0;
