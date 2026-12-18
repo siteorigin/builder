@@ -57,6 +57,11 @@ export interface SuggestionInput {
    * for the site's setup. Read only in Content mode; without it, no property is taken for one.
    */
   formDestination?: FormDestination;
+  /**
+   * The chat runs on Studio One, chosen for it (#6981): one small edit to something the page or the selection shows,
+   * named by its own words, rather than work on another page, a new page or the whole site.
+   */
+  focused?: boolean;
 }
 
 export type FormDestination = (definitionId: string, prop: string) => boolean;
@@ -105,6 +110,8 @@ interface Content {
    * and footer, and a placement's own text properties. Not copy written into a design, nor a value taken from elsewhere.
    */
   editable: number;
+  /** The editable pieces' own words, in the order the page shows them (#6981). */
+  pieces: string[];
   images: ImageSlot[];
 }
 
@@ -169,7 +176,7 @@ function describedImages(def: ComponentDefinition | undefined): ImageDescription
  * where the component is placed, and its images are edited there too. Bound values count as copy in `top`.
  */
 function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top = true): Content {
-  const out: Content = { units: 0, chars: 0, editable: 0, images: [] };
+  const out: Content = { units: 0, chars: 0, editable: 0, pieces: [], images: [] };
   const seen = new Set<string>();
   // `writable`: Content mode would let a change rewrite it where it is (pipeline/content-mode.ts).
   const copy = (v: unknown, writable = top) => {
@@ -181,7 +188,10 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
     if (text) {
       out.units++;
       out.chars += text.length;
-      if (writable) out.editable++;
+      if (writable) {
+        out.editable++;
+        out.pieces.push(text);
+      }
     }
   };
   const field = (
@@ -684,7 +694,12 @@ function isWholeShell(state: ProjectState, tree: NodeTree | undefined, n: GraphN
   return def?.componentId === `shell.${shell}` || def?.provenance?.componentId === `shell.${shell}`;
 }
 
-function textStarters(forText: string, empty: boolean): string[] {
+function textStarters(forText: string, empty: boolean, focused = false): string[] {
+  // Studio One keeps to the words that are there, or the author's own: nothing that needs a fact about the business.
+  if (focused)
+    return empty
+      ? [`Write ${forText} using the words I type below`]
+      : [`Shorten ${forText} so it is easier to scan, keeping its facts`, `Fix any spelling or grammar mistakes in ${forText}`];
   return empty
     ? [`Write the text for ${forText}`, `Suggest three ways to write ${forText}`]
     : [
@@ -700,7 +715,7 @@ function textStarters(forText: string, empty: boolean): string[] {
  * them. Empty when there is nothing of that kind, rather than the page's starters, since the message still goes to it.
  */
 function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: boolean): ChatSuggestion[] | null {
-  const { state } = input;
+  const { state, focused } = input;
   let r: ReturnType<typeof resolveRef>;
   try {
     r = resolveRef(state, ref);
@@ -720,7 +735,7 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
         const field = codeTextTarget(state, { ...descOf(state, ref), bind: codeTextValue(paths[0], itemId) });
         if (field && (!itemId || r.def.parts[ref.partId].list === field.prop)) {
           const value = codeTextShown(state, field);
-          if (!isBinding(value)) return textStarters(`the ${label}`, !plainOf(value).trim()).map((text) => ({ kind: 'selection', text }));
+          if (!isBinding(value)) return textStarters(`the ${label}`, !plainOf(value).trim(), focused).map((text) => ({ kind: 'selection', text }));
         }
       }
       // A repeated decorative picture is a layout choice, with no description to write.
@@ -756,7 +771,7 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
   if (locked && !placed) return [];
   if (n.kind === 'text') {
     const t = resolved(r, ref, n.text);
-    if (writable(n.text)) out.push(...textStarters(the + where, t.known && !plainOf(t.value).trim()));
+    if (writable(n.text)) out.push(...textStarters(the + where, t.known && !plainOf(t.value).trim(), focused));
   } else if (n.kind === 'link') {
     const link = resolved(r, ref, n.link);
     const target = link.known && link.value && typeof link.value === 'object' ? (link.value as { type?: string; target?: string }) : null;
@@ -793,8 +808,14 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
     if (!locked) out.push(`Choose a better icon for ${the}${where}`);
   } else if (n.kind === 'instance' || n.kind === 'element' || n.kind === 'repeat') {
     const holds = contentOf(state, r.tree ?? { rootIds: [], nodes: {} }, [n.id]);
+    const shorten = `Shorten the text in ${the}${where} so it is easier to scan`;
+    // Studio One keeps a section's words and their facts, or adds the author's own: no layout, and no copy it must invent.
+    if (focused) {
+      if (locked ? holds.editable && !ref.instancePath.length : holds.units) out.push(`${shorten}, keeping its facts`);
+      else if (!locked && !holds.units) out.push(`Add a heading to ${the}${where} using the words I type below`);
+    }
     // In Content mode only its words can change, and only those the page holds: a part inside a design is the design's.
-    if (locked) {
+    else if (locked) {
       if (holds.editable && !ref.instancePath.length)
         out.push(
           `Rewrite the text in ${the}${where} to be specific to my business`,
@@ -844,6 +865,7 @@ function suggest(input: SuggestionInput): ChatSuggestion[] {
   const home = own(state.pages, state.site.homePageId);
   // Where a message goes without a selection: the page being viewed, or Home when the page is left out of it.
   const page = (context.page && input.pageId ? own(state.pages, input.pageId) : undefined) ?? home;
+  if (input.focused) return page ? focusedStarters(state, page, locked) : [];
   const out: ChatSuggestion[] = [];
   if (page) {
     const content = pageContent(state, page);
@@ -872,6 +894,27 @@ function suggest(input: SuggestionInput): ChatSuggestion[] {
     if (text) out.push({ kind: 'site', text });
   }
   return out;
+}
+
+/** Copy this long is a paragraph, an introduction say, worth shortening: more than a heading or a button label. */
+const LONG_CHARS = 120;
+
+/**
+ * Studio One's starters for a page (#6981): one small edit to words the page shows and a change may rewrite, named by
+ * those words, so it never invents a target or a fact. The first long piece (an introduction) is shortened, keeping
+ * its facts; a page with only short ones has its first made clearer. An empty page takes the author's own words. Nothing on another
+ * page, no new page and nothing site-wide: every one is about this page, so none widens the chat's reach.
+ */
+function focusedStarters(state: ProjectState, page: PageDoc, locked: boolean): ChatSuggestion[] {
+  const on = pageName(state, page);
+  const { pieces } = pageContent(state, page);
+  const long = pieces.find((t) => t.length >= LONG_CHARS);
+  const out: string[] = [];
+  if (long) out.push(`Shorten the text that starts ${quoted(long)} on the ${on} page, keeping its facts`);
+  else if (pieces.length) out.push(`Make ${quoted(pieces[0])} on the ${on} page clearer, keeping its facts`);
+  // A blank page gets a heading and a paragraph in the author's words; Content mode adds no sections.
+  if (!pieces.length && !page.rootIds.length && !locked) out.push(`Add a heading and a short paragraph to the ${on} page using the words I type below`);
+  return out.map((text) => ({ kind: 'page', text }));
 }
 
 /** A new entry for the first collection whose entries are written here, not synced from a source elsewhere. */

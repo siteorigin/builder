@@ -266,7 +266,9 @@ export function messageTarget(chat: {
                   selection: workspace ? null : selection,
                   context: { page: ctxOn.page, selection: toSelection },
                   seoFindings,
-                  formDestination: startersFormDestination(st)
+                  formDestination: startersFormDestination(st),
+                  // Studio One, chosen for this chat, is offered one small edit to what this page or selection shows (#6981).
+                  focused: !!pinned
                 }))));
 
   // A starter about another page, a new page or the whole site needs more than the page or element in the chip, so
