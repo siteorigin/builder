@@ -10,13 +10,14 @@
  * The fields are rows of one list inside their card (a list's items are rows, not cards), each a fold: closed, a row
  * says the field's label, kind with what it is set to, and the name layouts read it by; open, its line says a saved
  * field's kind is fixed, and it holds the field's settings, every control with a visible label, its last yes-or-no
- * settings on one line with its Remove. Fields move up and down with buttons on the row (their order is the order an
- * entry's form shows them in).
+ * settings on one line with its Remove. An open field's line is held at the top of the dialog while its settings scroll
+ * under it, so a long list's settings never lose which field they are. Fields move up and down with buttons on the row
+ * (their order is the order an entry's form shows them in).
  * A field just added opens, and so does one a refusal is about; a refusal stays said in the footer until the settings
  * are reloaded.
  */
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ExternalLink, Info, Library, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, ExternalLink, Info, Library, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import {
   COLLECTION_FIELD_TYPES,
   MAX_LIST_FIELD_CELLS,
@@ -293,10 +294,13 @@ export function CollectionSchemaDialog({
         const el = document.querySelector<HTMLElement>('.cs [aria-invalid="true"]');
         (el?.closest('.cs-field, .cs-group') ?? el?.closest('.field'))?.scrollIntoView({ block: 'nearest' });
         el?.focus({ preventScroll: true });
-        // A card taller than the body (a list field's sub-field) can leave the control out of sight: it comes first.
+        // A field taller than the body (a list field's sub-field) can leave the control out of sight, or under its
+        // field's line held at the top: it comes first, clear of that line (the body's scroll padding leaves room).
         const body = el?.closest('.modal-body')?.getBoundingClientRect();
+        const held = el?.closest('.cs-field')?.querySelector(':scope > .cs-field-head')?.getBoundingClientRect();
         const at = el?.getBoundingClientRect();
-        if (body && at && (at.top < body.top || at.bottom > body.bottom)) el?.scrollIntoView({ block: 'nearest' });
+        const top = Math.max(body?.top ?? 0, held && held.top <= (body?.top ?? 0) + 1 ? held.bottom + 4 : 0);
+        if (body && at && (at.top < top || at.bottom > body.bottom)) el?.scrollIntoView({ block: 'nearest' });
       });
       return setError(settled);
     }
@@ -537,7 +541,11 @@ export function CollectionSchemaDialog({
               {draft.fields.map((f, i) => {
                 const rowKey = keyOf(f);
                 const sch = f.schema;
-                const name = f.schema.label || f.name || 'this field';
+                const name = calledAt(
+                  draft.fields.map((x) => x.schema.label || x.name),
+                  i,
+                  'field'
+                );
                 const isOpen = open.has(rowKey);
                 const bodyId = `${uid}-field-${i}`;
                 const summary = fieldSummary(f, collections);
@@ -631,11 +639,14 @@ export function CollectionSchemaDialog({
                           </button>
                         </Tooltip>
                       </span>
+                      {/* Drawn while an open field's line is held at the top, so its settings go under a straight rule. */}
+                      <span className="cs-field-rule" aria-hidden="true" />
                     </div>
                     {isOpen && (
                       <div className="cs-field-body" id={bodyId} role="group" aria-labelledby={`${bodyId}-title`}>
                         <FieldSettings
                           row={f}
+                          name={name}
                           keyName={f.added ? preview : f.name}
                           savedCells={f.added ? [] : Object.keys(listFieldsOf(collection.settings.fields?.[f.name]))}
                           labelError={checked && !f.schema.label.trim() ? 'A field needs a label.' : undefined}
@@ -684,10 +695,15 @@ export function CollectionSchemaDialog({
                           <button
                             type="button"
                             className="btn btn-sm btn-ghost btn-danger cs-remove"
-                            aria-label={`Remove field ${name}`}
+                            aria-label={
+                              (f.schema.label || f.name).trim()
+                                ? `Remove ${sch.type === 'list' ? 'list' : 'field'} ${name}`
+                                : `Remove ${name}`
+                            }
                             onClick={() => removeField(i)}
                           >
-                            <Trash2 aria-hidden="true" /> Remove field
+                            {/* A list's says it is the whole list, not the field of a row above it. */}
+                            <Trash2 aria-hidden="true" /> {sch.type === 'list' ? 'Remove list' : 'Remove field'}
                           </button>
                         </div>
                       </div>
@@ -1272,8 +1288,21 @@ function fieldSummary(row: FieldRow, collections: Array<{ id: string; name: stri
 }
 
 /** One field's settings: its label (its name follows it until saved), kind, and what that kind takes, each labelled. */
+/**
+ * What one of a run of things (a collection's fields, a row's fields, a choice's options) is called to assistive
+ * technology: its words, or its place when it has none or shares them with another, so two such controls are still told
+ * apart while a draft is being put right ("Room (field 3)").
+ */
+function calledAt(labels: string[], i: number, noun: string): string {
+  const words = labels[i]?.trim() ?? '';
+  if (!words) return `${noun} ${i + 1}`;
+  const shared = labels.filter((l) => l.trim().toLowerCase() === words.toLowerCase()).length > 1;
+  return shared ? `${words} (${noun} ${i + 1})` : words;
+}
+
 function FieldSettings({
   row,
+  name,
   keyName,
   savedCells,
   checked,
@@ -1283,6 +1312,8 @@ function FieldSettings({
   labelError
 }: {
   row: FieldRow;
+  /** What the field is called to assistive technology, told apart from another of the same label. */
+  name: string;
   /** The name layouts read the field by: its own once saved, or the one Save will make from its label. */
   keyName?: string;
   /** A saved list field's own fields, as saved: a new one is never named as one of them. */
@@ -1313,7 +1344,7 @@ function FieldSettings({
             row.added ? (
               keyName ? (
                 <>
-                  Layouts will read it as <code>{keyName}</code>, made from the label when saved.
+                  Layouts will read it as <code>{keyName}</code> once saved.
                 </>
               ) : (
                 'Layouts will read it by a name made from the label when saved.'
@@ -1459,28 +1490,40 @@ function FieldSettings({
           )}
         </div>
       )}
-      {s.type === 'enum' && <EnumOptions schema={s} onChange={put} owner={s.label.trim() || 'this field'} />}
-      {s.type === 'list' && <ListCells row={row} savedCells={savedCells} checked={checked} onChange={onChange} />}
+      {s.type === 'enum' && <EnumOptions schema={s} onChange={put} owner={name} />}
+      {s.type === 'list' && <ListCells row={row} listName={name} savedCells={savedCells} checked={checked} onChange={onChange} />}
     </div>
   );
 }
 
-/** A choice's options: one row each, the option, whether it is the default, and its remove button. */
+/**
+ * A choice's options: one row each, the option, whether it is the default, and its remove button (a cross, as the
+ * property editor's options have, so it is never taken for a field's bin).
+ */
 function EnumOptions({
   schema: s,
   onChange: put,
-  owner
+  owner,
+  caption = 'Options'
 }: {
   schema: EnumProp;
   onChange: (schema: EnumProp) => void;
   /** Which field the options are of, said to assistive technology when several fields have them. */ owner?: string;
+  /** What the column of options is headed, and the group named: its field's name where several fields have options. */
+  caption?: string;
 }) {
   const uid = useId();
   const optionInput = (value: string) => document.querySelector<HTMLInputElement>(`[data-option="${CSS.escape(`${uid}:${value}`)}"] input`);
+  const called = (i: number) =>
+    calledAt(
+      s.options.map((o) => o.label),
+      i,
+      'option'
+    );
   return (
     <div className="cs-options" role="group" aria-labelledby={`${uid}-opts`}>
       <div className="cs-option cs-option-cols">
-        <span id={`${uid}-opts`}>Options</span>
+        <span id={`${uid}-opts`}>{caption}</span>
         <span id={`${uid}-default`}>Default</span>
         <span />
       </div>
@@ -1503,7 +1546,7 @@ function EnumOptions({
             <input
               type="radio"
               name={`${uid}-default`}
-              aria-label={`Default${owner ? ` of ${owner}` : ''}: ${o.label || `option ${i + 1}`}`}
+              aria-label={`Default${owner ? ` of ${owner}` : ''}: ${called(i)}`}
               checked={s.default === o.value}
               onChange={() => put({ ...s, default: o.value })}
             />
@@ -1511,7 +1554,7 @@ function EnumOptions({
           <Tooltip label="Remove option" state={s.options.length <= 1 ? 'Keep at least one option' : undefined}>
             <button
               className="icon-btn sm"
-              aria-label={`Remove option ${o.label}${owner ? ` from ${owner}` : ''}`}
+              aria-label={`Remove ${o.label.trim() ? `option ${called(i)}` : called(i)}${owner ? ` from ${owner}` : ''}`}
               disabled={s.options.length <= 1}
               onClick={() => {
                 const options = s.options.filter((_, j) => j !== i);
@@ -1525,7 +1568,7 @@ function EnumOptions({
                 });
               }}
             >
-              <Trash2 />
+              <X />
             </button>
           </Tooltip>
         </div>
@@ -1533,6 +1576,7 @@ function EnumOptions({
       {s.options.length <= 1 && <p className="cs-fact">A choice needs at least one option.</p>}
       <button
         className="btn btn-sm btn-ghost cs-add-inline"
+        aria-label={owner ? `Add an option to ${owner}` : undefined}
         onClick={() => {
           // A value of its own for now, which no saved option has: the one it is saved under is made from its label.
           const taken = new Set(s.options.map((o) => o.value));
@@ -1556,14 +1600,19 @@ function EnumOptions({
  * A list field's rows (#2939): what one row is called, which of its fields titles it, and the fields each row fills in.
  * A saved field keeps its kind and its name, as a collection's own fields do; a new one is named after its label when
  * saved, and its kind can change until then. Removing a saved one is said before the settings are saved, if entries hold it.
+ * Everything about one row sits in one region, drawn as the writer's open row is (#6843), so the list's own settings and
+ * its Remove are outside it; a field's own settings (a choice's options, Several lines) hang under it on a guide.
  */
 function ListCells({
   row,
+  listName,
   savedCells,
   checked,
   onChange
 }: {
   row: FieldRow;
+  /** What the list field is called to assistive technology, as its own Move and Remove say it. */
+  listName: string;
   savedCells: string[];
   checked: boolean;
   onChange: (row: FieldRow) => void;
@@ -1582,7 +1631,8 @@ function ListCells({
   }
   // Said once Save has been pressed, as a field's own label is: not while a label is being typed over.
   const problems = checked ? cellProblems(row) : new Map<string, string>();
-  const listName = s.label || 'this list';
+  // What one row is called, as the writer's Add button says it ("Add workshop"), for the words about each row.
+  const rowNoun = (s.itemLabel.trim() || 'Item').toLowerCase();
   const title = rowTitleKey(row);
   const keyOf = (c: CellRow) => c.key ?? c.name;
   const setCell = (i: number, next: CellRow) =>
@@ -1622,9 +1672,9 @@ function ListCells({
     onChange(next);
   };
   return (
-    <div className="cs-list">
-      <div className="cs-field-grid">
-        <Field label="One row is called" controlId={`${uid}-item`} hint={`Shown as “Add ${(s.itemLabel.trim() || 'Item').toLowerCase()}”.`}>
+    <div className="cs-list" role="group" aria-label={`Each ${rowNoun} of ${listName}`}>
+      <div className="cs-field-grid cs-row-settings">
+        <Field label="One row is called" controlId={`${uid}-item`} hint={`Shown as “Add ${rowNoun}”.`}>
           <input
             id={`${uid}-item`}
             className="input"
@@ -1648,17 +1698,30 @@ function ListCells({
             }}
           >
             <option value="">Its position (“{s.itemLabel.trim() || 'Item'} 1”)</option>
-            {titleChoices(row).map((c) => (
-              <option key={keyOf(c)} value={keyOf(c)}>
-                {c.schema.label.trim() || 'Untitled field'}
-              </option>
-            ))}
+            {titleChoices(row).map((c, _, choices) => {
+              // Two fields of the same label, or two with none, are told apart by their place among the row's fields.
+              const at = cells.findIndex((x) => keyOf(x) === keyOf(c));
+              const untitled = choices.filter((x) => !x.schema.label.trim()).length;
+              return (
+                <option key={keyOf(c)} value={keyOf(c)}>
+                  {c.schema.label.trim()
+                    ? calledAt(
+                        cells.map((x) => x.schema.label),
+                        at,
+                        'field'
+                      )
+                    : untitled > 1
+                      ? `Untitled (field ${at + 1})`
+                      : 'Untitled field'}
+                </option>
+              );
+            })}
           </select>
         </Field>
       </div>
       {/* What the rows hold, then one head over its columns, as a choice's options have, instead of a label on every row. */}
       <div className="cs-cells-title" id={`${uid}-cells`}>
-        Fields in each row
+        Fields in each {rowNoun}
       </div>
       <div className="cs-cell-head cs-cells-head" aria-hidden="true">
         <span>Label</span>
@@ -1674,126 +1737,146 @@ function ListCells({
         {cells.map((c, i) => {
           const key = keyOf(c);
           const cell = c.schema;
-          const name = cell.label.trim() || 'this field';
+          // Named by its position while it has no label or shares one, so two such fields and their buttons are told apart.
+          const name = calledAt(
+            cells.map((x) => x.schema.label),
+            i,
+            'field'
+          );
           const put = (schema: ListFieldCellSchema) => setCell(i, { ...c, schema });
           const id = `${uid}-${key}`;
           return (
             <li key={key} className="cs-cell" data-cell={`${uid}:${key}`}>
-              <div className="cs-cell-head">
-                <Field controlId={`${id}-label`} error={problems.get(key)}>
-                  <input
-                    id={`${id}-label`}
-                    className="input"
-                    aria-label={`Label of field ${i + 1} in ${listName}`}
-                    maxLength={80}
-                    value={cell.label}
-                    onChange={(e) => put({ ...cell, label: e.target.value } as ListFieldCellSchema)}
-                    onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && e.preventDefault()}
-                  />
-                </Field>
-                {c.added ? (
-                  <Field controlId={`${id}-kind`}>
-                    <select
-                      id={`${id}-kind`}
-                      className="select"
-                      aria-label={`Kind of ${name}`}
-                      value={cell.type}
-                      onChange={(e) => put(retypeCell(cell, e.target.value as ListCellType))}
-                    >
-                      {ADDABLE_CELL_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {FIELD_TYPE_LABELS[t]}
-                        </option>
-                      ))}
-                    </select>
+              <div className="cs-cell-group" role="group" aria-label={cell.label.trim() ? name : `Field ${i + 1}`}>
+                <div className="cs-cell-head">
+                  <Field controlId={`${id}-label`} error={problems.get(key)}>
+                    <input
+                      id={`${id}-label`}
+                      className="input"
+                      aria-label={`Label of field ${i + 1} in ${listName}`}
+                      maxLength={80}
+                      value={cell.label}
+                      onChange={(e) => put({ ...cell, label: e.target.value } as ListFieldCellSchema)}
+                      onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && e.preventDefault()}
+                    />
                   </Field>
-                ) : (
-                  <span className="cs-cell-kind">
-                    <span className="badge">{FIELD_TYPE_LABELS[cell.type]}</span>
-                  </span>
-                )}
-                <span className={`cs-cell-kind cs-field-key${c.added ? ' is-new' : ''}`}>
                   {c.added ? (
-                    <>
-                      <span className="sr-only">Name in layouts: </span>
-                      {previews.get(key) ? (
-                        <>
-                          <code>{previews.get(key)}</code>
-                          <span className="sr-only">, when saved</span>
-                        </>
-                      ) : (
-                        'Named when saved'
-                      )}
-                    </>
+                    <Field controlId={`${id}-kind`}>
+                      <select
+                        id={`${id}-kind`}
+                        className="select"
+                        aria-label={`Kind of ${name}`}
+                        value={cell.type}
+                        onChange={(e) => put(retypeCell(cell, e.target.value as ListCellType))}
+                      >
+                        {ADDABLE_CELL_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {FIELD_TYPE_LABELS[t]}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
                   ) : (
-                    <>
-                      <span className="sr-only">Name in layouts: </span>
-                      <code>{c.name}</code>
-                    </>
+                    <span className="cs-cell-kind">
+                      <span className="badge">{FIELD_TYPE_LABELS[cell.type]}</span>
+                    </span>
                   )}
-                </span>
-                <span className="cs-cell-tools">
-                  <Tooltip label="Move up" state={i === 0 ? 'It is the first field' : undefined}>
-                    <button
-                      type="button"
-                      className="icon-btn sm"
-                      aria-label={`Move ${name} up in ${listName}`}
-                      disabled={i === 0}
-                      data-cell-move={`${uid}:${key}:up`}
-                      onClick={() => move(i, -1)}
-                    >
-                      <ArrowUp />
-                    </button>
-                  </Tooltip>
-                  <Tooltip label="Move down" state={i === cells.length - 1 ? 'It is the last field' : undefined}>
-                    <button
-                      type="button"
-                      className="icon-btn sm"
-                      aria-label={`Move ${name} down in ${listName}`}
-                      disabled={i === cells.length - 1}
-                      data-cell-move={`${uid}:${key}:down`}
-                      onClick={() => move(i, 1)}
-                    >
-                      <ArrowDown />
-                    </button>
-                  </Tooltip>
-                  <Tooltip label="Remove field" state={cells.length <= 1 ? 'Keep at least one field' : undefined}>
-                    <button
-                      type="button"
-                      className="icon-btn sm cs-cell-remove"
-                      aria-label={`Remove ${name} from ${listName}`}
-                      disabled={cells.length <= 1}
-                      onClick={() => remove(i)}
-                    >
-                      <Trash2 />
-                    </button>
-                  </Tooltip>
-                </span>
+                  <span className={`cs-cell-kind cs-field-key${c.added ? ' is-new' : ''}`}>
+                    {c.added ? (
+                      <>
+                        <span className="sr-only">Name in layouts: </span>
+                        {previews.get(key) ? (
+                          <>
+                            <code>{previews.get(key)}</code>
+                            <span className="sr-only">, when saved</span>
+                          </>
+                        ) : (
+                          'Named when saved'
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <span className="sr-only">Name in layouts: </span>
+                        <code>{c.name}</code>
+                      </>
+                    )}
+                  </span>
+                  <span className="cs-cell-tools">
+                    <Tooltip label="Move up" state={i === 0 ? 'It is the first field' : undefined}>
+                      <button
+                        type="button"
+                        className="icon-btn sm"
+                        aria-label={`Move ${name} up in ${listName}`}
+                        disabled={i === 0}
+                        data-cell-move={`${uid}:${key}:up`}
+                        onClick={() => move(i, -1)}
+                      >
+                        <ArrowUp />
+                      </button>
+                    </Tooltip>
+                    <Tooltip label="Move down" state={i === cells.length - 1 ? 'It is the last field' : undefined}>
+                      <button
+                        type="button"
+                        className="icon-btn sm"
+                        aria-label={`Move ${name} down in ${listName}`}
+                        disabled={i === cells.length - 1}
+                        data-cell-move={`${uid}:${key}:down`}
+                        onClick={() => move(i, 1)}
+                      >
+                        <ArrowDown />
+                      </button>
+                    </Tooltip>
+                    <Tooltip label={`Remove field from each ${rowNoun}`} state={cells.length <= 1 ? 'Keep at least one field' : undefined}>
+                      <button
+                        type="button"
+                        className="icon-btn sm cs-cell-remove"
+                        aria-label={`Remove ${name} from ${listName}`}
+                        disabled={cells.length <= 1}
+                        onClick={() => remove(i)}
+                      >
+                        <Trash2 />
+                      </button>
+                    </Tooltip>
+                  </span>
+                </div>
+                {/* What this field of the row takes hangs under it on a guide, so it never reads as another field of the row. */}
+                {cell.type === 'string' && (
+                  <div className="cs-cell-own">
+                    <label className="cs-check">
+                      <input
+                        type="checkbox"
+                        aria-label={`Several lines: ${name}`}
+                        checked={!!cell.multiline}
+                        onChange={(e) => put({ ...cell, multiline: e.target.checked || undefined })}
+                      />{' '}
+                      Several lines
+                    </label>
+                  </div>
+                )}
+                {cell.type === 'enum' && (
+                  <div className="cs-cell-own">
+                    <EnumOptions schema={cell} onChange={put} owner={`${name} in ${listName}`} caption={`Options for ${name}`} />
+                  </div>
+                )}
               </div>
-              {cell.type === 'string' && (
-                <label className="cs-check">
-                  <input
-                    type="checkbox"
-                    aria-label={`Several lines: ${name}`}
-                    checked={!!cell.multiline}
-                    onChange={(e) => put({ ...cell, multiline: e.target.checked || undefined })}
-                  />{' '}
-                  Several lines
-                </label>
-              )}
-              {cell.type === 'enum' && <EnumOptions schema={cell} onChange={put} owner={`${name} in ${listName}`} />}
             </li>
           );
         })}
       </ol>
-      {/* Said once under the rows, as a saved field of the collection says it beside its kind. */}
-      {cells.some((c) => !c.added) && <p className="cs-fact">A saved field in a row keeps its kind and its name in layouts.</p>}
-      {cells.length <= 1 && <p className="cs-fact">A list needs at least one field.</p>}
+      {/* Under the last field, where the new one appears: it is added to every row. */}
       {cells.length < MAX_LIST_FIELD_CELLS && (
-        <button type="button" className="btn btn-sm btn-ghost cs-add-inline" onClick={add}>
-          <Plus aria-hidden="true" /> Add a field to {listName}
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost cs-add-inline"
+          aria-label={`Add a field to each ${rowNoun} of ${listName}`}
+          onClick={add}
+        >
+          <Plus aria-hidden="true" /> Add a field to each {rowNoun}
         </button>
       )}
+      {/* Said once under the rows, as a saved field of the collection says it beside its kind. */}
+      {cells.some((c) => !c.added) && <p className="cs-fact">A saved field keeps its kind and its name in layouts.</p>}
+      {cells.length <= 1 && <p className="cs-fact">A list needs at least one field.</p>}
     </div>
   );
 }

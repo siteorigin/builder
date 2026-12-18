@@ -5,7 +5,9 @@
      Inside a card, a list's items are rows, not cards (tokens.css): each custom field is a row under an even rule,
      closed to one line (its label, kind with what it is set to, and the name layouts read it by, then its move
      buttons) and open to its settings under that line, indented to the label, in one order for every kind (label and
-     hint, then what the kind takes), with what a saved field keeps and Remove at its foot. */
+     hint, then what the kind takes), with what a saved field keeps and Remove at its foot. An open field's line is held
+     at the top of the body while its settings scroll under it. A list field's rows are one region inside its settings,
+     drawn as the writer's open row is (PropEditors.css), and a field of a row's own settings hang from it on a guide. */
   .cs {
     display: flex;
     flex-direction: column;
@@ -18,6 +20,11 @@
     padding-inline-end: 8px;
     scrollbar-gutter: stable;
     scroll-padding-block: 16px;
+  }
+  /* While a field is open its line is held at the top (.cs-field-head below): a control brought into view by focus
+     stops under it, with room for its label, rather than behind it. */
+  .modal-body:has(> .cs .cs-field[data-open]) {
+    scroll-padding-block-start: 64px;
   }
   .modal-body:has(> .cs)::-webkit-scrollbar {
     width: 10px;
@@ -202,6 +209,34 @@
     min-width: 0;
     padding: 3px 0;
   }
+  /* An open field's line stays at the top of the body while its settings scroll under it, as the property editor's open
+     card's does, so a long field (a list's rows) never loses which field it is or the way to close it. It covers the
+     card's padding beside it, so nothing scrolling under shows at its ends, and leaves with its field. */
+  .cs-field[data-open] > .cs-field-head {
+    position: sticky;
+    /* Held at the body's edge, over its 6px of top padding, so nothing scrolling under shows above it. */
+    top: -6px;
+    z-index: 3;
+    margin-inline: -16px;
+    padding-inline: 16px;
+    background: var(--raised);
+    container-type: scroll-state;
+  }
+  .cs-field-rule {
+    display: none;
+  }
+  /* Held, it draws a straight rule under itself, where the settings go under it. */
+  @container scroll-state(stuck: top) {
+    .cs-field-head > .cs-field-rule {
+      display: block;
+      position: absolute;
+      /* Across the table, as the rules between its rows are, not the card's padding it covers. */
+      inset-inline: 16px;
+      bottom: 0;
+      height: 1px;
+      background: var(--border);
+    }
+  }
   /* The fold is the whole line up to the move buttons, in columns that line up down the list and under the list's
      head: chevron, name (the most room), kind with what it is set to, then the name layouts read it by. */
   .cs-fields-head,
@@ -302,7 +337,9 @@
     font-size: 11.5px;
     color: var(--text-2);
   }
-  /* A new field's name is the one Save will make from its label: quieter than a saved one's, as it is not settled. */
+  /* A new field's name is the one Save will make from its label: quieter than a saved one's, as it is not settled, and
+     so is "Named when saved" while it has none. */
+  .cs-field-key.is-new,
   .cs-field-key.is-new code {
     color: var(--text-3);
   }
@@ -473,17 +510,27 @@
     margin-inline-start: -12px;
   }
 
-  /* A list field's rows (ListCells): what a row is called, then each field a row fills in, as rows under rules inside
-     the field's settings (not cards of their own), the label as wide as the field's label above. */
+  /* A list field's rows (ListCells): everything about one row (what it is called, which field titles it, the fields it
+     fills in and the way to add one) in one region, drawn as the writer's open row is (PropEditors.css,
+     .list-editor-item[data-open]: the quiet fill inside a hairline ring), so the list's own label and its Remove read as
+     outside it. It reaches past the settings' indent by its own padding, so its controls keep the x of the label above. The
+     fields inside are rows under rules, not cards of their own. */
   .cs-list {
     display: flex;
     flex-direction: column;
     gap: 10px;
     min-width: 0;
+    margin-block-start: 4px;
+    margin-inline: -12px -8px;
+    padding-block: 12px 10px;
+    padding-inline: 12px 8px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
   }
   .cs-cells-title {
-    margin: 4px 0 -4px;
-    font-size: 12px;
+    margin: 6px 0 -4px;
+    font-size: 13px;
     font-weight: 600;
     line-height: 18px;
     color: var(--text);
@@ -502,16 +549,42 @@
     flex-direction: column;
   }
   .cs-cell {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
     min-width: 0;
     padding: 10px 0;
     border-top: 1px solid var(--border);
   }
-  /* The last row closes the table with a rule, as the fields' list does, so what follows reads as under the table. */
-  .cs-cell:last-child {
-    border-bottom: 1px solid var(--border);
+  .cs-cell-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  /* What a field of a row takes (a choice's options, Several lines) hangs from it on a guide, indented from its label and
+     narrower, so it never reads as another field of the row: nested by indent, as the property editor nests an item
+     field's settings, not by another box. */
+  .cs-cell-own {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    margin-inline-start: 10px;
+    padding-inline-start: 14px;
+    border-inline-start: 2px solid var(--border-strong);
+  }
+  /* A lone yes-or-no setting keeps the indent but not the line: a guide marks a block of settings, as a choice's options
+     are, and a stub beside one checkbox would read as a quote mark. */
+  .cs-cell-own:has(> .cs-check:only-child) {
+    border-inline-start-color: transparent;
+  }
+  .cs-cell-own .cs-option {
+    grid-template-columns: minmax(0, 16rem) 56px 30px;
+  }
+  .cs-cell-own .cs-option > .input {
+    height: 26px;
+    font-size: 12px;
+  }
+  .cs-cell-own .cs-option-default {
+    min-height: 26px;
   }
   .cs-cell-head {
     display: grid;

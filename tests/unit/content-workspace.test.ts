@@ -943,12 +943,19 @@ describe('a list field in the schema dialog (#2939)', () => {
     expect(cellProblems(row).size).toBe(0);
     expect(cellProblems(relabelCell(row, b.key, '  label '))).toEqual(new Map([[b.key!, 'Another field is already called “label”.']]));
     expect(cellProblems(relabelCell(row, b.key, '  '))).toEqual(new Map([[b.key!, 'Give it a label.']]));
+    // A refused Save says it in the footer, away from the list, so it is a sentence naming the list whose rows' fields
+    // are the trouble, not the field's own words with the list's label stuck on.
     expect(settleDraft(s.collections.team, { ...draft, fields: [...draft.fields, relabelCell(row, b.key, 'LABEL')] })).toBe(
-      'Facts: Another field is already called “LABEL”.'
+      'Two fields of Facts are called “LABEL”.'
+    );
+    expect(settleDraft(s.collections.team, { ...draft, fields: [...draft.fields, relabelCell(row, b.key, '  ')] })).toBe(
+      'Every field of Facts needs a label.'
     );
     const empty = rowWithCells(row, []);
     expect(cellProblems(empty)).toEqual(new Map([['', 'A list needs at least one field for its rows to fill in.']]));
-    expect(settleDraft(s.collections.team, { ...draft, fields: [...draft.fields, empty] })).toMatch(/needs at least one field/);
+    expect(settleDraft(s.collections.team, { ...draft, fields: [...draft.fields, empty] })).toBe(
+      'Facts needs at least one field for its rows to fill in.'
+    );
     // Labels that make the same name are told apart, and one that is no name at all still gets one.
     let odd = relabelCell(relabelCell(row, rowCells(row)[0].key, 'Year 2'), b.key, 'Year-2!');
     odd = addCell(odd);

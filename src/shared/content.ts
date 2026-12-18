@@ -822,6 +822,23 @@ export function cellProblems(row: FieldRow): Map<string, string> {
   return out;
 }
 
+/**
+ * What a refused Save says of a list whose fields have a problem, as a sentence naming the list, since it is said in the
+ * footer, away from the field: the fields of a list are those of each of its rows, not the list's own.
+ */
+function listProblem(row: FieldRow): string | undefined {
+  if (row.schema.type !== 'list') return undefined;
+  const problems = cellProblems(row);
+  if (!problems.size) return undefined;
+  const list = row.schema.label.trim();
+  const cells = rowCells(row);
+  if (!cells.length) return `${list} needs at least one field for its rows to fill in.`;
+  if (cells.length > MAX_LIST_FIELD_CELLS) return `A row of ${list} can have at most ${MAX_LIST_FIELD_CELLS} fields.`;
+  if (cells.some((c) => !c.schema.label.trim())) return `Every field of ${list} needs a label.`;
+  const same = cells.find((c) => problems.has(cellKeyOf(c)));
+  return `Two fields of ${list} are called “${same?.schema.label.trim()}”.`;
+}
+
 /** A list's starting cells as new rows of the dialog, each named after its label once saved. */
 const freshCells = (schema: ListFieldSchema): CellRow[] =>
   Object.values(schema.fields).map((c, i) => ({ name: '', schema: structuredClone(c), added: true, key: `cell-${i + 1}` }));
@@ -959,8 +976,8 @@ export function settleDraft(collection: Collection, draft: SchemaDraft): SchemaD
   const comments = draftCommentsProblem(collection, draft);
   if (comments) return `Comments: ${comments.message}`;
   for (const f of draft.fields) {
-    const problem = f.schema.type === 'list' ? [...cellProblems(f).values()][0] : undefined;
-    if (problem) return `${f.schema.label.trim()}: ${problem}`;
+    const problem = listProblem(f);
+    if (problem) return problem;
   }
   const names = new Set(draft.fields.filter((f) => !f.added).map((f) => f.name));
   // A name removed in the dialog is free again only once saved: its values go with it.
