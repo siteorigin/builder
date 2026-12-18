@@ -963,6 +963,12 @@
     border: 1px dashed var(--border-control);
     background: var(--panel);
   }
+  /* Whether the page starts as a draft, spaced as the menu choices under it are. */
+  .pages-add-draft {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
   /* The menus that will link to the page, under one heading: each says where its link goes. */
   .pages-add-menus {
     display: flex;
@@ -990,8 +996,8 @@
     line-height: 16px;
     color: var(--text);
   }
-  /* Where the header menu's link goes, under its checkbox's words while it is checked. */
-  .pages-add-menus .where {
+  /* What a checkbox means, under its words: where the header menu's link goes, or what starting as a draft does. */
+  :is(.pages-add-draft, .pages-add-menus) .where {
     overflow-wrap: anywhere;
     padding-inline-start: 24px;
     font-size: 12px;

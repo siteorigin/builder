@@ -12,6 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { publicationPlan } from '@generator/checks';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { remoteReadOnly, type AdmittedRemote } from '@shared/remote-snapshot';
 import type { LiveProjectSnapshot } from '@shared/live/snapshot';
@@ -329,6 +330,54 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       await form(page).getByRole('button', { name: 'Add page', exact: true }).click();
       await expect.poll(async () => (await edits(page)).length).toBe(2);
       expect(taken(await edits(page))).toEqual([true, true]);
+    }));
+
+  it('starts an unfinished page as a draft with no menu links, which nothing published links to (#6864)', () =>
+    withPanel(OWNER, async (page) => {
+      await page.evaluate(`window.reply = ${json({ ok: true, revision: 2, results: [{ pageId: second }] })}`);
+      const box = (name: string) => form(page).getByRole('checkbox', { name, exact: true });
+      const add = form(page).getByRole('button', { name: 'Add page', exact: true });
+      await addEvent(page);
+      await page.getByRole('textbox', { name: 'New page title' }).fill('Repair areas');
+      // Ready to publish unless said otherwise, and the menu choices come back as they were when the draft is turned off.
+      expect(await box('Start as draft').isChecked()).toBe(false);
+      await box('Footer links').uncheck();
+      await box('Start as draft').check();
+      expect(await box('Header menu').count()).toBe(0);
+      expect(await box('Footer links').count()).toBe(0);
+      expect(await form(page).textContent()).toContain('Add menu links once the page is ready and published.');
+      await box('Start as draft').uncheck();
+      expect(await box('Header menu').isChecked()).toBe(true);
+      expect(await box('Footer links').isChecked()).toBe(false);
+      await box('Start as draft').check();
+      await add.click();
+      await expect.poll(async () => (await edits(page)).length).toBe(1);
+      const [op] = (await edits(page))[0] as [EditOperation & { type: 'page.create' }];
+      expect(op).toMatchObject({ type: 'page.create', title: 'Repair areas', draft: true });
+      expect(op.addToNavigation).toBeUndefined();
+      expect(op.addToFooter).toBeUndefined();
+      const made = applyOperations(state, [op]);
+      const id = made.results[0].pageId as string;
+      expect(made.state.pages[id].draft).toBe(true);
+      expect(publicationPlan(made.state).draftLinks.filter((l) => l.pageId === id)).toEqual([]);
+      expect(made.state.site.shell).toEqual(state.site.shell);
+      // The next page starts from the ordinary choices.
+      await form(page).waitFor({ state: 'detached' });
+      await addEvent(page);
+      await page.getByRole('textbox', { name: 'New page title' }).fill('Journal');
+      expect(await box('Start as draft').isChecked()).toBe(false);
+      await add.click();
+      await expect.poll(async () => (await edits(page)).length).toBe(2);
+      const [next] = (await edits(page))[1] as [EditOperation & { type: 'page.create' }];
+      expect(next.draft).toBeUndefined();
+      expect(next.addToNavigation).toBe(true);
+    }));
+
+  it('offers a collaborator no draft choice for a new page, which is the host’s', () =>
+    withPanel(COLLABORATOR, async (page) => {
+      await addEvent(page);
+      await form(page).getByRole('checkbox', { name: 'Header menu', exact: true }).waitFor();
+      expect(await form(page).getByRole('checkbox', { name: 'Start as draft' }).count()).toBe(0);
     }));
 
   it('closes an open row menu when what it offers changes', () =>
