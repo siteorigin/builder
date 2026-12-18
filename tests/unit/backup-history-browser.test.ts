@@ -166,21 +166,36 @@ describe.skipIf(!browserInstalled)('what an automatic backup recovers (#5898)', 
     );
   });
 
-  it('says what the number kept leaves to recover', async () => {
+  it('says what the number kept leaves to recover, before the next backup removes any', async () => {
     await open('settings', { ...automatic, keep: 5 });
-    expect(await page.locator('#project-backups-row').innerText()).toContain(
-      'removes the ones older than the newest 5. You can’t go back further than the backups left in the folder.'
-    );
+    const note = page.locator('#project-backup-keep-note');
+    expect(await note.innerText()).toBe('No backup is removed until there are more than 5.');
+    expect(await page.locator('#project-backup-keep').getAttribute('aria-describedby')).toContain('project-backup-keep-note');
     await page.context().close();
+    // Fewer kept than the folder holds: what goes, counting the new one among those kept, and how to keep them all.
     await open('settings', { ...automatic, keep: 1 });
-    expect(await page.locator('#project-backups-row').innerText()).toContain('removes the ones made before it. You can’t go back further');
+    const fewer = await page.locator('#project-backup-keep-note').innerText();
+    expect(fewer).toContain('Once the next backup is safely written, all 3 backups in the folder are removed, leaving only the new one.');
+    expect(fewer).toContain('Choose “The newest 5” or more to keep all 3, as the new one counts among those kept.');
+    await page.context().close();
+    await open('settings', { ...automatic, keep: 3 });
+    expect(await page.locator('#project-backup-keep-note').innerText()).toBe('Each new backup removes the oldest, so the newest 3 are kept.');
+  });
+
+  it('leads with what can be recovered: the newest backup, how many the folder holds, and where it is', async () => {
+    await open('settings', automatic);
+    const facts = await page.locator('#project-backups-row .backup-facts').innerText();
+    expect(facts).toMatch(/Newest backup\s+Dec 10, (2026, )?9:00 AM/);
+    expect(facts).toMatch(/In the folder\s+3 backups/);
+    expect(facts).toMatch(/Backup folder\s+Backup\s*Another drive/);
+    expect(await page.locator('#project-backups-row .backup-status').innerText()).toContain('Backed up to another drive.');
   });
 
   it('shows no number chosen while the one recorded can’t be kept, and says none is removed (#6459)', async () => {
     await open('settings', { ...automatic, keep: null });
-    expect(await page.locator('#project-backups-row').innerText()).toContain(
-      'can’t be used, so no backup is removed until you choose how many to keep.'
-    );
+    const note = await page.locator('#project-backup-keep-note').innerText();
+    expect(note).toContain('The number to keep recorded on this computer can’t be used.');
+    expect(note).toContain('No backup is removed until you choose how many to keep.');
     const keep = page.locator('#project-backup-keep');
     expect(await keep.inputValue()).toBe('');
     expect(await keep.locator('option:checked').innerText()).toBe('Choose how many');

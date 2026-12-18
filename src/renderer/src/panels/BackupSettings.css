@@ -1,32 +1,49 @@
 @layer components {
-  /* Whether the project has a copy off this computer (#5514): one line, the same in Project health, Saved versions and
-     Site settings' Backups card. */
+  /* Whether the project has a copy off this computer (#5514): the verdict and what to do, then what there is to recover
+     from (#6857), the same words in Project health, Saved versions and Site settings' Backups card. */
   .backup-status {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
-    gap: 8px;
+    gap: 4px 12px;
     font-size: 12px;
+    line-height: 1.45;
     color: var(--text-2);
   }
-  .backup-status > svg {
+  .backup-status-verdict {
+    display: flex;
+    flex: 1 1 0;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+  .backup-status-verdict > :is(svg, .spinner) {
     flex: none;
     width: 16px;
     height: 16px;
     margin-top: 1px;
   }
-  .backup-status.ok > svg {
+  .backup-status.ok .backup-status-verdict > svg {
     color: var(--green);
   }
-  .backup-status.warn > svg {
+  .backup-status.warn .backup-status-verdict > svg {
     color: var(--amber);
   }
-  .backup-status.danger > svg {
+  .backup-status.danger .backup-status-verdict > svg {
     color: var(--red);
   }
-  .backup-status-text {
+  .backup-status-words {
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    gap: 4px;
     min-width: 0;
+  }
+  .backup-status-text {
+    min-width: 0;
+    margin: 0;
     overflow-wrap: anywhere;
+    text-wrap: pretty;
   }
   .backup-status-text strong {
     color: var(--text);
@@ -34,44 +51,170 @@
   .backup-status > .btn {
     flex: none;
   }
+  /* The reason as the app was given it: after the owner's answer, smaller and quieter, wrapping anywhere (it names files). */
+  .backup-status-detail {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
+  /* The card's way to what its verdict says to do, under the verdict's words. */
+  .backup-status-words > .backup-status-action {
+    align-self: flex-start;
+    margin-top: 4px;
+  }
+  /* What there is to recover from, on its own line under the verdict's words: the label quiet, the value in full ink. */
+  .backup-status-facts {
+    order: 2;
+    flex-basis: 100%;
+    column-gap: 20px;
+    padding-inline-start: 24px;
+  }
+  /* What qualifies a value, after it in lighter type: “when last checked”, “missing 2 files”. */
+  .backup-fact-note {
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  .backup-fact-note > .warn {
+    font-weight: 600;
+    color: var(--amber);
+  }
+  /* A backup's file name reads as one name, not as words of the line. */
+  .backup-facts .backup-fact-file,
+  .backup-status-facts .backup-fact-file {
+    font-family: var(--mono, ui-monospace, monospace);
+    font-size: 12px;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+  }
+  .backup-status-facts b {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .backup-status-facts .backup-fact-warn b {
+    color: var(--amber);
+  }
   .health-row.backup-row {
     display: block;
   }
   .history-backup {
     margin: 4px 0 8px;
   }
-  .backup-settings {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+
+  /* ---- Site settings' Backups card ---- */
+  .backup-settings p {
+    margin: 0;
+    text-wrap: pretty;
   }
-  .backup-folder {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  /* The verdict leads the card in the card's own type. */
+  .backup-settings .backup-status {
+    font-size: 13px;
   }
-  .backup-folder > svg {
-    flex: none;
-    width: 16px;
-    height: 16px;
+  /* What there is to recover from, and where: labelled values in two columns, the labels quiet, the values in full ink. */
+  .backup-facts {
+    display: grid;
+    /* A label column wide enough for every label, so the values stay put as the states change. */
+    grid-template-columns: minmax(8.75em, max-content) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 8px 16px;
+    margin: 0;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .backup-facts > div {
+    display: contents;
+  }
+  .backup-facts dt {
     color: var(--text-2);
   }
-  .backup-folder-path {
-    flex: 1;
+  .backup-facts dd {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    margin: 0;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .backup-facts dd.backup-fact-warn {
+    color: var(--amber);
+  }
+  /* The folder's name and place on the first line with the button to change it; the whole path under both. */
+  .backup-folder {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px 12px;
+  }
+  .backup-folder > .btn {
+    flex: none;
+  }
+  .backup-folder-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  /* Each folder of the path whole on a line where it fits, so the path wraps between folders and never at a space in
+     one's name; a folder too long for a line still wraps within it. */
+  .backup-folder-path {
+    grid-column: 1 / -1;
     font-family: var(--mono, ui-monospace, monospace);
     font-size: 12px;
+    font-weight: 400;
+    line-height: 17px;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
+  .backup-folder-path > span {
+    display: inline-block;
+    max-width: 100%;
   }
   .backup-schedule {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
     gap: 10px;
   }
+  /* What the number kept does at the next backup, under both choices: the schedule and the number decide it together. */
+  .backup-keep-note {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: -6px;
+  }
+  /* A number kept that removes more than the oldest: marked, so it reads as the consequence it is, in greyscale too. */
+  .backup-keep-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.45;
+    font-weight: 600;
+    color: var(--amber);
+  }
+  .backup-keep-warning > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+  }
+  /* The line after a warning continues it: it starts where the warning's words do. */
+  .backup-keep-warning + .field-hint {
+    padding-inline-start: 20px;
+  }
   .backup-actions {
     display: flex;
     gap: 8px;
+  }
+  /* Turning backups off ends the protection: quiet, and apart from Back up now, its words on the card's right edge. */
+  .backup-actions > .backup-off {
+    margin-inline-start: auto;
+    margin-inline-end: -9px;
+  }
+  .backup-setup {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
   }
 }

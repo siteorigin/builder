@@ -435,8 +435,8 @@ describe('automatic backups', () => {
     expect(readdirSync(t.folder)).toEqual(kept);
     const held = t.backups.status(t.session)!;
     expect(held.automatic).toMatchObject({ waiting: BACKUP_CONFLICT, failure: null });
-    expect(backupSummary(held)).toMatchObject({ tone: 'warn', title: 'A backup is due, but it is waiting.' });
-    expect(backupSummary(held).detail).toContain(BACKUP_CONFLICT);
+    expect(backupSummary(held)).toMatchObject({ tone: 'warn', title: 'A backup is due, but it is on hold.' });
+    expect(backupSummary(held).advice).toContain(BACKUP_CONFLICT);
 
     // Chosen: the backup due is made, and nothing is said to be held.
     wait = null;
@@ -444,7 +444,7 @@ describe('automatic backups', () => {
     await settle();
     expect(archive.writes).toHaveLength(2);
     expect(t.backups.status(t.session)!.automatic!.waiting).toBeUndefined();
-    expect(backupSummary(t.backups.status(t.session)!).title).not.toMatch(/waiting/);
+    expect(backupSummary(t.backups.status(t.session)!).title).not.toMatch(/on hold/);
 
     // A conflict found while the files are copied: the copy is thrown away, the reason said, the backup held.
     await vi.advanceTimersByTimeAsync(HOUR);
@@ -626,8 +626,8 @@ describe('automatic backups', () => {
       // Said as it is, never shown as a number that would be kept to.
       const auto = t.backups.status(t.session)!.automatic!;
       expect(auto.keep).toBeNull();
-      expect(backupSummary({ copies: [], automatic: auto }).detail).toContain(
-        'no backup is removed until you choose how many to keep in Backup settings'
+      expect(backupSummary({ copies: [], automatic: auto }).advice).toContain(
+        'No backup is removed until you choose how many to keep in Backup settings'
       );
       // Made when asked for, and kept with every one before it.
       expect(await t.backups.backUpNow(opening)).toEqual({ ok: true });
@@ -979,7 +979,7 @@ describe('automatic backups', () => {
     expect(auto).toMatchObject({ lacking: 10, lastWith: [complete], unheld: 0, count: 2 });
     expect(backupSummary({ copies: [], automatic: auto })).toMatchObject({
       tone: 'warn',
-      title: 'The newest backup is missing files the site uses.'
+      title: 'The newest backup is missing 10 files the site uses.'
     });
     // Removed by hand since: it is named no longer, though it is still recorded.
     rmSync(join(t.folder, complete));
@@ -1017,7 +1017,9 @@ describe('automatic backups', () => {
     }
     const auto = t.backups.status(t.session)!.automatic!;
     expect(auto).toMatchObject({ lastWith: [complete], unsure: [complete], unheld: 0 });
-    expect(backupSummary({ copies: [], automatic: auto }).detail).toContain(`${complete} couldn’t be read to check`);
+    expect(backupSummary({ copies: [], automatic: auto }).facts).toContainEqual(
+      expect.objectContaining({ label: 'With the missing files', value: complete, note: 'it couldn’t be checked', noteWarn: true })
+    );
     // On the drive again: read and found as written when the next is made, and no longer said to be unchecked.
     const r = await t.backups.backUpNow('o1');
     expect(r.ok && r.warning).not.toContain('couldn’t be read');
@@ -1157,7 +1159,7 @@ describe('automatic backups', () => {
       await t.reopen('o2');
       const status = t.backups.status(t.session)!;
       expect(status.unreadable).toMatch(/^This computer’s backup settings couldn’t be read \(the file isn’t whole\)/);
-      expect(backupSummary(status)).toMatchObject({ tone: 'danger', title: 'Backup settings couldn’t be read.' });
+      expect(backupSummary(status)).toMatchObject({ tone: 'danger', title: 'Backup settings can’t be changed for now.' });
       // Nothing the author asks for is written over them.
       expect(await t.backups.setFolder('o2', t.folder)).toMatchObject({ ok: false, message: status.unreadable });
       // A save while they can't be read is owed all the same, though nothing can be written yet.
@@ -1219,7 +1221,7 @@ describe('automatic backups', () => {
         const paused = t.backups.status(t.session)!;
         expect(paused.automatic).toBeNull();
         expect(paused.unreadable).toMatch(/couldn’t be read \(EIO\)/);
-        expect(backupSummary(paused)).toMatchObject({ tone: 'danger', title: 'Backup settings couldn’t be read.' });
+        expect(backupSummary(paused)).toMatchObject({ tone: 'danger', title: 'Backup settings can’t be changed for now.' });
         await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
         await settle();
         const back = t.backups.status(t.session)!;
