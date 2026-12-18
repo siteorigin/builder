@@ -27,7 +27,7 @@ function mockNative(backend: NativeSession['backend']) {
     generate: vi.fn<NativeSession['generate']>(async () => ({ tokens: [34, 35], stop: 'eos' }))
   };
 }
-function setup() {
+function setup(idle = 50) {
   const gpu = mockNative('vulkan');
   const cpu = mockNative('cpu');
   const open = vi.fn(async (_dir: string, _plan: unknown, onlyCpu: boolean) => (onlyCpu ? cpu : gpu));
@@ -42,7 +42,7 @@ function setup() {
   });
   const pool = { run, trim: vi.fn(), stop: vi.fn() };
   const unavailable = vi.fn();
-  const runtime = new EditorRuntime(plan, files, pool as unknown as ThreadPool, backend, unavailable, open, () => 50);
+  const runtime = new EditorRuntime(plan, files, pool as unknown as ThreadPool, backend, unavailable, open, () => idle);
   return { runtime, unavailable, files, gpu, cpu, open, pool, backend, decode, encode };
 }
 
@@ -442,6 +442,80 @@ describe('the token pipe to a verified native model', () => {
       await runtime.close();
     }
   });
+  it('continues CPU work once for the tool result the preceding turn requested', async () => {
+    const { runtime, open, cpu, decode } = setup();
+    open.mockResolvedValue(cpu);
+    const ask = input();
+    const fn = { name: 'read_page', description: 'Read the page.', parameters: { type: 'object', properties: {} } };
+    ask.tools.push({ type: 'function', function: fn });
+    const call = async () => {
+      decode.mockReturnValueOnce('<tool_call>\n<function=read_page>\n</function>\n</tool_call>');
+      const events = await collect(runtime.generate(ask, signal()));
+      const last = events.at(-1);
+      if (last?.type !== 'done' || !last.toolCalls[0]) throw new Error('Expected a call');
+      return last.toolCalls[0].id;
+    };
+    const answer = async (id: string) => {
+      const reply: DeviceInput = {
+        ...ask,
+        messages: [
+          ...ask.messages,
+          { role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name: fn.name, arguments: {} } }] },
+          { role: 'tool', tool_call_id: id, name: fn.name, content: 'Ready' }
+        ]
+      };
+      await collect(runtime.generate(reply, signal()));
+    };
+    try {
+      const first = await call();
+      await answer(first);
+      await answer(first);
+      const other = await call();
+      await answer(first);
+      await answer(other);
+      const beforeUnload = await call();
+      await runtime.unload();
+      await answer(beforeUnload);
+      expect(cpu.generate.mock.calls.map((row) => row.at(3))).toEqual([
+        'start',
+        'continue',
+        'start',
+        'start',
+        'start',
+        'start',
+        'start',
+        'start'
+      ]);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  it('expires CPU tool state promptly and never keeps a private Thinking prefix', async () => {
+    vi.useFakeTimers();
+    const { runtime, open, cpu, decode } = setup(180_000);
+    open.mockResolvedValue(cpu);
+    const ask = input();
+    ask.tools.push({ type: 'function', function: { name: 'read_page', description: 'Read the page.', parameters: {} } });
+    try {
+      decode.mockReturnValueOnce('<tool_call>\n<function=read_page>\n</function>\n</tool_call>');
+      await collect(runtime.generate(ask, signal()));
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(cpu.close).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(cpu.close).toHaveBeenCalledOnce();
+
+      cpu.generate.mockResolvedValueOnce({ tokens: [35, 248069, 271, 36], stop: 'eos' });
+      await collect(runtime.generate({ ...ask, thinking: true }, signal()));
+      expect(cpu.generate.mock.calls.slice(1).every((call) => call[3] === undefined)).toBe(true);
+      expect(decode).toHaveBeenLastCalledWith([271, 36]);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(cpu.close).toHaveBeenCalledOnce();
+    } finally {
+      await runtime.close();
+    }
+  });
+
   it('malformed generation limits are rejected before any execution', () => {
     expect(() => deviceAdapter({ target: 'local-2b', windowTokens: 8192, outputTokens: -1, generate: vi.fn() }, signal())).toThrow(/limit/);
   });

@@ -1,5 +1,5 @@
 {
-  "release": "qwen35-studio-3",
+  "release": "qwen35-studio-4",
   "block": 67108864,
   "shared": [
     {
@@ -29,8 +29,8 @@
     "win32-x64": [
       {
         "name": "studio-gguf.exe",
-        "bytes": 377344,
-        "sha256": "1f406489f3df8aa7c2ada66dc13cbd0d2d5951119d40f9723d0ebd3d9537a399"
+        "bytes": 380928,
+        "sha256": "ec99a0cc5d4e6478de281753e15e8cf0e22217b645c11af2dc0e1a671d00ffef"
       },
       {
         "name": "ggml.dll",
@@ -71,8 +71,8 @@
     "linux-x64": [
       {
         "name": "studio-gguf",
-        "bytes": 149824,
-        "sha256": "418ae2908acc09696c40c5465d9fe64228d1800d89816aa6d6e41130ad4f2c78"
+        "bytes": 162112,
+        "sha256": "4f652b194e0b6eeb37ac73f0588258eb3d34837b12e9cdabb1b03dd2d0299283"
       },
       {
         "name": "libllama.so.0",

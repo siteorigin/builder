@@ -7,10 +7,11 @@ import { QWEN35_EOS, QWEN35_EOT } from './qwen35-wire';
 
 const failure = () => new Error('The on-device engine stopped. Reload the model in Settings and try again.');
 
+export type ToolContext = 'start' | 'continue';
 export type NativeReply = { tokens: number[]; stop: 'eos' | 'limit' | 'repeat' };
 export interface NativeSession {
   backend: EditorBackend;
-  generate(tokens: number[], limit: number, signal: AbortSignal): Promise<NativeReply>;
+  generate(tokens: number[], limit: number, signal: AbortSignal, toolContext?: ToolContext): Promise<NativeReply>;
   close(): Promise<void>;
   readonly ended: boolean;
 }
@@ -125,11 +126,12 @@ class NativePipe implements NativeSession {
     // while still loading. The helper destroys that context before replying.
     if (this.backend === 'vulkan') await this.generate(Array<number>(512).fill(198), 2, signal);
   }
-  async generate(prompt: number[], limit: number, signal: AbortSignal) {
+  async generate(prompt: number[], limit: number, signal: AbortSignal, toolContext?: ToolContext) {
     const id = ++this.sequence;
     try {
       if (!prompt.length || limit <= 0 || limit > EDITOR_OUTPUT || prompt.length + limit > EDITOR_CONTEXT) throw failure();
-      const raw = await this.exchange(signal, JSON.stringify({ id, prompt, limit }));
+      const context = this.backend === 'cpu' && toolContext ? { toolContext } : {};
+      const raw = await this.exchange(signal, JSON.stringify({ id, prompt, limit, ...context }));
       return parseFrame(raw, id, limit);
     } catch {
       await this.close();

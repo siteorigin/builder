@@ -64,6 +64,24 @@ describe('preparing the native editor engine', () => {
     await expect(loading).rejects.toThrow('engine stopped');
     expect(child.kill).toHaveBeenCalledOnce();
   });
+  it.each(['cpu', 'mlx'] as const)('only permits verified CPU tool follow-ups on %s', async (backend) => {
+    const { frames, answer } = pipe(backend);
+    const signal = new AbortController().signal;
+    const device = await openNative('.tmp/device', editorPlan(backend === 'mlx' ? 'darwin-arm64' : 'linux-x64', 'local-2b'), false, signal);
+    try {
+      for (const mode of ['start', 'continue', undefined] as const) {
+        const response = device.generate([1, 2], 4, signal, mode);
+        const id = frames.length;
+        const context = backend === 'cpu' && mode ? { toolContext: mode } : {};
+        answer(id);
+        await response;
+        expect(frames.at(-1)).toStrictEqual({ id, prompt: [1, 2], limit: 4, ...context });
+      }
+    } finally {
+      await device.close();
+    }
+  });
+
   it.each(['compact', 'balanced', 'fast'] as const)('passes the %s memory option separately from CPU fallback', async (buffers) => {
     for (const backend of ['mlx', 'cpu'] as const) {
       const apple = backend === 'mlx';

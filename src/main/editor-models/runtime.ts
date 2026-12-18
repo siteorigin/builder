@@ -10,7 +10,7 @@ import type { EditorPlan } from './catalogue';
 import type { EditorFiles } from './files';
 import { EDITOR_CONTEXT, EDITOR_OUTPUT } from '@shared/editor-models';
 import { editorIdleDelay, editorMemory } from './memory';
-import { openNative, type NativeReply, type NativeSession } from './native';
+import { openNative, type NativeReply, type NativeSession, type ToolContext } from './native';
 import { QWEN35_EOS, parseQwen35Reply, Qwen35WireError, renderQwen35Prompt } from './qwen35-wire';
 
 type Tokens = typeof import('../thread-tasks/editor-tokens').default;
@@ -72,8 +72,8 @@ async function think(prompt: number[], limit: number, generate: Generate, retry?
   };
 }
 
-/** A single helper per active model. Serialize turns, discard the KV cache on
- * every request and release the weights after a few idle minutes. */
+/** A single helper per active model. Serialize requests and release
+ * the weights after a few idle minutes or a shorter tool timeout. */
 export class EditorRuntime implements LoadedEditor {
   readonly editorPrompt = 'brief';
   readonly outputTokens = EDITOR_OUTPUT;
@@ -87,6 +87,9 @@ export class EditorRuntime implements LoadedEditor {
   private readonly encoded = new WeakMap<DevicePrompt['messages'], { thinking?: true; ids: number[] }>();
   private session?: NativeSession;
   private cpu = false;
+  // Only the immediately following receipt of this locally issued call may
+  // reuse CPU state. The helper also compares the entire token prefix.
+  private pendingTool?: string;
   private timer?: ReturnType<typeof setTimeout>;
   private queue = Promise.resolve();
   constructor(
@@ -121,7 +124,8 @@ export class EditorRuntime implements LoadedEditor {
       } finally {
         if (this.session?.ended) await this.release();
         if (this.session && !this.lifetime.signal.aborted) {
-          this.timer = setTimeout(() => void this.unload(), this.idleMs());
+          const idle = this.idleMs();
+          this.timer = setTimeout(() => void this.unload(), this.pendingTool ? Math.min(idle, 15_000) : idle);
           this.timer.unref?.();
         }
       }
@@ -137,6 +141,7 @@ export class EditorRuntime implements LoadedEditor {
     });
   }
   private async release() {
+    this.pendingTool = undefined;
     const current = this.session;
     this.session = undefined;
     if (current) {
@@ -206,19 +211,21 @@ export class EditorRuntime implements LoadedEditor {
     this.encoded.set(prompt.messages, { thinking: prompt.thinking, ids });
     return ids.length;
   }
-  private async infer(prompt: number[], limit: number, signal: AbortSignal) {
+  private async infer(prompt: number[], limit: number, signal: AbortSignal, context?: ToolContext) {
     signal.throwIfAborted();
     const engine = await this.restart(signal);
+    const generate = (session: NativeSession) =>
+      session.backend === 'cpu' && context ? session.generate(prompt, limit, signal, context) : session.generate(prompt, limit, signal);
     let frame;
     try {
-      frame = await engine.generate(prompt, limit, signal);
+      frame = await generate(engine);
     } catch (error) {
       // A Vulkan driver can accept the weights but fail on the first dispatch.
       // No tokens have been emitted or applied. Retry only inference once.
       if (signal.aborted || engine.backend !== 'vulkan' || this.cpu) throw error;
       this.cpu = true;
       await this.release();
-      frame = await (await this.restart(signal)).generate(prompt, limit, signal);
+      frame = await generate(await this.restart(signal));
     }
     signal.throwIfAborted();
     return frame;
@@ -228,14 +235,19 @@ export class EditorRuntime implements LoadedEditor {
     this.encoded.delete(input.messages);
     const prompt = cached && cached.thinking === input.thinking ? cached.ids : await this.encode(input, signal);
     const limit = Math.min(input.maxOutputTokens, EDITOR_CONTEXT - prompt.length);
-    const generate: Generate = (ids, count) => this.infer(ids, count, signal);
-    const retry = input.messages.at(-1)?.role === 'tool' ? () => this.encode({ ...input, thinking: undefined }, signal) : undefined;
+    const last = input.messages.at(-1);
+    const follow = this.pendingTool !== undefined && last?.role === 'tool' && last.tool_call_id === this.pendingTool;
+    this.pendingTool = undefined;
+    const context = !input.thinking && !input.image && input.tools.length ? (follow ? 'continue' : 'start') : undefined;
+    const generate: Generate = (ids, count) => this.infer(ids, count, signal, context);
+    const retry = last?.role === 'tool' ? () => this.encode({ ...input, thinking: undefined }, signal) : undefined;
     const thought = input.thinking ? await think(prompt, limit, generate, retry) : undefined;
     const frame = thought ?? (await generate(prompt, Math.min(limit, EDITOR_OUTPUT)));
     const raw = frame.stop === 'eos' ? await this.tokens(signal, { decode: frame.tokens }) : '';
     if (typeof raw !== 'string') throw new InvalidStudentCall('');
     const reply = parseQwen35Reply(input.thinking ? raw.replace(/^\n+/u, '') : raw, input.tools, frame.stop === 'eos');
     const toolCalls = reply.calls.map((c) => ({ id: randomUUID(), name: c.name, arguments: JSON.stringify(c.arguments) }));
+    if (context && this.session?.backend === 'cpu') this.pendingTool = toolCalls.at(-1)?.id;
     const usage = thought
       ? { inputTokens: prompt.length, outputTokens: thought.outputTokens, reasoningTokens: thought.reasoningTokens }
       : { inputTokens: prompt.length, outputTokens: frame.tokens.length + (frame.stop === 'eos' ? 1 : 0) };
