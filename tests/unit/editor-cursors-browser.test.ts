@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mediaCueMarkup } from '@generator/media-cue';
 import { bridge } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -235,7 +236,13 @@ describe.skipIf(!browserInstalled)('the cursor over the editor (#5750)', { timeo
         <button type="button" class="so-overlay-peek" data-so-overlay-peek aria-controls="dlg" aria-expanded="false">Dialog: Signup</button>
         <div id="dlg" data-so-overlay="dialog"><p>Signup</p></div>
         <div data-so-slot-empty><strong>Empty slot</strong></div>
-        <div data-so-list-empty><strong>No images yet</strong></div>
+        ${mediaCueMarkup(
+          { kind: 'images', label: 'Images', text: 'Choose the pictures to show from Assets.', action: 'Choose images', prop: 'images' },
+          null,
+          'data-so-list-empty="images"'
+        )
+          // The component's text expressions, as Svelte prints them.
+          .replace(/\{(['"])(.*?)\1\}/g, '$2')}
         <div data-so-empty-layout="Grid" style="width:200px"></div>
         <div id="chrome" style="display:block"></div>
         <script type="module" src="/bridge.js"></script>`,
@@ -251,7 +258,10 @@ describe.skipIf(!browserInstalled)('the cursor over the editor (#5750)', { timeo
     expect(CHROME_CSS).toContain(':host');
     expect(await at(page, '[data-so-overlay-peek]')).toBe('arrow');
     expect(await at(page, '[data-so-slot-empty]')).toBe('arrow');
+    // An empty Gallery's placeholder, as the generator writes it (#6771), and the button in it.
     expect(await at(page, '[data-so-list-empty]')).toBe('arrow');
+    expect(await page.locator('[data-so-media-action]').innerText()).toBe('Choose images');
+    expect(await at(page, '[data-so-media-action]')).toBe('arrow');
     expect(await at(page, '[data-so-empty-layout]')).toBe('arrow');
     expect(await at(page, '#chrome button')).toBe('arrow');
     expect(await at(page, '#chrome [role="option"]')).toBe('arrow');
