@@ -3180,8 +3180,10 @@ export class ExportCoordinator {
           message: `The website’s forms send to its form handler, which its _worker.js and _routes.json run on Cloudflare Pages, and nowhere else: upload the whole folder to a Pages project (by Direct Upload or wrangler pages deploy).`
         });
     }
-    // Whether the files carry a _worker.js, which only Cloudflare Pages runs (#6840).
+    // Whether the files carry Studio's _worker.js, which only Cloudflare Pages runs, and whether a password the site
+    // sets, for all of it or for some pages, is checked by nothing in them (#6840).
     const pagesWorker = pagesGate || (pagesForms && !node);
+    const passwordUnchecked = !node && !pagesGate && (hostChecks || protectedRoutes(live).length > 0);
     // Where the built-in forms' messages go is the Pages project's to say (#5509): its variables, set at Cloudflare.
     if (pagesForms) notes.push({ message: pagesFormNote(live) });
     // Published straight to a host (#2492): the checked build is handed over from the staging copy, and nothing of a
@@ -3390,6 +3392,7 @@ export class ExportCoordinator {
         hosting,
         ...(node ? { nodeServer: true } : {}),
         ...(pagesWorker ? { pagesWorker: true as const } : {}),
+        ...(passwordUnchecked ? { passwordUnchecked: true as const } : {}),
         ...(browserCheck ? { browserCheck } : {}),
         ...later
       };
@@ -3423,6 +3426,7 @@ export class ExportCoordinator {
       hosting,
       ...(node ? { nodeServer: true } : {}),
       ...(pagesWorker ? { pagesWorker: true as const } : {}),
+      ...(passwordUnchecked ? { passwordUnchecked: true as const } : {}),
       ...(browserCheck ? { browserCheck } : {}),
       ...later
     };

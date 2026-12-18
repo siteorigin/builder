@@ -2440,7 +2440,6 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       { result: { path: '/exports/site' }, says: 'or upload what is inside the folder to your web host.', folded: true },
       {
         result: { path: zipped.path },
-        recent: [zipped],
         says: 'or extract the ZIP file and upload what is inside it to your web host.',
         folded: true
       },
@@ -2449,27 +2448,53 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
         says: 'or upload the whole folder to a Cloudflare Pages project, since these files are made for it.',
         folded: true
       },
-      { result: { path: '/exports/site', nodeServer: true }, says: 'or run this server on your own host.', folded: false }
+      { result: { path: '/exports/site', nodeServer: true }, says: 'or run this server on your own host.', folded: false },
+      {
+        result: { path: zipped.path, nodeServer: true },
+        says: 'or extract the ZIP file and run this server on your own host.',
+        folded: false
+      },
+      {
+        result: { path: zipped.path, pagesWorker: true },
+        says: 'or extract the ZIP file and upload the whole folder to a Cloudflare Pages project, since these files are made for it.',
+        folded: true
+      },
+      {
+        result: { path: '/exports/site', passwordUnchecked: true },
+        says: 'or upload what is inside the folder to your web host.',
+        adds: ' These files check no password, so turn on your host’s own password protection before you upload them.',
+        folded: true
+      },
+      {
+        result: { path: '/exports/site', previewUrl: 'http://127.0.0.1:4000/' },
+        recent: [{ ...zipped, format: 'folder', path: '/exports/site', previewUrl: 'http://127.0.0.1:4000/' }],
+        says: 'or upload what is inside the folder to your web host.',
+        folded: true
+      }
     ];
-    for (const { result, recent, says, folded } of cases) {
+    for (const { result, recent, says, adds = '', folded } of cases) {
       await open(1100, 700, { quiet: true, bridge: LATER_BRIDGE, ...(recent ? { recent } : {}) });
       await page.evaluate(`window.__answers = [${JSON.stringify({ ...answer, message: 'Exported 1 page.', ...result })}]`);
       await page.locator('.export-card:not(.secondary)').click();
       const guide = page.getByTestId('export-hosting');
       await expect.poll(() => guide.count()).toBe(1);
       expect(await guide.innerText()).toContain(
-        `These files are on your computer. To get a link for customers, use Publish to web, ${says}`
+        `These files are on your computer. To get a link for customers, use Publish to web, ${says} Without a web host, Publish to web offers free hosting services.${adds}`
       );
+      if (recent)
+        expect(await page.locator('.export-receipt .export-history-hint').innerText()).toBe(
+          'This preview is only on this computer, and runs until you close this project.'
+        );
       // Read out with the result, which takes the focus.
       const describedBy = await page.locator('.export-result').getAttribute('aria-describedby');
       expect(await page.locator(`[id="${describedBy}"]`).innerText()).toContain('These files are on your computer.');
       // A static website's host setup is folded under what it holds; a server's start instructions never are.
       expect(await guide.getByText(steps).isVisible()).toBe(!folded);
-      expect(await guide.getByText('Not-found page and cPanel upload steps', { exact: true }).count()).toBe(folded ? 1 : 0);
+      expect(await guide.getByText('cPanel, subfolder and not-found page steps', { exact: true }).count()).toBe(folded ? 1 : 0);
       await guide.getByRole('button', { name: 'Open Publish to web' }).click();
       const tab = page.getByRole('tab', { name: 'Publish to web' });
       expect(await tab.getAttribute('aria-selected')).toBe('true');
-      expect(await tab.evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(await tab.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
       // The receipt is still there to come back to, and nothing was published.
       await page.getByRole('tab', { name: 'Export files' }).click();
       expect(await guide.isVisible()).toBe(true);
