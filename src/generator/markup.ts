@@ -83,7 +83,8 @@ import { derived } from './cache';
 import { PARALLAX_HOST_CLASS, parallaxLayerMarkup } from './parallax';
 import { SO_STAGGER_ATTR, childLists, entranceCapable, entranceModifiers, footerTakesHeaderLogo, ownFooterLogo } from '@engine/tree';
 import { rendersAsShipped } from '@engine/shipped-copy';
-import { formPlacing } from '@engine/form-destinations';
+import { formDestinationProps, formPlacing } from '@engine/form-destinations';
+import { isExampleEndpoint } from '@shared/form-contract';
 import { webMcpOn } from '@shared/webmcp';
 import { declaresFormTool, formTool } from './webmcp';
 import {
@@ -2799,6 +2800,19 @@ function headerLogoExpr(logo: NonNullable<EmitCtx['footerLogo']>, schema: PropSc
   return `((logos, code) => (Object.hasOwn(logos, code) ? logos[code] : logos[${js(logo.site)}]))({ ${entries.join(', ')} }, language.toLowerCase())`;
 }
 
+/** Whether a property's value is, or holds, the example form address (isExampleEndpoint). */
+function holdsExample(value: unknown): boolean {
+  if (value && typeof value === 'object') return Object.values(value).some(holdsExample);
+  return typeof value === 'string' && isExampleEndpoint(value);
+}
+
+/** A property's value with each example form address in it left empty. */
+function withoutExample(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutExample);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutExample(v)]));
+  return holdsExample(value) ? '' : value;
+}
+
 function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   const p = pad(ctx);
   const def = ctx.state.components[node.definitionId];
@@ -2853,6 +2867,11 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
       Object.hasOwn(node.props, propName) ? node.props[propName] : fallback === UNKNOWN ? schema.default : fallback
     );
     const rctx = code ? { ...ctx.rctx, forCode: true } : ctx.rctx;
+    // The example address is written as no address wherever it would decide where a form sends (a form, a copy of one,
+    // or a design that passes it on), so the website sends visitors' messages nowhere instead (#6861).
+    // It may sit in a field or a row of the value, and an empty stored value is written as the default.
+    const sent = raw ?? schema.default;
+    const value = holdsExample(sent) && formDestinationProps(ctx.state).get(def.id)?.has(propName) ? withoutExample(sent) : raw;
     // A computed list is never bound or stored: on a page it is worked out for that page, and inside a design (which
     // every page shares) it takes the rows the page handed down (`so_pages`).
     const feed = schema.type === 'list' && schema.feed;
@@ -2888,7 +2907,7 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
                 placedQuery(ctx.state, ctx.tree, node.id, entryQuery(def.properties, node.props), { entry: rctx.entry })
               )
             )
-        : (ruledExpr ?? (isBinding(raw) ? bindExpr(ctx, raw) : valueExpr(propName, schema, raw, rctx)));
+        : (ruledExpr ?? (isBinding(raw) ? bindExpr(ctx, raw) : valueExpr(propName, schema, value, rctx)));
     // One visitors browse shows the items of its own that match.
     const slot = listing?.browse ? ctx.browse?.get(`prop:${node.id}|${propName}`) : undefined;
     const browsed = slot ? listingBrowse(ctx.state, listing!.collection, listing!.entries) : undefined;

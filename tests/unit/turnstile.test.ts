@@ -21,7 +21,7 @@ import { TURNSTILE_ORIGIN, quietRequest } from '@shared/integrations';
 import { destinationForDiagnostic, formDestinationField, noteState } from '../../src/renderer/src/lib/destinations';
 
 const KEY = '0x4AAAAAAADnPIDROrmt1Wwj';
-const ENDPOINT = 'https://formspree.io/f/abc123';
+const ENDPOINT = 'https://formspree.io/f/mknqwzrb';
 const ON = { provider: 'endpoint', endpoint: ENDPOINT, turnstileSiteKey: KEY };
 const forms = ['contact.form', 'block.signup'].map(
   (id) => [id, getTheme('foundation').components.find((c) => c.componentId === id)!] as const
@@ -79,6 +79,8 @@ describe.each(forms)('the site key of %s', (_id, def) => {
 
   it('is on only with a key and a connected service that takes it', () => {
     expect(turnstileOn(def, ON)).toBe(true);
+    // The example address takes no check: nothing is sent there (#6861).
+    expect(turnstileOn(def, { ...ON, endpoint: 'https://formspree.io/f/abc123' })).toBe(false);
     expect(turnstileOn(def, { provider: 'web3forms', accessKey: 'abc', turnstileSiteKey: KEY })).toBe(true);
     expect(turnstileOn(def, { ...ON, turnstileSiteKey: '  ' })).toBe(false);
     expect(turnstileOn(def, { ...ON, endpoint: '' })).toBe(false);

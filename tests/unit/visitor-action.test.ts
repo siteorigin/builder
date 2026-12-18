@@ -169,6 +169,18 @@ describe('the plumber’s quote form (#5878)', () => {
     expect(firstStepsDone(s, r, visitorSetUp(now.stage)).visitors).toBe(true);
   });
 
+  it('keeps a form on the example address unfinished, and names no destination for it (#6861)', () => {
+    const { s, form } = plumbing({ provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123' });
+    const r = record(s);
+    const [place] = visitorRoute(s, r.visitor, r.outcome, null).places;
+    expect(place).toMatchObject({ problem: 'Not connected yet', destination: 'A form endpoint' });
+    expect(stageOf(s, r)).toBe('setup');
+    // It is the same destination as no address at all.
+    const { print } = visitorRoute(s, undefined, undefined, null);
+    form.props.endpoint = '';
+    expect(visitorRoute(s, undefined, undefined, null).print).toBe(print);
+  });
+
   it('flags a form whose service can’t take messages on the host, leading to its choice of service', () => {
     const { s } = plumbing({ provider: 'netlify', formName: 'quotes' });
     expect(visitorPlaces(s, 'contact', 'netlify')[0].problem).toBeNull();

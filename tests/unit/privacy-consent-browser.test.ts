@@ -56,7 +56,7 @@ function withFormCheck(state: ProjectState): ProjectState {
   const def = s.components[installComponent(s, 'contact.form')];
   const node = makeInstance(def, {
     provider: 'endpoint',
-    endpoint: 'https://formspree.io/f/abc123',
+    endpoint: 'https://formspree.io/f/mknqwzrb',
     turnstileSiteKey: '0x4AAAAAAADnPIDROrmt1Wwj'
   });
   const home = s.pages[s.site.homePageId];
