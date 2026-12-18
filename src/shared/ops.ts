@@ -1410,7 +1410,7 @@ export const OPERATION_SCHEMAS = operationSchemas({
           .boolean()
           .optional()
           .describe(
-            "Also add a link to the new page to the shared header navigation (a child page's link goes under its parent's) and, for a page at the top level, to the end of the shared footer's links, unless addToFooter says otherwise. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter)."
+            "Also add a link to the new page to the shared header navigation (a child page's link goes under its parent's) and, for a page at the top level, to the end of the shared footer's links, unless addToFooter says otherwise. A menu with no links yet takes Home's link first. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter)."
           ),
         addToFooter: z
           .boolean()
@@ -3592,7 +3592,7 @@ export const OPERATION_SCHEMAS = operationSchemas({
           .boolean()
           .optional()
           .describe(
-            "Also add a link to the collection's index (its list of entries) to the shared header navigation and the shared footer's links, each while it has room; the result says which did (addedToNavigation, addedToFooter)."
+            "Also add a link to the collection's index (its list of entries) to the shared header navigation and the shared footer's links, each while it has room (one with no links yet takes Home's link first); the result says which did (addedToNavigation, addedToFooter)."
           )
       })
       .describe('Add a collection of entries kept apart from the pages, such as blog posts or projects.'),

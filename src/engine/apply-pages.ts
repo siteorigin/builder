@@ -44,6 +44,7 @@ import { planPageAddress } from '@shared/page-address';
 import { POSTS_PRESET_NAME } from './collections';
 import { isDraftPage } from './published-state';
 import { followsPageOrder, followingSlot } from './header-order';
+import { homeLinkFirst } from './home-link';
 import { fail, shellMenu, type MenuRoom, shellMenuRoom, EngineError, headerMenuSlot, shellMenus, shellFor, subtreeIds } from './tree';
 import { lockedAt } from './locks';
 import { liveItemStyles } from '@shared/item-styles';
@@ -157,14 +158,27 @@ function menuRow(
   }
 }
 
+/** Home's row for a menu with no links yet that a new page or a collection's index joins (see homeLinkFirst); none when its rows can't hold it. */
+function homeRow(
+  state: ProjectState,
+  schema: NonNullable<ReturnType<typeof shellMenu>>['schema'],
+  list: ReadonlyArray<unknown>,
+  page?: PageDoc
+): Array<Record<string, unknown>> {
+  const home = homeLinkFirst(state, schema, list, page);
+  const row = home && menuRow(state, schema, { ...home, ...(schema.fields.sub?.type === 'boolean' ? { sub: false } : {}) });
+  return row ? [row] : [];
+}
+
 /**
  * Append a top-level link to the shared footer's links (#1882), after the others: a page or a collection's index the
  * author asked to add to the site's menus. The footer keeps its own order. False (and nothing changed) when there is
  * no such list, it is full or filled from somewhere else, or its rows can't hold the link. `column` is the footer column
  * it goes in (#6435), refused when the footer's links have no such column; without one the link starts in the default.
+ * `page` is the new page linked, none for a collection's index: the first to join brings Home's link too (homeLinkFirst).
  */
-function addToFooterLinks(state: ProjectState, label: string, link: LinkValue, language?: string, column?: string): boolean {
-  const menu = openMenu(state, 'footer', language);
+function addToFooterLinks(state: ProjectState, label: string, link: LinkValue, page?: PageDoc, column?: string): boolean {
+  const menu = openMenu(state, 'footer', page && pageLanguage(state.site, page));
   if (!menu?.room.top) return false;
   const { node, schema, list } = menu;
   if (column !== undefined) {
@@ -179,14 +193,14 @@ function addToFooterLinks(state: ProjectState, label: string, link: LinkValue, l
     ...(column !== undefined ? { column } : {})
   });
   if (!item) return false;
-  node.props.links = [...list, item];
+  node.props.links = [...homeRow(state, schema, list, page), ...list, item];
   return true;
 }
 
 /**
  * Add a new page to the site's menus, each as asked: the header's, where its place in the menu says (a page inside
  * another under that page's link), and the footer's links for a page at the top level of Pages. Each menu takes it on
- * its own, so a full header still lets the footer take it. The result says nothing of a menu not asked for, nor of the
+ * its own, so a full header still lets the footer take it, and one with no links yet takes Home's first. The result says nothing of a menu not asked for, nor of the
  * footer for a page inside another, which its flat list doesn't take.
  */
 function addPageToMenus(
@@ -197,24 +211,19 @@ function addPageToMenus(
   footerColumn?: string
 ): { addedToNavigation?: boolean; addedToFooter?: boolean } {
   const result: { addedToNavigation?: boolean; addedToFooter?: boolean } = {};
-  if (header) result.addedToNavigation = addToHeaderNavigation(state, page);
+  if (header) result.addedToNavigation = addToHeaderNavigation(state, page, true);
   if (footer && !pageParents(Object.values(state.pages)).get(page.id))
-    result.addedToFooter = addToFooterLinks(
-      state,
-      page.navLabel || page.title,
-      { type: 'page', target: page.id },
-      pageLanguage(state.site, page),
-      footerColumn
-    );
+    result.addedToFooter = addToFooterLinks(state, page.navLabel || page.title, { type: 'page', target: page.id }, page, footerColumn);
   return result;
 }
 
 /**
  * Append a link to a page to the shared header's navigation list: its `links` list whose items are a label and
  * a link. Returns false (and changes nothing) when there is no such list, it is full or filled from somewhere else,
- * or its rows can't hold the link.
+ * or its rows can't hold the link. A page just made (`isNew`) brings Home's link into a menu with none (homeLinkFirst);
+ * one the author adds to the menu later goes in alone, as asked.
  */
-export function addToHeaderNavigation(state: ProjectState, page: PageDoc): boolean {
+export function addToHeaderNavigation(state: ProjectState, page: PageDoc, isNew = false): boolean {
   // The menu of the header the page shows, in its language (shared/shell-languages.ts).
   const menu = openMenu(state, 'header', pageLanguage(state.site, page));
   if (!menu) return false;
@@ -231,14 +240,14 @@ export function addToHeaderNavigation(state: ProjectState, page: PageDoc): boole
     ...(slot.sub ? { sub: true } : {})
   });
   if (!item) return false;
-  node.props.links = [...list.slice(0, at), item, ...list.slice(at)];
+  node.props.links = [...(isNew ? homeRow(state, schema, list, page) : []), ...list.slice(0, at), item, ...list.slice(at)];
   return true;
 }
 
 /**
  * Add a link to a collection's index to the shared header's navigation list and to the footer's links, each as a
  * top-level link after the others, named by the collection's name, or "Blog" for the blog still under its ready-made
- * name ("Posts"). Each menu takes it on its own; false for one (and it unchanged) when it has no such list, it is
+ * name ("Posts"). A menu with no links yet takes Home's first (homeLinkFirst). Each menu takes it on its own; false for one (and it unchanged) when it has no such list, it is
  * full or filled from somewhere else, or the collection has no index for the link to go to.
  */
 export function addIndexToMenus(state: ProjectState, collectionId: string): { addedToNavigation: boolean; addedToFooter: boolean } {
@@ -258,7 +267,7 @@ function addIndexToHeaderNavigation(state: ProjectState, label: string, link: Li
   // A top-level link, whatever a new row of a menu that groups links starts as.
   const item = menuRow(state, schema, { label, link, ...(schema.fields.sub?.type === 'boolean' ? { sub: false } : {}) });
   if (!item) return false;
-  node.props.links = [...list, item];
+  node.props.links = [...homeRow(state, schema, list), ...list, item];
   return true;
 }
 

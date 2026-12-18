@@ -84,6 +84,9 @@ try {
   await startsWith.selectOption('');
   assert.equal(await form.getByLabel('Publication date').count(), 0);
   assert.equal(await navBox.isChecked(), true, 'a blank page joins the menu');
+  // A blank site of one page has no menu to itself (#6866), so the form says Home's link comes with the new page's.
+  assert.deepEqual(await headerLinks(), []);
+  await form.getByText('The header menu and footer links are empty, so a link to Home goes in first.', { exact: true }).waitFor();
   await form.getByRole('button', { name: 'Cancel' }).click();
   await form.waitFor({ state: 'detached' });
 

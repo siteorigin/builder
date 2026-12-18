@@ -197,14 +197,18 @@ describe('the blank starter (#15)', () => {
       .join('\n');
     for (const leftover of ['Select this text', 'Insert panel', 'A short sentence', 'example.com', '555', 'Harbor Lane'])
       expect(shown).not.toContain(leftover);
-    // The footer keeps what is true of any site: its name, the Home link and the copyright.
+    // The footer keeps what is true of any site: its name and the copyright.
     const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
     expect(footer.props).toMatchObject({ siteName: 'Kloof', tagline: '', contact: [] });
-    // The footer still renders, with what is true of any site: the copyright and the Home link.
+    // The footer still renders, with what is true of any site: the copyright.
     const layout = files.get('src/routes/+layout.svelte')!;
     const footerTag = /<C_foundation_shell_footer_\w+[^]*?\/>/.exec(layout)?.[0] ?? '';
     expect(footerTag).toContain('copyright={"© " + new globalThis.Date().getFullYear() + " Kloof."}');
-    expect(footerTag).toMatch(/links=\{\[\{[^}]*"label":"Home","link":\{"href":"\/"\},"column":"1"\}\]\}/);
+    // No menu of one link to the page it is on, in the header or the footer (#6866); the site's name still leads home.
+    const headerTag = /<C_foundation_shell_header_\w+[^]*?\/>/.exec(layout)?.[0] ?? '';
+    expect(headerTag).toContain('siteName={"Kloof"}');
+    expect(headerTag).toContain('links={[]}');
+    expect(footerTag).toContain('links={[]}');
     expect(footerTag).toContain('contact={[]}');
   });
 });

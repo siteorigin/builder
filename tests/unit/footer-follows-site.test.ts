@@ -34,7 +34,9 @@ const setFooterLinks = (s: ProjectState, value: unknown) =>
 describe('pages and collections added to the site menus', () => {
   it('fills a Blank site’s footer links as its header menu fills, the blog’s link included', () => {
     let s = createStarterState('blank', 'Harbour Bakery', false);
-    expect(labels(s, 'footer')).toEqual(['Home']);
+    // One page has no menu to itself (#6866); the first page added brings Home's link with its own.
+    expect(labels(s, 'header')).toEqual([]);
+    expect(labels(s, 'footer')).toEqual([]);
     const about = apply(s, { type: 'page.create', title: 'About', addToNavigation: true });
     expect(about.results[0]).toMatchObject({ addedToNavigation: true, addedToFooter: true });
     s = run(about.state, { type: 'page.create', title: 'Contact', addToNavigation: true });
@@ -49,6 +51,45 @@ describe('pages and collections added to the site menus', () => {
     expect(links(s, 'footer')[3].link).toEqual({ type: 'collection', target: 'posts' });
     // Each row is the footer's own, with an ID of its own.
     expect(new Set(links(s, 'footer').map((l) => l.id)).size).toBe(4);
+  });
+
+  it('brings Home’s link into an empty menu with the first new page or collection, and only into the menus it joins (#6866)', () => {
+    const s = createStarterState('blank', 'Harbour Bakery', false);
+    const home = { label: 'Home', link: { type: 'page', target: s.site.homePageId } };
+    const blog = run(s, { type: 'collection.create', collectionId: 'posts', addToNavigation: true });
+    for (const part of ['header', 'footer'] as const) {
+      expect(labels(blog, part)).toEqual(['Home', 'Blog']);
+      expect(links(blog, part)[0]).toMatchObject(home);
+    }
+    const terms = run(s, { type: 'page.create', title: 'Terms', addToFooter: true });
+    expect(labels(terms, 'footer')).toEqual(['Home', 'Terms']);
+    expect(labels(terms, 'header')).toEqual([]);
+    // Home goes in as its menus name it.
+    const named = run(s, { type: 'page.update', pageId: s.site.homePageId, navLabel: 'Start' });
+    expect(labels(run(named, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'header')).toEqual(['Start', 'Prices']);
+    // A page's link to a menu that follows the pages goes after Home's too.
+    const follows = run(s, { type: 'site.update', headerMenuOrder: 'follow' });
+    expect(labels(run(follows, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'header')).toEqual(['Home', 'Prices']);
+  });
+
+  it('leaves Home’s link out where it would stand alone, where it isn’t asked for, and where it doesn’t fit (#6866)', () => {
+    const s = createStarterState('blank', 'Harbour Bakery', false);
+    // The website leaves out a draft's link, so Home's would be the only one there.
+    expect(labels(run(s, { type: 'page.create', title: 'Prices', draft: true, addToNavigation: true }), 'header')).toEqual(['Prices']);
+    // A page in another language than Home's.
+    expect(labels(run(s, { type: 'page.create', title: 'Precios', language: 'es', addToNavigation: true }), 'header')).toEqual(['Precios']);
+    // A page the author adds to the menu later goes in alone.
+    const made = apply(s, { type: 'page.create', title: 'Prices' });
+    const pageId = made.results[0].pageId as string;
+    expect(labels(run(made.state, { type: 'page.setHeaderMenu', pageId, inMenu: true }), 'header')).toEqual(['Prices']);
+    // A link the author put there keeps the menu theirs.
+    const booking = setFooterLinks(s, [{ label: 'Book', link: { type: 'url', target: 'https://example.com/book' } }]);
+    expect(labels(run(booking, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'footer')).toEqual(['Book', 'Prices']);
+    // A menu with room for one link takes the new page's.
+    const small = structuredClone(s);
+    const menu = small.components[footer(small).definitionId].properties.links as { max?: number };
+    menu.max = 1;
+    expect(labels(run(small, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'footer')).toEqual(['Prices']);
   });
 
   it('adds a new page’s link once, in the footer column asked for, and leaves the rest alone (#6435)', () => {

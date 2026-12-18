@@ -260,7 +260,8 @@ function StarterArt({
   ).current;
   const [home, ...rest] = pages;
   const name = siteName.trim() || 'Your site';
-  const nav = all.map((p) => p.name);
+  // A blank site's one page has no menu (#6866).
+  const nav = starter === 'blank' ? [] : all.map((p) => p.name);
   return (
     <div
       className={`starter-art ${starter === 'blank' || starter === 'showcase' ? starter : 'kit'}${single ? ' home-only' : ''}`}

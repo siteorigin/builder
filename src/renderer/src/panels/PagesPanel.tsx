@@ -105,6 +105,7 @@ import { editHeaderMenu } from '../lib/edit-header-menu';
 import { openNotesByPage } from '../lib/notes';
 import { isDraftPage } from '@engine/published-state';
 import { contentSections, offerKey, pageLayoutsOffered, parseOfferKey } from '../lib/theme-content';
+import { homeLinkFirst } from '@engine/home-link';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, headerMenuPages, pageHeaderMenu } from '@engine/header-order';
 import { matchHeaderMenuOrder, setHeaderMenuOrder } from '../lib/header-menu-order';
@@ -1338,6 +1339,15 @@ export const PagesPanel = memo(function PagesPanel() {
   // Left out for the column a new link starts in anyway.
   const sentColumn =
     joinFooter && footerGroup && columnField?.type === 'enum' && footerGroup.value !== columnField.default ? footerGroup.value : undefined;
+  // A menu with no links yet takes Home's link before the new page's (#6866): the form says which do.
+  const newIn = { language: newLanguage };
+  const withHome = [
+    joinHeader && menuOf && room && homeLinkFirst(st, menuOf.schema, room.links, newIn) && 'header menu',
+    joinFooter && footerOf && footerRoom && homeLinkFirst(st, footerOf.schema, footerRoom.links, newIn) && 'footer links'
+  ].filter((w): w is string => !!w);
+  const homeNote = withHome.length
+    ? `The ${withHome.join(' and ')} ${withHome.length > 1 || withHome[0] === 'footer links' ? 'are' : 'is'} empty, so a link to ${st.pages[homeId].title} goes in first.`
+    : null;
   /** A menu checkbox changed by the author: the header menu's, or the footer links'. */
   const chooseMenu = (menu: 'header' | 'footer', on: boolean) => {
     if (menu === 'footer') return setAddToFooter(on);
@@ -2390,6 +2400,7 @@ export const PagesPanel = memo(function PagesPanel() {
                 {!joinHeader && !joinFooter && !headerNote && !footerLocked && (
                   <span className="note">No menu links to it. Visitors reach it through links you add.</span>
                 )}
+                {homeNote && <span className="note">{homeNote}</span>}
                 {joinHeader && deepNote && (
                   <span className="note" id="pages-add-menu-deep">
                     {deepNote}
