@@ -989,6 +989,11 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
       expect(new URL(frame.url()).pathname).toBe(other.route);
       await land([{ type: 'page.update', pageId: other.id, title: 'Another title' }]);
       await expect.poll(() => new URL(frame.url()).pathname, { timeout: 5_000 }).toBe('/renamed/');
+      // Loaded by the recovery rather than sent there: it is the page asked for all the same.
+      await send('ready', { path: '/renamed/', title: 'Another title', status: 200 });
+      await expect.poll(reachable).toBe('auto');
+      await send('reloadHeld', { path: '/renamed/' });
+      await expect.poll(answers).toEqual([false]);
     });
 
     it('follows a post previewed to its new address, which is no page of the editor’s', async () => {

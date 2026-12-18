@@ -107,7 +107,7 @@ const RETRY_MS = 100;
 const RETRIES = 40;
 /** How long until the preview is asked again whether it serves the post's new address. */
 const ASK_AGAIN_MS = 1000;
-/** How long a page the preview never serves is waited for: opened then, it says why (a build error, say). */
+/** How long the preview may take to serve the page before the wait says so. It is still asked, and never loaded unserved. */
 const UNSERVED_MS = 20_000;
 /** How long the page the post had is shown for the one at its new address before the wait is said over it. */
 const OVERDUE_MS = 10_000;
@@ -178,6 +178,8 @@ export const PostLiveFrame = forwardRef<
   givenNow.current = given;
   /** The new address is taking long enough that the page kept on screen says nothing: the wait is said over it. */
   const [overdue, setOverdue] = useState(false);
+  /** The preview has gone on not serving the post's page (a build error on it, say). */
+  const [unserved, setUnserved] = useState(false);
   const holder = useRef<HTMLDivElement>(null);
   const readyNow = useRef(false);
   readyNow.current = ready && at !== null && !moving;
@@ -621,7 +623,9 @@ export const PostLiveFrame = forwardRef<
     }
     if (at !== null && samePath(at, route) && move !== 'waiting') return;
     let wanted = true;
+    let late: ReturnType<typeof setTimeout> | undefined;
     dropRetries();
+    setUnserved(false);
     setMove(at === null ? null : 'waiting');
     void (async () => {
       if (at !== null) {
@@ -630,15 +634,17 @@ export const PostLiveFrame = forwardRef<
         // Nothing is typed on a page being left: the keyboard stays with the writer.
         if (frame.current && document.activeElement === frame.current) holder.current?.focus({ preventScroll: true });
       }
-      const until = Date.now() + UNSERVED_MS;
+      late = setTimeout(() => setUnserved(true), UNSERVED_MS);
       while (wanted) {
         const s = getState();
         const served = await api.project.previewRouteReady(route, s.snapshot?.revision ?? 0).catch(() => false);
         if (!wanted) return;
-        if (sendsFrame(served, isRemoteShell(s)) || Date.now() > until) break;
+        if (sendsFrame(served, isRemoteShell(s))) break;
         await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN_MS));
       }
+      clearTimeout(late);
       if (!wanted) return;
+      setUnserved(false);
       setReady(false);
       if (at !== null) {
         setMove('going');
@@ -649,6 +655,7 @@ export const PostLiveFrame = forwardRef<
     })();
     return () => {
       wanted = false;
+      clearTimeout(late);
     };
   }, [route, devUrl, at]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -761,7 +768,13 @@ export const PostLiveFrame = forwardRef<
       {(at === null || overdue || (!ready && !moving)) && (
         <div className="post-live-wait" role="status">
           <Spinner decorative />
-          <span>{devUrl ? `Opening the ${collection.settings.name.toLowerCase()} layout…` : 'The preview is starting…'}</span>
+          <span>
+            {!devUrl
+              ? 'The preview is starting…'
+              : unserved
+                ? 'This page is taking too long to open. It opens here as soon as the preview can show it, and you can go on in Write until then.'
+                : `Opening the ${collection.settings.name.toLowerCase()} layout…`}
+          </span>
         </div>
       )}
     </div>

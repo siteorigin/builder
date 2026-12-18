@@ -708,15 +708,34 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     await pressText();
   });
 
-  it('opens a page the preview never serves in the end, so what is wrong with it shows (#6937)', async () => {
+  it('says a page the preview goes on not serving takes too long, and never loads it unserved (#6937)', async () => {
+    const tooLong = page.getByText('This page is taking too long to open.');
+    const frames = () => page.locator('[data-testid="post-live-frame"] iframe').count();
     await page.clock.install();
     await serves();
     await toggle().click();
-    const frames = () => page.locator('[data-testid="post-live-frame"] iframe').count();
     await page.clock.runFor(15_000);
-    expect(await frames()).toBe(0);
+    expect(await tooLong.count()).toBe(0);
     await page.clock.runFor(10_000);
+    await expect.poll(() => tooLong.count()).toBe(1);
+    expect(await frames()).toBe(0);
+    await serves(route);
+    await page.clock.runFor(2_000);
     await expect.poll(frames).toBe(1);
+    expect(await tooLong.count()).toBe(0);
+    await page.clock.runFor(1_000);
+    await expect.poll(async () => (await frameGot()).includes('mode')).toBe(true);
+    // The same for the address it moves to: the page it has is kept, never sent to one that is not there.
+    await mark();
+    await slugTo('renamed');
+    await page.clock.runFor(25_000);
+    await expect.poll(() => tooLong.count()).toBe(1);
+    expect(await marked()).toBe('yes');
+    expect(at()).toBe(route);
+    await serves(renamedTo('renamed'));
+    await page.clock.runFor(2_000);
+    await expect.poll(at).toBe(renamedTo('renamed'));
+    expect(await tooLong.count()).toBe(0);
   });
 
   it('takes no page it was sent on from for the one it is going to (#6937)', async () => {

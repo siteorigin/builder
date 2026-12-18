@@ -34,6 +34,11 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
   const { retrying, reverting, frameError, setFrameError, setRetrying } = canvas.problem;
   const { studioDefName } = canvas.load;
 
+  /** The preview serves `path` and the frame is loading it: a page the editor asked for there has been sent for (#6937). */
+  const sentFor = (path: string) => {
+    const request = nav.current.request;
+    if (request && samePath(request.path, path)) request.unsent = false;
+  };
   /** The recovery that tried as often as it does with the page still not there, by its number in `recoverySeq`. */
   const gaveUp = useRef<number | null>(null);
   const recoverRoute = (route: string, revision: number, openingSession: string) => {
@@ -70,6 +75,7 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
         }
         // The same page, loaded again: it comes back where the author had it (#4511).
         reloadingFrame(scrollMemory.current, openingSession);
+        sentFor(route);
         frame.src = live.url + route;
         // A newly added route can still hit SvelteKit's transient hydration error on the first reload. Keep checking
         // until its frame reports the route, within this bounded recovery window.
@@ -156,6 +162,7 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
       // page. Without its fragment, so the address is loaded again rather than scrolled to (#4511 keeps the place).
       if (s.mode === 'preview' && frame && s.runtime.state === 'ready' && !(shown && target === shown)) {
         reloadingFrame(scrollMemory.current, session);
+        sentFor(targetRoute(target));
         frame.src = s.runtime.url + target.split('#')[0];
         return;
       }
