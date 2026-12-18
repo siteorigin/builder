@@ -271,7 +271,10 @@ describe('the one field a selected part shows (#6933)', () => {
     const { s, part, owner, nodeId } = placed('blog.featured');
     s.collections.posts.settings.fields = { photo: { type: 'image', label: 'Photo' }, blurb: { type: 'string', label: 'Blurb' } } as never;
     (s.pages[owner.id].nodes[nodeId] as InstanceNode).listSources = {
-      items: { query: { collectionId: 'posts', limit: 1 }, fields: { image: 'field.photo', excerpt: 'field.blurb', title: 'title', pageLink: 'entryLink' } }
+      items: {
+        query: { collectionId: 'posts', limit: 1 },
+        fields: { image: 'field.photo', excerpt: 'field.blurb', title: 'title', pageLink: 'entryLink' }
+      }
     } as never;
     expect(['cardImage', 'cardText', 'cardTitle'].map((id) => field(s, part(id)))).toEqual(['field.photo', 'field.blurb', 'title']);
     const html = render(createElement(codePart.CodePartInspector as never, { state: s, selection: part('cardImage'), tokens: [] }), s);
@@ -297,7 +300,10 @@ describe('the one field a selected part shows (#6933)', () => {
     const r = run(base, { type: 'node.insert', owner, definitionId });
     const at = (nodeId: string): ElementRef => ({ owner, instancePath: [r.results[0].nodeId as string], nodeId, itemPath: ['en_kiln'] });
     expect(['card-title', 'card-text', 'card-date', 'card'].map((id) => field(r.state, at(id)))).toEqual(['title', 'excerpt', null, null]);
-    const html = render(createElement(partPanel.PartInspector as never, { state: r.state, selection: at('card-text'), tokens: [] }), r.state);
+    const html = render(
+      createElement(partPanel.PartInspector as never, { state: r.state, selection: at('card-text'), tokens: [] }),
+      r.state
+    );
     expect(html).toContain('Edit Hand-Thrown’s excerpt');
   });
 

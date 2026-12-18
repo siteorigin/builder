@@ -92,7 +92,16 @@ import {
 import type { KeptFrame } from '@shared/kept-page';
 import { pointerPickOnPage } from '../../lib/inspector-focus';
 import { keyboardLeavesPage } from '../../lib/clip-keys';
-import { formMarkedOf, formSendOf, formsOf, sendSettled, type FormMarked, type FormSend, type PracticeResult, type PreviewForm } from '../../lib/form-practice';
+import {
+  formMarkedOf,
+  formSendOf,
+  formsOf,
+  sendSettled,
+  type FormMarked,
+  type FormSend,
+  type PracticeResult,
+  type PreviewForm
+} from '../../lib/form-practice';
 import { noteFormPractised, previewAt } from '../../lib/visitor-route';
 import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-session';
 import { canvasPickPanel, clickPickPanel, doubleClickPanel, pickOpensDock, rightSideKey } from '../../lib/right-rail';

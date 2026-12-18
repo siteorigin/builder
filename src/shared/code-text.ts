@@ -528,8 +528,7 @@ function readPartList(
   }
   const spans = tags.flatMap((tag, i) => (isPartTag(tag, partId) ? [{ from: tag.at, to: closeOf(tags, i) ?? tag.end }] : []));
   const inPart = (at: number) => spans.some((p) => at >= p.from && at < p.to);
-  const shows =
-    [...shown].some(inPart) || spans.some((p) => blocks.some((b) => b.row && p.from >= b.from && p.from < b.to));
+  const shows = [...shown].some(inPart) || spans.some((p) => blocks.some((b) => b.row && p.from >= b.from && p.from < b.to));
   // Each place the part shows an item names a field, or the fields it shows can't be told.
   const read = new Set<string>();
   for (const at of [...shown].filter(inPart)) {

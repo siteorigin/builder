@@ -58,7 +58,14 @@ import { ChoiceField, DisclosureMark, DraftInput, Field, RequiredMark, Section, 
 import { CollectionBrowsing } from './CollectionBrowsing';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { collectionDesignOffered } from '../lib/actions';
-import { contentJumpsOffered, entryAddOffered, entryJumpLabel, entryTitle, openEntryFrom, openSourceCollection } from '../lib/collection-jumps';
+import {
+  contentJumpsOffered,
+  entryAddOffered,
+  entryJumpLabel,
+  entryTitle,
+  openEntryFrom,
+  openSourceCollection
+} from '../lib/collection-jumps';
 import { jumpSection, sectionSources, shownEntryAt, shownFieldOf } from '../lib/entry-source';
 import { SORT_DIRECTION_WORDS, type SortWordsKind } from '../lib/sort-words';
 import { entryNounLower, isReadOnlyCollection, pluralNoun } from '@shared/content';

@@ -377,7 +377,8 @@ export function shownEntryField(
         : null;
     if (read && !feed) read = [...new Set([...read, ...codePartItemFields(r.def, ref.partId)])];
   } else {
-    const bound = r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : r.node?.kind === 'image' ? r.node.image : undefined;
+    const bound =
+      r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : r.node?.kind === 'image' ? r.node.image : undefined;
     read = isBinding(bound) && '$item' in bound && typeof bound.$item === 'string' ? [bound.$item] : null;
   }
   if (!read) return null;
