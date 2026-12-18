@@ -780,7 +780,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     expect(await group.locator('.ssv-group-description').textContent()).toMatch(/Private to this project and never part of the website/);
     expect(await group.getByLabel('Project summary').count()).toBe(1);
     expect(await group.getByLabel('AI working notes').count()).toBe(1);
-    expect(await group.getByRole('switch', { name: /Lock design \(Content mode\)/ }).count()).toBe(1);
+    expect(await group.getByRole('switch', { name: 'Lock design' }).count()).toBe(1);
     // Off by default, saying what it publishes (#3069).
     const live = group.getByRole('switch', { name: /Publish the site with each post/ });
     expect(await live.getAttribute('aria-checked')).toBe('false');
