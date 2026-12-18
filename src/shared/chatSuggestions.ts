@@ -21,7 +21,7 @@ import { isParkedRedirect } from '@shared/redirects';
 import { cellWords } from '@shared/table-cells';
 import { childLists, headerMenuRoom } from '@engine/tree';
 import { codePartTags, codePartTextPaths, codeTextValue, itemImageLabels } from '@shared/code-text';
-import { codeImageList, soImageReads, unfilledImages, walkRendered } from '@generator/checks';
+import { codeImageList, renderedContentKnown, soImageReads, unfilledImages, walkRendered } from '@generator/checks';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { codeTextShown, codeTextTarget, descOf, isCodePart, listPropFor, refLabel, resolveRef } from '@shared/model';
 import { contentModeOn } from '@shared/content-mode';
@@ -110,8 +110,6 @@ interface Content {
    * and footer, and a placement's own text properties. Not copy written into a design, nor a value taken from elsewhere.
    */
   editable: number;
-  /** The editable pieces' own words, in the order the page shows them (#6981). */
-  pieces: string[];
   images: ImageSlot[];
 }
 
@@ -176,7 +174,7 @@ function describedImages(def: ComponentDefinition | undefined): ImageDescription
  * where the component is placed, and its images are edited there too. Bound values count as copy in `top`.
  */
 function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top = true): Content {
-  const out: Content = { units: 0, chars: 0, editable: 0, pieces: [], images: [] };
+  const out: Content = { units: 0, chars: 0, editable: 0, images: [] };
   const seen = new Set<string>();
   // `writable`: Content mode would let a change rewrite it where it is (pipeline/content-mode.ts).
   const copy = (v: unknown, writable = top) => {
@@ -188,10 +186,7 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
     if (text) {
       out.units++;
       out.chars += text.length;
-      if (writable) {
-        out.editable++;
-        out.pieces.push(text);
-      }
+      if (writable) out.editable++;
     }
   };
   const field = (
@@ -865,7 +860,11 @@ function suggest(input: SuggestionInput): ChatSuggestion[] {
   const home = own(state.pages, state.site.homePageId);
   // Where a message goes without a selection: the page being viewed, or Home when the page is left out of it.
   const page = (context.page && input.pageId ? own(state.pages, input.pageId) : undefined) ?? home;
-  if (input.focused) return page ? focusedStarters(state, page, locked) : [];
+  // Studio One's edit is to the page in the message, by name: with the page left out of it, or gone, there is none.
+  if (input.focused) {
+    const open = context.page && input.pageId ? own(state.pages, input.pageId) : undefined;
+    return open ? focusedStarters(state, open, locked) : [];
+  }
   const out: ChatSuggestion[] = [];
   if (page) {
     const content = pageContent(state, page);
@@ -907,14 +906,38 @@ const LONG_CHARS = 120;
  */
 function focusedStarters(state: ProjectState, page: PageDoc, locked: boolean): ChatSuggestion[] {
   const on = pageName(state, page);
-  const { pieces } = pageContent(state, page);
-  const long = pieces.find((t) => t.length >= LONG_CHARS);
+  const pieces = focusPieces(state, page);
+  // Named by its opening words: two pieces that open alike could each be the one meant, so neither is offered.
+  const named = pieces.filter((t) => pieces.filter((o) => quoted(o) === quoted(t)).length === 1);
+  const long = named.find((t) => t.length >= LONG_CHARS);
   const out: string[] = [];
   if (long) out.push(`Shorten the text that starts ${quoted(long)} on the ${on} page, keeping its facts`);
-  else if (pieces.length) out.push(`Make ${quoted(pieces[0])} on the ${on} page clearer, keeping its facts`);
+  else if (named.length) out.push(`Make ${quoted(named[0])} on the ${on} page clearer, keeping its facts`);
   // A blank page gets a heading and a paragraph in the author's words; Content mode adds no sections.
-  if (!pieces.length && !page.rootIds.length && !locked) out.push(`Add a heading and a short paragraph to the ${on} page using the words I type below`);
+  else if (!page.rootIds.length && !locked) out.push(`Add a heading and a short paragraph to the ${on} page using the words I type below`);
   return out.map((text) => ({ kind: 'page', text }));
+}
+
+/**
+ * The words the page shows, in its order, that a change to this page may rewrite where they are: the page's own text
+ * and button labels, and a placement's own text fields its section is known to show (renderedContentKnown). Not words
+ * fixed in a design, read only by a custom component's code, shown from a list's entries or a table, or shown only
+ * while a form cannot work; nor a field Content mode keeps (writableProp).
+ */
+function focusPieces(state: ProjectState, page: PageDoc): string[] {
+  const { content, known } = renderedContentKnown(state, page);
+  const out: string[] = [];
+  for (const c of content) {
+    if (c.kind !== 'text' || !known.has(c) || c.custom || c.computed || c.standby || c.inTable || c.alt || !c.source) continue;
+    if (c.source.kind === 'prop') {
+      const n = own(page.nodes, c.nodeId);
+      const def = n?.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
+      if (n?.kind !== 'instance' || !def || !writableProp(n, def, c.source.prop)) continue;
+    } else if (c.source.kind !== 'node') continue;
+    const text = plainOf(c.value).replace(/\s+/g, ' ').trim();
+    if (text) out.push(text);
+  }
+  return out;
 }
 
 /** A new entry for the first collection whose entries are written here, not synced from a source elsewhere. */

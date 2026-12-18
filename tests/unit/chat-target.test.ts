@@ -20,6 +20,7 @@ import {
   targetOf,
   grantedScope,
   starterScope,
+  startsSiteWide,
   untouchedSite,
   withGrant
 } from '../../src/renderer/src/lib/chatTarget';
@@ -1524,5 +1525,28 @@ describe('what a request was aimed at', () => {
     expect(requestTarget(req(ctx({ mode: 'ask' })))).not.toBe(requestTarget(req(ctx({}))));
     expect(requestTarget(req(ctx({ scope: 'page' })))).not.toBe(requestTarget(req(ctx({ scope: 'site' }))));
     expect(requestTarget(undefined)).toBe('');
+  });
+});
+
+describe('Studio One starts a starter site’s first edit on the page (#6981)', () => {
+  it('keeps the page where another model starts from the whole site, and leaves every other rule alone', () => {
+    const state = createStarterState('business', 'Test', false);
+    const home = state.site.homePageId;
+    const at = { ask: false, studioOne: false, granted: false, seoView: false, chosen: 'selection' as const, selected: false };
+    expect(startsSiteWide(state, at)).toBe(true);
+    expect(startsSiteWide(state, { ...at, studioOne: true })).toBe(false);
+    for (const other of [{ ask: true }, { granted: true }, { seoView: true }, { selected: true }, { chosen: 'page' as const }])
+      expect(startsSiteWide(state, { ...at, ...other })).toBe(false);
+    const edited = applyOperations(state, [{ type: 'page.update', pageId: home, title: 'Welcome' }]).state;
+    expect(startsSiteWide(edited, at)).toBe(false);
+    // As the composer sends it: Studio One's first edit is the page, with nothing selected.
+    const nothing = composerScope(state, { pageId: home, selection: null, definitionMode: null });
+    const chosen = editScope(nothing, starterScope(nothing, 'selection', startsSiteWide(state, { ...at, studioOne: true })));
+    expect(chosen).toBe('page');
+    expect(chatContextFor(state, nothing, { enabled: { page: true, scope: chosen }, viewport: 1280 })).toMatchObject({
+      pageId: home,
+      selection: null,
+      scope: 'page'
+    });
   });
 });

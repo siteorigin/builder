@@ -9,7 +9,7 @@ import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { headerMenu, shellMenu } from '@engine/tree';
 import { assetUsages } from '@pipeline/apply';
-import { chatSuggestions, countChatStarters, type ChatSuggestion, type SuggestionInput } from '@shared/chatSuggestions';
+import { chatSuggestions, countChatStarters, quoted, type ChatSuggestion, type SuggestionInput } from '@shared/chatSuggestions';
 import type { SeoFinding } from '@shared/seo';
 import { runSeoAudit } from '@pipeline/seo-audit';
 import { sectionDesign } from './fixtures/unlinked-buttons-designs';
@@ -1315,5 +1315,95 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
     for (const code of ['SEO_ENTITY_IDENTITY_MISSING', 'SEO_SEARCH_CRAWLERS_BLOCKED'])
       expect(starters(state, home, { seoFindings: [site(code)] })).toEqual(starters(state, home));
     noneRefused(starters(state, home, { seoFindings: runSeoAudit(state) }));
+  });
+});
+
+describe('Studio One, chosen for the chat, is offered one small edit to what the page shows (#6981)', () => {
+  const focused = (state: ProjectState, pageId: string | null, over: Partial<SuggestionInput> = {}) =>
+    starters(state, pageId, { focused: true, ...over });
+  const heroOf = (state: ProjectState, pageId: string) =>
+    Object.values(state.pages[pageId].nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && state.components[n.definitionId]?.componentId === 'hero.split'
+    )!;
+
+  it('shortens a starter home page’s introduction by its own words, and nothing on another page, a new page or the site', () => {
+    const state = createStarterState('business', 'Harbour Lane', false);
+    const home = state.site.homePageId;
+    const lead = heroOf(state, home).props.lead as string;
+    expect(lead.length).toBeGreaterThan(120);
+    const seoFindings = runSeoAudit(state).findings;
+    // Other models are offered the wider starters, as before.
+    expect(starters(state, home, { seoFindings }).some((s) => s.kind !== 'page')).toBe(true);
+    expect(focused(state, home, { seoFindings })).toEqual([
+      { kind: 'page', text: `Shorten the text that starts ${quoted(lead)} on the “Home” page, keeping its facts` }
+    ]);
+    // Another page is named as itself, never Home.
+    const about = state.site.pageOrder.find((id) => id !== home)!;
+    const [other] = focused(state, about);
+    expect(other.kind).toBe('page');
+    expect(other.text).toContain(`on the “${state.pages[about].title}” page`);
+  });
+
+  it('stays with a selected heading, in its own words, whether a text or a section’s heading part', () => {
+    const { state, home } = lighthouse();
+    const heading = Object.values(state.pages[home].nodes).find((n) => n.kind === 'text' && n.tag === 'h1')!;
+    const ref: ElementRef = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: heading.id };
+    expect(focused(state, home, { selection: ref })).toEqual([
+      { kind: 'selection', text: 'Shorten the Heading 1 so it is easier to scan, keeping its facts' },
+      { kind: 'selection', text: 'Fix any spelling or grammar mistakes in the Heading 1' }
+    ]);
+    (heading as { text: string }).text = '';
+    expect(focused(state, home, { selection: ref })).toEqual([
+      { kind: 'selection', text: 'Write the Heading 1 using the words I type below' }
+    ]);
+
+    const business = createStarterState('business', 'Harbour Lane', false);
+    const bHome = business.site.homePageId;
+    const hero = heroOf(business, bHome);
+    const def = business.components[hero.definitionId];
+    const parts = Object.entries(def.parts).map(([partId, part]) => ({
+      owner: { kind: 'page' as const, id: bHome },
+      instancePath: [hero.id],
+      nodeId: part.nodeId,
+      partId
+    }));
+    const text = parts.find((ref) => /specific to my business$/.test(starters(business, bHome, { selection: ref })[0]?.text ?? ''))!;
+    expect(text).toBeDefined();
+    const list = texts(focused(business, bHome, { selection: text }));
+    expect(list[0]).toMatch(/^Shorten the .+ so it is easier to scan, keeping its facts$/);
+    for (const t of list) expect(t).not.toMatch(/my business|layout/);
+    // A selected section keeps its words and adds nothing it would have to invent.
+    expect(focused(business, bHome, { selection: { owner: { kind: 'page', id: bHome }, instancePath: [], nodeId: hero.id } })).toEqual([
+      { kind: 'selection', text: 'Shorten the text in the Split hero so it is easier to scan, keeping its facts' }
+    ]);
+  });
+
+  it('asks for the author’s words on a blank page, and offers nothing there in Content mode', () => {
+    const state = createStarterState('blank', 'Harbour Lane', false);
+    const home = state.site.homePageId;
+    expect(state.pages[home].rootIds).toEqual([]);
+    expect(focused(state, home)).toEqual([
+      { kind: 'page', text: 'Add a heading and a short paragraph to the “Home” page using the words I type below' }
+    ]);
+    state.manifest = { ...state.manifest, editingMode: 'content' };
+    expect(focused(state, home)).toEqual([]);
+  });
+
+  it('keeps Content mode’s page words, and names a short piece when the page has nothing long', () => {
+    const business = createStarterState('business', 'Harbour Lane', false);
+    business.manifest = { ...business.manifest, editingMode: 'content' };
+    const bHome = business.site.homePageId;
+    expect(texts(focused(business, bHome))).toEqual([expect.stringMatching(/^Shorten the text that starts “Harbour Lane/)]);
+    const { state, home } = lighthouse();
+    expect(focused(state, home)).toEqual([{ kind: 'page', text: 'Make “Welcome to 灯台” on the “Home” page clearer, keeping its facts' }]);
+  });
+
+  it('never guesses: no page in the message, a page that is gone, or two pieces that open alike offer nothing', () => {
+    const { state, home } = lighthouse();
+    expect(focused(state, home, { context: { page: false, selection: false } })).toEqual([]);
+    expect(focused(state, 'pg_removed')).toEqual([]);
+    const page = state.pages[home];
+    for (const n of Object.values(page.nodes)) if (n.kind === 'text') (n as { text: string }).text = 'The same opening words '.repeat(8);
+    expect(focused(state, home)).toEqual([]);
   });
 });
