@@ -44,7 +44,7 @@ const PLACED = [
   'marginInlineEnd',
   'customCss'
 ];
-const LAYS_OUT = ['layout', 'align', 'wrap', 'columns', 'gridTemplate', 'width', 'customCss'];
+const LAYS_OUT = ['layout', 'align', 'justify', 'wrap', 'columns', 'gridTemplate', 'width', 'customCss'];
 
 /**
  * Room for a box its parent sizes by its content: a length of its own, since a share of the parent (100%) gives one
@@ -104,7 +104,7 @@ const sets = (styles: ResponsiveStyles | undefined, props: readonly string[], sc
 const SIZES_WIDTH =
   /(^|[;\s])(all|width|min-width|max-width|inline-size|min-inline-size|max-inline-size|flex|flex-grow|flex-basis|align-self|justify-self|place-self|margin[\w-]*|position|float|display|grid[\w-]*|contain|container|container-type)\s*:/i;
 const SETS_LAYOUT =
-  /(^|[;\s])(all|display|flex-direction|flex-flow|grid[\w-]*|flex-wrap|align-items|align-content|place-items|place-content|justify-items|width|max-width|inline-size)\s*:/i;
+  /(^|[;\s])(all|display|flex-direction|flex-flow|grid[\w-]*|flex-wrap|align-items|align-content|justify-content|place-items|place-content|justify-items|width|max-width|inline-size)\s*:/i;
 /** Whether a box's own custom CSS, at any size, writes what the settings read here would. */
 const writes = (styles: ResponsiveStyles | undefined, css: RegExp): boolean =>
   Object.values(styles ?? {}).some((rule) => css.test(String(rule?.customCss ?? '')));
@@ -135,7 +135,9 @@ function roomNeeded(
   const bounded = mine('maxWidth') !== undefined;
   if (layout === 'grid' && CONTENT_SIZED.test(String(theirs('gridTemplate') ?? ''))) {
     if (!column) return 'unsure';
-    if (!CONTENT_SIZED.test(column)) return width === 'fit' ? 'unsure' : null;
+    // An auto column stretches over the room left, unless a share (1fr) takes it or the grid places its columns instead.
+    const spare = column === 'auto' && !/\dfr\b/.test(String(theirs('gridTemplate'))) && theirs('justify') === undefined;
+    if (spare || !CONTENT_SIZED.test(column)) return width === 'fit' ? 'unsure' : null;
     // A minimum, so a column with more room still fills; with a widest width, a width, which that one still holds to.
     return bounded ? { width: OWN_ROOM } : { minWidth: OWN_ROOM };
   }

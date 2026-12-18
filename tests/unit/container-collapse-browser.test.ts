@@ -157,6 +157,12 @@ describe.skipIf(!browserInstalled)('a squeezed query container in a browser (#69
     }
   });
 
+  it('needs none in an auto column no share takes the room from', async () => {
+    const s = squeezed({ base: { layout: 'grid' }, phone: { gridTemplate: 'auto 160px' }, desktop: { gridTemplate: 'auto 160px' } });
+    expect(containerCollapseFix(s, warnings(s)[0])).toBeNull();
+    expect((await measured(s, 360)).width).toBeGreaterThan(100);
+  });
+
   const errors: string[] = [];
   /** Project health open on a project whose edits and Undo are made in the page. */
   const health = async (state: ProjectState) => {

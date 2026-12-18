@@ -656,6 +656,12 @@ describe('giving a squeezed query container its room (#6920)', () => {
       { base: { ...own, maxWidth: '100px', width: 'min(12rem, 40cqi)' } }
     ],
     [
+      'holds an auto column open in a grid that places its columns',
+      {},
+      { base: { layout: 'grid', justify: 'center' }, desktop: { gridTemplate: 'auto 160px' } },
+      { base: own, desktop: { minWidth: 'min(12rem, 40cqi)' } }
+    ],
+    [
       'stops fitting its content only where no width of its own holds it open',
       { base: { width: 'fit' }, desktop: { width: '240px' } },
       { base: { layout: 'stack' } },
@@ -688,6 +694,7 @@ describe('giving a squeezed query container its room (#6920)', () => {
     ],
     ['it is told not to shrink', { base: { flexShrink: 0 } }, { base: { layout: 'row' } }],
     ['its own column has room, beside one sized by its content', {}, { base: { layout: 'grid' }, desktop: { gridTemplate: '80px auto' } }],
+    ['its auto column stretches over the room no share takes', {}, { base: { layout: 'grid' }, desktop: { gridTemplate: 'auto 160px' } }],
     [
       'its grid column is chosen by a place of its own',
       { base: { columnStart: '2' } },
