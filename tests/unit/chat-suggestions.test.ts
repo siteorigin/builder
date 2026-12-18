@@ -1436,6 +1436,21 @@ describe('Studio One, chosen for the chat, is offered one small edit to what the
     expect(texts(starters(state, second, { selection: ref }))[0]).toBe('Rewrite the Heading to be specific to my business');
   });
 
+  it('keeps a selected button to its own label, never a page it was not pointed at', () => {
+    const { state, home } = lighthouse();
+    state.pages[home].nodes.n_link = {
+      id: 'n_link',
+      kind: 'link',
+      label: 'Write to us',
+      link: { type: 'none', target: '' },
+      appearance: 'primary'
+    };
+    state.pages[home].rootIds.push('n_link');
+    const ref: ElementRef = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: 'n_link' };
+    expect(texts(starters(state, home, { selection: ref }))[0]).toBe('Link the Button to the “お問い合わせ” page and reword it to match');
+    expect(focused(state, home, { selection: ref })).toEqual([{ kind: 'selection', text: 'Shorten the Button so it is easier to scan' }]);
+  });
+
   it('reads a section’s object field as its own words', () => {
     const state = createStarterState('business', 'Harbour Lane', false);
     const visit = applyOperations(state, [{ type: 'page.create', title: 'Visit', layoutId: 'intro', addToNavigation: true }]);
