@@ -980,7 +980,11 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       const page = await open(business, 200, 820);
       try {
         const skip = page.getByRole('button', { name: 'Skip adding contact details' });
-        expect(await skip.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+        expect(
+          await page.evaluate(
+            `(() => { const el = document.querySelector('.gs-skip'); const card = el.closest('.get-started-body').getBoundingClientRect(); return el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight && el.getBoundingClientRect().right <= card.right; })()`
+          )
+        ).toBe(true);
         await skip.focus();
         await snapshot(page, `state: ${json(ownDetails)}`);
         await skip.waitFor({ state: 'detached' });
