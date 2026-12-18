@@ -133,10 +133,10 @@ export function* declarations(css: string): Generator<{ selectors: string[]; tex
 
 /** The project file an import in the file `from` names, or null for a package's. */
 function importedFile(specifier: string, from: string): string | null {
-  const alias = /^[$#]lib\//.test(specifier);
-  if (!alias && !/^\.\.?\//.test(specifier)) return null;
-  const path = alias ? ['src', 'lib'] : from.split('/').slice(0, -1);
-  for (const part of (alias ? specifier.slice(5) : specifier).split('/'))
+  const full = specifier.replace(/^[$#]lib\//, '/src/lib/');
+  if (!/^\.{0,2}\//.test(full)) return null;
+  const path = full.startsWith('/') ? [] : from.split('/').slice(0, -1);
+  for (const part of full.replace(/^\//, '').split('/'))
     if (part === '..') path.pop();
     else if (part !== '.') path.push(part);
   return path.join('/');
