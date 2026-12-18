@@ -28,14 +28,31 @@ export interface IndexLinkChoice {
   remove: boolean;
 }
 
+/**
+ * Where each of `links` is stored, a list's rows by their own IDs: a link put in another field or row, with the same
+ * words, is not the one a choice was made for.
+ */
+function places(state: ProjectState, links: ReadonlySet<object>): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown, path: string) => {
+    if (!v || typeof v !== 'object') return;
+    if (links.has(v)) out.push(path);
+    for (const [k, x] of Object.entries(v)) {
+      const id = Array.isArray(v) ? (x as { id?: unknown } | null)?.id : undefined;
+      walk(x, `${path}/${typeof id === 'string' ? id : k}`);
+    }
+  };
+  walk([state.site.shell, state.pages, state.components, state.collections], '');
+  return out;
+}
+
 export function reviewIndexLinks(state: ProjectState, collectionId: string): IndexLinkReview {
-  // A menu item's own ID: another put in its place, with the same words, is not the one the choice was made for.
-  const rows = new Map(indexMenuItems(state, collectionId).flatMap(({ items }) => items.map((it) => [it.link as unknown, it.id])));
-  const links = indexLinkUses(state, collectionId).map((use) => ({ use, removable: rows.has(use.link) }));
+  const items = new Set(indexMenuItems(state, collectionId).flatMap((m) => m.items.map((it): unknown => it.link)));
+  const links = indexLinkUses(state, collectionId).map((use) => ({ use, removable: items.has(use.link) }));
   return {
     links,
     archives: archiveLinkUses(state, collectionId),
-    key: JSON.stringify(links.map(({ use, removable }) => [use.owner, use.nodeId, use.label, rows.get(use.link) ?? removable]))
+    key: JSON.stringify([places(state, new Set(links.map((l) => l.use.link))), links.map((l) => [l.use.where, l.use.label, l.removable])])
   };
 }
 

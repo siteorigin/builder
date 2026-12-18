@@ -17,6 +17,7 @@
  * are reloaded.
  */
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowDown, ArrowUp, ExternalLink, Info, Library, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import {
   COLLECTION_FIELD_TYPES,
@@ -370,7 +371,8 @@ export function CollectionSchemaDialog({
       },
       () => commitOps([op], `Change ${c.settings.name} settings`, undefined, at.revision)
     );
-    setBusy(false);
+    // At once: a refusal below focuses what it is about, which the form held still (inert) would not let it.
+    flushSync(() => setBusy(false));
     if (r?.ok) return onClose();
     // Set by the sink while the commit ran, which control flow analysis cannot see.
     const said = refused as string | null;
@@ -1070,7 +1072,7 @@ function IndexLinks({
           )}
           <SwitchRow
             checked={now.point}
-            onChange={(point) => onChange({ ...now, point, pageId: pageId ?? state.site.homePageId })}
+            onChange={(point) => onChange({ ...now, point, pageId: now.pageId ?? state.site.homePageId })}
             label="Point the links at another page"
             hint="Saving changes them with the settings. Their words stay as they are."
           />

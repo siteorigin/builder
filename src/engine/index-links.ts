@@ -5,7 +5,7 @@
  */
 import type { Op } from '@shared/ops';
 import type { OwnerRef, ProjectState } from '@shared/types';
-import { dropIndexItems, followsPageOrder, indexMenuItems, menuItems } from './header-order';
+import { dropIndexItems, followsPageOrder, headerOrder, indexMenuItems, menuItems } from './header-order';
 import { refuseLockedNodes } from './locks';
 import { indexLinkUses, pointAtPage, type PageLinkUse } from './page-links';
 import { isDraftPage } from './published-state';
@@ -15,7 +15,7 @@ import { fail, shellMenus } from './tree';
 export type IndexLinks = NonNullable<Op<'collection.update'>['indexLinks']>;
 
 /** The links that header and footer menus can let go of, of those to the index of `collectionId`. */
-export function removableIndexLinks(state: ProjectState, collectionId: string): Set<unknown> {
+function removableIndexLinks(state: ProjectState, collectionId: string): Set<unknown> {
   return new Set(indexMenuItems(state, collectionId).flatMap(({ items }) => items.map((it) => it.link)));
 }
 
@@ -40,16 +40,6 @@ export function settleIndexLinks(state: ProjectState, collectionId: string, choi
     state,
     indexLinksChanged(state, collectionId, choice).flatMap((u) => (u.nodeId ? [{ owner: u.owner as OwnerRef, nodeId: u.nodeId }] : []))
   );
-  // A header that shows its design's own list and follows the pages may be put in another order by it, which is its content too.
-  if (pageId !== undefined && followsPageOrder(state)) {
-    const links = new Set(indexLinkUses(state, collectionId).map((u): unknown => u.link));
-    refuseLockedNodes(
-      state,
-      shellMenus(state, 'header')
-        .filter((menu) => menuItems(menu)?.some((it) => links.has(it?.link)))
-        .map((menu) => ({ owner: { kind: 'shell', id: 'header' }, nodeId: menu.node.id }))
-    );
-  }
   if (choice.removeMenuItems) dropIndexItems(state, collectionId);
   if (pageId === undefined) return;
   const point = (uses: PageLinkUse[]) =>
@@ -58,7 +48,18 @@ export function settleIndexLinks(state: ProjectState, collectionId: string, choi
       pageId
     );
   const uses = indexLinkUses(state, collectionId);
+  const links = new Set(uses.map((u): unknown => u.link));
+  const headers = followsPageOrder(state)
+    ? shellMenus(state, 'header').filter((menu) => menuItems(menu)?.some((it) => links.has(it?.link)))
+    : [];
   point(uses);
+  // A locked header showing its design's own list holds none of those links, but following the pages would reorder it.
+  refuseLockedNodes(
+    state,
+    headers
+      .filter((menu) => headerOrder(state, menu)?.changed)
+      .map((menu) => ({ owner: { kind: 'shell', id: 'header' }, nodeId: menu.node.id }))
+  );
   // No edit of the pages that held them: their translations' review stays as it was, as when a page is deleted.
   review?.repeat(uses, (s) => indexLinkUses(s, collectionId), point);
 }

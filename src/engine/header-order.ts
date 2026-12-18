@@ -327,7 +327,6 @@ function dropMenuLinks(menu: ReturnType<typeof headerMenu>, pageId: string, dupl
 /** Whether a menu may lose the items `goes` picks: it has some, and keeps as many links as it must hold. */
 function canTakeOut(menu: Menu, items: MenuItem[], goes: (it: MenuItem) => boolean): boolean {
   const left = items.filter((it) => !goes(it)).length;
-  if (menu.schema.required && !left) return false;
   return left < items.length && (menu.schema.min === undefined || left >= menu.schema.min);
 }
 
@@ -368,6 +367,13 @@ function takeItemsOut(menu: Menu, items: MenuItem[], goes: (it: MenuItem) => boo
 /** Whether a menu item goes to the index of a collection itself, not to the archive of one of its terms or authors. */
 const goesToIndex = (collectionId: string) => (it: MenuItem) => {
   const link = it?.link as LinkValue | undefined;
+  // One that holds a link to such an archive as well stays: that link is the author's to change, never taken out with it.
+  const holdsArchive = (v: unknown): boolean => {
+    if (!v || typeof v !== 'object') return false;
+    const l = v as LinkValue;
+    return (l.type === 'collection' && l.target === collectionId && !!(l.term || l.authorId)) || Object.values(v).some(holdsArchive);
+  };
+  if (holdsArchive(it)) return false;
   return !!link && typeof link === 'object' && link.type === 'collection' && link.target === collectionId && !link.term && !link.authorId;
 };
 
@@ -380,7 +386,9 @@ export function indexMenuItems(state: ProjectState, collectionId: string): Array
   const goes = goesToIndex(collectionId);
   return [...shellMenus(state, 'header'), ...shellMenus(state, 'footer')].flatMap((menu) => {
     const items = menu.node.props.links === undefined ? null : menuItems(menu);
-    return items && canTakeOut(menu, items, goes) ? [{ menu, items: items.filter(goes) }] : [];
+    // A required menu is never left empty.
+    const emptied = menu.schema.required && !!items?.every(goes);
+    return items && !emptied && canTakeOut(menu, items, goes) ? [{ menu, items: items.filter(goes) }] : [];
   });
 }
 

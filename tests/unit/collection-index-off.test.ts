@@ -151,6 +151,34 @@ describe('turning a collection index off with its links', () => {
     expect(() => run(byAuthor, off({ pageId: home(s) }))).toThrow(/1 link goes to the archives/);
   });
 
+  it('keeps a required menu’s only item, and one that also links to an archive', () => {
+    const s = structuredClone(site());
+    const menu = headerMenu(s)!;
+    const last = menuLinks(s).at(-1)!;
+    menu.node.props.links = [last];
+    Object.assign(s.components[menu.node.definitionId].properties.links, { min: undefined, required: true });
+    expect(menuLinks(run(s, off({ pageId: home(s), removeMenuItems: true })))).toMatchObject([{ link: { type: 'page' } }]);
+    const both = structuredClone(site());
+    Object.assign(menuLinks(both).at(-1)!, { more: HOMES });
+    expect(reviewIndexLinks(both, 'work').links.some((l) => l.removable)).toBe(false);
+    expect(() => run(both, off({ pageId: home(both), removeMenuItems: true }))).toThrow(/1 link goes to the archives/);
+  });
+
+  it('refuses a locked header showing its design’s list only when the links would reorder it', () => {
+    const s = structuredClone(site());
+    const { node } = headerMenu(s)!;
+    const open = s.site.pageOrder.filter((id) => !s.pages[id].draft);
+    const to = (id: string, link: LinkValue) => ({ id, label: id, link });
+    Object.assign(s.components[node.definitionId].properties.links, {
+      default: [to('a', INDEX), to('b', { type: 'page', target: open[1] })]
+    });
+    delete node.props.links;
+    node.locked = true;
+    s.site.headerMenuOrder = 'follow';
+    expect(collectionLinkUses(run(s, off({ pageId: open[0] })), 'work')).toEqual([]);
+    expect(() => run(s, off({ pageId: open[2] }))).toThrow(/is locked/);
+  });
+
   it('keeps each submenu whose link went to itself in a menu whose top level is full', () => {
     const s = structuredClone(site());
     const menu = headerMenu(s)!;
@@ -267,6 +295,13 @@ describe('the choice in a collection’s settings', () => {
     const swapped = structuredClone(s);
     menuLinks(swapped).at(-1)!.id = 'it_other';
     expect(indexLinksChosen(swapped, 'work', choice)).toBeUndefined();
+    // Nor a link moved to another field under the same words.
+    const fields = structuredClone(s);
+    const settings = fields.collections.work.settings;
+    settings.fields = { again: settings.fields!.more };
+    expect(reviewIndexLinks(fields, 'work').links).toHaveLength(5);
+    expect(indexLinksChosen(fields, 'work', choice)).toBeUndefined();
+    expect(indexLinksChosen(s, 'work', { ...choice, point: false })).toEqual({ removeMenuItems: true });
     expect(indexLinksChosen(s, 'work', choice)).toEqual({ pageId: home(s), removeMenuItems: true });
     expect(indexLinksChosen(s, 'work', { ...choice, pageId: draftPage(s).id })).toEqual({ removeMenuItems: true });
     const more = structuredClone(s);
