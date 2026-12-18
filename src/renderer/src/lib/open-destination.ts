@@ -29,6 +29,7 @@ import { isBinding } from '@shared/types';
 import { pageShowing, shellCollections } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
 import { collectionKind, siteEntries } from '@shared/collections';
+import { customFieldName } from '@shared/entry-fields';
 import {
   openCollectionFromDialog,
   openComponentStudio,
@@ -413,6 +414,25 @@ export async function openEntryField(
     revealInWriter(`${cell} ${typed}`, `${cell} :is(select, button)`, still, inInspector);
   } else if (ok && writer && still()) revealInWriter(writer, held, still, inInspector);
   return ok;
+}
+
+/**
+ * Bring one field of the entry open in Content's writer into view and focus its control once it shows (#6933): its
+ * title, excerpt or featured image (its Change, or Choose image), or a custom field's first control, the closed group
+ * holding it opened first. Nothing once another entry is open.
+ */
+export function revealEntryField(collectionId: string, entryId: string, field: string) {
+  const still = () => getState().post?.collectionId === collectionId && getState().post?.entryId === entryId;
+  const name = customFieldName(field);
+  if (name !== undefined) {
+    const collection = getState().snapshot?.state.collections[collectionId];
+    const held = `[data-entry-value="${CSS.escape(name)}"]`;
+    const control = `${held} :is(input:not([type="hidden"]), textarea, [contenteditable="true"], select, button:not([disabled]))`;
+    return revealInWriter(control, held, still, !!collection && collectionKind(collection.settings) !== 'structured');
+  }
+  if (field === 'featuredImage')
+    return revealInWriter('[data-entry-field="featuredImage"] button:not([disabled])', '[data-entry-field="featuredImage"]', still, true);
+  if (Object.hasOwn(POST_FIELDS, field)) revealInWriter(POST_FIELDS[field], undefined, still, field !== 'title');
 }
 
 /**

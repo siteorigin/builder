@@ -97,8 +97,8 @@ import { noteFormPractised, previewAt } from '../../lib/visitor-route';
 import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-session';
 import { canvasPickPanel, clickPickPanel, doubleClickPanel, pickOpensDock, rightSideKey } from '../../lib/right-rail';
 import { forgetPressOnHeading, notePressOnHeading, noteTypingBegun, pressBeginsHeadingEdit, teachesTyping } from '../../lib/first-heading';
-import { contentJumpsOffered, entryTitle, openEntryFrom, sectionOf } from '../../lib/collection-jumps';
-import { codeTextEntry, entryAt } from '../../lib/entry-source';
+import { contentJumpsOffered, entryJumpLabel, entryTitle, openEntryFrom, sectionOf } from '../../lib/collection-jumps';
+import { codeTextEntry, entryAt, shownFieldOf } from '../../lib/entry-source';
 import { dropPin } from '../../lib/comment-pins';
 import { isReadOnlyCollection } from '@shared/content';
 import { shownView, viewKey, type ShownView } from '@shared/template-view';
@@ -558,13 +558,15 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         // A card or row showing one entry of a collection shows that entry's words, changed only in Content's writer (#3018).
         const title = entryTitle(shownEntry);
         const synced = isReadOnlyCollection(shownEntry.collection);
+        // Words that are one field of the entry (its title, its excerpt) open the writer at that field (#6933).
+        const field = shownFieldOf(st, ref, shownEntry, sample);
         toast(
           `This shows “${title}” from ${shownEntry.collection.settings.name}${synced ? ', which is synced from its source' : ''}, so it is changed in the entry.`,
           'info',
           contentJumpsOffered(s)
             ? {
-                label: `${synced ? 'View' : 'Edit'} ${title}`,
-                run: () => void openEntryFrom(shownEntry, { section: sectionOf(st, ref), item: ref })
+                label: entryJumpLabel(shownEntry, field),
+                run: () => void openEntryFrom(shownEntry, { section: sectionOf(st, ref), item: ref }, field)
               }
             : undefined
         );

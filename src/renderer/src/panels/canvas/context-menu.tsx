@@ -59,8 +59,8 @@ import { editWithAiOffered, structureOffered } from '../../lib/remote-session';
 import { elementMenu } from '../../lib/element-menu';
 import { notePinPage } from '../../lib/notes';
 import { pinNoteOn } from '../../lib/pin-note';
-import { contentJumpsOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../../lib/collection-jumps';
-import { entryAt, feedAt, sectionSources } from '../../lib/entry-source';
+import { contentJumpsOffered, entryJumpLabel, openEntryFrom, openSourceCollection, sectionOf } from '../../lib/collection-jumps';
+import { entryAt, feedAt, sectionSources, shownFieldOf } from '../../lib/entry-source';
 import { isReadOnlyCollection } from '@shared/content';
 import { loopCollection } from '@engine/collection-sources';
 import { copyPasteItems } from '../CopyPaste';
@@ -220,16 +220,18 @@ export function openCanvasContextMenu(
       : placed?.kind === 'repeat'
         ? [loopCollection(state, ref.owner, placed)].filter((c) => !!c)
         : [];
+  // A part that shows one field of the entry (its picture, its excerpt) opens the writer at that field (#6933).
+  const entryField = fromEntry ? shownFieldOf(state, ref, fromEntry, sample) : undefined;
   const entryItems = fromEntry
     ? [
         {
-          label: `${isReadOnlyCollection(fromEntry.collection) ? 'View' : 'Edit'} ${entryTitle(fromEntry)}`,
+          label: entryJumpLabel(fromEntry, entryField),
           icon: <Library />,
-          onSelect: () => void openEntryFrom(fromEntry, { section: sectionOf(state, ref), item: ref })
+          onSelect: () => void openEntryFrom(fromEntry, { section: sectionOf(state, ref), item: ref }, entryField)
         }
       ]
     : fromFeed
-      ? feedEntryItems(state, ref, fromFeed, followOn)
+      ? feedEntryItems(state, ref, fromFeed, followOn, sample)
       : [...new Map(shows.map((c) => [c!.settings.id, c!])).values()].map((c) => ({
           label: `${isReadOnlyCollection(c) ? 'View' : 'Open'} ${c.settings.name}`,
           icon: <Library />,

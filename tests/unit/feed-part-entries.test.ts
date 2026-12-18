@@ -11,8 +11,8 @@ import type { EditOperation } from '@shared/ops';
 import type { ElementRef, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { codePartShowsList } from '@shared/code-text';
-import { entryAt, feedAt, jumpSection, returnTarget, shownEntryAt } from '../../src/renderer/src/lib/entry-source';
+import { codePartListFields, codePartShowsList } from '@shared/code-text';
+import { entryAt, feedAt, jumpSection, returnTarget, shownEntryAt, shownEntryField } from '../../src/renderer/src/lib/entry-source';
 import { addEntryList } from './fixtures/entry-list-design';
 
 // The style controls read the device's color scheme, which a render without a browser has none of.
@@ -174,15 +174,17 @@ describe('the ways to them', () => {
   it('name one entry alone by its title, and open it', async () => {
     const { s, part } = placed('blog.featured');
     const html = render(createElement(codePart.CodePartInspector as never, { state: s, selection: part('cardTitle'), tokens: [] }), s);
-    expect(html).toContain('Edit Reed roof');
+    expect(html).toContain('Edit Reed roof’s title');
     const items = menu.feedEntryItems(s, part('cardTitle'), feedAt(s, part('cardTitle')), () => undefined);
-    expect(items.map((i) => i.label)).toEqual(['Edit Reed roof']);
+    expect(items.map((i) => i.label)).toEqual(['Edit Reed roof’s title']);
     vi.stubGlobal('document', { querySelector: () => null, getElementById: () => null });
+    vi.stubGlobal('requestAnimationFrame', () => 0);
     store.setState({ pageId: s.site.homePageId, leftTab: 'layers', mode: 'edit', post: null });
     items[0].onSelect!();
     await vi.waitFor(() => expect(store.getState().post).toMatchObject({ entryId: 'en_reed' }));
     expect(store.getState().contentReturn).toMatchObject({ section: part('cardTitle'), item: { entryId: 'en_reed' } });
     vi.stubGlobal('document', undefined);
+    vi.stubGlobal('requestAnimationFrame', undefined);
   });
 
   it('list the entries from the canvas menu', async () => {
@@ -214,6 +216,106 @@ describe('the ways to them', () => {
     expect(jumpSection(s, { ...ref, itemPath: ['en_reed'] })).toEqual(section);
     store.setState({ snapshot: { state: s, workspaceKey: 'w', revision: 1 }, pageId: owner.id, templateMode: null, leftTab: 'layers' });
     expect(jumps.jumpOrigin(store.getState(), { section: ref, item: ref })).toMatchObject({ item: { ref, entryId: 'en_reed' } });
+  });
+});
+
+describe('the one field a selected part shows (#6933)', () => {
+  const field = (s: ProjectState, ref: ElementRef) => shownEntryField(s, ref)?.field ?? null;
+
+  it('is the picture, the excerpt or the title a feed’s part shows, and none for a card or what the writer has no control for', () => {
+    const { s, part } = placed('blog.featured');
+    const parts = ['cardImage', 'cardText', 'cardTitle', 'card', 'cardMeta', 'cardCategory', 'heading', 'root'];
+    expect(parts.map((id) => field(s, part(id)))).toEqual(['featuredImage', 'excerpt', 'title', null, null, null, null, null]);
+    expect(shownEntryField(s, part('cardImage'))?.at.entry.id).toBe('en_reed');
+    // A part that stands for the same part of several entries opens none of them at a field.
+    const many = placed('blog.posts', { count: 3 });
+    expect(field(many.s, many.part('cardImage'))).toBeNull();
+  });
+
+  it('says where Edit goes, and opens the writer at the picture with Back to the part', async () => {
+    const { s, part } = placed('blog.featured');
+    const ref = part('cardImage');
+    const html = render(createElement(codePart.CodePartInspector as never, { state: s, selection: ref, tokens: [] }), s);
+    expect(html).toContain('Edit Reed roof’s featured image');
+    expect(html).not.toContain('Edit Reed roof<');
+    const items = menu.feedEntryItems(s, ref, feedAt(s, ref), () => undefined);
+    expect(items.map((i) => i.label)).toEqual(['Edit Reed roof’s featured image']);
+    expect(menu.feedEntryItems(s, part('card'), feedAt(s, part('card')), () => undefined).map((i) => i.label)).toEqual(['Edit Reed roof']);
+    // The writer's details are closed: the group holding the picture opens, then its Change is focused.
+    const change = { focus: vi.fn(), scrollIntoView: vi.fn(), closest: () => body };
+    const body = { id: 'details-body' };
+    const head = { click: vi.fn() };
+    const asked: string[] = [];
+    vi.stubGlobal('document', {
+      querySelector: (sel: string) => {
+        asked.push(sel);
+        if (sel.includes('[data-entry-field="featuredImage"] button')) return change;
+        return sel.includes('aria-controls="details-body"') ? head : null;
+      },
+      getElementById: () => null
+    });
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('CSS', { escape: (v: string) => v });
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => (setTimeout(f, 0), 0));
+    store.setState({ pageId: s.site.homePageId, leftTab: 'layers', mode: 'edit', post: null });
+    items[0].onSelect!();
+    await vi.waitFor(() => expect(change.focus).toHaveBeenCalled());
+    expect(store.getState().post).toMatchObject({ entryId: 'en_reed' });
+    expect(store.getState().contentReturn).toMatchObject({ section: ref, item: { ref, entryId: 'en_reed' } });
+    expect(head.click).toHaveBeenCalled();
+    expect(asked.some((sel) => sel.startsWith('.post-inspector:not([hidden])'))).toBe(true);
+    for (const name of ['document', 'matchMedia', 'CSS', 'requestAnimationFrame']) vi.stubGlobal(name, undefined);
+  });
+
+  it('follows a connection’s map to a custom field, and a record’s picture to the field it comes from', () => {
+    const { s, part, owner, nodeId } = placed('blog.featured');
+    s.collections.posts.settings.fields = { photo: { type: 'image', label: 'Photo' }, blurb: { type: 'string', label: 'Blurb' } } as never;
+    (s.pages[owner.id].nodes[nodeId] as InstanceNode).listSources = {
+      items: { query: { collectionId: 'posts', limit: 1 }, fields: { image: 'field.photo', excerpt: 'field.blurb', title: 'title', pageLink: 'entryLink' } }
+    } as never;
+    expect(['cardImage', 'cardText', 'cardTitle'].map((id) => field(s, part(id)))).toEqual(['field.photo', 'field.blurb', 'title']);
+    const html = render(createElement(codePart.CodePartInspector as never, { state: s, selection: part('cardImage'), tokens: [] }), s);
+    expect(html).toMatch(/Edit [^<]+’s photo/);
+
+    const records = placed('blog.featured');
+    const posts = records.s.collections.posts;
+    const asset = 'as_portrait';
+    records.s.assets.assets[asset] = { id: asset, kind: 'image', name: 'portrait.jpg', path: 'portrait.jpg', alt: 'A portrait' } as never;
+    posts.settings.kind = 'structured';
+    posts.settings.fields = { portrait: { type: 'image', label: 'Portrait' } } as never;
+    for (const e of Object.values(posts.entries)) {
+      e.featuredImage = null;
+      e.values = { ...e.values, portrait: { assetId: asset, alt: '' } } as never;
+    }
+    expect(field(records.s, records.part('cardImage'))).toBe('field.portrait');
+  });
+
+  it('is the field a design’s element binds, and none for one that shows no words of the entry', () => {
+    const base = site();
+    const definitionId = addEntryList(base);
+    const owner: OwnerRef = { kind: 'page', id: base.site.homePageId };
+    const r = run(base, { type: 'node.insert', owner, definitionId });
+    const at = (nodeId: string): ElementRef => ({ owner, instancePath: [r.results[0].nodeId as string], nodeId, itemPath: ['en_kiln'] });
+    expect(['card-title', 'card-text', 'card-date', 'card'].map((id) => field(r.state, at(id)))).toEqual(['title', 'excerpt', null, null]);
+    const html = render(createElement(partPanel.PartInspector as never, { state: r.state, selection: at('card-text'), tokens: [] }), r.state);
+    expect(html).toContain('Edit Hand-Thrown’s excerpt');
+  });
+
+  it('reads the fields a code part shows itself, and none it can’t tell', () => {
+    const source = `<script>let { items = [], so_o } = $props();</script>
+{#snippet words(row)}<span>{row.title}</span>{/snippet}
+{#each items as item (item.id)}<article class={so_o?.card}><SoImage image={item.image} class={so_o?.picture} />
+<SoLink link={item.pageLink} class={so_o?.title}>{item.title}</SoLink><p class={so_o?.text}>{item['excerpt']}</p>
+<div class={so_o?.handed}>{@render words(item)}</div><span class={so_o?.more}>Read more</span></article>{/each}
+<h2 class={so_o?.heading}>News</h2>`;
+    const read = (part: string) => codePartListFields(source, part, 'items', ['pageLink', 'title', 'image', 'excerpt']);
+    expect(read('picture')).toEqual(['image']);
+    expect(read('title')?.sort()).toEqual(['pageLink', 'title']);
+    expect(read('text')).toEqual(['excerpt']);
+    expect(read('more')).toEqual([]);
+    expect(read('handed')).toBeNull();
+    expect(read('card')).toBeNull();
+    expect(read('heading')).toBeNull();
   });
 });
 

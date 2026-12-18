@@ -10,6 +10,7 @@ import type {
   ElementRef,
   EntryDoc,
   InstanceNode,
+  ListProp,
   NodeTree,
   OwnerRef,
   ProjectState,
@@ -19,8 +20,10 @@ import { isBinding, isCollectionLoop, repeatProp } from '@shared/types';
 import { findEntry } from '@shared/collections';
 import { archivePages, isIndexArchive } from '@shared/archives';
 import { todayDate } from '@shared/dates';
-import { normalizeConnection } from '@shared/collection-rows';
-import { codePartShowsList, parseCodeText } from '@shared/code-text';
+import { CARD_IMAGE_FIELD, ENTRY_LINK_FIELD, normalizeConnection, titleFills } from '@shared/collection-rows';
+import { codePartListFields, codePartShowsList, parseCodeText } from '@shared/code-text';
+import { cardPicture, customFieldName, entryFieldSchema } from '@shared/entry-fields';
+import { codePartItemFields } from '@generator/checks';
 import { entryQuery, feedCollection, listsEntries } from '@shared/entry-feed';
 import { repeatedPartList } from '@shared/item-styles';
 import { loopCollection, queryCollectionOf } from '@engine/collection-sources';
@@ -160,29 +163,44 @@ function placementAt(state: ProjectState, ref: ElementRef, k: number): { node: I
  * collection's layout is shown on).
  */
 export function entryAt(state: ProjectState, ref: ElementRef | null | undefined, sample: string | null = null): EntryAt | null {
+  return entryVia(state, ref, sample)?.at ?? null;
+}
+
+/** What shows an item's entry: a collection loop, whose items are the entry's own fields, or a placement's connected list. */
+type EntryVia = { kind: 'loop' } | { kind: 'list'; node: InstanceNode; def: ComponentDefinition; prop: string };
+
+/** entryAt, with what shows the entry. */
+function entryVia(
+  state: ProjectState,
+  ref: ElementRef | null | undefined,
+  sample: string | null = null
+): { at: EntryAt; via: EntryVia } | null {
   const itemId = ref?.itemPath?.[ref.itemPath.length - 1];
   if (!ref || itemId === undefined || ref.slot !== undefined) return null;
   const place = placeOf(ref.owner, sample);
-  const found = (collection: Collection | undefined, shown: (id: string) => boolean): EntryAt | null => {
+  const found = (collection: Collection | undefined, shown: (id: string) => boolean): { at: EntryAt; via: EntryVia } | null => {
     const entry = collection ? own(collection.entries, itemId) : undefined;
-    return collection && entry && shown(itemId) ? { collection, entry } : null;
+    return collection && entry && shown(itemId) ? { at: { collection, entry }, via: { kind: 'loop' } } : null;
   };
   /**
    * One of the lists of the placement at `instancePath[k]`, by its property: its entries when it is connected, or, for
    * a list the placement is passed from the component around it (`{ $prop }`), that component's list, outwards.
    */
-  const listed = (k: number, prop: string | undefined): EntryAt | null => {
+  const listed = (k: number, prop: string | undefined): { at: EntryAt; via: EntryVia } | null => {
     for (let j = k; j >= 0 && prop; j--) {
       const at = placementAt(state, ref, j);
       if (!at) return null;
-      if (Object.hasOwn(at.node.listSources ?? {}, prop)) return shownIn(state, ref.owner, at, prop, itemId, place);
+      if (Object.hasOwn(at.node.listSources ?? {}, prop)) {
+        const shown = shownIn(state, ref.owner, at, prop, itemId, place);
+        return shown ? { at: shown, via: { kind: 'list', node: at.node, def: at.def, prop } } : null;
+      }
       const passed = own(at.node.props as Record<string, unknown>, prop);
       prop = isBinding(passed) && '$prop' in passed && typeof passed.$prop === 'string' ? passed.$prop : undefined;
     }
     return null;
   };
   /** A repeat around the element, in the placement at `instancePath[k]` (or the owner's tree, at -1): a list, a collection loop, or neither. */
-  const repeated = (loop: RepeatNode, k: number): EntryAt | null => {
+  const repeated = (loop: RepeatNode, k: number): { at: EntryAt; via: EntryVia } | null => {
     if (!isCollectionLoop(loop)) return k >= 0 ? listed(k, repeatProp(loop)) : null;
     const list = loop.list as Record<string, unknown>;
     // An index layout's loop lists the entries of the index page shown: the first, in the editor.
@@ -274,6 +292,31 @@ export interface FeedAt {
  * what it lists depends on that entry.
  */
 export function feedAt(state: ProjectState, ref: ElementRef | null | undefined, sample: string | null = null): FeedAt | null {
+  const list = feedList(state, ref);
+  if (!ref || !list) return null;
+  const { node, def, prop, schema } = list;
+  const layout = ref.owner.kind === 'template';
+  if (layout && !(sample && sampleQuery(state, ref.owner.id, sample, node.id, def.properties))) return null;
+  const props = node.props as Record<string, unknown>;
+  // Connected to a collection, it shows what the connection finds in place of its own feed.
+  const rows =
+    connectedListItems(state, def, node, prop, placeOf(ref.owner, sample)) ??
+    placedFeedRows(state, schema, ref.owner, def.properties, props, layout ? { entryId: sample, nodeId: node.id } : undefined, node.id);
+  const entries = rows.flatMap((row) => {
+    const found = findEntry(state, String(row.id));
+    return found ? [{ ...found, date: String(row.dateLabel ?? ''), byline: String(row.byline ?? '') }] : [];
+  });
+  if (!entries.length) return null;
+  const itemId = ref.itemPath?.[ref.itemPath.length - 1];
+  const one = itemId !== undefined ? entries.find((e) => e.entry.id === itemId) : entries.length === 1 ? entries[0] : undefined;
+  return { entries, ...(one ? { one } : {}) };
+}
+
+/** The post feed list of its section a selected part shows (feedAt), with the placement and the design. */
+function feedList(
+  state: ProjectState,
+  ref: ElementRef | null | undefined
+): { node: InstanceNode; def: ComponentDefinition; prop: string; schema: ListProp } | null {
   if (!ref || ref.slot !== undefined || ref.instancePath.length !== 1 || ref.owner.kind === 'component') return null;
   const at = placementAt(state, ref, 0);
   if (!at) return null;
@@ -295,26 +338,100 @@ export function feedAt(state: ProjectState, ref: ElementRef | null | undefined, 
         )?.[0];
   const schema = prop && !hidden.has(prop) ? own(def.properties, prop) : undefined;
   if (schema?.type !== 'list' || schema.feed !== 'entries') return null;
-  const layout = ref.owner.kind === 'template';
-  if (layout && !(sample && sampleQuery(state, ref.owner.id, sample, node.id, def.properties))) return null;
-  const props = node.props as Record<string, unknown>;
-  // Connected to a collection, it shows what the connection finds in place of its own feed.
-  const rows =
-    connectedListItems(state, def, node, prop!, placeOf(ref.owner, sample)) ??
-    placedFeedRows(state, schema, ref.owner, def.properties, props, layout ? { entryId: sample, nodeId: node.id } : undefined, node.id);
-  const entries = rows.flatMap((row) => {
-    const found = findEntry(state, String(row.id));
-    return found ? [{ ...found, date: String(row.dateLabel ?? ''), byline: String(row.byline ?? '') }] : [];
-  });
-  if (!entries.length) return null;
-  const itemId = ref.itemPath?.[ref.itemPath.length - 1];
-  const one = itemId !== undefined ? entries.find((e) => e.entry.id === itemId) : entries.length === 1 ? entries[0] : undefined;
-  return { entries, ...(one ? { one } : {}) };
+  return { node, def, prop: prop!, schema };
 }
 
 /** The one entry a selected element shows: an item of a connected list or loop, or a feed's card (entryAt, feedAt). */
 export const shownEntryAt = (state: ProjectState, ref: ElementRef | null | undefined, sample: string | null = null): EntryAt | null =>
   entryAt(state, ref, sample) ?? feedAt(state, ref, sample)?.one ?? null;
+
+/**
+ * The one field of one entry a selected element or part shows (#6933), for Edit to open the entry at: its title, its
+ * excerpt, its featured image, or one of its custom fields (`field.<name>`), as the writer edits them. A card's picture
+ * is the field that supplies it (cardPicture: a record's own picture field while it has no featured image). Null for
+ * an element that shows the whole card, several fields, a field the writer has no control for (its date, its
+ * categories), or no one entry.
+ */
+export function shownEntryField(
+  state: ProjectState,
+  ref: ElementRef | null | undefined,
+  sample: string | null = null
+): { at: EntryAt; field: string } | null {
+  if (!ref) return null;
+  const r = resolveRef(state, ref);
+  const shown = entryVia(state, ref, sample);
+  const feed = shown ? null : feedList(state, ref);
+  const at = shown?.at ?? (feed ? feedAt(state, ref, sample)?.one : undefined);
+  if (!at) return null;
+  // The fields of its item the element shows: a part of a code component reads them in its markup, an element of a
+  // design or a loop binds one.
+  const list = shown?.via.kind === 'list' ? shown.via : feed;
+  const schema = list ? own(list.def.properties, list.prop) : undefined;
+  let read: string[] | null;
+  if (!r.node && r.def?.kind === 'code' && ref.partId) {
+    const listName = feed ? feed.prop : repeatedPartList(r.def, ref.partId);
+    const fields = own(r.def.properties, listName ?? '');
+    read =
+      r.def.source && listName && fields?.type === 'list'
+        ? codePartListFields(r.def.source, ref.partId, listName, Object.keys(fields.fields ?? {}))
+        : null;
+    if (read && !feed) read = [...new Set([...read, ...codePartItemFields(r.def, ref.partId)])];
+  } else {
+    const bound = r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : r.node?.kind === 'image' ? r.node.image : undefined;
+    read = isBinding(bound) && '$item' in bound && typeof bound.$item === 'string' ? [bound.$item] : null;
+  }
+  if (!read) return null;
+  // Each as the entry's own field; a link to the entry, and a field the item shows its own default for, are none of its words.
+  const raw = list ? own(list.node.listSources, list.prop) : undefined;
+  const connection = raw === undefined ? null : normalizeConnection(raw);
+  const fieldOf = (f: string): string | undefined => {
+    if (connection && schema?.type === 'list') {
+      const source = own(connection.fields, f);
+      if (typeof source === 'string') return source;
+      const item = own(schema.fields, f);
+      return f === schema.titleField && item?.sampleDefault && titleFills(at.collection, item) ? 'title' : undefined;
+    }
+    if (feed) return own(FEED_ROW_FIELDS, f);
+    return f;
+  };
+  const fields = [...new Set(read.flatMap((f) => fieldOf(f) ?? []))].filter((f) => f !== ENTRY_LINK_FIELD && f !== 'id');
+  if (fields.length !== 1) return null;
+  const field = editedField(at, fields[0] === CARD_IMAGE_FIELD ? cardImageField(state, at) : fields[0]);
+  return field ? { at, field } : null;
+}
+
+/** The field of `at` a selected element shows (shownEntryField), when it is that entry it shows. */
+export function shownFieldOf(state: ProjectState, ref: ElementRef, at: EntryAt, sample: string | null = null): string | undefined {
+  const shown = shownEntryField(state, ref, sample);
+  return shown && shown.at.entry.id === at.entry.id && shown.at.collection.settings.id === at.collection.settings.id
+    ? shown.field
+    : undefined;
+}
+
+/** A feed's row fields (entry-feed ENTRY_ROW_FIELDS), each as the entry field it shows; its link is the entry's own. */
+const FEED_ROW_FIELDS: Record<string, string> = {
+  pageLink: ENTRY_LINK_FIELD,
+  title: 'title',
+  date: 'publishedAt',
+  dateLabel: 'publishedAt',
+  byline: 'author',
+  excerpt: 'excerpt',
+  image: CARD_IMAGE_FIELD,
+  category: 'categories'
+};
+
+/** The field a card's picture comes from: a record's own picture field while it has no featured image (cardPicture), else that. */
+function cardImageField(state: ProjectState, at: EntryAt): string {
+  const { field } = cardPicture(state, at.collection, at.entry);
+  return field ? `field.${field}` : 'featuredImage';
+}
+
+/** A field an entry's writer has a control for, by its name there: a custom field's linked form is the field itself. */
+function editedField(at: EntryAt, field: string): string | null {
+  const name = customFieldName(field);
+  if (name !== undefined) return Object.hasOwn(at.collection.settings.fields ?? {}, name) ? `field.${name}` : null;
+  return ['title', 'excerpt', 'featuredImage'].includes(field) && entryFieldSchema(at.collection, field) ? field : null;
+}
 
 /** What Back falls back to from an element that shows an entry: its section, or the part itself when it names no one item. */
 export const jumpSection = (state: ProjectState, ref: ElementRef): ElementRef =>
