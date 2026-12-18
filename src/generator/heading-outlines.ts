@@ -436,6 +436,7 @@ function headingsIn(
           // Given to a slot, a design's own content for the slot may show in its place.
           const rows =
             !scope.slots?.length &&
+            !scope.codeSlot &&
             typeof field === 'string' &&
             field.startsWith('field.') &&
             !!collection &&
@@ -858,7 +859,9 @@ export function reviewHeadings(
       between.length > 0 &&
       !canLeaveNone(
         [[...(before?.h.conditions ?? []), ...(h.conditions ?? [])]],
-        between.map((b) => b.conditions ?? [])
+        between.map((b) => b.conditions ?? []),
+        // Where that cannot be told, taken as shown: no step is judged.
+        false
       );
     if (after && !unknown && h.level > after + 1) skips.push({ index, after, suggest: after + 1 });
   });

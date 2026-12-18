@@ -72,22 +72,33 @@ export function canShowTogether(a: readonly EntryCondition[] = [], b: readonly E
   return !all.some((x, i) => all.slice(i + 1).some((y) => contradict(x, y)));
 }
 
-/** How many ways canLeaveNone tries before it takes it that some entry may be left with none. */
+/** How many ways canLeaveNone tries before it gives the answer its caller takes when it cannot tell. */
 const TRIES = 5000;
+const OUT_OF_TRIES = Symbol('out of tries');
 
 /**
  * Whether some entry that shows one of `gone` may show none of `rest`, each given as the conditions it shows under:
- * without any, it always shows.
+ * without any, it always shows. `unsure` is the answer when the ways to try run out: by default, that one may.
  */
-export function canLeaveNone(gone: ReadonlyArray<readonly EntryCondition[]>, rest: ReadonlyArray<readonly EntryCondition[]>): boolean {
+export function canLeaveNone(
+  gone: ReadonlyArray<readonly EntryCondition[]>,
+  rest: ReadonlyArray<readonly EntryCondition[]>,
+  unsure = true
+): boolean {
   if (rest.some((r) => !r.length)) return false;
   // Headings showing under the same conditions are one case; those with the fewest ways to fail are settled first.
   const cases = [...new Map(rest.map((r) => [JSON.stringify(r), r])).values()].sort((a, b) => a.length - b.length);
   let tries = 0;
   // Each of the rest is kept from showing by one of its conditions failing, none of which may contradict another.
-  const without = (held: readonly EntryCondition[], i: number): boolean =>
-    i === cases.length ||
-    ++tries > TRIES ||
-    cases[i].some((c) => !held.some((x) => contradict(x, opposite(c))) && without([...held, opposite(c)], i + 1));
-  return gone.some((g) => canShowTogether(g) && without(g, 0));
+  const without = (held: readonly EntryCondition[], i: number): boolean => {
+    if (i === cases.length) return true;
+    if (++tries > TRIES) throw OUT_OF_TRIES;
+    return cases[i].some((c) => !held.some((x) => contradict(x, opposite(c))) && without([...held, opposite(c)], i + 1));
+  };
+  try {
+    return gone.some((g) => canShowTogether(g) && without(g, 0));
+  } catch (e) {
+    if (e === OUT_OF_TRIES) return unsure;
+    throw e;
+  }
 }

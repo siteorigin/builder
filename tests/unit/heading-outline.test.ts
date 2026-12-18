@@ -2660,6 +2660,8 @@ describe('collection layouts (#2305)', () => {
     const started = performance.now();
     expect(canLeaveNone([[is('a', 'present')]], [...pairs, ...ways])).toBe(true);
     expect(performance.now() - started).toBeLessThan(1000);
+    // A caller that takes the unsettled answer as covered, as the skip check does across breaks (#6969).
+    expect(canLeaveNone([[is('a', 'present')]], [...pairs, ...ways], false)).toBe(false);
   });
 
   it('names only the Heading 1s shown with another, and offers no change that leaves an entry without one (#6919)', () => {
