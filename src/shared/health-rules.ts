@@ -114,7 +114,7 @@ export const HEALTH_RULES: Readonly<Record<string, string>> = {
   STYLE_VALUE_INVALID: 'Style values that can’t be used',
   TOKEN_MISSING: 'Site styles the site doesn’t have',
   TOKEN_TEXT_LINK: 'Text styles used as link colors',
-  CONTAINER_COLLAPSE: 'Containers that collapse to nothing',
+  CONTAINER_COLLAPSE: 'Boxes that can squeeze down to nothing',
   TAG_NESTING: 'Elements placed where HTML doesn’t allow them',
   VARIANT_UNKNOWN: 'Component variants that don’t exist',
   VARIANT_ID_INVALID: 'Component variant IDs that can’t be used',

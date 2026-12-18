@@ -1117,7 +1117,8 @@ describe('the request for a Project health warning', () => {
       ['TEXT_CONTRAST_UNVERIFIED', `Make sure the text in the ${name} on the “About” page reads well over its background picture`],
       ['LAYOUT_STICKY_CLIPPED', `Let the sticky element in the ${name} on the “About” page stick while the page scrolls`],
       ['LAYOUT_ABSOLUTE_UNANCHORED', `Place the absolutely positioned element in the ${name} on the “About” page against a container`],
-      ['LAYOUT_SPAN_OVERFLOW', `Make the grid item in the ${name} on the “About” page fit the columns of its grid`]
+      ['LAYOUT_SPAN_OVERFLOW', `Make the grid item in the ${name} on the “About” page fit the columns of its grid`],
+      ['CONTAINER_COLLAPSE', `Give the ${name} on the “About” page the room its parent has for it`]
     ] as const) {
       const message = `About: the heading “Opening hours” ${code}. Set its Position to Relative.`;
       // What settles it may be around the element (the section behind the text, the clipping container, the grid), so
