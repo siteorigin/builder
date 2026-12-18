@@ -488,7 +488,8 @@ const isCollectionOperation = (o: EditOperation) => o.type.startsWith('collectio
 function titleMovesEntry(state: ProjectState, collectionId: string, entryId: string): boolean {
   const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   const e = c && Object.hasOwn(c.entries, entryId) ? c.entries[entryId] : undefined;
-  return !!c && !!e && entrySlugMayFollow(state, c, e);
+  // Nor whether its collection is synced: the batch may detach it first.
+  return !!c && !!e && entrySlugMayFollow(state, { ...c, settings: { ...c.settings, sourceId: undefined } }, e);
 }
 
 function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
@@ -3000,7 +3001,9 @@ export class ProjectSession extends EventEmitter {
             ...(perf.on ? { span: (name: string) => perf.span(name) } : {}),
             // Who made it, from how it reached the session: the components it creates record it (#3461).
             author: opts.source === 'ai' || opts.runId ? ('ai' as const) : ('user' as const),
-            ...(opts.guest || opts.guestName ? { guest: true } : {})
+            ...(opts.guest || opts.guestName ? { guest: true } : {}),
+            // A contributor's new title leaves the address to the host, as a guest's does (#6936).
+            ...(opts.editorialSync ? { editorial: true } : {})
           };
           const code = opts.codeAllowed === false ? developerModeRefusal(base(), ops, context) : null;
           if (code)

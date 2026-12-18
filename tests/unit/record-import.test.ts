@@ -381,6 +381,22 @@ describe('planning an import into a structured collection', () => {
     const again = plan(renamed, rows, 'update');
     expect([again.creates, again.updates]).toEqual([0, 1]);
     expect(again.records.find((r) => r.op.type === 'entry.update')?.op).toMatchObject({ entryId: 'en_summer01', slug: 'summer' });
+    // A record changing only a field names it by its slug too, which a rename here then leaves.
+    const fieldOnly = apply(
+      s,
+      plan(
+        s,
+        [
+          ['slug', 'room'],
+          ['summer', 'B3']
+        ],
+        'update'
+      )
+    );
+    const retitled = applyOperations(fieldOnly, [
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', title: 'Summer term' }
+    ] as EditOperation[]).state;
+    expect(retitled.collections.courses.entries.en_summer01.slug).toBe('summer');
   });
 
   it('clears what a blank cell maps to, and changes nothing a cell already holds', () => {
@@ -396,7 +412,7 @@ describe('planning an import into a structured collection', () => {
       'update'
     );
     expect(p.records.map((r) => r.op)).toEqual([
-      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', excerpt: null, values: { code: null } }
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', excerpt: null, values: { code: null }, slug: 'summer' }
     ]);
     const after = apply(s, p);
     expect(after.collections.courses.entries.en_summer01.excerpt).toBeUndefined();
@@ -547,7 +563,7 @@ describe('planning an import into a structured collection', () => {
       'update'
     );
     expect(p.records.map((r) => r.op)).toEqual([
-      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', values: { code: null } }
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', values: { code: null }, slug: 'summer' }
     ]);
     expect(apply(s, p).collections.courses.entries.en_summer01.values).toEqual({ tuition: 900, room: '' });
   });
@@ -1381,7 +1397,15 @@ describe('groupings, dates, authors and status (#2129)', () => {
       'update'
     );
     expect(p.records.map((r) => r.op)).toEqual([
-      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', updatedAt: null, authors: null, terms: { categories: [] } }
+      {
+        type: 'entry.update',
+        collectionId: 'courses',
+        entryId: 'en_summer01',
+        updatedAt: null,
+        authors: null,
+        terms: { categories: [] },
+        slug: 'summer'
+      }
     ]);
     const after = apply(s, p).collections.courses.entries.en_summer01;
     expect(after).toMatchObject({ draft: false, publishedAt: '2025-06-01' });
@@ -1395,7 +1419,7 @@ describe('groupings, dates, authors and status (#2129)', () => {
       'update'
     );
     expect(unpublish.records.map((r) => r.op)).toEqual([
-      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', draft: true }
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', draft: true, slug: 'summer' }
     ]);
     expect([unpublish.publishing, unpublish.unpublishing]).toEqual([0, 1]);
   });
@@ -1431,7 +1455,8 @@ describe('groupings, dates, authors and status (#2129)', () => {
         publishedAt: '2024-01-02',
         updatedAt: '2024-02-03',
         authors: [{ credit: 'Bo' }],
-        terms: { categories: ['ceramics', 'hobby'] }
+        terms: { categories: ['ceramics', 'hobby'] },
+        slug: 'autumn'
       }
     ]);
     // An entry still filed under an ID no term has any more is cleared of it by a blank cell.
@@ -1446,7 +1471,7 @@ describe('groupings, dates, authors and status (#2129)', () => {
         ],
         'update'
       ).records.map((r) => r.op)
-    ).toEqual([{ type: 'entry.update', collectionId: 'courses', entryId: 'en_autumn01', terms: { categories: [] } }]);
+    ).toEqual([{ type: 'entry.update', collectionId: 'courses', entryId: 'en_autumn01', terms: { categories: [] }, slug: 'autumn' }]);
   });
 
   it('reads a JSON file’s terms as a list of names, and refuses one that lists anything else', () => {
@@ -2466,7 +2491,7 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     );
     expect(p.problems).toEqual([]);
     expect(p.records.map((r) => r.op)).toEqual([
-      { type: 'entry.update', collectionId: 'courses', entryId: 'en_soil0001', values: { photo: null } }
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_soil0001', values: { photo: null }, slug: 'soil' }
     ]);
     expect(p.unchanged).toBe(2);
     // A picture is a file of the library, which no cell holds: the collection's own file leaves it out, and imports back changing nothing.

@@ -117,4 +117,9 @@ export interface ApplyContext {
    * author of the directory it was not given, a collection's default author included (#4327).
    */
   guest?: boolean;
+  /**
+   * The batch is a contributor's decision (an editorial proposal approved or accepted, the main process's word): like a
+   * guest's, its new titles leave entries' addresses where they are, which are the host's (#6936).
+   */
+  editorial?: boolean;
 }

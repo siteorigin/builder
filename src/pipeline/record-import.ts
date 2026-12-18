@@ -1714,9 +1714,9 @@ export function planRecordImport(
       if (Object.keys(op).length === 3 && !pictures.length) return void plan.unchanged++;
       // Only beside a change of its own: a picture alone may turn out to be the one the entry shows already.
       if (remembers && entry.imported === undefined && Object.keys(op).length > 3) op.imported = remembers;
-      // A record names its entry by the slug it has, which its new title never moves (#6936): given, the slug stays there
-      // through a rename in the editor too, so the next import finds it.
-      if (op.title !== undefined && op.slug === undefined) op.slug = entry.slug;
+      // A record names its entry by the slug it has (#6936): given beside a change of its own, it stays there through a
+      // new title, the record's or one in the editor later, so the next import finds it. A picture alone may change nothing.
+      if (op.slug === undefined && Object.keys(op).length > 3) op.slug = entry.slug;
       plan.updates++;
       if (op.draft === false) plan.publishing++;
       if (op.draft === true) plan.unpublishing++;
