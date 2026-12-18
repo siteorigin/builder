@@ -4,7 +4,7 @@
  * element and on a placement, with the operations the Inspector sends going through the engine. The real Inspector and
  * store run in a real browser, over a project the engine made.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
@@ -13,10 +13,13 @@ import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
+import { PANEL_LIMITS } from '../../src/renderer/src/lib/layout';
 import { containerSite } from './container-queries';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://style-container-scope.test';
+const read = (path: string) => readFileSync(resolve('src/renderer/src', `${path}.css`), 'utf8');
+const LAYERS = /^@layer [\w, ]+;$/m.exec(read('styles/index'))?.[0] ?? '';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
 const ENTRY = [
@@ -404,6 +407,50 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
     await show('n_pic');
     expect(await page.locator('.style-container-trigger').count()).toBe(0);
     expect(await page.getByRole('button', { name: 'More style options' }).count()).toBe(1);
+  });
+
+  it.each(['light', 'dark'])('draws More style options as a square with its dots centered, in %s (#7025)', async (appearance) => {
+    const css = ['tokens', 'reset', 'primitives'].map((name) => read(`styles/${name}`));
+    await page.addStyleTag({ content: [LAYERS, ...css, read('panels/StyleControls')].join('\n') });
+    await page.evaluate(
+      `document.documentElement.dataset.appearance = '${appearance}'; document.getElementById('root').style.width = '${PANEL_LIMITS.right.min}px'`
+    );
+    /** The button's size, the space between its edge and the ink of its glyphs, and whether its row holds it. */
+    const drawn = (selector: string) =>
+      page.evaluate<{ width: number; height: number; space: Record<'left' | 'right' | 'top' | 'bottom', number>; fits: boolean }>(`(() => {
+        const button = document.querySelector('${selector}');
+        const b = button.getBoundingClientRect();
+        const ink = [...button.querySelectorAll('svg > *')].map((el) => el.getBoundingClientRect());
+        const row = button.parentElement;
+        return {
+          width: b.width,
+          height: b.height,
+          space: {
+            left: Math.min(...ink.map((r) => r.left)) - b.left,
+            right: b.right - Math.max(...ink.map((r) => r.right)),
+            top: Math.min(...ink.map((r) => r.top)) - b.top,
+            bottom: b.bottom - Math.max(...ink.map((r) => r.bottom))
+          },
+          fits: row.scrollWidth <= row.clientWidth
+        };
+      })()`);
+    await show('n_head');
+    const more = page.locator('.style-scope-more');
+    for (const hovered of [false, true]) {
+      if (hovered) await more.hover();
+      const { width, height, space, fits } = await drawn('.style-scope-more');
+      expect([width, height]).toEqual([28, 28]);
+      expect(space.left).toBeCloseTo(space.right, 1);
+      expect(space.top).toBeCloseTo(space.bottom, 1);
+      expect(fits).toBe(true);
+    }
+    // Container width, on the same button, keeps the room its glyph and chevron take: 5 + 15 + 2 + 12 + 3.
+    await measure('n_head', 400);
+    await expect.poll(() => page.locator('.style-container-trigger').count()).toBe(1);
+    const container = await drawn('.style-container-trigger');
+    expect([container.width, container.height]).toEqual([37, 28]);
+    const padding = await page.evaluate<string>(`getComputedStyle(document.querySelector('.style-container-trigger')).paddingInline`);
+    expect(padding).toBe('5px 3px');
   });
 
   it('shows Container width inside a query container, and where the element holds container width rules (#4047)', async () => {
