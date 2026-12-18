@@ -126,7 +126,8 @@ function markUnlinked(els, boxes) {
   const want = new Set();
   els.forEach((el, i) => {
     const own = ownBoxOf(el);
-    if (!own.hasAttribute('data-so-unlinked')) return;
+    // Through the prototype: a form's control named "hasAttribute" would hide the form's own.
+    if (!Element.prototype.hasAttribute.call(own, 'data-so-unlinked')) return;
     if (own !== el) {
       // A code placement showing more beside the button: its rings are around all of it.
       const a = boxes[i];

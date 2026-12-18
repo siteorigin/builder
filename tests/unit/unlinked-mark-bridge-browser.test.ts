@@ -18,9 +18,10 @@ const FRAME = `<!doctype html><html><head><style>body{margin:0}.so-btn{display:i
 <section id="section" ${at('section')}>${button('one', at('one'))} ${button('two', at('two'))}</section>
 <div id="list">${button('rowA', at('row', 'a'))} ${button('rowB', at('row', 'b'))}</div>
 <div style="display:contents" data-so-code="true" ${at('sole')}>${button('sole')}</div>
-<div style="display:contents" data-so-code="true" ${at('several')}>${button('several')}<p>Open every day</p></div>
+<div style="display:contents" data-so-code="true" ${at('several')}>${button('several', 'style="display:block"')}<p>Open every day</p></div>
+<div style="display:contents" data-so-code="true" ${at('form')}><form>${button('inForm')}<input name="hasAttribute"></form></div>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
-const ALL = ['one', 'two', 'rowA', 'rowB', 'sole', 'several'];
+const ALL = ['one', 'two', 'rowA', 'rowB', 'sole', 'several', 'inForm'];
 const desc = (node: string, items = '') => ({ ctx: 'page:home', node, items });
 
 let browser: Browser;
@@ -69,6 +70,7 @@ describe.skipIf(!browserInstalled)('a button with no link on the canvas (#7018)'
     const look = () =>
       frame.evaluate(`(() => { const s = getComputedStyle(document.getElementById('one')); return [s.opacity, s.boxShadow]; })()`);
     const own = ['1', 'rgb(1, 2, 3) 0px 2px 4px 0px'];
+    expect(await frame.evaluate(`getComputedStyle(document.getElementById('one')).outlineColor`)).toBe('rgb(217, 119, 6)');
     expect(await dashed()).toEqual(ALL);
     expect(await look()).toEqual(own);
     await select(desc('one'));
@@ -98,6 +100,13 @@ describe.skipIf(!browserInstalled)('a button with no link on the canvas (#7018)'
     await select(desc('sole'));
     await expect.poll(dashed).toEqual(without('sole'));
     await select(desc('several'));
+    await expect.poll(dashed).toEqual(ALL);
+  });
+
+  it('follows the selection to a code component whose form has a control named as a method of the form', async () => {
+    await select(desc('one'));
+    await expect.poll(dashed).toEqual(without('one'));
+    await select(desc('form'));
     await expect.poll(dashed).toEqual(ALL);
   });
 
