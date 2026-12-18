@@ -39,6 +39,7 @@ import { shareMode, type ShareMode } from '../lib/share-mode';
 import { openPublishDialog } from '../lib/publish-changes';
 import { openContributors } from './ContributorsDialog';
 import { CopiedAddress, useCopyAddress } from './CopyAddress';
+import { madeOn, VERCEL_PREVIEW_SIGN_IN } from './PublishPreview';
 import { livePeers, peerColor } from '../lib/live-marks';
 import { initialsOf } from '../lib/initials';
 import { presenceWhere } from '../lib/remote-view';
@@ -487,6 +488,7 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
           openPublishDialog();
         }}
       />
+      <HostedPreview />
     </div>
   );
 }
@@ -527,6 +529,68 @@ function PublishedWebsite({ publish }: { publish: () => void }) {
     </section>
   );
 }
+
+/**
+ * The preview the project's host keeps (#6991, #3882), under the published website: when it was made and its own
+ * address, to copy for someone to sign off, set apart from the live site and from a live session. Only read from what
+ * the last publish left: opening Share publishes nothing. None without one.
+ */
+function HostedPreview() {
+  const target = useStore((s) => s.snapshot?.publishStatus?.hostTarget);
+  const replacing = useStore(previewingSite);
+  const preview = target?.preview;
+  if (!target || !preview) return null;
+  // Its own copy state for each preview: one copied, or one that couldn't be, says nothing of the next.
+  return <PreviewAddress key={preview.url} preview={preview} vercel={target.provider === 'vercel'} replacing={replacing} />;
+}
+
+function PreviewAddress({
+  preview,
+  vercel,
+  replacing
+}: {
+  preview: { url: string; createdAt: string };
+  vercel: boolean;
+  replacing: boolean;
+}) {
+  const titleId = useId();
+  const addressId = useId();
+  const saidId = useId();
+  const signInId = useId();
+  const [copied, copy] = useCopyAddress();
+  const made = madeOn(preview.createdAt);
+  return (
+    <section className="share-published" aria-labelledby={titleId} data-testid="share-hosted-preview">
+      <h3 id={titleId}>Website preview</h3>
+      <span className="share-address" id={addressId} data-testid="share-hosted-preview-url">
+        <bdi dir="ltr">{preview.url}</bdi>
+      </span>
+      <p className="share-hint" id={saidId}>
+        {made ? `Published as a preview ${made}. ` : ''}
+        It has an address of its own, apart from your live site, which doesn’t show it. It keeps working after you close SiteOrigin Studio.
+        {replacing ? ' A new preview is being published, with a new address once it is ready.' : ''}
+      </p>
+      {vercel && (
+        <p className="share-hint" id={signInId} data-testid="share-hosted-preview-vercel">
+          {VERCEL_PREVIEW_SIGN_IN}
+        </p>
+      )}
+      <button
+        type="button"
+        className="btn btn-sm"
+        aria-describedby={`${addressId} ${saidId}${vercel ? ` ${signInId}` : ''}`}
+        onClick={() => copy(preview.url)}
+      >
+        <Copy aria-hidden="true" /> {copied === 'yes' ? 'Copied' : 'Copy preview address'}
+      </button>
+      <CopiedAddress copied={copied} quietSuccess />
+    </section>
+  );
+}
+
+/** Whether a preview of the open project's website is being published now (#3882), to take the place of the one kept. */
+const previewingSite = (s: Pick<State, 'hostingRun' | 'snapshot'>): boolean =>
+  !!s.hostingRun?.busy && !!s.hostingRun.preview && s.hostingRun.opening === s.snapshot?.workspaceKey;
 
 /** Whether the open project's website is being published now. A preview puts nothing live, so it is none. */
 const publishingSite = (s: Pick<State, 'hostingRun' | 'snapshot'>): boolean =>

@@ -76,6 +76,28 @@ describe('publishStatus', () => {
     expect(status({ ...targets, host: null }, { git: newer })?.hostTarget).toBeUndefined();
   });
 
+  it('carries the preview kept at the host, before a first publish live, beside a live address, and after a newer Git publish (#6991)', () => {
+    const preview = { url: 'https://dpl_2--bookshop.netlify.app/', createdAt: '2026-05-05T09:00:00.000Z' };
+    const withPreview: PublishTargets = { ...targets, host: { ...targets.host!, preview } };
+    expect(status(withPreview, {})?.hostTarget).toEqual({
+      bindingId: 'hb_1',
+      host: 'Cloudflare',
+      site: 'bookshop',
+      provider: 'cloudflare',
+      state: 'never',
+      preview
+    });
+    const live = { ...withPreview, host: { ...withPreview.host!, url: 'https://books.example/' } };
+    const host = record({ bindingId: 'hb_1', url: 'https://books.example/', delivery: 'd1', publishedAt: '2026-05-03T10:00:00.000Z' });
+    expect(status(live, { host })?.hostTarget).toMatchObject({ state: 'live', url: 'https://books.example/', preview });
+    const newer = record({ publishedAt: '2026-05-04T10:00:00.000Z' });
+    expect(status(live, { host, git: newer })).toMatchObject({ by: 'git', hostTarget: { preview } });
+    // A Git repository published to since, before any publish live at the host: still offered.
+    expect(status(withPreview, { git: newer })).toMatchObject({ by: 'git', hostTarget: { state: 'never', preview } });
+    // None kept: none said.
+    expect(status(targets, {})?.hostTarget).not.toHaveProperty('preview');
+  });
+
   it('names the saved version the publish target has now, only from a delivery it says it has (#4216)', () => {
     const at = '2026-05-03T10:00:00.000Z';
     const hostRecord = record({ bindingId: 'hb_1', url: 'https://books.example/', delivery: 'd1', publishedAt: at, version: 'vhost0001' });

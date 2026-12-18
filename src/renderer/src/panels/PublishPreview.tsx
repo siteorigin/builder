@@ -10,11 +10,15 @@ import type { HostingBinding } from '@shared/hosting';
 import { api } from '../store';
 import { CopiedAddress, useCopyAddress } from './CopyAddress';
 
-/** When a preview was made, as the card says it. */
-function madeOn(iso: string): string {
+/** When a preview was made, as the card (and Share, #6991) says it. */
+export function madeOn(iso: string): string {
   const at = new Date(iso);
   return Number.isNaN(at.getTime()) ? '' : at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
+
+/** Said wherever a Vercel preview's address is offered (#3882, #6991): who can open it may be limited at Vercel. */
+export const VERCEL_PREVIEW_SIGN_IN =
+  'Vercel may ask visitors to sign in before they see a preview, under the project’s Deployment Protection. To share it with someone without a Vercel account, use Share on the deployment at Vercel.';
 
 export function PublishPreview({
   binding,
@@ -64,8 +68,7 @@ export function PublishPreview({
           </span>
           {binding.provider === 'vercel' && (
             <span className="faint" data-testid="publish-preview-vercel">
-              Vercel may ask visitors to sign in before they see a preview, under the project’s Deployment Protection. To share it with
-              someone without a Vercel account, use Share on the deployment at Vercel.
+              {VERCEL_PREVIEW_SIGN_IN}
             </span>
           )}
           <span className="publish-receipt-actions">

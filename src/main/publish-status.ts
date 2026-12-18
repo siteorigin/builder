@@ -75,7 +75,17 @@ export interface DestinationTarget {
 /** The project's targets as the app has them bound, and what each binding itself says of its last publish. */
 export interface PublishTargets {
   /** `checkFailed`: the check at the host after its last publish there didn't pass (smoke.ts): live, not as it should be. */
-  host: (BoundTarget & { provider: HostingProviderId; label: string; siteName: string; url: string | null; checkFailed?: string }) | null;
+  /** `preview`: the preview the target keeps (#3882), its address and when the host made it, to share (#6991). */
+  host:
+    | (BoundTarget & {
+        provider: HostingProviderId;
+        label: string;
+        siteName: string;
+        url: string | null;
+        checkFailed?: string;
+        preview?: { url: string; createdAt: string };
+      })
+    | null;
   git: (BoundTarget & { url: string; branch: string }) | null;
 }
 
@@ -259,6 +269,7 @@ export function publishStatus(
           site: bound.url ? siteHost(bound.url) : bound.siteName,
           provider: bound.provider,
           ...(bound.url ? { url: bound.url } : {}),
+          ...(bound.preview ? { preview: { url: bound.preview.url, createdAt: bound.preview.createdAt } } : {}),
           ...ofHost(by === 'host' ? { record, newer, at } : known('host'))
         }
       }

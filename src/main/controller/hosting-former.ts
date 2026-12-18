@@ -244,7 +244,11 @@ export class FormerPublishing extends WebServerSetup {
         .catch(() => null);
       if (wrote === null) return { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' };
       if (!wrote) return { ok: false, code: 'read-only', message: READ_ONLY };
-      return out;
+      // What the editor says of the target (its preview in Share, #6991) follows the one kept here now.
+      // (Assigned inside the write above, which TypeScript can't follow.)
+      const done = out as AdoptPublishingResult;
+      if (done.ok && done.host) await this.exports.refreshPublishing(s);
+      return done;
     });
   }
 }

@@ -133,6 +133,8 @@ export class HostingReceipts extends FormerPublishing {
     } catch {
       return { saved: false, replaced: null };
     }
+    // Share offers the preview's address (#6991): a preview made, replaced, published live or discarded shows there now.
+    if (saved) await this.exports.refreshPublishing(s);
     return { saved, replaced };
   }
 
