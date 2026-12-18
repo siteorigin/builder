@@ -365,14 +365,53 @@ function drawsIcon(el) {
   const drawn = (s) => s.content !== '""' || s.backgroundImage !== 'none' || s.backgroundColor !== 'rgba(0, 0, 0, 0)';
   return layers.length > 0 && layers.every(drawn);
 }
+/** The text node inside `el` whose letters are laid out at (x, y), or null: its own lines' boxes, never the room around them. */
+export function lettersAt(el, x, y) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!n.data.trim()) continue;
+    range.selectNodeContents(n);
+    for (const r of range.getClientRects()) if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return n;
+  }
+  return null;
+}
+const CLOSEST = Element.prototype.closest;
+const MARKED = `[${TEXT_ATTR}]:not([${TEXT_ATTR}=""])`;
+const DRAWN = new Set(['IMG', 'VIDEO', 'CANVAS', 'IFRAME', 'EMBED', 'OBJECT']);
+/** Whether `el` hides what is behind it: a picture or a frame, or a fill that lets nothing through. */
+function hides(el) {
+  if (DRAWN.has(el.tagName)) return true;
+  const s = getComputedStyle(el);
+  return s.backgroundImage !== 'none' || !/rgba|\/|transparent/.test(s.backgroundColor);
+}
 /**
- * What a pointer event in Edit is on (see layerOwner and frameAt). A click with no pointer (Enter or Space on a
- * control, or one the page's own code made) has no point: it is on its target.
+ * The marked text whose own letters are at (x, y) where the browser found other marked text laid over them (#6849): a
+ * theme gives a small link a fingertip's room with padding its margins take back, so the link covers the label beside
+ * it. The website wants that; in Edit the label's letters are the label's. Only text of the same code placement counts,
+ * under nothing that hides it, and the text on top keeps every press on its own letters. Otherwise, `target`.
+ */
+export function coveredText(target, x, y) {
+  const top = target instanceof Element ? CLOSEST.call(target, MARKED) : null;
+  const owner = top && partOwner(top);
+  if (!owner || lettersAt(top, x, y)) return target;
+  for (const el of document.elementsFromPoint(x, y)) {
+    const text = CLOSEST.call(el, MARKED);
+    const other = text && text !== top && !CONTAINS.call(text, top) && !CONTAINS.call(top, text);
+    if (other && partOwner(text) === owner && lettersAt(text, x, y)) return el;
+    if (hides(el)) return target;
+  }
+  return target;
+}
+/**
+ * What a pointer event in Edit is on (see layerOwner, coveredText and frameAt). A click with no pointer (Enter or Space
+ * on a control, or one the page's own code made) has no point: it is on its target.
  */
 export function eventTarget(e) {
   if (e.type === 'click' && !e.pointerType) return e.target;
   const target = frameAt(e.target, e.clientX, e.clientY);
-  return target === e.target && PRESSES.has(e.type) ? layerOwner(target, e.clientX, e.clientY) : target;
+  if (target !== e.target || !PRESSES.has(e.type)) return target;
+  return coveredText(layerOwner(target, e.clientX, e.clientY), e.clientX, e.clientY);
 }
 /**
  * What the pointer is on, as the editor names it: the innermost marked part of a code placement or editor element

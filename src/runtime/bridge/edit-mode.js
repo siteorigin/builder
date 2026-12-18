@@ -3,7 +3,18 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { chainFrom, commandHeld, eventTarget, pinChain, pointedAt, sameDesc, send, textBindAt, typeableRichAt } from './dom.js';
+import {
+  chainFrom,
+  commandHeld,
+  coveredText,
+  eventTarget,
+  pinChain,
+  pointedAt,
+  sameDesc,
+  send,
+  textBindAt,
+  typeableRichAt
+} from './dom.js';
 import { scheduleRects } from './rects.js';
 import { toggleOverlayShown } from './overlays.js';
 import { declineHidden } from './hidden-reveal.js';
@@ -40,6 +51,15 @@ function keepsSlash(e) {
   }
   return false;
 }
+
+/** Whether an event is on the text being edited, as the browser finds it. */
+const inEdited = (e) => !!bridge.editing && bridge.editing.el.contains(e.target);
+/**
+ * Whether the press being made is on the letters of other text the edited text's box is laid over (#6849): it ends the
+ * edit, as a press on any other text does. Told as the press begins, so words dragged over from inside the edited text
+ * to there stay a selection in it.
+ */
+let pressedCovered = false;
 
 export function installEditMode() {
   document.addEventListener(
@@ -87,7 +107,9 @@ export function installEditMode() {
         send('commentPoint', { ...pinChain(eventTarget(e)), x: e.clientX, y: e.clientY, scroll: [window.scrollX, window.scrollY] });
         return;
       }
-      if (bridge.editing && bridge.editing.el.contains(e.target)) {
+      const onCovered = pressedCovered && !!e.pointerType;
+      pressedCovered = false;
+      if (inEdited(e) && !onCovered) {
         // Clicks place the caret in the text being edited; they never follow a link, toggle a disclosure or reach the
         // site's own click handlers (a button that changes what its component shows).
         if (e.target.closest && e.target.closest('a[href], summary')) e.preventDefault();
@@ -202,7 +224,7 @@ export function installEditMode() {
       // A press on text: where it landed, so an edit the editor begins for it (a new site's main heading, #4994) puts the
       // caret there, and the marked text under it, as a double-click names it.
       // Every press replaces the last one's, off text too: an answer to an earlier press begins nothing.
-      const at = pointer ? textAt(e.clientX, e.clientY) : null;
+      const at = pointer ? textAt(e.clientX, e.clientY, target) : null;
       bridge.clickHit = at
         ? { id: String(++hitCount), target: new WeakRef(target), at, click: true, focusAt: focusAt && new WeakRef(focusAt) }
         : null;
@@ -234,7 +256,7 @@ export function installEditMode() {
       if (e.target.closest && e.target.closest('[data-so-shopify-settings], [data-so-shop-view], [data-so-media-action]')) return;
       // The embedded frame under the pointer, as a click picks it: its chain, and no text of what is behind it.
       const target = eventTarget(e);
-      bridge.pendingHit = { id: String(++hitCount), target: new WeakRef(target), at: textAt(e.clientX, e.clientY) };
+      bridge.pendingHit = { id: String(++hitCount), target: new WeakRef(target), at: textAt(e.clientX, e.clientY, target) };
       const bind = textBindAt(target);
       send('dblclick', { chain: chainFrom(target, true), hit: bridge.pendingHit.id, ...(bind ? { bind } : {}) });
     },
@@ -246,7 +268,7 @@ export function installEditMode() {
       if (bridge.mode !== 'edit' || ownUi(e.target)) return;
       // A right-click in the text being edited is for that text: the app's writing menu (spelling, cut, copy,
       // paste) opens for the word under the pointer, and the selection stays where it is.
-      if (bridge.editing && bridge.editing.el.contains(e.target)) return;
+      if (inEdited(e) && bridge.editing.el.contains(eventTarget(e))) return;
       e.preventDefault();
       // Comment pin mode has no menu for the page's elements (#4547).
       if (bridge.comment) return;
@@ -341,7 +363,8 @@ export function installEditMode() {
           e.target.closest('[data-so-shopify-settings], [data-so-shop-view], [data-so-media-action]')
         )
           return;
-        if (bridge.mode === 'edit' && !(bridge.editing && bridge.editing.el.contains(e.target))) e.preventDefault();
+        if (t !== 'touchstart') pressedCovered = inEdited(e) && !bridge.editing.el.contains(coveredText(e.target, e.clientX, e.clientY));
+        if (bridge.mode === 'edit' && (!inEdited(e) || (t !== 'touchstart' && pressedCovered))) e.preventDefault();
       },
       { capture: true, passive: false }
     );

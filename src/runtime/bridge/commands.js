@@ -6,6 +6,7 @@ import { bridge, measuring, parentWin, PROTOCOL, sessionId } from './state.js';
 import { ASKED_KEY, askedFor, leftBehind, shownPath, shownAddress, showsErrorPage } from './navigation.js';
 import {
   chainFrom,
+  coveredText,
   findAll,
   frameAt,
   pictureAround,
@@ -561,10 +562,12 @@ export function installCommands() {
             const y = Number(m.payload.y);
             // An embedded frame shown at the point is what is there, as a click on it picks it (frameAt).
             const at = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y) : null;
-            const hit = at ? frameAt(at, x, y) : null;
+            const found = at ? frameAt(at, x, y) : null;
+            const asPick = m.payload.parts === true;
+            // A pick of text another text's link is laid over is of the text whose letters are there, as a click's is.
+            const hit = asPick ? coveredText(found, x, y) : found;
             // What a drag is over: a picture under a card's stretched title link is what is there, its elements included. A
             // pick and a comment pin keep to what was hit.
-            const asPick = m.payload.parts === true;
             const under = hit && !asPick && m.payload.pin !== true && !pictureAround(hit) ? pictureUnder(hit, x, y) : null;
             const target = under || hit;
             const el = target ? innermost(target) : null;
@@ -591,7 +594,7 @@ export function installCommands() {
             // in the canvas is of the copy pressed, wherever another copy shows first.
             const els = [];
             const chain = target ? chainFrom(target, asPick, els) : [];
-            const word = asPick && hit ? textAt(x, y) : null;
+            const word = asPick && hit ? textAt(x, y, hit) : null;
             const bind = asPick && hit ? textBindAt(hit) : null;
             // The copy of the marked text pressed: the innermost one the point is in, where a copy sits inside another.
             const copies = bind ? findAll(bind) : [];
