@@ -190,11 +190,13 @@ describe('Content mode in an editable export', () => {
 
     it('keeps the project’s own mode without the choice: unlocked stays unlocked, locked stays locked', async () => {
       const { c } = await openProject();
-      const open = join(temp('out'), 'open');
-      const unlocked = await c.exportSourceTo(open, 'folder');
-      expect(unlocked).toMatchObject({ ok: true });
-      expect(unlocked.contents?.join(' ')).not.toContain('design locked');
-      expect(manifestOf(open).editingMode).toBeUndefined();
+      for (const options of [{}, { publishedOnly: true }, { lockDesign: false }]) {
+        const open = join(temp('out'), 'open');
+        const unlocked = await c.exportSourceTo(open, 'folder', undefined, options);
+        expect(unlocked).toMatchObject({ ok: true });
+        expect(unlocked.contents?.join(' ')).not.toContain('design locked');
+        expect(manifestOf(open).editingMode).toBeUndefined();
+      }
       expect(await c.setEditingMode(c.openingKey!, 'content')).toEqual({ ok: true });
       for (const options of [{}, { publishedOnly: true }]) {
         const locked = join(temp('out'), 'locked');

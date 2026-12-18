@@ -2975,9 +2975,10 @@ function namesAnywhere(value: unknown, name: string): boolean {
  * the working copy is theirs alone, as a publication leaves it out. The name the Business starter wrote its sample
  * text with is kept only while the project handed on still names it (in anything but the private brief and to-do
  * list), for Project health to know that text by; otherwise the site's own stands in for it. With `lockDesign`, the copy
- * opens in Content mode (#6992), the project it was made from left as it is.
+ * opens in Content mode (#6992), the project it was made from left as it is. Whether the copy written opens in Content
+ * mode, as its manifest says.
  */
-export async function nameExportedProject(dest: string, state: ProjectState, options: { lockDesign?: boolean } = {}): Promise<void> {
+export async function nameExportedProject(dest: string, state: ProjectState, options: { lockDesign?: boolean } = {}): Promise<boolean> {
   // Written in place of the staged copy's file, with its permissions, only when it changes: a copied file may be read-only.
   const rewrite = async (path: string, text: string | null, next: string) => {
     if (next !== text) await atomicWrite(path, next, { durable: false, mode: (await fs.stat(path)).mode & 0o777, replaceEntry: true });
@@ -3019,6 +3020,7 @@ export async function nameExportedProject(dest: string, state: ProjectState, opt
   // Content mode for the copy alone (#6992): the copy opens with its design protected, whatever the project's own mode.
   if (options.lockDesign) manifest.editingMode = 'content';
   await rewrite(manifestPath, manifestText, jsonAsWritten(manifestText, manifest));
+  return manifest.editingMode === 'content';
 }
 
 /**

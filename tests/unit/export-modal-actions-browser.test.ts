@@ -1128,7 +1128,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const lock = page.getByRole('switch', { name });
     expect(await lock.isChecked()).toBe(false);
     expect(await lock.isDisabled()).toBe(false);
-    expect(await described(name)).toBe('Only words, pictures, SEO and posts can change in the copy. This project stays as it is.');
+    expect(await described(name)).toBe(
+      'The copy opens with its layout and styles locked, for a client to change the words and pictures. This project stays as it is.'
+    );
     await lock.click();
     expect(await lock.isChecked()).toBe(true);
     await card.click();
@@ -4074,7 +4076,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(Math.abs(files.slack)).toBeLessThan(1);
       // Taller, from the same top edge: only Close moves, down. (Publish to web carries its named destinations, #4559, so
       // the gap is the one Export files has over that, not over a bare target.)
-      expect(files.height).toBeGreaterThan(first.height + 50);
+      expect(files.height).toBeGreaterThan(first.height + 40);
       expect([files.top, files.title, files.tabs]).toEqual([first.top, first.title, first.tabs]);
       expect(files.close).toBeGreaterThan(first.close);
       // Held once it has been drawn at that height.

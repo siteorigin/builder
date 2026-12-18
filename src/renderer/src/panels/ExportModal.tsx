@@ -3386,7 +3386,7 @@ export function ExportModal() {
             hint={
               designLocked
                 ? 'This project’s design is locked, so the copy opens locked too. Unlock it in Site settings › Project.'
-                : 'Only words, pictures, SEO and posts can change in the copy. This project stays as it is.'
+                : 'The copy opens with its layout and styles locked, for a client to change the words and pictures. This project stays as it is.'
             }
             disabled={designLocked || !!busy || sideBusy || blocked}
           />

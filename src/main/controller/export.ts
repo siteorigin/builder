@@ -55,7 +55,6 @@ import { exportDay, onExportDay } from '../export-day';
 import { apiActionButtons, formNameNotes, searchSocketNote, shopUnconnectedNote, websiteFormNotes } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
 import { exportedPrints } from '@pipeline/visitor-action';
-import { contentModeOn } from '@shared/content-mode';
 import { builtStore, emptyCollectionIndexes, exportedCounts, siteOwnRoutes } from '@shared/export-summary';
 import { holdingState, HOLDING_PAGE_CLASS } from '@generator/holding';
 import { basePath, nodeRedirectAnswer, notFoundLanguageSections } from '@generator/index';
@@ -1338,7 +1337,8 @@ export class ExportCoordinator {
       // The state the handed-over project's documents hold.
       const handed = clean?.state ?? snap.state;
       // Named after the site as it is called now, however it began (#2755).
-      await nameExportedProject(folder, handed, { lockDesign: options.lockDesign });
+      // Whether it opens with its design locked: asked for, or the project's own lock, as the copy's manifest holds it.
+      const locked = await nameExportedProject(folder, handed, { lockDesign: options.lockDesign });
       // The exported source is the published site; its drafts are kept to edit but not built.
       const live = publishedState(snap.state);
       // The project handed over knows the addresses this export publishes, as this one does once it records them: added
@@ -1447,12 +1447,9 @@ export class ExportCoordinator {
         // The verdict alone: what the copy holds and leaves out is said under its file (#6865).
         // The file under it says whether it is a ZIP file (#6865).
         message: 'Editable project exported.',
-        contents: [
-          options.lockDesign || contentModeOn(handed) ? DESIGN_LOCKED_COPY : null,
-          clean ? PUBLISHED_ONLY_LEFT_OUT : null,
-          PRIVATE_FILES_LEFT_OUT,
-          included
-        ].filter((line): line is string => !!line),
+        contents: [locked ? DESIGN_LOCKED_COPY : null, clean ? PUBLISHED_ONLY_LEFT_OUT : null, PRIVATE_FILES_LEFT_OUT, included].filter(
+          (line): line is string => !!line
+        ),
         ...(clean ? { publishedOnly: true as const } : {}),
         warnings: notes.map((n) => n.message),
         notes,

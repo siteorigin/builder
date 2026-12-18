@@ -439,6 +439,7 @@ describe('exporting the editable project with published content only (#2140)', (
       { publishedOnly: true, extra: 1 },
       { lockDesign: 'yes' },
       { lockDesign: 1 },
+      { lockDesign: null },
       { designSeen: -1 },
       { designSeen: '3' }
     ])
