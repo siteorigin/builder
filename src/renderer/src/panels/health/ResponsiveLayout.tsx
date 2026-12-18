@@ -243,10 +243,10 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
       result = { ok: false, message: e instanceof Error ? e.message : String(e) };
     }
     // A later check, a cancel, the dialog closing or another project: this answer is no one's.
-    if (live.current?.asked !== ask) return;
+    if (live.current?.asked !== ask || getState().snapshot?.workspaceKey !== opening) return;
     live.current = null;
     if (!result.ok && result.stopped) return setRun({ status: 'idle' });
-    // Nothing measured at any width: said here, and the last completed check is still the one to come back to.
+    // Nothing measured at any width: said, and the last completed check is still the one listed and come back to.
     if (!result.ok || result.widths.every((w) => w.error)) return setRun({ status: 'failed', ...at, result });
     setState({ responsiveCheck: { ...at, result } });
     setRun({ status: 'idle' });
@@ -263,7 +263,13 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     </option>
   ));
   const running = run.status === 'running';
-  const done = run.status === 'failed' ? run : running ? null : kept;
+  const done = running ? null : (kept ?? (run.status === 'failed' ? run : null));
+  // A later check that measured nothing is said above what the last completed one found.
+  const failure = kept && run.status === 'failed' ? run : null;
+  const failureWords = failure && {
+    lead: `Couldn’t check ${checkedPage(state, failure.pageId)?.name ?? failure.name}.`,
+    why: failure.result.ok ? (failure.result.widths.find((w) => w.error)?.error ?? '') : failure.result.message
+  };
   const measured = done?.result.ok ? done.result : null;
   const found = measured ? responsiveRows(measured.widths) : [];
   // Problems measured, then text whose contrast couldn't be: the second is for the author to judge, and counts as none.
@@ -328,13 +334,15 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     previewSize(preset, { revealSelection: false });
   };
   // What the live region says once a check ends: found, clean, or not all measured.
-  const said = !done
-    ? ''
-    : !done.result.ok
-      ? `Couldn’t check the page. ${done.result.message}`
-      : failed.length === measured!.widths.length
-        ? 'Couldn’t measure the page at any width.'
-        : `${problems.length ? `${problems.length} layout ${problems.length === 1 ? 'problem' : 'problems'} found` : `No layout problems found${incomplete ? ' in what this check covered' : ''}`}${failed.length ? `, and ${failed.length === 1 ? 'one width' : `${failed.length} widths`} couldn’t be measured` : ''}.${toLook ? ' Some text’s contrast couldn’t be measured, so check it by eye.' : ''}`;
+  const said = failureWords
+    ? `${failureWords.lead} ${failureWords.why}`
+    : !done
+      ? ''
+      : !done.result.ok
+        ? `Couldn’t check the page. ${done.result.message}`
+        : failed.length === measured!.widths.length
+          ? 'Couldn’t measure the page at any width.'
+          : `${problems.length ? `${problems.length} layout ${problems.length === 1 ? 'problem' : 'problems'} found` : `No layout problems found${incomplete ? ' in what this check covered' : ''}`}${failed.length ? `, and ${failed.length === 1 ? 'one width' : `${failed.length} widths`} couldn’t be measured` : ''}.${toLook ? ' Some text’s contrast couldn’t be measured, so check it by eye.' : ''}`;
 
   return (
     <section
@@ -390,6 +398,13 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
       <p className="sr-only" role="status">
         {running ? 'Checking the page at phone, tablet and desktop widths.' : said}
       </p>
+      {failureWords && (
+        <ul className="health-list">
+          <HealthRow tone="warn" icon={<TriangleAlert />}>
+            <strong>{failureWords.lead}</strong> {failureWords.why}
+          </HealthRow>
+        </ul>
+      )}
       {done && (
         <>
           <p className={`health-note${stale || gone ? ' stale' : ''}`}>

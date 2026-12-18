@@ -544,11 +544,13 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await page.evaluate('window.__reopen()');
     await expect.poll(() => rows().count()).toBe(2);
 
-    // Nothing measured at any width: said, and the findings are there to come back to.
+    // Nothing measured at any width: said above the findings of the last check, which are there to come back to.
     await again();
     await page.evaluate(`window.__answer(${json(twoFound({ findings: [], error: 'The preview did not respond in time.' }))})`);
     await expect.poll(() => rows().count()).toBe(3);
-    expect(await section().getByRole('status').textContent()).toBe('Couldn’t measure the page at any width.');
+    expect(await rows().nth(0).textContent()).toBe('Couldn’t check “Home”. The preview did not respond in time.');
+    expect(await section().getByRole('status').textContent()).toBe('Couldn’t check “Home”. The preview did not respond in time.');
+    expect(await rows().nth(1).textContent()).toContain('Too small to tap');
     await page.evaluate('window.__close()');
     await page.evaluate('window.__reopen()');
     await expect.poll(() => rows().count()).toBe(2);
@@ -595,6 +597,13 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await page.evaluate('window.__opening = "w2"; window.__edit(1)');
     await expect.poll(() => rows().count()).toBe(0);
     await page.evaluate('window.__close(); window.__reopen()');
+    expect(await rows().count()).toBe(0);
+    // One under way as the project is switched is called off, and what it answers is no one's.
+    await section().getByRole('button', { name: 'Check responsive layout' }).click();
+    await page.evaluate('window.__opening = "w3"; window.__edit(1)');
+    await expect.poll(() => page.evaluate('window.__cancels')).toEqual(['w2']);
+    await page.evaluate(`window.__answer(${json(twoFound())})`);
+    await page.evaluate('window.__opening = "w2"; window.__edit(1)');
     expect(await rows().count()).toBe(0);
     expect(await section().getByRole('button', { name: 'Check responsive layout' }).count()).toBe(1);
   });
