@@ -341,12 +341,14 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
     const says = `“Call to book” on “${title}” dials +27215550146. Changing Telephone here won’t change that link.`;
     expect(await hint.textContent()).toBe(says);
     const foot = page.locator('.field-hint', { has: hint });
-    expect((await telephone.getAttribute('aria-describedby'))!.split(' ')).toContain(await foot.getAttribute('id'));
+    const described = async () => (await telephone.getAttribute('aria-describedby'))!.split(' ');
+    expect(await described()).toContain(await foot.getAttribute('id'));
     // A number the field can't take leaves the note and its shortcut where they are.
     await telephone.fill('call us');
     await telephone.blur();
     await page.getByText('is not a telephone number', { exact: false }).first().waitFor();
     expect(await hint.textContent()).toBe(says);
+    expect(await described()).toContain(await foot.getAttribute('id'));
     await hint.getByRole('button', { name: `“Call to book” on “${title}”` }).click();
     const selected = () => page.evaluate(() => (globalThis as unknown as { chosen: () => { pageId: string; nodeId?: string } }).chosen());
     await expect.poll(selected).toEqual({ pageId, nodeId });

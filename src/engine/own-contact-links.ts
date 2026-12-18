@@ -112,7 +112,7 @@ export function ownContactLinks(state: ProjectState): OwnContactLink[] {
           pairs
         );
         for (const { key, prop, itemId, field, value } of links) {
-          if (wordsOf.has(key) && blankText(wordsOf.get(key))) continue;
+          if (wordsOf.has(key) && blankText(wordsOf.get(key)) && !drawnWithIcon(state, node, prop, itemId !== undefined, field)) continue;
           const moves = (['telephone', 'email'] as const).some(
             (d) => shows(d, 'link', value, SAMPLES[d]) || (!!site[d] && shows(d, 'link', value, site[d]!) && !kept.has(keepKey(d, key)))
           );
@@ -130,6 +130,16 @@ export function ownContactLinks(state: ProjectState): OwnContactLink[] {
     }
   }
   return out;
+}
+
+/** Whether a placement's design draws a link with an icon, which shows it without any words. */
+function drawnWithIcon(state: ProjectState, node: InstanceNode, prop: string, inList: boolean, field?: string): boolean {
+  const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  return Object.values(def?.tree?.nodes ?? {}).some((n) => {
+    if (n.kind !== 'link' || !n.icon || !isBinding(n.link)) return false;
+    if (inList) return '$item' in n.link && n.link.$item === field;
+    return '$prop' in n.link && n.link.$prop === prop && n.link.field === field;
+  });
 }
 
 /** The number a link dials or the address it writes to; null for any other link, or one that holds none. */

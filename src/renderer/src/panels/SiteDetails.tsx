@@ -288,10 +288,18 @@ function OwnLinks({ state, links, detail }: { state: ProjectState; links: readon
   const [all, setAll] = useState(false);
   const note = ownLinksNote(links, detail, all ? Infinity : undefined);
   if (!note) return null;
+  // Each button keeps its link, so one removed elsewhere never moves another under the focus.
+  const times = new Map<string, number>();
+  const keyOf = (l: OwnContactLink) => {
+    const id = JSON.stringify([l.place, l.name, l.opens]);
+    const n = times.get(id) ?? 0;
+    times.set(id, n + 1);
+    return `${id}${n}`;
+  };
   return (
     <span className="field-hint-note own-links">
-      {note.links.map(({ name, opens, place }, i) => (
-        <Fragment key={i}>
+      {note.links.map(({ name, opens, place }) => (
+        <Fragment key={keyOf({ detail, name, opens, place })}>
           {role && !guestReaches(place, role, state) ? (
             name
           ) : (

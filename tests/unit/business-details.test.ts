@@ -1341,8 +1341,38 @@ describe('what Telephone and Email say of links with their own number or address
   });
 
   it('leaves out a button whose words were emptied, which the page no longer shows', () => {
-    const s = hero(blank(), '', tel('+27215550146'));
+    expect(ownNote(hero(blank(), '', tel('+27215550146')), 'telephone')).toBeUndefined();
+    const s = hero(blank(), '  ', tel('+27215550146'));
     expect(ownNote(s, 'telephone')).toBeUndefined();
+    // A design that draws it with an icon still shows it.
+    const def = s.components[(s.pages[s.site.homePageId].nodes.n_hero as InstanceNode).definitionId];
+    def.kind = 'managed';
+    def.tree = {
+      rootIds: ['n_call'],
+      nodes: {
+        n_call: {
+          id: 'n_call',
+          kind: 'link',
+          label: { $prop: 'primaryLabel' },
+          link: { $prop: 'primaryLink' },
+          appearance: 'primary'
+        } as GraphNode
+      }
+    };
+    expect(ownNote(s, 'telephone')).toBeUndefined();
+    Object.assign(def.tree.nodes.n_call, { icon: 'phone' });
+    expect(ownNote(s, 'telephone')).toBe('A call link on “Home” dials +27215550146. Changing Telephone here won’t change that link.');
+  });
+
+  it('names a link in a section’s rich text, before the site has a number', () => {
+    const s = hero(blank(), '', { type: 'none', target: '' });
+    const node = s.pages[s.site.homePageId].nodes.n_hero as InstanceNode;
+    s.components[node.definitionId].properties.body = { type: 'richtext', label: 'Body', default: [], codeForm: 'blocks' };
+    node.props.body = [{ type: 'p', spans: [{ text: 'Ring Ann', link: tel('+27215550199') }] }];
+    expect(ownContactLinks(s).map((l) => [l.name, l.opens, l.place.prop])).toEqual([['“Ring Ann” on “Home”', '+27215550199', 'body']]);
+    // A code component given its text as strings shows the words alone.
+    s.components[node.definitionId].properties.body = { type: 'richtext', label: 'Body', default: [] };
+    expect(ownContactLinks(s)).toEqual([]);
   });
 
   it('names links in plain buttons and in words, which never follow even while they match', () => {
@@ -1389,7 +1419,7 @@ describe('what Telephone and Email say of links with their own number or address
     // Hidden at every size, itself or by what holds it, a button dials nothing; hidden at one, it still does.
     page.nodes.n_button.styles = { base: { hidden: true } } as GraphNode['styles'];
     expect(names()).toEqual(words);
-    page.nodes.n_button.styles = { mobile: { hidden: true } } as GraphNode['styles'];
+    page.nodes.n_button.styles = { phone: { hidden: true } } as GraphNode['styles'];
     expect(names()).toEqual([button, ...words]);
     page.nodes.n_button.styles = {};
     page.nodes.n_box.styles = { base: { hidden: true } } as GraphNode['styles'];
