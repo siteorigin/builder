@@ -660,7 +660,6 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       const plan = planSitePersonalization(site);
       return {
         name: site.site.name,
-        contact: {},
         sections: plan.jobs.map((j) => ({
           part: j.part,
           nodeId: j.nodeId,
@@ -942,6 +941,207 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       // Cleared, the field stays open to be typed into again.
       await page.getByRole('textbox', { name: 'Email' }).fill('');
       expect(await page.getByRole('textbox', { name: 'Email' }).isVisible()).toBe(true);
+    });
+
+    describe('contact details changed in Site details since they were given (#6974)', () => {
+      /** The site with Site details' email set to `email`, or cleared. */
+      const withEmail = (email: string | null, from: ProjectState = site) => {
+        const s = structuredClone(from);
+        const identity = { ...s.site.identity };
+        if (email === null) delete identity.email;
+        else identity.email = email;
+        s.site.identity = identity;
+        return s;
+      };
+      const nextState = (s: ProjectState) =>
+        page.evaluate((x) => (globalThis as unknown as { nextState(s: unknown): void }).nextState(x), s as unknown);
+      const contactOps = async (n: number) =>
+        (await t()).applied[n].batch.operations.filter((op) => op.type === 'site.update') as unknown as Array<{ identity: object }>;
+      const newer = () => page.locator('.personalize-newer');
+      const reopen = () => page.evaluate(() => (globalThis as unknown as { reopen(): void }).reopen());
+      const contact = async () => {
+        await page.getByText('Contact details (optional)').click();
+        await page.getByRole('textbox', { name: 'Email' }).fill('hello@kestrel.coffee');
+        await page.getByRole('textbox', { name: 'Phone' }).fill('0113 496 0000');
+      };
+
+      it('keeps an email changed there after it was given and folded away, through Undo and a retry, setting the phone each time', async () => {
+        await show(null, site);
+        await model({ state: 'ready' });
+        await page.getByRole('button', { name: 'Start' }).click();
+        await fill();
+        await contact();
+        await page.getByText('Contact details (optional)').click();
+        expect(await page.getByRole('textbox', { name: 'Email' }).isVisible()).toBe(false);
+        // The author changes the email in Site details, then asks for the draft: what Site details held then is no guide.
+        await nextState(withEmail('orders@kestrel.coffee'));
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+        expect((await t()).saved.at(-1)?.state.personalize?.contactBase?.email).toBeNull();
+        await answer({ ok: true, site: siteDraft(), revision: 2 });
+        await expect.poll(async () => (await t()).applied.length).toBe(1);
+        expect(await contactOps(0)).toEqual([{ type: 'site.update', identity: { telephone: '0113 496 0000' } }]);
+        await expect.poll(drafted).toBe(1);
+        expect(await page.locator('.personalize-done').textContent()).toContain('Kept the email you changed in Site details.');
+        expect((await t()).saved.at(-1)?.state.personalize).toMatchObject({ drafted: true, contactBase: { email: null } });
+        // Undone: the brief comes back saying so, and a retry still keeps the newer email.
+        await publish(2, [{ id: 'e1', applied: true }]);
+        await page.getByRole('button', { name: 'Undo' }).click();
+        await publish(3, [{ id: 'e1', applied: false }]);
+        await expect.poll(() => brief().count()).toBe(1);
+        await page.getByText('Contact details (optional)').click();
+        await expect.poll(() => newer().count()).toBe(1);
+        expect(await newer().textContent()).toContain('The draft keeps the email Site details has now: orders@kestrel.coffee');
+        expect(await page.getByRole('textbox', { name: 'Email' }).getAttribute('aria-describedby')).toBeTruthy();
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(2);
+        await answer({ ok: true, site: siteDraft(), revision: 3 });
+        await expect.poll(async () => (await t()).applied.length).toBe(2);
+        expect(await contactOps(1)).toEqual([{ type: 'site.update', identity: { telephone: '0113 496 0000' } }]);
+      });
+
+      it('keeps an email changed there and changed back while the draft was written', async () => {
+        await show(null, site);
+        await model({ state: 'ready' });
+        await page.getByRole('button', { name: 'Start' }).click();
+        await fill();
+        await contact();
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+        // Set in Site details and then put back as it was, by hand or by Undo: the author's own choice either way.
+        await nextState(withEmail('orders@kestrel.coffee'));
+        await nextState(structuredClone(site));
+        await answer({ ok: true, site: siteDraft(), revision: 3 });
+        await expect.poll(async () => (await t()).applied.length).toBe(1);
+        expect(await contactOps(0)).toEqual([{ type: 'site.update', identity: { telephone: '0113 496 0000' } }]);
+        await expect.poll(drafted).toBe(1);
+        expect(await page.locator('.personalize-done').textContent()).toContain('Kept the email you changed in Site details.');
+        // Kept so after reopening too: the record says the email changed since it was given.
+        expect((await t()).saved.at(-1)?.state.personalize).toMatchObject({ drafted: true, contactBase: { email: null, phone: '' } });
+      });
+
+      it('takes the draft’s own change to Site details, and its Undo, as its own, and the author’s clear after as theirs', async () => {
+        /** Main's snapshot after a step: the project, at the next revision, with History's entries. */
+        const step = (s: ProjectState, entries: Array<{ id: string; label: string; applied: boolean }>) =>
+          page.evaluate(
+            ([x, e]) => {
+              const store = (
+                globalThis as unknown as {
+                  useStore: { getState(): { snapshot: { revision: number; history: object } }; setState(p: unknown): void };
+                }
+              ).useStore;
+              const snap = store.getState().snapshot;
+              store.setState({ snapshot: { ...snap, state: x, revision: snap.revision + 1, history: { ...snap.history, entries: e } } });
+            },
+            [s as unknown, entries] as const
+          );
+        const own = (applied: boolean) => ({ id: 'e1', label: 'Personalize with AI: whole site', applied });
+        await show(null, site);
+        await model({ state: 'ready' });
+        await page.getByRole('button', { name: 'Start' }).click();
+        await fill();
+        await contact();
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+        await page.evaluate(() => {
+          (globalThis as unknown as { t: { applyLater: boolean } }).t.applyLater = true;
+        });
+        await answer({ ok: true, site: siteDraft(), revision: 1 });
+        await expect.poll(async () => (await t()).applied.length).toBe(1);
+        // Main's snapshot of the draft lands before its reply: the email it set is the card's own.
+        const written = structuredClone(site);
+        written.site.identity = { ...written.site.identity, email: 'hello@kestrel.coffee', telephone: '0113 496 0000' };
+        await step(written, [own(true)]);
+        await page.evaluate(() => (globalThis as unknown as { t: { landApply(): void } }).t.landApply());
+        await expect.poll(drafted).toBe(1);
+        // Undone from the card: Site details goes back with it, and the brief offers both details again.
+        await page.getByRole('button', { name: 'Undo' }).click();
+        await step(structuredClone(site), [own(false)]);
+        await expect.poll(() => brief().count()).toBe(1);
+        expect(await newer().count()).toBe(0);
+        expect((await t()).saved.at(-1)?.state.personalize?.contactBase).toEqual({ email: '', phone: '' });
+        // Set and cleared by hand meanwhile, History's own entry as it was: the author's clear.
+        await step(withEmail('orders@kestrel.coffee'), [own(false), { id: 'e2', label: 'Site details', applied: true }]);
+        await step(structuredClone(site), [own(false), { id: 'e2', label: 'Site details', applied: false }]);
+        await expect.poll(() => newer().count()).toBe(1);
+        expect(await newer().textContent()).toContain('The email was cleared in Site details, so the draft leaves it empty.');
+        expect((await t()).saved.at(-1)?.state.personalize?.contactBase).toEqual({ email: null, phone: '' });
+        await page.evaluate(() => {
+          (globalThis as unknown as { t: { applyLater: boolean } }).t.applyLater = false;
+        });
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(2);
+        await answer({ ok: true, site: siteDraft(), revision: 5 });
+        await expect.poll(async () => (await t()).applied.length).toBe(2);
+        expect(await contactOps(1)).toEqual([{ type: 'site.update', identity: { telephone: '0113 496 0000' } }]);
+      });
+
+      it('says so for answers kept from an earlier opening, and sets the brief’s email once the author chooses it', async () => {
+        const changed = withEmail('orders@kestrel.coffee');
+        await show(
+          {
+            doing: 'We roast coffee for cafés and home brewers',
+            next: 'Order a bag of beans',
+            email: 'hello@kestrel.coffee',
+            phone: '0113 496 0000',
+            contactBase: { email: '', phone: '' }
+          },
+          changed
+        );
+        await model({ state: 'ready' });
+        await page.getByRole('button', { name: 'Start' }).click();
+        await expect.poll(() => newer().count()).toBe(1);
+        expect(await newer().textContent()).toContain('orders@kestrel.coffee');
+        await page.getByRole('button', { name: 'Use this email' }).click();
+        await expect.poll(() => newer().count()).toBe(0);
+        expect(await page.evaluate('document.activeElement?.getAttribute("type")')).toBe('email');
+        expect((await t()).saved.at(-1)?.state.personalize?.contactBase).toEqual({ email: 'orders@kestrel.coffee', phone: '' });
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+        await answer({ ok: true, site: siteDraft(), revision: 1 });
+        await expect.poll(async () => (await t()).applied.length).toBe(1);
+        expect(await contactOps(0)).toEqual([
+          { type: 'site.update', identity: { email: 'hello@kestrel.coffee', telephone: '0113 496 0000' } }
+        ]);
+      });
+
+      it('asks the model with a kept email Site details wouldn’t take, setting the phone alone', async () => {
+        await show(null, site);
+        await model({ state: 'ready' });
+        await page.getByRole('button', { name: 'Start' }).click();
+        await fill();
+        await page.getByText('Contact details (optional)').click();
+        await page.getByRole('textbox', { name: 'Email' }).fill('hello@office');
+        await page.getByRole('textbox', { name: 'Phone' }).fill('0113 496 0000');
+        await nextState(withEmail('orders@kestrel.coffee'));
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+        await answer({ ok: true, site: siteDraft(), revision: 2 });
+        await expect.poll(async () => (await t()).applied.length).toBe(1);
+        expect(await contactOps(0)).toEqual([{ type: 'site.update', identity: { telephone: '0113 496 0000' } }]);
+      });
+
+      it('says a clear made there, and sets an email entered afresh', async () => {
+        const base = withEmail('old@kestrel.coffee');
+        await show(null, base);
+        await model({ state: 'ready' });
+        await reopen();
+        await expect.poll(() => brief().count()).toBe(1);
+        await fill();
+        await contact();
+        await nextState(withEmail(null, base));
+        await expect.poll(() => newer().count()).toBe(1);
+        expect(await newer().textContent()).toContain('The email was cleared in Site details, so the draft leaves it empty.');
+        await page.getByRole('textbox', { name: 'Email' }).fill('new@kestrel.coffee');
+        await expect.poll(() => newer().count()).toBe(0);
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+        await answer({ ok: true, site: siteDraft(), revision: 2 });
+        await expect.poll(async () => (await t()).applied.length).toBe(1);
+        expect(await contactOps(0)).toEqual([
+          { type: 'site.update', identity: { email: 'new@kestrel.coffee', telephone: '0113 496 0000' } }
+        ]);
+      });
     });
 
     describe('opened again from the command menu (#6816)', () => {

@@ -279,6 +279,18 @@ describe('the IPC contract', () => {
     // Add a page skipped (#6819), or not: either is the owner's word.
     const kept = { ...state, firstSteps: { ...state.firstSteps, skipPage: false } };
     expect(checkIpcArgs('project:saveLocalState', [kept, 'w1'])[0]).toBe(kept);
+    // Personalize's answers, with what Site details held for each contact detail given (#6974): its longest whole.
+    const answered = {
+      ...state,
+      personalize: {
+        doing: 'a',
+        next: 'b',
+        email: 'a@b.co',
+        contactBase: { email: null, phone: '0113 496 0000', address: 'a'.repeat(300) },
+        contactSeen: { email: 'orders@kestrel.coffee', phone: '', address: 'a'.repeat(300) }
+      }
+    };
+    expect(checkIpcArgs('project:saveLocalState', [answered, 'w1'])[0]).toBe(answered);
   });
 
   it('refuses arguments of the wrong kind, missing ones and extra ones, saying which and never repeating a value', () => {
@@ -450,7 +462,13 @@ describe('the IPC contract', () => {
       { chatDrafts: { c1: 'Hi' }, extra: 1n },
       // The startup brief is main's alone (#5341): the editor never saves it back, nor clears it by a save.
       { startupBrief: { purpose: 'A bakery' } },
-      { startupBrief: null }
+      { startupBrief: null },
+      { personalize: { contactBase: { email: 3 } } },
+      { personalize: { contactBase: { phone: 3 } } },
+      { personalize: { contactSeen: { email: 3 } } },
+      { personalize: { contactSeen: { phone: null } } },
+      { personalize: { contactSeen: { address: 'a'.repeat(301) } } },
+      { personalize: { contactBase: { address: 'a'.repeat(301) } } }
     ])
       expect(refusal('project:saveLocalState', [state, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
     // A new project's startup brief is an object, which the controller reads in full (readStartupBrief).

@@ -521,4 +521,20 @@ describe('the record a project keeps', () => {
     expect(readPersonalizeRecord({ doing: 'x'.repeat(500) })?.doing).toHaveLength(400);
     expect(readPersonalizeRecord({ closed: 'yes', doing: 3 })).toEqual({});
   });
+
+  it('keeps what Site details held for each contact detail, whole, or that it changed since (#6974)', () => {
+    const address = 'a'.repeat(300);
+    expect(readPersonalizeRecord({ email: 'a@b.co', contactBase: { email: '', phone: null, address, other: 'x' } })?.contactBase).toEqual({
+      email: '',
+      phone: null,
+      address
+    });
+    expect(readPersonalizeRecord({ contactBase: { email: 3, phone: '', address: `${address}a` } })).toEqual({ contactBase: { phone: '' } });
+    expect(readPersonalizeRecord({ contactBase: 'x' })).toEqual({});
+    // What Site details held for each, as the card last saw it.
+    expect(readPersonalizeRecord({ contactSeen: { email: '', phone: '0113 496 0000', address: `${address}a`, other: 'x' } })).toEqual({
+      contactSeen: { email: '', phone: '0113 496 0000' }
+    });
+    expect(readPersonalizeRecord({ contactSeen: { email: null } })).toEqual({});
+  });
 });
