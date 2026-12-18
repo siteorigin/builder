@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bookmark,
   Check,
   CircleAlert,
   CloudDownload,
@@ -61,9 +62,19 @@ import {
 } from './DesignGallery';
 import { useGallerySort } from '../lib/design-gallery-sort';
 import { useDesignGrid } from './DesignGrid';
+import { DesignShortlist, SaveDesignButton } from './DesignShortlist';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
 import { newDesignKeys } from '../lib/design-order';
 import { useSeenDesigns } from '../lib/design-seen';
+import {
+  designToSave,
+  removeSavedDesign,
+  saveDesign,
+  savedKey,
+  useSavedDesigns,
+  type OfferedDesign,
+  type SavedDesign
+} from '../lib/design-shortlist';
 import { addStarterRefusal, useRefusedStarters } from '../lib/starter-refusals';
 import './ProjectDialogs.css';
 
@@ -1352,8 +1363,20 @@ function NewProjectForm({
   const startupBrief = !redesign && !wordpress && !website ? arrival?.startupBrief : undefined;
   const [carryBrief, setCarryBrief] = useState(true);
   // The step on show. Back in the gallery from a design, the card it was opened from, where it was. A design chosen
-  // before the dialog opened (#5141) opens on naming the site.
-  const [view, setView] = useState<'gallery' | 'preview' | 'name'>(design ? 'name' : 'gallery');
+  // before the dialog opened (#5141) opens on naming the site. The shortlist is the designs saved to come back to (#6987).
+  const [view, setView] = useState<'gallery' | 'shortlist' | 'preview' | 'name'>(design ? 'name' : 'gallery');
+  // Which list the design on show was opened from: where the way back from it goes.
+  const [from, setFrom] = useState<'gallery' | 'shortlist'>('gallery');
+  const saved = useSavedDesigns();
+  const savedKeys = useMemo(() => new Set(saved.map(savedKey)), [saved]);
+  const save = (d: SavedDesign) => {
+    if (!saveDesign(d)) toast('The design couldn’t be saved on this computer.', 'error');
+  };
+  const unsave = (d: SavedDesign) => {
+    const removed = removeSavedDesign(savedKey(d));
+    if (!removed) toast('The design couldn’t be removed from your saved designs.', 'error');
+    return removed;
+  };
   // The page and device the design's preview was left on, so Back from naming the site finds it as it was.
   const [place, setPlace] = useState<PreviewPlace>({ page: null, device: null });
   // The results the design on show was opened from, by key, in the order the gallery had them: what its preview steps
@@ -1388,6 +1411,10 @@ function NewProjectForm({
   const retried = useRef(false);
   // The card a preview was opened from, and where the gallery was scrolled to: going back finds both again.
   const returnTo = useRef<{ key: string; scroll: number | null } | null>(null);
+  // Where the gallery was scrolled to as the saved designs were opened over it, and the button that opened them.
+  const leftGallery = useRef<number | null>(null);
+  const savedRef = useRef<HTMLButtonElement>(null);
+  const footCancelRef = useRef<HTMLButtonElement>(null);
   // This dialog's own attempt and its run: only their progress is shown, and Cancel reaches only them.
   const attempt = useRef<string | null>(null);
   const run = useRef<CatalogueProjectRun | null>(null);
@@ -1436,14 +1463,14 @@ function NewProjectForm({
     };
   }, []);
   // The design chosen went (its theme removed, or out of reach, or a kit its new release hasn't): back to the gallery,
-  // saying so, with the name and folder kept.
+  // or the saved designs it was opened from, saying so, with the name and folder kept.
   useEffect(() => {
-    if (!picked || view === 'gallery' || stage || !loaded || unsure) return;
+    if (!picked || view === 'gallery' || view === 'shortlist' || stage || !loaded || unsure || gallery.openedUnsure) return;
     if (pickedTheme) return;
     endArrival();
-    setView('gallery');
+    setView(from);
     setLost((why) => why ?? LOST_DESIGN);
-  }, [picked, pickedTheme, view, stage, loaded, unsure]); // eslint-disable-line react-hooks/exhaustive-deps -- endArrival is a state setter
+  }, [picked, pickedTheme, view, stage, loaded, unsure, gallery.openedUnsure]); // eslint-disable-line react-hooks/exhaustive-deps -- endArrival is a state setter
   // The check Try again asked for has ended. When it found the catalogue, the note and its button went: focus, left
   // nowhere, goes to where the step starts, never to an action a held key would press.
   useEffect(() => {
@@ -1454,7 +1481,8 @@ function NewProjectForm({
     (view === 'preview' ? headingRef : view === 'name' ? nameRef : null)?.current?.focus();
   }, [downloadBlocked, checking, view]);
   // A design chosen before the dialog opened waits, on its own step, for the themes to say whether it is still offered.
-  const waiting = !!arrival && !pickedTheme;
+  // So does one open at its own release (a saved one, #6987) that a check under way may bring back.
+  const waiting = !pickedTheme && (!!arrival || ((view === 'preview' || view === 'name') && gallery.openedUnsure));
   const shownStep = waiting ? 'waiting' : view;
   const running = !!stage && !(stage.step === 'project' && (stage.progress.step === 'error' || stage.progress.step === 'done'));
   const inProgress = !!stage && !(stage.step === 'project' && stage.progress.step === 'error');
@@ -1476,8 +1504,31 @@ function NewProjectForm({
     const body = scrollingAncestor(formRef.current);
     if (view === 'gallery') {
       const back = returnTo.current;
+      const left = leftGallery.current;
       returnTo.current = null;
+      leftGallery.current = null;
+      // Back from the saved designs: the button that opened them, the gallery scrolled to where it was. Once the last of
+      // them is removed and the button with it, what is beside it in the footer, in sight wherever the gallery is.
+      if (!back && left !== null) {
+        const beside = formRef.current?.closest('.modal')?.querySelector<HTMLElement>('.np-foot-starts button');
+        (savedRef.current ?? beside ?? footCancelRef.current)?.focus({ preventScroll: true });
+        if (body) body.scrollTop = left;
+        // A long gallery is laid out to its whole height once it is drawn, outside this effect (WindowedGrid's reveal).
+        const first = (redesign ? found : ordered)[0];
+        const frame = requestAnimationFrame(() => first && grid.reveal.current?.(first.key, left));
+        return () => cancelAnimationFrame(frame);
+      }
       return focusGallery(formRef.current, body, grid, back);
+    }
+    if (view === 'shortlist') {
+      // The design its preview was opened from, or the list's heading when it was removed there or can't be opened now:
+      // never its Remove.
+      const back = returnTo.current;
+      returnTo.current = null;
+      const tile = back && formRef.current?.querySelector(`[data-saved="${CSS.escape(back.key)}"]`);
+      if (body) body.scrollTop = (tile && back?.scroll) || 0;
+      (tile?.querySelector<HTMLElement>('button:not(.np-saved-remove)') ?? headingRef.current)?.focus();
+      return;
     }
     if (body) body.scrollTop = 0;
     (view === 'preview' ? headingRef : nameRef).current?.focus();
@@ -1670,7 +1721,7 @@ function NewProjectForm({
   // One line per step for a screen reader, in a region that is already there when the form gives way to progress.
   // A design that can't be downloaded now is said as it comes, on the step it came on.
   const blockedSaid =
-    downloadBlocked && pickedTheme && notice && view !== 'gallery'
+    downloadBlocked && pickedTheme && notice && (view === 'preview' || view === 'name')
       ? downloadBlockedText(pickedTheme.name, notice.kind !== 'online' && notice.canRetry)
       : '';
   const announce =
@@ -1697,6 +1748,26 @@ function NewProjectForm({
     setResults(listed.map((r) => r.key));
     setPlace({ page: null, device: null });
     setLost(null);
+    setFrom('gallery');
+    setView('preview');
+  };
+  const openShortlist = () => {
+    leftGallery.current = scrollingAncestor(formRef.current)?.scrollTop ?? 0;
+    returnTo.current = null;
+    setLost(null);
+    setView('shortlist');
+  };
+  // A saved design, at the very release offered: the one saved, or another version the author asked to see (#6987). It
+  // stays at that release whichever the gallery shows of its theme, in the style saved where that release has it.
+  const openSaved = (d: SavedDesign, { theme, kit }: OfferedDesign) => {
+    const { themeId, starter, release, digest } = designToSave(theme, kit);
+    returnTo.current = { key: savedKey(d), scroll: scrollingAncestor(formRef.current)?.scrollTop ?? 0 };
+    const style = d.variation !== kit.variation && theme.variations.some((v) => v.id === d.variation) ? d.variation : undefined;
+    gallery.open({ themeId, starter, release, digest, variation: style });
+    setResults([]);
+    setPlace({ page: null, device: null });
+    setLost(null);
+    setFrom('shortlist');
     setView('preview');
   };
   // To another of the results, in its own style and on its first page as its card opens it, on the device chosen: kept
@@ -1715,18 +1786,22 @@ function NewProjectForm({
     setResults([]);
     setPlace({ page: null, device: null });
     setLost(null);
+    setFrom('gallery');
     setView('preview');
   };
-  const backToGallery = () => {
-    // The card of the design on show, whichever way it was come to from the one opened; when the gallery lists no such
-    // card, the one opened, or else the search.
-    const key = picked && designKey(picked.themeId, picked.starter);
-    // While they are searched again, one that wasn't among the results may look to be, so it doesn't take the place then.
-    if (key && found.some((d) => d.key === key) && (!gallery.searching || !returnTo.current || results.includes(key)))
-      returnTo.current = { key, scroll: returnTo.current?.scroll ?? null };
+  // Back to the list the design was opened from: the gallery, or the designs saved.
+  const backToDesigns = () => {
+    if (from === 'gallery') {
+      // The card of the design on show, whichever way it was come to from the one opened; when the gallery lists no such
+      // card, the one opened, or else the search.
+      const key = picked && designKey(picked.themeId, picked.starter);
+      // While they are searched again, one that wasn't among the results may look to be, so it doesn't take the place then.
+      if (key && found.some((d) => d.key === key) && (!gallery.searching || !returnTo.current || results.includes(key)))
+        returnTo.current = { key, scroll: returnTo.current?.scroll ?? null };
+    }
     // From here the design is one picked in the gallery, of the release it offers.
     endArrival();
-    setView('gallery');
+    setView(from);
   };
   // Back from naming the site: to where a design chosen before the dialog opened was chosen, else to the design's
   // preview, on the page, device and style it was left on. Change design is the way back to the gallery.
@@ -1840,14 +1915,14 @@ function NewProjectForm({
     // Anything else is explained here, with the form as it was, to fix and try again. A theme installed on the way stays.
     const kept = r.step === 'project' && r.installed ? ` The ${r.installed.name} theme stays installed.` : '';
     // A starting point the engine can't make on its theme (#5142), checked as it was about to be made and never while
-    // browsing: back to the gallery, which leaves it out from then on and says why. The name and folder stay.
+    // browsing: back to the gallery (or the saved designs, where it was opened from there), which leaves it out from then on and says why. The name and folder stay.
     if (r.step === 'project' && r.starterRefused && r.message) {
       addStarterRefusal(r.starterRefused, made);
       setLost(r.message + kept);
       setStage(null);
       setFetching(null);
       endArrival();
-      setView('gallery');
+      setView(from);
       return;
     }
     const told: Problem =
@@ -2013,11 +2088,11 @@ function NewProjectForm({
     return (
       <Modal
         title={title}
-        subtitle="Step 2 of 2: Name your site"
+        subtitle={view === 'preview' ? 'Step 1 of 2: Choose a design' : 'Step 2 of 2: Name your site'}
         icon={<LayoutTemplate />}
         onClose={onClose}
         footer={
-          <button className="btn" onClick={back}>
+          <button className="btn" onClick={arrival ? back : backToDesigns}>
             Back
           </button>
         }
@@ -2028,6 +2103,49 @@ function NewProjectForm({
           <p className="muted" role="status">
             <Spinner decorative /> Checking that this design is still available…
           </p>
+        </div>
+      </Modal>
+    );
+
+  const lostNote = lost && (
+    <div className="scope-note info" role="status">
+      <Info aria-hidden="true" />
+      <span>{lost}</span>
+    </div>
+  );
+
+  if (view === 'shortlist')
+    return (
+      <Modal
+        title={title}
+        subtitle="Step 1 of 2: Choose a design"
+        icon={<LayoutTemplate />}
+        onClose={onClose}
+        footer={
+          <>
+            <button className="btn" onClick={() => setView('gallery')}>
+              Back to all designs
+            </button>
+            <span className="spacer" />
+            <button className="btn" onClick={onClose}>
+              Cancel
+            </button>
+          </>
+        }
+      >
+        {status}
+        {startsFrom}
+        <div className="new-project-form" data-step="shortlist" ref={formRef}>
+          {lostNote}
+          <DesignShortlist
+            saved={saved}
+            savedNow={gallery.savedNow}
+            headingRef={headingRef}
+            onOpen={openSaved}
+            onRemove={unsave}
+            notice={notice}
+            onRetry={retry}
+          />
         </div>
       </Modal>
     );
@@ -2045,7 +2163,7 @@ function NewProjectForm({
             {/* The other ways to start, at the footer's start, opposite Cancel: they start something, they narrow
                 nothing, so they stay out of the gallery's filters, in sight however far its designs are scrolled, and
                 cost the designs no room. */}
-            {((blankFrom && !website) || showcaseFrom) && (
+            {((blankFrom && !website) || showcaseFrom || saved.length > 0) && (
               <div className="np-foot-starts">
                 {blankFrom && !website && (
                   <button type="button" className="btn" data-gallery-blank onClick={() => openStarter(blankFrom, 'blank')}>
@@ -2057,10 +2175,18 @@ function NewProjectForm({
                     {showcaseWith ? `Component showcase with ${showcaseWith}` : 'Component showcase'}
                   </button>
                 )}
+                {/* The designs saved, from any search (#6987): here they are in sight too, and the first one saved moves
+                    nothing in the gallery. */}
+                {saved.length > 0 && (
+                  <button ref={savedRef} type="button" className="btn" onClick={openShortlist}>
+                    <Bookmark aria-hidden="true" />
+                    Saved designs ({saved.length})
+                  </button>
+                )}
               </div>
             )}
             <span className="spacer" />
-            <button className="btn" onClick={onClose}>
+            <button ref={footCancelRef} className="btn" onClick={onClose}>
               Cancel
             </button>
           </>
@@ -2069,12 +2195,7 @@ function NewProjectForm({
         {status}
         {startsFrom}
         <div className="new-project-form" data-step="gallery" ref={formRef}>
-          {lost && (
-            <div className="scope-note info" role="status">
-              <Info aria-hidden="true" />
-              <span>{lost}</span>
-            </div>
-          )}
+          {lostNote}
           {/* A website's own pages in a theme's styles and shared header and footer (#5311), with nothing of a starter's
               beside them: the blank site, first, under the name of what it is for here. */}
           {website && blankFrom && (
@@ -2119,6 +2240,10 @@ function NewProjectForm({
             matches={gallery.matches}
             shorter={gallery.shorter}
             recovery={gallery.recovery}
+            shortlist={{
+              saved: savedKeys,
+              toggle: (d) => void (savedKeys.has(d.key) ? unsave : save)(designToSave(d.theme, d.kit))
+            }}
           />
         </div>
       </Modal>
@@ -2143,9 +2268,17 @@ function NewProjectForm({
         onClose={onClose}
         footer={
           <>
-            <button className="btn" onClick={backToGallery}>
-              Back to designs
+            <button className="btn" onClick={backToDesigns}>
+              {from === 'shortlist' ? 'Back to saved designs' : 'Back to designs'}
             </button>
+            {pickedKit && (
+              <SaveDesignButton
+                saved={saved.find((d) => savedKey(d) === designKey(picked.themeId, pickedKit.id))}
+                design={designToSave(pickedTheme, pickedKit, chosenVariation)}
+                onSave={save}
+                onRemove={unsave}
+              />
+            )}
             <button
               className="btn btn-primary"
               disabled={!starterOk(pickedNow, picked.starter) || downloadBlocked}
@@ -2287,7 +2420,7 @@ function NewProjectForm({
           theme={pickedTheme}
           starter={picked.starter}
           variation={chosenVariation}
-          onChange={backToGallery}
+          onChange={backToDesigns}
           {...(website ? { blankAs: THEME_SHELL } : {})}
         />
         <div className="np-naming">

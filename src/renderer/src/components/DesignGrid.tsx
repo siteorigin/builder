@@ -66,6 +66,9 @@ export function DesignGrid({
     const at = Number(item.getAttribute('aria-posinset')) - 1;
     let to: number;
     if (e.key === 'Tab') {
+      // Between a card and the button beside it (Save design) the browser moves on its own: both are in the page.
+      const stops = [...item.querySelectorAll('button')];
+      if (stops[stops.indexOf(e.target as HTMLButtonElement) + (e.shiftKey ? -1 : 1)]) return;
       to = at + (e.shiftKey ? -1 : 1);
       if (to < 0 || to >= count) return;
     } else if (e.key === 'Home') to = 0;
@@ -73,7 +76,9 @@ export function DesignGrid({
     else return;
     e.preventDefault();
     api.current?.reveal(to);
-    e.currentTarget.querySelector<HTMLElement>(`[aria-posinset="${to + 1}"] .design-card`)?.focus();
+    const stops = e.currentTarget.querySelectorAll<HTMLElement>(`[aria-posinset="${to + 1}"] button`);
+    // Back with Shift+Tab, the tile before is entered at its last button; any other way, at its card.
+    stops[e.key === 'Tab' && e.shiftKey ? stops.length - 1 : 0]?.focus();
   };
   return (
     <WindowedGrid
@@ -87,7 +92,7 @@ export function DesignGrid({
       layoutKey={layoutKey}
       // Preserve both entry points from outside the list, as well as a card scrolled away under keyboard focus.
       keep={[0, count - 1, focus ? designs.findIndex((d) => d.key === focus) : null]}
-      onFocus={(e) => setFocus(e.target.dataset.design ?? null)}
+      onFocus={(e) => setFocus(e.target.closest('li')?.querySelector<HTMLElement>('.design-card')?.dataset.design ?? null)}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setFocus(null);
       }}
