@@ -373,10 +373,10 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     await share.focus();
     await pick('Studio Help');
     const field = page.getByRole('dialog', { name: 'Studio Help' }).getByRole('searchbox');
-    await expect.poll(() => field.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    await expect.poll(() => field.and(page.locator(':focus')).count()).toBe(1);
     await page.keyboard.press('Escape');
     await page.getByRole('dialog', { name: 'Studio Help' }).waitFor({ state: 'detached' });
-    await expect.poll(() => share.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    await expect.poll(() => share.and(page.locator(':focus')).count()).toBe(1);
     expect(errors).toEqual([]);
   });
 
