@@ -1494,9 +1494,10 @@ export function requestedAuthority(
 }
 
 /**
- * Returns null when every operation changes only the one post: its own words and details, filed under categories it
- * may already be filed under. A new category is refused: the engine may move a feed on a page onto another term so it
- * goes on listing what it did, which reaches beyond the post.
+ * Returns null when every operation changes only the one post: its own words, details and address, filed under
+ * categories it may already be filed under. Links name a post by its ID and follow it to a new address, and an old
+ * address the engine keeps working leads to that post alone (#6922). A new category is refused: the engine may move a
+ * feed on a page onto another term so it goes on listing what it did, which reaches beyond the post.
  */
 function checkEntryAuthority(state: ProjectState, ops: EditOperation[], authority: Extract<Authority, { kind: 'entry' }>): string | null {
   const label = authority.label;
@@ -1513,8 +1514,6 @@ function checkEntryAuthority(state: ProjectState, ops: EditOperation[], authorit
     }
     if (op.type !== 'entry.update' || op.collectionId !== authority.collectionId || op.entryId !== authority.entryId)
       return `${op.type} changes something outside ${label}.`;
-    // A new address keeps the old one working site-wide: the entry tool sends one only once the request is widened.
-    if (op.slug !== undefined) return `A new address for ${label} changes the site's addresses: more than the ${pinnedNoun}.`;
     // Linking a translation writes to the other version too.
     if (op.linkTranslationTo !== undefined)
       return `Linking ${label} to its translation changes the other version too: more than the ${pinnedNoun}.`;

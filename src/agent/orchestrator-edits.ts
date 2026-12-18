@@ -221,7 +221,7 @@ export async function applyChange(
         : attempt.authority.kind === 'page'
           ? `This request is limited to ${attempt.authority.label}: its sections and its own settings.`
           : attempt.authority.kind === 'entry'
-            ? `This request was sent with ${attempt.authority.label} open, so changes are limited to its words and details, filed under categories it already has.`
+            ? `This request was sent with ${attempt.authority.label} open, so changes are limited to its words, details and address, filed under categories it already has.`
             : attempt.authority.kind === 'template'
               ? `This request was sent with ${attempt.authority.label} open, so changes are limited to it: its sections and elements, not a page, the header or footer, or the collection's fields and entries.`
               : `This request was sent with ${limit} selected, so changes are limited to it.`;

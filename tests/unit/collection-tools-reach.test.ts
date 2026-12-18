@@ -220,7 +220,7 @@ describe('upsert_collection_entry writes an entry’s address, search settings a
     });
   });
 
-  it('gives a request about one post no address to send, and the post’s authority refuses one', async () => {
+  it('lets a request about one post change that post’s address, and neither link a translation nor reach another (#6922)', async () => {
     const state = site();
     const pinned = toolsForRun({
       state,
@@ -231,7 +231,8 @@ describe('upsert_collection_entry writes an entry’s address, search settings a
       entry: { collectionId: 'posts', entryId: 'en_spring' }
     });
     const upsert = pinned.tools.find((t) => t.name === 'upsert_collection_entry')!.parameters as { properties: Record<string, unknown> };
-    expect(upsert.properties).not.toHaveProperty('slug');
+    expect(upsert.properties).toHaveProperty('slug');
+    expect(upsert.properties).not.toHaveProperty('translationOf');
     expect(upsert.properties).toHaveProperty('seoTitle');
     expect(pinned.tools.map((t) => t.name)).not.toContain('reorder_collection_entries');
     expect(pinned.tools.map((t) => t.name)).not.toContain('update_collection_term');
@@ -240,8 +241,65 @@ describe('upsert_collection_entry writes an entry’s address, search settings a
       (await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoDescription: 'Twenty makers.' })).ok
     ).toBe(true);
     const moved = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', slug: 'elsewhere' });
-    expect(moved.content.error?.code).toBe('SCOPE_MISMATCH');
-    expect(now().collections.posts.entries.en_spring.slug).toBe('spring-open-studio');
+    expect(moved.content).toMatchObject({ ok: true, slug: 'elsewhere', route: '/blog/elsewhere/' });
+    expect(now().collections.posts.entries.en_spring.slug).toBe('elsewhere');
+    // An address another post holds is the engine's to refuse, as ever.
+    const taken = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', slug: 'winter-hours' });
+    expect(taken.content.error?.code).toBe('VALIDATION_FAILED');
+    const before = now();
+    for (const [args, why] of [
+      [{ entryId: 'en_winter', slug: 'winter' }, /outside the post/],
+      [{ entryId: 'en_spring', slug: 'kiln', translationOf: 'en_winter' }, /Linking the post [^\n]* changes the other version too/]
+    ] as const)
+      expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', ...args })).content.error).toMatchObject({
+        code: 'SCOPE_MISMATCH',
+        recoverable: true,
+        message: expect.stringMatching(why)
+      });
+    expect(now()).toBe(before);
+  });
+
+  it('names the old addresses that still lead to an entry given a new one, and no other (#6922)', async () => {
+    const first = '/blog/spring-open-studio/';
+    // An export delivered the post at its address.
+    const live = (): ProjectState => ({
+      ...site(),
+      published: { pages: {}, entries: { [first]: 'en_spring' } }
+    });
+    const move = async (h: ToolHost, slug: string, more: Record<string, unknown> = {}) => {
+      const r = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', slug, ...more });
+      expect(r.ok, JSON.stringify(r.content)).toBe(true);
+      return r.content.oldAddresses;
+    };
+    // Published, then moved twice: the address between was never anyone's. Back at its first one, it has no old address.
+    const twice = host(live()).h;
+    expect(await move(twice, 'spring')).toEqual([first]);
+    // The slug it has already moves nothing, so there is nothing to tell, though an old address leads to it.
+    expect(await move(twice, 'spring', { title: 'Spring' })).toBeUndefined();
+    expect(await move(twice, 'spring-2027')).toEqual([first]);
+    expect(await move(twice, 'spring-open-studio')).toBeUndefined();
+    // Published again between two moves: both addresses lead to it, the one it has just left named first.
+    const again = host(live());
+    await move(again.h, 'spring');
+    const second = { ...again.now(), published: { pages: {}, entries: { [first]: 'en_spring', '/blog/spring/': 'en_spring' } } };
+    expect(await move(host(second).h, 'spring-2027')).toEqual(['/blog/spring/', first]);
+    // Never published; and a draft, which the website has no page for an old address to lead to.
+    expect(await move(host(site()).h, 'spring')).toBeUndefined();
+    expect(await move(host(live()).h, 'spring', { draft: true })).toBeUndefined();
+    // A site that shows only its holding page serves no old address, though it keeps it for when it opens; one behind a
+    // password serves them all.
+    for (const visibility of ['maintenance', 'coming-soon', 'password'] as const) {
+      const s = live();
+      const held = host({ ...s, site: { ...s.site, visibility } });
+      expect(await move(held.h, 'spring'), visibility).toEqual(visibility === 'password' ? [first] : undefined);
+      expect(held.now().site.redirects, visibility).toEqual([{ from: first, entryId: 'en_spring' }]);
+    }
+    // An imported old address that waited for this one takes it, and leads to another post: not to this one.
+    const waiting = site();
+    waiting.site.redirects = [{ from: `https://old.example${first}`, oldUrl: `https://old.example${first}`, entryId: 'en_winter' }];
+    const { h, now } = host(waiting);
+    expect(await move(h, 'spring')).toBeUndefined();
+    expect(now().site.redirects).toEqual([expect.objectContaining({ from: first, entryId: 'en_winter' })]);
   });
 });
 

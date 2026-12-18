@@ -463,7 +463,7 @@ export function requestMessage(attempt: RunAttempt) {
                       ? stNow.collections[attempt.authority.collectionId]
                       : undefined;
                     const noun = col ? entryNounLower(col) : attempt.authority.collectionId === POSTS_COLLECTION_ID ? 'post' : 'entry';
-                    return `only ${attempt.authority.label} (${attempt.authority.collectionId}/${attempt.authority.entryId}): its words and details, filed under categories the collection already has. A new ${noun}, a new category or any page needs the user's approval via request_clarification with widenScope`;
+                    return `only ${attempt.authority.label} (${attempt.authority.collectionId}/${attempt.authority.entryId}): its words, details and address, filed under categories the collection already has. A new ${noun}, a new category or any page needs the user's approval via request_clarification with widenScope`;
                   })()
                 : attempt.authority.kind === 'template'
                   ? `only ${attempt.authority.label} (owner ${attempt.authority.owner.kind}:${attempt.authority.owner.id}): its sections and elements, for every entry it shows. A page, the shared header or footer, a component's design, the collection's fields or its entries need the user's approval via request_clarification with widenScope`
