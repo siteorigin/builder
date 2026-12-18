@@ -187,6 +187,11 @@ export interface ProjectSnapshot {
    * where that export went. Absent before the website's first export; null while nothing has changed since.
    */
   unexported?: UnexportedChanges | null;
+  /**
+   * The Recent exports, by path and time ("<path>\n<exportedAt>"), whose website is no longer the one the project
+   * builds now (#6865): each holds the website as it was, of either kind, whatever was exported after it.
+   */
+  outdatedExports?: string[];
   /** That last website export delivered the holding page alone (Coming soon or Maintenance), so no post is in it (#5709). */
   heldExport?: true;
   /**

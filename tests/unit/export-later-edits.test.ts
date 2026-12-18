@@ -68,6 +68,7 @@ const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { endpointParts, laterWebsiteEdits, unexportedChanges, withEndpoints } = await import('../../src/main/later-edits');
+const { sampleContactMatches } = await import('@shared/find-content');
 const { endpointDigests } = await import('../../src/main/project/endpoints');
 const { applyOperations } = await import('@pipeline/apply');
 const { exportedPrints } = await import('@pipeline/visitor-action');
@@ -398,6 +399,82 @@ describe('where the exported website’s forms send (#6859)', () => {
     expect((await reopened.trustAndOpen(dir)).ok).toBe(true);
     await vi.waitFor(() => expect(reopened.snapshot()).not.toBeNull());
     expect(reopened.snapshot()!.exportedForms).toEqual(book);
+  });
+});
+
+describe('each export’s own currency (#6865)', () => {
+  const keyOf = (e: { path: string; exportedAt: string }) => `${e.path}\n${e.exportedAt}`;
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+
+  it('judges each export by the website it holds: Undo back to an earlier one clears it, and badges the later one', async () => {
+    const c = await openProject();
+    env.pick = async () => temp('out');
+    expect((await c.exportStatic('folder')).ok).toBe(true);
+    const first = c.snapshot()!.recentExports[0];
+    expect(c.snapshot()!.outdatedExports).toEqual([]);
+
+    const home = homeHeading(c.snapshot()!.state);
+    const heading = (value: string) =>
+      c.apply({
+        operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home.pageId }, nodeId: home.nodeId, prop: 'heading', value }]
+      });
+    expect((await heading('Open late on Fridays')).ok).toBe(true);
+    expect(c.snapshot()!.outdatedExports).toEqual([keyOf(first)]);
+
+    // Exported again: the earlier export is still older than the project, whatever was exported after it.
+    expect((await c.exportStatic('folder')).ok).toBe(true);
+    const second = c.snapshot()!.recentExports[0];
+    expect(second.path).not.toBe(first.path);
+    expect(c.snapshot()!.outdatedExports).toEqual([keyOf(first)]);
+
+    // Undone back to the first export's website: that export is the project's again, and the second no longer is.
+    expect((await c.undo())?.ok).toBe(true);
+    expect(homeHeading(c.snapshot()!.state).text).toBe(home.text);
+    expect(c.snapshot()!.outdatedExports).toEqual([keyOf(second)]);
+  });
+
+  it('keeps an export made before an endpoint changed outdated once a later export has it, and after reopening', async () => {
+    const c = await openProject();
+    await updateSettings({ developerMode: true });
+    env.pick = async () => temp('out');
+    expect((await c.exportStatic('folder')).ok).toBe(true);
+    const before = c.snapshot()!.recentExports[0];
+    await tick();
+    // The website's digest leaves endpoints out: the change is seen against the last website export.
+    expect((await c.createEndpoint('/api/reservations', 'ts', c.openingKey!)).ok).toBe(true);
+    expect(c.snapshot()!.outdatedExports).toEqual([keyOf(before)]);
+    await tick();
+    expect((await c.exportStatic('folder')).ok).toBe(true);
+    const after = c.snapshot()!.recentExports[0];
+    expect(c.snapshot()!.unexported).toBeNull();
+    expect(c.snapshot()!.outdatedExports).toEqual([keyOf(before)]);
+
+    const dir = c.session!.dir;
+    await c.close();
+    const again = new Controller(() => null);
+    again.send = () => undefined;
+    partOf(again, 'runtime').startRuntime = async () => undefined;
+    controllers.push(again);
+    expect((await again.trustAndOpen(dir)).ok).toBe(true);
+    await vi.waitFor(() => expect(again.snapshot()).not.toBeNull());
+    expect(again.snapshot()!.recentExports.map(keyOf)).toEqual([keyOf(after), keyOf(before)]);
+    expect(again.snapshot()!.outdatedExports).toEqual([keyOf(before)]);
+  });
+
+  it('records the starter’s sample contact details an export holds, less those kept on purpose', async () => {
+    const c = await openProject();
+    env.pick = async () => temp('out');
+    const values = [...new Set(sampleContactMatches(c.snapshot()!.state).map((g) => g.value))];
+    expect(values.length).toBeGreaterThan(1);
+    expect((await c.exportStatic('folder')).ok).toBe(true);
+    expect(c.snapshot()!.recentExports[0].sampleContacts).toEqual(values);
+    c.saveLocalState({ keptSamples: [values[0]] }, c.snapshot()!.workspaceKey);
+    const source = await c.exportSourceTo(join(temp('out'), 'handoff'));
+    expect(source.ok, source.message).toBe(true);
+    expect(c.snapshot()!.recentExports[0]).toMatchObject({ kind: 'source', sampleContacts: values.slice(1) });
+    c.saveLocalState({ keptSamples: values }, c.snapshot()!.workspaceKey);
+    expect((await c.exportSourceTo(join(temp('out'), 'kept'))).ok).toBe(true);
+    expect(c.snapshot()!.recentExports[0]).not.toHaveProperty('sampleContacts');
   });
 });
 

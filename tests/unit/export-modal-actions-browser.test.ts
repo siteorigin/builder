@@ -64,7 +64,7 @@ const ENTRY = [
   'window.__refuse = (message) => flushSync(() => { markDraft("cell", true); retainRefused("cell", message, { focus: () => undefined, isConnected: true }); });',
   'window.__unfinished = (key, on) => flushSync(() => markDraft(key, on));',
   'window.__setDeveloper = (on) => flushSync(() => useStore.setState((s) => ({ settings: { ...s.settings, developerMode: on } })));',
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: window.__ask ?? { kind: 'export', tab: 'files' }, keptSamples: [], firstSteps: window.__steps ?? null, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, unexported: window.__unexported, diagnostics: [] } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: window.__ask ?? { kind: 'export', tab: 'files' }, keptSamples: [], firstSteps: window.__steps ?? null, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, unexported: window.__unexported, outdatedExports: window.__outdated, diagnostics: [] } }));",
   "const root = createRoot(document.getElementById('root'));",
   "const draw = (open) => flushSync(() => root.render(h('div', null, open ? h(ExportModal) : null, h(ConfirmHost))));",
   'draw(true);',
@@ -236,7 +236,7 @@ const NOTES_BRIDGE = `
     apply: () => any('')
   });
   window.__calls = [];
-  window.__answers = [{ ok: false, message: '', warnings: [] }, { ok: false, message: 'Resolve file conflicts before exporting.', warnings: [] }, { ok: true, path: '/exports/test-studio-source', message: 'Source project exported.', warnings: [], notes: [], revision: 1 }];
+  window.__answers = [{ ok: false, message: '', warnings: [] }, { ok: false, message: 'Resolve file conflicts before exporting.', warnings: [] }, { ok: true, path: '/exports/test-studio-source', message: 'Editable project exported.', warnings: [], notes: [], revision: 1 }];
   const project = new Proxy({}, { get: (_, key) =>
     key === 'exportSource' ? async (...a) => (window.__calls.push(a), window.__answers.shift() ?? { ok: false, message: '', warnings: [] })
     : key === 'reviewEditions' ? async () => []
@@ -855,6 +855,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       state,
       recent,
       unexported,
+      outdated,
       ask,
       clock = false
     }: {
@@ -863,6 +864,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       state?: ProjectState;
       recent?: object[];
       unexported?: object | null;
+      /** The exports main judges older than the project now (snapshot.outdatedExports), by path and time (#6865). */
+      outdated?: string[];
       ask?: object;
       /** The page's timers under the test's control. */ clock?: boolean;
     } = {}
@@ -881,7 +884,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       if (path === '/ui-font.woff2') return route.fulfill({ contentType: 'font/woff2', body: UI_FONT });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${state ? JSON.stringify(state).replace(/</g, '\\u003c') : quiet ? quietProject : project}; window.__recent = ${recent ? JSON.stringify(recent).replace(/</g, '\\u003c') : quiet ? history : '[]'}; window.__unexported = ${unexported !== undefined ? JSON.stringify(unexported).replace(/</g, '\\u003c') : 'undefined'}; window.__ask = ${ask ? JSON.stringify(ask) : 'undefined'};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${state ? JSON.stringify(state).replace(/</g, '\\u003c') : quiet ? quietProject : project}; window.__recent = ${recent ? JSON.stringify(recent).replace(/</g, '\\u003c') : quiet ? history : '[]'}; window.__unexported = ${unexported !== undefined ? JSON.stringify(unexported).replace(/</g, '\\u003c') : 'undefined'}; window.__outdated = ${outdated ? JSON.stringify(outdated).replace(/</g, '\\u003c') : 'undefined'}; window.__ask = ${ask ? JSON.stringify(ask) : 'undefined'};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -1768,7 +1771,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       entries: [],
       shared: [{ kind: 'header' }]
     };
-    await open(1480, 920, { quiet: true, recent, unexported });
+    // Main judges each export by the website it holds (#6865): here, the one the note names.
+    await open(1480, 920, { quiet: true, recent, unexported, outdated: [`/exports/test-studio-site\n${exportedAt}`] });
     const note = page.getByTestId('export-unexported');
     expect(await note.locator('strong').first().innerText()).toBe('Website changes not exported yet');
     expect(await note.locator('time').getAttribute('dateTime')).toBe(exportedAt);
@@ -1782,8 +1786,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // Information, not a fault: both exports can still be started, and the export it compares with says so.
     expect(await note.getAttribute('class')).toMatch(/\binfo\b/);
     expect(await inReach()).toEqual([true, true]);
-    const heads = await page.locator('.export-history-head').allInnerTexts();
-    expect(heads.map((h) => /newer changes not exported/.test(h))).toEqual([false, true, false]);
+    const heads = await page.locator('.export-history li .export-file-title').allInnerTexts();
+    expect(heads.map((h) => /Newer changes not exported/.test(h))).toEqual([false, true, false]);
     // What was edited while an older export was built is no comparison with the website now.
     expect(heads.some((h) => /later edits missing/.test(h))).toBe(false);
     expect(await page.locator('.export-card[aria-disabled="true"]').count()).toBe(0);
@@ -1806,7 +1810,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       unexported: null
     });
     expect(await page.getByTestId('export-unexported').count()).toBe(0);
-    expect(await page.locator('.export-history-head').first().innerText()).not.toMatch(/not exported|missing/);
+    expect(await page.locator('.export-history li .export-file').first().innerText()).not.toMatch(/not exported|missing/i);
   });
 
   it('shows no task reminder once every task is done (#2315)', async () => {
@@ -1960,10 +1964,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.evaluate(
       `window.__settle({ ok: true, path: '/exports/test-studio-site', message: 'Exported 1 page.', warnings: [], notes: [] })`
     );
-    const result = page.locator('.export-result');
-    await expect.poll(() => result.count()).toBe(1);
-    expect(await result.innerText()).toContain('1 problem and 3 warnings to check are in Project health.');
-    expect(await result.innerText()).not.toMatch(/notes? to check/);
+    // Counted under Project health's name in the receipt's Also worth checking (#6865), each with its way there.
+    const also = page.locator('.export-done .export-also');
+    await expect.poll(() => also.count()).toBe(1);
+    expect(await also.innerText()).toMatch(/In Project health:\s+1 problem and 3 warnings to check\s+Review in Project health/);
+    expect(await page.locator('.export-done').innerText()).not.toMatch(/notes? to check/);
     expect(errors).toEqual([]);
   });
 
@@ -2405,7 +2410,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     ]);
     // Read with the preview button it describes.
     const described = await page.getByRole('button', { name: 'Preview in browser' }).first().getAttribute('aria-describedby');
-    expect(await page.locator(`#${described!.split(' ')[1]}`).textContent()).toContain('Netlify forms');
+    expect(await page.locator(`#${described!.split(' ').at(-1)}`).textContent()).toContain('Netlify forms');
   });
 
   it('leads a build stopped by Head code to Head code and Public URL, ahead of any page (#1867, #2896)', async () => {
@@ -2519,9 +2524,20 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       entries: [],
       shared: []
     };
-    await open(1100, 700, { quiet: true, bridge: LATER_BRIDGE, recent: [earlier], state: start, unexported });
-    // Recent exports says of the last website export what it is missing now (#2137), not what was edited while it was built.
-    expect(await page.locator('.export-history-head').first().innerText()).toMatch(/revision 2[^]*newer changes not exported$/);
+    await open(1100, 700, {
+      quiet: true,
+      bridge: LATER_BRIDGE,
+      recent: [earlier],
+      state: start,
+      unexported,
+      outdated: [`${earlier.path}\n${earlier.exportedAt}`]
+    });
+    // Recent exports says of the last website export that it is older than the project now (#2137, #6865), beside its
+    // name, not what was edited while it was built.
+    const row = page.locator('.export-history li .export-file').first();
+    expect(await row.locator('.export-file-title').innerText()).toMatch(/Newer changes not exported$/);
+    expect(await row.innerText()).toMatch(/revision 2/);
+    expect(await row.innerText()).not.toMatch(/missing/i);
     await page.locator('.export-card:not(.secondary)').click();
     const later = page.getByTestId('export-later-edits');
     await later.waitFor();

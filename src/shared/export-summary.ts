@@ -528,11 +528,12 @@ export function dialogFixes(listed: {
 /**
  * One of the lines an export's result lists of what is still to check (dialogFixLines): the starter's sample contact
  * details (a warning), the search and sharing findings, the project's own problems
- * and warnings, or the sample content still on the website, each leading to where it is dealt with.
+ * and warnings, or the sample content still on the website, each leading to where it is dealt with. `count` is what
+ * Project health counts, without saying where ("7 search and sharing suggestions"), for a list under its name.
  */
 export type FixLine =
   /** `lead` is the line's bold first sentence. */
-  { kind: 'contacts'; lead: string; text: string } | { kind: 'seo' | 'warnings' | 'samples'; text: string };
+  { kind: 'contacts'; lead: string; text: string; count?: string } | { kind: 'seo' | 'warnings' | 'samples'; text: string; count?: string };
 
 /** dialogFixes, each line with what it is about. */
 export function dialogFixLines({
@@ -556,11 +557,27 @@ export function dialogFixLines({
   const due = dueText({ problems, warnings });
   return [
     ...(samples.length ? [{ kind: 'contacts' as const, lead: sampleContactsLead(samples), text: sampleContactsLine(samples) }] : []),
-    ...(seo ? [{ kind: 'seo' as const, text: `${count(seo, 'search and sharing suggestion')} ${inHealth(seo)}` }] : []),
+    ...(seo
+      ? [
+          {
+            kind: 'seo' as const,
+            text: `${count(seo, 'search and sharing suggestion')} ${inHealth(seo)}`,
+            count: count(seo, 'search and sharing suggestion')
+          }
+        ]
+      : []),
     ...(seoUnchecked ? [{ kind: 'seo' as const, text: SEO_UNCHECKED }] : []),
-    ...(due ? [{ kind: 'warnings' as const, text: `${due} to check ${inHealth(problems + warnings)}` }] : []),
+    ...(due ? [{ kind: 'warnings' as const, text: `${due} to check ${inHealth(problems + warnings)}`, count: `${due} to check` }] : []),
     // Sample content last, in the words Project health and the status bar count it in.
-    ...(content ? [{ kind: 'samples' as const, text: `${count(content, 'sample item')} to replace or keep ${inHealth(content)}` }] : [])
+    ...(content
+      ? [
+          {
+            kind: 'samples' as const,
+            text: `${count(content, 'sample item')} to replace or keep ${inHealth(content)}`,
+            count: `${count(content, 'sample item')} to replace or keep`
+          }
+        ]
+      : [])
   ];
 }
 

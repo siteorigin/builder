@@ -1,6 +1,17 @@
 import { projectTasks } from '@shared/tasks';
 import { choosesDeployTarget, needsServerRoutes, runsOnNode, settledDeployTarget, type ServerCode } from '@shared/deploy-target';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode
+} from 'react';
 import { flushSync } from 'react-dom';
 import {
   ChevronRight,
@@ -65,7 +76,8 @@ import {
   openSection
 } from '../components/ui';
 import { Disclosure, DisclosureMark } from '../components/Disclosure';
-import { ExportPath } from './ExportPath';
+import { ExportPath, splitExportPath } from './ExportPath';
+import { ExportFile, exportFileDescription } from './ExportFile';
 import {
   goToShellPart,
   openAsset,
@@ -79,7 +91,7 @@ import { treeFor } from '@shared/model';
 import { goToRefused, settleEdits } from '../lib/leave';
 import { afterEditsSettle, refusedTarget, unfinishedDraftNote, type Refocusable } from '../lib/pending';
 import type { SampleContactGroup, SampleIdentityField } from '@shared/find-content';
-import { neverPublished, reviewBeforePublishing, sampleWhere, unkeptSamples } from '../lib/sample-review';
+import { neverPublished, reviewBeforePublishing, sampleGroups, sampleWhere, unkeptSamples } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
 import {
   API_ACTION_STATIC_CODE,
@@ -137,7 +149,7 @@ import {
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { hasStorefront } from '@engine/storefront-templates';
 import { seoReports, useSeoReport, type SeoReportShown } from '../lib/seo-report-cache';
-import { applyHealthRules, healthRulesOf } from '@shared/health-rules';
+import { applyHealthRules, healthRulesOf, isRuleOff } from '@shared/health-rules';
 import { holdHeight } from '../lib/hold-height';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { GitPublish, type GitBusy } from './GitPublish';
@@ -165,7 +177,7 @@ import { PublicUrlNotes, usePublicAddress, type PublishResume } from './PublicAd
 import type { PublishPress } from './PublishPanel';
 import { publicUrlStanding, publicUrlUnset } from '@shared/public-url';
 import { connectedAccount, HOSTING_PROVIDER_LABELS, type HostingPublishMode } from '@shared/hosting';
-import { ExportNoteLine } from './ExportNoteLine';
+import { ExportNoteLine, beforeSharing } from './ExportNoteLine';
 import { useCanvasBranch } from './CanvasBranchStatus';
 import { branchName, canvasMayBeBranch, DESIGN_CHANGED } from '../lib/canvas-branch';
 import { Tooltip } from '../components/Tooltip';
@@ -176,6 +188,9 @@ import { useScheduleTick } from '../lib/schedule-tick';
 type ExportKind = 'static' | 'source';
 
 const NO_EXPORTS: RecentExport[] = [];
+const NO_PATHS: string[] = [];
+/** The sample contact details, among what an earlier export has already said in full. */
+const SAMPLE_CONTACTS = '\u0000sample-contacts';
 const NO_ROUTES: string[] = [];
 const NO_NOTES: ExportNote[] = [];
 /** A host's account row saying it refused the token for a publish (#3073): its first action, Replace token or Try again. */
@@ -382,21 +397,34 @@ function openDraftLink(l: DraftLink) {
  * The website changes its last export from this computer left out (#2137): when and where that export went, and what
  * changed since. Information, not a fault: Saved says the project is saved, this says the website files are older.
  */
-function UnexportedNote({ changes, again }: { changes: UnexportedChanges; again: boolean }) {
+function UnexportedNote({ changes, again, find }: { changes: UnexportedChanges; again: boolean; find?: () => void }) {
   const { changed, removed } = unexportedSentences(changes);
   return (
     <div className="scope-note info export-unexported" data-testid="export-unexported">
       <Info aria-hidden />
       <span className="export-note-body">
         <strong>Website changes not exported yet</strong>
+        {/* Named as Recent exports lists it (#6865): its name in the list's type, then the folder it is in. */}
         <span>
-          The last website export was <time dateTime={changes.exportedAt}>{exportedOn(changes.exportedAt)}</time>
-          {changes.format === 'zip' ? ', as a ZIP file' : ''}, to:
+          The last website export was{' '}
+          <strong className="export-file-name" dir="ltr">
+            <bdi dir="ltr">{splitExportPath(changes.path).name}</bdi>
+          </strong>
+          , made <time dateTime={changes.exportedAt}>{exportedOn(changes.exportedAt)}</time>.
         </span>
-        <ExportPath path={changes.path} compact />
+        <ExportPath path={changes.path} part="dir" compact />
         {changed && <span data-testid="export-unexported-changed">{changed}</span>}
         {removed && <span data-testid="export-unexported-removed">{removed}</span>}
         {again && <span>Export the website again to include them.</span>}
+        {/* The export it speaks of, among Recent exports further down (#6865): its folder and preview are there. */}
+        {find && (
+          <span>
+            <button type="button" className="link-btn export-health-go" onClick={find}>
+              See it in Recent exports
+              <ChevronRight size={13} aria-hidden />
+            </button>
+          </span>
+        )}
       </span>
     </div>
   );
@@ -409,16 +437,6 @@ function exportedOn(iso: string): string {
   return d.toDateString() === new Date().toDateString()
     ? `today at ${time}`
     : `on ${d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })} at ${time}`;
-}
-
-/** When an export finished: the time today, or the date and time on an earlier day. */
-function finishedAt(iso: string): string {
-  const d = new Date(iso);
-  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) return time;
-  // An export kept from an earlier year says which (#2137).
-  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })}, ${time}`;
 }
 
 /** Where a website export is now, and the ways to get a link to it (#6840): the files alone are not online. */
@@ -1583,6 +1601,7 @@ export function ExportModal() {
   const recent = useStore((s) => s.snapshot?.recentExports ?? NO_EXPORTS);
   // What the website has that its last export from this computer left out (#2137), kept across openings.
   const unexported = useStore((s) => s.snapshot?.unexported ?? null);
+  const outdatedExports = useStore((s) => s.snapshot?.outdatedExports ?? NO_PATHS);
   // What changed since the last publish to the target the toolbar speaks of (#5310): the one way to it for a project
   // that publishes to a Git repository alone, whose Edits waiting opens this dialog.
   const publishStatus = useStore((s) => s.snapshot?.publishStatus);
@@ -1812,6 +1831,9 @@ export function ExportModal() {
   const [result, setResult] = useState<
     | (ExportResult & {
         report: string;
+        /** What was exported and how, for the result's file (ExportFile): the result itself doesn't say. */
+        exportKind?: ExportKind;
+        exportFormat?: ExportFormat;
         fixesListed?: FixLine[];
         /** The SEO report the lines read is still being worked out: they are added once it is ready (#4300). */
         fixesPending?: true;
@@ -1872,15 +1894,9 @@ export function ExportModal() {
   // A success's notes go with the export they describe, under its actions, so the result stays a short verdict.
   // The record of the export just made, which the result shows with its way to the files instead of Recent exports.
   const receipt = succeeded && recent[0]?.path === shown!.path ? recent[0] : undefined;
-  const notesInRow = !!receipt && shown!.warnings.length > 0;
-  // The newest export's notes: all of them just after it finishes; once the dialog is opened again, those that lead to
-  // something to fix, so a fix made since says the files need exporting again.
-  const rowNotes: ExportNote[] = notesInRow
-    ? (shown!.notes ?? shown!.warnings.map((message) => ({ message })))
-    : succeeded
-      ? []
-      : (recent[0]?.notes ?? []).filter((n) => n.destination);
-  const foldNotes = rowNotes.length > MANY_NOTES;
+  // The export just made: all its notes, split by what they cost visitors (#6865). Its later rows, once the dialog is
+  // opened again, keep those that lead to something to fix, so a fix made since says the files need exporting again.
+  const shownNotes: ExportNote[] = succeeded ? (shown!.notes ?? shown!.warnings.map((message) => ({ message }))) : NO_NOTES;
   const notesId = useId();
   const hostingId = useId();
   // What the shown export's browser check left to do (#1890), as it is now: checking its pages again updates its record.
@@ -1939,7 +1955,15 @@ export function ExportModal() {
         Open in Assets
       </button>
     ) : null;
-  const [notesOpen, setNotesOpen] = useState(false);
+  // Which exports' folded notes are open, by the key their notes go under.
+  const [notesOpen, setNotesOpenState] = useState<ReadonlySet<string>>(() => new Set());
+  const setNotesOpen = (open: false) => void (open || setNotesOpenState(new Set()));
+  const toggleNotes = (key: string) =>
+    setNotesOpenState((was) => {
+      const next = new Set(was);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   const rootRef = useRef<HTMLDivElement>(null);
   const choiceRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -2108,6 +2132,8 @@ export function ExportModal() {
   // Where focus goes once the job ends: the result when there is one to read, else back on the button used.
   // Going back to the options lands on the first control, never on a card that would start an export.
   const settle = useRef<ExportKind | 'result' | 'setup' | 'contacts' | 'later' | 'endpoints' | null>(null);
+  // Asked for by a link with no export to finish (a row's Review contact details, #6865), which changes neither below.
+  const [settleAsked, askSettle] = useState(0);
   // A receipt's Export updated website (#1892): where focus goes back to when its folder picker is cancelled.
   const laterButton = useRef<HTMLButtonElement>(null);
   // The pages and entries the last website export was started on, as the dialog showed them: the receipt's retry exports
@@ -2134,7 +2160,7 @@ export function ExportModal() {
                 : buttons.current[settle.current];
     settle.current = null;
     target?.focus();
-  }, [busy, result]);
+  }, [busy, result, settleAsked]);
   /** `from`: the receipt's Export updated website, which the receipt keeps when its picker is cancelled. */
   const run = async (kind: ExportKind, from?: 'later') => {
     if (
@@ -2257,6 +2283,8 @@ export function ExportModal() {
         setResult({
           ...r,
           report,
+          exportKind: kind,
+          exportFormat: format,
           fixesListed: listing && seoNow ? fixesFor(seoNow) : undefined,
           ...(listing && !seoNow ? { fixesPending: true as const } : {})
         });
@@ -2326,6 +2354,7 @@ export function ExportModal() {
   const publishedOnce = !!hosting.binding?.receipt || hosting.outcome?.kind === 'live';
   const backToOptions = (contacts = false) => {
     settle.current = contacts ? 'contacts' : 'setup';
+    askSettle((n) => n + 1);
     // A result's contact details lead to their review, opened, each time.
     if (contacts) setChecksOpen(true);
     setNotesOpen(false);
@@ -2819,32 +2848,226 @@ export function ExportModal() {
     return lines;
   };
 
-  const notesBlock = (
-    <>
-      {foldNotes ? (
-        <button
-          type="button"
-          className="disclosure-trigger"
-          aria-expanded={notesOpen}
-          aria-controls={notesId}
-          onClick={() => setNotesOpen(!notesOpen)}
-        >
-          <DisclosureMark />
-          {rowNotes.length} notes about this export
-        </button>
-      ) : (
-        <h4 className="export-row-notes-title">{rowNotes.length === 1 ? 'A note about this export' : 'Notes about this export'}</h4>
+  /**
+   * An export's notes (#6865): what to know before the files go to anyone first, each with its warning mark and never
+   * folded; the rest after them, folded behind a count once there are more than a couple. `key` keeps each export's
+   * fold its own. `said` holds the notes already said in full above, which are said again without their remedy.
+   */
+  const exportNotes = (
+    notes: readonly ExportNote[],
+    key: string,
+    {
+      headed = true,
+      part,
+      said,
+      folded,
+      inView,
+      lead,
+      record
+    }: {
+      headed?: boolean;
+      part?: 'visitors' | 'rest';
+      said?: ReadonlySet<string>;
+      folded?: boolean;
+      /** Which of the rest stay in view, the others folded under them: else all in view, or folded past MANY_NOTES. */
+      inView?: (note: ExportNote) => boolean;
+      lead?: ReactNode;
+      /** Notes kept with an export in Recent exports: what is wrong, the way to it leading to what to do. */
+      record?: boolean;
+    } = {}
+  ) => {
+    const visitors = part === 'rest' ? NO_NOTES : notes.filter(beforeSharing);
+    const rest = part === 'visitors' ? NO_NOTES : notes.filter((n) => !beforeSharing(n));
+    const fold = folded || (!inView && rest.length > MANY_NOTES);
+    const seen = fold ? NO_NOTES : inView ? rest.filter(inView) : rest;
+    const tucked = fold ? rest : inView ? rest.filter((n) => !inView(n)) : NO_NOTES;
+    const open = notesOpen.has(key);
+    const id = `${notesId}-${key}`;
+    const more = visitors.length > 0 || seen.length > 0 || (part === 'rest' && notes.some(beforeSharing));
+    const line = (note: ExportNote, n: number, warn: boolean) => (
+      <ExportNoteLine
+        key={n}
+        note={note}
+        project={state}
+        forms={receiptForms}
+        trees={liveTrees}
+        disabled={locked}
+        warn={warn}
+        brief={warn && (record || !!said?.has(note.message))}
+        repeat={warn && !!said?.has(note.message)}
+      />
+    );
+    return (
+      <>
+        {(visitors.length > 0 || !!lead) && (
+          <div className="export-row-notes is-visitors">
+            {lead}
+            {visitors.map((note, n) => line(note, n, true))}
+          </div>
+        )}
+        {seen.length > 0 && headed && (
+          <h4 className="export-row-notes-title">
+            {seen.length === 1
+              ? visitors.length
+                ? 'Another note about this export'
+                : 'A note about this export'
+              : visitors.length
+                ? 'More notes about this export'
+                : 'Notes about this export'}
+          </h4>
+        )}
+        {/* Not a list: the history's list items are its exports, one each. */}
+        {seen.length > 0 && <div className="export-row-notes">{seen.map((note, n) => line(note, n, false))}</div>}
+        {tucked.length > 0 && (
+          <>
+            <button type="button" className="disclosure-trigger" aria-expanded={open} aria-controls={id} onClick={() => toggleNotes(key)}>
+              <DisclosureMark />
+              {tucked.length === 1
+                ? more
+                  ? '1 more note about this export'
+                  : '1 note about this export'
+                : more
+                  ? `${tucked.length} more notes about this export`
+                  : `${tucked.length} notes about this export`}
+            </button>
+            <div className="export-row-notes" id={id} hidden={!open}>
+              {tucked.map((note, n) => line(note, n, false))}
+            </div>
+          </>
+        )}
+      </>
+    );
+  };
+  // What is still to check besides the export's own notes, in Project health's words and weights: the sample contact
+  // details keep their warning glyph and come first, as what keeps visitors from reaching the author.
+  const shownFixes = {
+    contacts: (succeeded && shown!.fixesListed?.filter((line) => line.kind === 'contacts')) || [],
+    checks: (succeeded && shown!.fixesListed?.filter((line) => line.kind !== 'contacts')) || []
+  };
+  // Project health's counts, under its name once: each count with the way to it, in a column of their own.
+  const healthChecks = (lines: readonly FixLine[]) => (
+    <div className="export-health-checks">
+      {lines.map((line, i) =>
+        line.count ? (
+          <Fragment key={`check-${i}`}>
+            <span className="export-health-count" id={`${hostingId}-check-${i}`}>
+              {line.count}
+            </span>
+            <span className="export-health-link">{fixGo(line, `${hostingId}-check-${i}`)}</span>
+          </Fragment>
+        ) : (
+          <span className="export-health-line" key={`check-${i}`}>
+            {line.text} {fixGo(line)}
+          </span>
+        )
       )}
-      {/* Not a list: the history's list items are its exports, one each. */}
-      <div className="export-row-notes" id={notesId} hidden={foldNotes && !notesOpen}>
-        {rowNotes.map((note, n) => (
-          <ExportNoteLine key={n} note={note} project={state} forms={receiptForms} trees={liveTrees} disabled={locked} />
-        ))}
-      </div>
-    </>
+    </div>
   );
-  const rowNotesBlock = rowNotes.length > 0 && notesBlock;
+  const fixGo = (line: FixLine, describedBy?: string) => (
+    <button
+      type="button"
+      className="link-btn export-health-go"
+      aria-describedby={describedBy}
+      onClick={() =>
+        line.kind === 'contacts'
+          ? backToOptions(true)
+          : setState({
+              modal:
+                line.kind === 'samples'
+                  ? { kind: 'health', section: 'samples' }
+                  : line.kind === 'seo'
+                    ? { kind: 'health', section: 'seo' }
+                    : { kind: 'health' }
+            })
+      }
+    >
+      {line.kind === 'contacts'
+        ? 'Review contact details'
+        : line.kind === 'samples'
+          ? 'Review sample content'
+          : line.kind === 'seo'
+            ? 'Review search and sharing'
+            : 'Review in Project health'}
+      <ChevronRight size={13} aria-hidden />
+    </button>
+  );
+  const fixLine = (line: FixLine, i: number) => (
+    <span className={`export-note-line${line.kind === 'contacts' ? ' warn' : ''}`} key={`listed-${i}`}>
+      {line.kind === 'contacts' && (
+        <>
+          <TriangleAlert aria-hidden />
+          <strong>{line.lead}</strong>{' '}
+        </>
+      )}
+      {line.text} {fixGo(line)}
+    </span>
+  );
   const listed = receipt ? recent.slice(1) : recent;
+  // Said of the website as it is now, never of what happened while an export was built: Undo can clear it (#6865). Each
+  // export is judged by the website it holds (outdatedExports), whatever was exported after it.
+  const outdated = new Set(outdatedExports);
+  const isStale = (e: RecentExport) => outdated.has(`${e.path}\n${e.exportedAt}`);
+  const staleRow = listed.findIndex(
+    (e) => e.kind === 'site' && !!unexported && e.path === unexported.path && e.exportedAt === unexported.exportedAt
+  );
+  // The website export Website changes not exported yet speaks of, found among the rows: shown, with focus on its folder.
+  const findStale = () => {
+    const row = rootRef.current?.querySelector<HTMLElement>(`[data-export-row="${staleRow}"]`);
+    row?.scrollIntoView({ block: 'nearest' });
+    row?.querySelector<HTMLElement>('button')?.focus();
+  };
+  // Once the dialog is opened again, the newest export of each kind keeps its notes with it, as it did just after it
+  // finished: the same notes, on the same export (#6865). Older ones were made before them.
+  const notesShownAt = new Set(
+    succeeded ? [] : (['site', 'source'] as const).map((kind) => listed.findIndex((e) => e.kind === kind)).filter((i) => i >= 0)
+  );
+  // What to know before sharing stays with every export it is true of, whatever came after it (#6865): what went out
+  // never changes. Said in full the first time, newest first, and without its remedy on the exports after that.
+  const saidInFull = new Set<string>(succeeded ? shownNotes.filter(beforeSharing).map((n) => n.message) : []);
+  if (succeeded && shownFixes.contacts.length) saidInFull.add(SAMPLE_CONTACTS);
+  const rowNotes = listed.map((e, i) => {
+    const own = e.notes ?? NO_NOTES;
+    const sharing = own.filter(beforeSharing);
+    const before: ReadonlySet<string> = new Set(saidInFull);
+    for (const n of sharing) saidInFull.add(n.message);
+    if (e.sampleContacts?.length) saidInFull.add(SAMPLE_CONTACTS);
+    return {
+      notes: own,
+      said: before,
+      warned: sharing.length > 0 || !!e.sampleContacts?.length,
+      // The rest of what it said, folded but for what leads to a fix on the newest export of each kind, so a fix made
+      // since says the files need exporting again.
+      folded: !notesShownAt.has(i)
+    };
+  });
+  // The starter's sample contact details an export holds, whatever was replaced since (#6865): still to review, kept on
+  // purpose since, or replaced, which only another export puts right.
+  const samplesNow = state && !isRuleOff(state.manifest, 'SAMPLE_CONTACT') ? sampleGroups(state) : null;
+  const sampleContactsLine = (values: readonly string[], said: ReadonlySet<string>) => {
+    if (!samplesNow) return null;
+    const present = new Set(samplesNow.map((g) => g.value));
+    if (values.some((v) => present.has(v) && !keptValues.includes(v)))
+      return (
+        <p className={`export-note-line warn${said.has(SAMPLE_CONTACTS) ? ' is-repeat' : ''}`}>
+          <TriangleAlert aria-hidden />
+          It has the starter’s sample contact details.{' '}
+          <button type="button" className="link-btn export-note-go" disabled={locked} onClick={() => backToOptions(true)}>
+            Review contact details
+            <ChevronRight size={13} aria-hidden />
+          </button>
+        </p>
+      );
+    return values.some((v) => !present.has(v)) ? (
+      <p className="export-note-line">
+        It has the starter’s sample contact details.{' '}
+        <span className="export-note-since">
+          <CircleCheck aria-hidden /> Replaced since this export. Export again to update the files.
+        </span>
+      </p>
+    ) : (
+      <p className="export-note-line">It has the starter’s sample contact details, which you have chosen to keep.</p>
+    );
+  };
   const history = listed.length > 0 && (
     <section className="export-history" aria-labelledby="export-history-title">
       <div className="export-history-title">
@@ -2852,64 +3075,80 @@ export function ExportModal() {
       </div>
       <ul>
         {listed.map((e, i) => {
+          const rowId = `export-history-${i}`;
+          const { notes, said: saidAbove, warned, folded } = rowNotes[i];
           return (
-            <li key={`${e.path}\n${e.exportedAt}`}>
-              <div className="export-history-head">
-                <strong>
-                  {e.kind === 'site' ? 'Website' : 'Editable project'}
-                  {e.format === 'zip' ? ' (ZIP file)' : ''}
-                </strong>
-                <Facts>
-                  <time dateTime={e.exportedAt}>{finishedAt(e.exportedAt)}</time>
-                  {`revision ${e.revision}`}
-                  {e.privateNotes && 'includes private notes'}
-                  {/* Said of the website as it is now, never of what happened while an export was built: Undo can clear it. */}
-                  {e.kind === 'site' &&
-                    unexported &&
-                    e.path === unexported.path &&
-                    e.exportedAt === unexported.exportedAt &&
-                    'newer changes not exported'}
-                </Facts>
-              </div>
-              <ExportPath path={e.path} id={`export-history-path-${i}`} compact />
-              <div className="export-history-actions">
-                <button
-                  className="btn btn-sm"
-                  aria-describedby={`export-history-path-${i}`}
-                  onClick={() => void api.projects.reveal(e.path)}
-                >
-                  Show in folder
-                </button>
-                {e.previewUrl && (
-                  <>
+            <li key={`${e.path}\n${e.exportedAt}`} data-export-row={i}>
+              <ExportFile
+                id={rowId}
+                kind={e.kind}
+                format={e.format}
+                path={e.path}
+                exportedAt={e.exportedAt}
+                revision={e.revision}
+                publishedOnly={e.publishedOnly}
+                privateNotes={e.privateNotes}
+                server={e.server}
+                holding={e.holding}
+                stale={isStale(e)}
+              >
+                {/* At the row's end, beside its name: the list reads down its names, not down its buttons. */}
+                <div className="export-history-actions">
+                  <button
+                    className="btn btn-sm"
+                    aria-describedby={exportFileDescription(rowId)}
+                    onClick={() => void api.projects.reveal(e.path)}
+                  >
+                    Show in folder
+                  </button>
+                  {e.previewUrl && (
                     <Tooltip state={e.previewUrl}>
                       <button
                         data-external-link
                         className="btn btn-sm"
-                        aria-describedby={`export-history-path-${i} export-history-preview-${i}`}
+                        aria-describedby={`${rowId}-title ${rowId}-kind ${rowId}-preview`}
                         onClick={() => void api.app.openExternal(e.previewUrl!)}
                       >
                         Preview in browser
                       </button>
                     </Tooltip>
-                    <span className="export-history-hint" id={`export-history-preview-${i}`}>
-                      This preview is only on this computer, and runs until you close this project.
-                      {e.netlifyForms && ' It can’t send Netlify forms: to test delivery, send them from the site published on Netlify.'}
-                    </span>
-                  </>
-                )}
-              </div>
-              {/* An earlier export's browser check, still to finish: the shown result already lists its own. */}
-              {e.browserCheck && e.browserCheck.id !== shownCheck?.id && (
-                <div className="export-row-notes-wrap">
-                  <h4 className={`export-row-notes-title${browserCheckOpen(e.browserCheck) ? ' warn' : ''}`}>
-                    {browserCheckOpen(e.browserCheck) && <TriangleAlert aria-hidden />}
-                    {browserCheckHeadline(e.browserCheck)}
-                  </h4>
-                  <BrowserCheckPages key={e.browserCheck.id} check={e.browserCheck} record={e} disabled={locked} sitePages={state?.pages} />
+                  )}
                 </div>
-              )}
-              {i === 0 && !notesInRow && rowNotes.length > 0 && <div className="export-row-notes-wrap">{rowNotesBlock}</div>}
+                {e.previewUrl && (
+                  <span className="export-history-hint" id={`${rowId}-preview`}>
+                    This preview is only on this computer, and runs until you close this project.
+                    {e.netlifyForms && ' It can’t send Netlify forms: to test delivery, send them from the site published on Netlify.'}
+                  </span>
+                )}
+                {/* An earlier export's browser check, still to finish: the shown result already lists its own. */}
+                {e.browserCheck && e.browserCheck.id !== shownCheck?.id && (
+                  <div className="export-row-notes-wrap">
+                    <h4 className={`export-row-notes-title${browserCheckOpen(e.browserCheck) ? ' warn' : ''}`}>
+                      {browserCheckOpen(e.browserCheck) && <TriangleAlert aria-hidden />}
+                      {browserCheckHeadline(e.browserCheck)}
+                    </h4>
+                    <BrowserCheckPages
+                      key={e.browserCheck.id}
+                      check={e.browserCheck}
+                      record={e}
+                      disabled={locked}
+                      sitePages={state?.pages}
+                    />
+                  </div>
+                )}
+                {(notes.length > 0 || !!e.sampleContacts?.length) && (
+                  <div className="export-row-notes-wrap">
+                    {exportNotes(notes, rowId, {
+                      headed: !warned,
+                      said: saidAbove,
+                      folded,
+                      inView: (n) => !!n.destination,
+                      record: true,
+                      lead: e.sampleContacts?.length ? sampleContactsLine(e.sampleContacts, saidAbove) : undefined
+                    })}
+                  </div>
+                )}
+              </ExportFile>
             </li>
           );
         })}
@@ -3156,24 +3395,30 @@ export function ExportModal() {
           </>
         )}
       </p>
-      {shown && (
-        // A failure and its report read as one card; the report stays outside the alert itself.
-        <div className={shown.ok ? 'export-outcome export-done' : 'export-outcome export-failure'}>
-          <div
-            ref={resultRef}
-            tabIndex={-1}
-            className={`scope-note export-result ${shown.ok ? 'shared' : 'danger'}`}
-            role={shown.ok ? 'status' : 'alert'}
-            data-report={shown.report}
-            aria-describedby={shown.ok && shown.hosting ? `${hostingId}-lead` : undefined}
-          >
-            {shown.ok ? <CircleCheck /> : <CircleAlert />}
-            <div className="export-note-body">
-              <strong>{shown.message}</strong>
+      {shown?.ok && (
+        // A success is the file it made (#6865): the verdict, the file as Recent exports will list it, and the way to it,
+        // on green; then what to see to before it goes to anyone, and what else is worth checking, on the card's plain
+        // ground, so nothing that holds visitors back reads as part of the verdict.
+        <div className="export-outcome export-done">
+          <div className="export-receipt-top">
+            {/* The announcement is the verdict and the file: the actions and the lists below it stay out of it, so a
+                line added once the search report is ready never has the result said again. */}
+            <div
+              ref={resultRef}
+              tabIndex={-1}
+              className="export-result export-receipt-status"
+              role="status"
+              data-report={shown.report}
+              aria-describedby={shown.hosting ? `${hostingId}-lead` : undefined}
+            >
+              <span className="export-receipt-verdict">
+                <CircleCheck />
+                <strong>{shown.message}</strong>
+              </span>
               {/* The export holds the project as it was when it started: an edit saved since, by the author or a
                   collaborator, is said here, before anything else, with the way to an export that has it (#1892). */}
-              {shown.ok && shown.laterEdits && (
-                <span className="export-note-line warn" data-testid="export-later-edits">
+              {shown.laterEdits && (
+                <span className="export-note-line warn export-receipt-later" data-testid="export-later-edits">
                   <TriangleAlert aria-hidden />
                   <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t in these files.{' '}
                   {/* Exported again from here, with the notices above it hidden: the branch it would export is said (#5406). */}
@@ -3198,118 +3443,137 @@ export function ExportModal() {
                   </button>
                 </span>
               )}
-              {/* Where it went and the way to it, with the verdict, as Publish to web's live address is: the export it
-                  just made leaves Recent exports for here. */}
-              {shown.path && <ExportPath path={shown.path} id={`${hostingId}-path`} />}
-              {shown.ok && shown.path && (
-                <span className="export-receipt">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    aria-describedby={`${hostingId}-path`}
-                    onClick={() => void api.projects.reveal(shown.path!)}
-                  >
-                    Show in folder
-                  </button>
-                  {receipt?.previewUrl && (
-                    <>
-                      <Tooltip state={receipt.previewUrl}>
-                        <button
-                          data-external-link
-                          type="button"
-                          className="btn btn-sm"
-                          aria-describedby={`${hostingId}-path ${hostingId}-preview`}
-                          onClick={() => void api.app.openExternal(receipt.previewUrl!)}
-                        >
-                          Preview in browser
-                        </button>
-                      </Tooltip>
-                      <span className="export-history-hint" id={`${hostingId}-preview`}>
-                        This preview is only on this computer, and runs until you close this project.
-                        {receipt.netlifyForms &&
-                          ' It can’t send Netlify forms: to test delivery, send them from the site published on Netlify.'}
-                      </span>
-                    </>
-                  )}
+              {/* Where it went, as Recent exports will list it: the export it just made leaves Recent exports for here. */}
+              {shown.path && (
+                <ExportFile
+                  id={hostingId}
+                  kind={receipt?.kind ?? (shown.exportKind === 'source' ? 'source' : 'site')}
+                  format={receipt?.format ?? shown.exportFormat ?? 'folder'}
+                  path={shown.path}
+                  exportedAt={receipt?.exportedAt}
+                  revision={receipt?.revision ?? shown.revision}
+                  publishedOnly={shown.publishedOnly ?? receipt?.publishedOnly}
+                  privateNotes={receipt?.privateNotes}
+                  server={receipt?.server}
+                  holding={receipt?.holding}
+                  stale={!!receipt && isStale(receipt)}
+                  full
+                />
+              )}
+              {shownNotes.length > 0 && (
+                <span className="sr-only">
+                  {shownNotes.length === 1 ? '1 note to review below.' : `${shownNotes.length} notes to review below.`}
                 </span>
               )}
-              {/* What the browser check left to do, apart from what was delivered (#1890): a section of its own after the
-                  receipt, so a page visitors would see fail never reads as part of the green verdict. Its pages, and the
-                  ways to copy or check them again, sit with it, outside the result's announcement: opening the list or
-                  copying it must not make the result announce itself again. */}
-              {shownCheck && (
-                <div className={`export-result-browser${browserCheckOpen(shownCheck) ? ' is-open' : ''}`}>
-                  <span
-                    className={`export-note-line export-browser-check-line${browserCheckOpen(shownCheck) ? ' warn' : ''}`}
-                    data-testid="export-browser-check-status"
-                  >
-                    {browserCheckOpen(shownCheck) && <TriangleAlert aria-hidden />}
-                    <strong>{browserCheckHeadline(shownCheck)}</strong>
-                  </span>
-                  <div aria-live="off" className="export-result-check">
-                    <BrowserCheckPages
-                      key={shownCheck.id}
-                      check={shownCheck}
-                      record={shownRecord}
-                      disabled={locked}
-                      sitePages={state?.pages}
-                    />
-                  </div>
-                </div>
-              )}
-              {/* What is still to check, in Project health's words and weights: the sample contact details keep their
-                  warning glyph, and each line in Project health leads there. */}
-              {shown.ok &&
-                shown.fixesListed?.map((line, i) => (
-                  <span className={`export-note-line${line.kind === 'contacts' ? ' warn' : ''}`} key={`listed-${i}`}>
-                    {line.kind === 'contacts' && (
-                      <>
-                        <TriangleAlert aria-hidden />
-                        <strong>{line.lead}</strong>{' '}
-                      </>
-                    )}
-                    {line.text}{' '}
-                    <button
-                      type="button"
-                      className="link-btn export-health-go"
-                      onClick={() =>
-                        line.kind === 'contacts'
-                          ? backToOptions(true)
-                          : setState({
-                              modal:
-                                line.kind === 'samples'
-                                  ? { kind: 'health', section: 'samples' }
-                                  : line.kind === 'seo'
-                                    ? { kind: 'health', section: 'seo' }
-                                    : { kind: 'health' }
-                            })
-                      }
-                    >
-                      {line.kind === 'contacts'
-                        ? 'Review contact details'
-                        : line.kind === 'samples'
-                          ? 'Review sample content'
-                          : line.kind === 'seo'
-                            ? 'Review search and sharing'
-                            : 'Review in Project health'}
-                      <ChevronRight size={13} aria-hidden />
-                    </button>
+            </div>
+            {/* Show in folder, and the preview beside it: the dialog's one primary action once the export is done. */}
+            {shown.path && (
+              <span className="export-receipt">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  aria-describedby={exportFileDescription(hostingId)}
+                  onClick={() => void api.projects.reveal(shown.path!)}
+                >
+                  Show in folder
+                </button>
+                {receipt?.previewUrl && (
+                  <>
+                    <Tooltip state={receipt.previewUrl}>
+                      <button
+                        data-external-link
+                        type="button"
+                        className="btn btn-sm"
+                        aria-describedby={`${hostingId}-title ${hostingId}-kind ${hostingId}-preview`}
+                        onClick={() => void api.app.openExternal(receipt.previewUrl!)}
+                      >
+                        Preview in browser
+                      </button>
+                    </Tooltip>
+                    <span className="export-history-hint" id={`${hostingId}-preview`}>
+                      This preview is only on this computer, and runs until you close this project.
+                      {receipt.netlifyForms &&
+                        ' It can’t send Netlify forms: to test delivery, send them from the site published on Netlify.'}
+                    </span>
+                  </>
+                )}
+              </span>
+            )}
+            {/* What an editable project holds and leaves out, after the way to it: statements, not notes to review. */}
+            {!!shown.contents?.length && (
+              <div className="export-receipt-contents">
+                {shown.contents.map((line, i) => (
+                  <span className="export-file-contents" key={i}>
+                    {line}
                   </span>
                 ))}
-              {notesInRow ? (
-                <span className="sr-only">
-                  {shown.warnings.length === 1 ? '1 note to review below.' : `${shown.warnings.length} notes to review below.`}
-                </span>
-              ) : !shown.fixesPending && nothingToFix({ ...shown, browserCheck: shownCheck }) ? (
-                <span className="export-clean">Nothing to fix.</span>
-              ) : (
-                shown.warnings.map((w, i) => (
-                  <span className="export-note-line" key={i}>
-                    {w}
-                  </span>
-                ))
+              </div>
+            )}
+            {/* Outside the announcement: it can only be said once every finding is in, after the result was. */}
+            {shownNotes.length === 0 && !shown.fixesPending && nothingToFix({ ...shown, browserCheck: shownCheck }) && (
+              <span className="export-clean">Nothing to fix.</span>
+            )}
+          </div>
+          {/* What the browser check left to do, apart from what was delivered (#1890): a section of its own after the
+              receipt, so a page visitors would see fail never reads as part of the green verdict. Its pages, and the
+              ways to copy or check them again, sit with it, outside the result's announcement: opening the list or
+              copying it must not make the result announce itself again. */}
+          {shownCheck && (
+            <div className={`export-result-browser export-outcome-section${browserCheckOpen(shownCheck) ? ' is-open' : ''}`}>
+              <span
+                className={`export-note-line export-browser-check-line${browserCheckOpen(shownCheck) ? ' warn' : ''}`}
+                data-testid="export-browser-check-status"
+              >
+                {browserCheckOpen(shownCheck) && <TriangleAlert aria-hidden />}
+                <strong>{browserCheckHeadline(shownCheck)}</strong>
+              </span>
+              <div aria-live="off" className="export-result-check">
+                <BrowserCheckPages key={shownCheck.id} check={shownCheck} record={shownRecord} disabled={locked} sitePages={state?.pages} />
+              </div>
+            </div>
+          )}
+          {/* What to see to before the files go to anyone (#6865): what keeps visitors from reaching the author or using the
+              site, each with its way to the fix. Never folded. */}
+          {(shownFixes.contacts.length > 0 || shownNotes.some(beforeSharing)) && (
+            <section className="export-outcome-section export-before" aria-labelledby={`${hostingId}-before`}>
+              <h4 className="export-outcome-title" id={`${hostingId}-before`}>
+                Before you share it
+              </h4>
+              {shownFixes.contacts.map((line, i) => fixLine(line, i))}
+              {exportNotes(shownNotes, 'receipt', { part: 'visitors' })}
+            </section>
+          )}
+          {/* The rest: what Project health counts, under its name once, then the export's other notes. */}
+          {(shownFixes.checks.length > 0 || shownNotes.some((n) => !beforeSharing(n))) && (
+            <section className="export-outcome-section export-also" aria-labelledby={`${hostingId}-also`}>
+              <h4 className="export-outcome-title" id={`${hostingId}-also`}>
+                Also worth checking
+              </h4>
+              {shownFixes.checks.length > 0 && (
+                <>
+                  <span className="export-health-intro">In Project health:</span>
+                  {healthChecks(shownFixes.checks)}
+                </>
               )}
-              {!shown.ok && shown.details && (
+              {exportNotes(shownNotes, 'receipt', { part: 'rest', headed: false })}
+            </section>
+          )}
+        </div>
+      )}
+      {shown && !shown.ok && (
+        // A failure and its report read as one card; the report stays outside the alert itself.
+        <div className="export-outcome export-failure">
+          <div ref={resultRef} tabIndex={-1} className="scope-note export-result danger" role="alert" data-report={shown.report}>
+            <CircleAlert />
+            <div className="export-note-body">
+              <strong>{shown.message}</strong>
+              {shown.path && <ExportPath path={shown.path} id={`${hostingId}-path`} />}
+              {shown.warnings.map((w, i) => (
+                <span className="export-note-line" key={i}>
+                  {w}
+                </span>
+              ))}
+              {shown.details && (
                 <span className="export-note-next">
                   {shown.message === UNEXPECTED_FAILURE || shown.message === BUILD_FAILED_UNPLACED
                     ? 'Try exporting again. If it keeps failing, use Copy details and send the report to your developer or support.'
@@ -3320,20 +3584,17 @@ export function ExportModal() {
               )}
             </div>
           </div>
-          {/* This export's own notes, in its card rather than a list below it. */}
-          {notesInRow && <div className="export-outcome-notes">{rowNotesBlock}</div>}
           {/* Outside the alert: opening the report or copying it must not make the result announce itself again. The fix,
               when there is one, leads the row as the dialog's primary action, and is the next stop after the result. */}
-          {!shown.ok &&
-            (shown.details ? (
-              <BuildDetails text={shown.details} fix={fix} />
-            ) : (
-              fix && (
-                <div className="build-details">
-                  <div className="row wrap">{fix}</div>
-                </div>
-              )
-            ))}
+          {shown.details ? (
+            <BuildDetails text={shown.details} fix={fix} />
+          ) : (
+            fix && (
+              <div className="build-details">
+                <div className="row wrap">{fix}</div>
+              </div>
+            )
+          )}
         </div>
       )}
       {/* Guidance for the host, not a note about the website: it is never counted among the notes to review. */}
@@ -3360,7 +3621,9 @@ export function ExportModal() {
       {succeeded ? (
         <>
           {/* An editable-project export, or an edit saved since a website export's receipt (which says one saved during it). */}
-          {unexported && !shown!.laterEdits && <UnexportedNote changes={unexported} again={false} />}
+          {unexported && !shown!.laterEdits && (
+            <UnexportedNote changes={unexported} again={false} find={staleRow >= 0 ? findStale : undefined} />
+          )}
           {history}
         </>
       ) : (
@@ -3369,7 +3632,7 @@ export function ExportModal() {
             <p className="export-intro">Save your website files for hosting, or an editable project for backup or handoff.</p>
           )}
           {choice}
-          {unexported && <UnexportedNote changes={unexported} again={!readOnly} />}
+          {unexported && <UnexportedNote changes={unexported} again={!readOnly} find={staleRow >= 0 ? findStale : undefined} />}
           {/* The address question and what is worth checking follow the export's own choices, rather than standing above
               the tabs: the tab strip stays where it is on both tabs. */}
           {tab === 'files' && !targetFirst && !succeeded && <div className="publish-readiness export-files-after">{afterTarget}</div>}

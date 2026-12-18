@@ -1594,10 +1594,13 @@ for (let open = 0; open < 2; open++) {
   for (const [i, e] of recent.entries()) {
     const item = items.nth(i);
     const text = await item.innerText();
-    assert.ok(text.includes(e.path), `row ${i} shows where the export went: ${text}`);
+    // Led by its name, then what it is and where it went, as the receipt showed it (#6865).
+    assert.ok(text.startsWith(basename(e.path)), `row ${i} is named for its file: ${text}`);
+    assert.equal(await item.locator('span[hidden][id$="-path"]').textContent(), e.path, `row ${i} says where the export went`);
     assert.ok(text.includes(`revision ${e.revision}`), `row ${i} names its revision: ${text}`);
-    assert.match(text, e.kind === 'site' ? /^Website/ : /^Editable project/, `row ${i} says what was exported`);
-    assert.equal(text.includes('(ZIP file)'), e.format === 'zip', `row ${i} says whether it is a ZIP file`);
+    const kind = await item.locator('.export-file-kind').innerText();
+    assert.match(kind, e.kind === 'site' ? /^(Website|Node\.js server) / : /^Editable project /, `row ${i} says what was exported`);
+    assert.equal(kind.endsWith('ZIP file'), e.format === 'zip', `row ${i} says whether it is a ZIP file: ${kind}`);
     const preview = item.getByRole('button', { name: 'Preview in browser' });
     assert.equal(await preview.count(), e.previewUrl ? 1 : 0, `row ${i} offers a preview only for a website folder`);
     if (e.previewUrl) {
@@ -1605,6 +1608,10 @@ for (let open = 0; open < 2; open++) {
       assert.equal(await preview.getAttribute('title'), null, `row ${i}'s preview has no native title`);
       await preview.hover();
       await eventually(async () => assert.equal(await win.locator('.tip').innerText(), e.previewUrl, `row ${i} previews its own proof`));
+      // Off the button, as a hand leaving it: the tip goes, and never sits over the footer's Close at the row's end (#6865).
+      const box = await item.locator('.export-file-name').boundingBox();
+      await win.mouse.move(box.x + 2, box.y + 2, { steps: 4 });
+      await win.locator('.tip').waitFor({ state: 'hidden', timeout: 5000 });
     }
     if (open) continue;
     await item.getByRole('button', { name: 'Show in folder' }).click();
@@ -1634,7 +1641,7 @@ await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true
 await win.getByRole('tab', { name: 'Export files' }).click();
 await intoFolder();
 await modal.getByRole('button', { name: /^Editable project/ }).click();
-await modal.getByRole('status').filter({ hasText: 'Source project exported.' }).waitFor({ timeout: 120000 });
+await modal.getByRole('status').filter({ hasText: 'Editable project exported.' }).waitFor({ timeout: 120000 });
 const sourceOut2 = join(exportsDir, 'harbour-lane-studio-source-2');
 // The export just made is the result, with its way to the files; the ones before it stay in Recent exports.
 assert.ok(
@@ -1946,16 +1953,17 @@ step('#817, #884: a site exports with nothing to fix only once the dialog lists 
   await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
   await win.getByRole('tab', { name: 'Export files' }).click();
   const dialog = win.locator('.modal');
-  const outcome = dialog.locator('.export-result');
+  // The receipt (#6865): the verdict and the file, then what to see to and what else is worth checking.
+  const outcome = dialog.locator('.export-done');
   // #884: what the dialog lists to fix before the export is said with its result, never contradicted by "Nothing to fix."
   const counted = (await dialog.getByTestId('export-health-summary').locator('span').first().innerText()).trim();
   assert.match(counted, /^3 search and sharing suggestions\b/, `the blank site has no publisher, description or sharing image: ${counted}`);
-  const listed = '3 search and sharing suggestions are in Project health.';
+  const listed = /In Project health:\s+3 search and sharing suggestions\b/;
   await intoFolder();
   await dialog.getByRole('button', { name: /Website files, ready to upload/ }).click();
   await outcome.waitFor({ timeout: 300000 });
   const first = await outcome.innerText();
-  assert.ok(first.includes(listed), `the result repeats what the dialog listed: ${first}`);
+  assert.match(first, listed, `the result repeats what the dialog listed: ${first}`);
   assert.doesNotMatch(first, /Nothing to fix\./, `#884: the result does not contradict the dialog: ${first}`);
   await dialog.getByRole('button', { name: 'Back to export options' }).click();
   // Fixed, the site is clean in the dialog too.
@@ -2037,7 +2045,7 @@ step('#817, #884: a site exports with nothing to fix only once the dialog lists 
   const guide = dialog.getByTestId('export-hosting');
   assert.equal(await guide.count(), 1, 'the hosting guidance is shown');
   assert.equal(await guide.isVisible(), true, 'the hosting guidance can be seen');
-  const describedBy = (await outcome.getAttribute('aria-describedby')) ?? '';
+  const describedBy = (await dialog.locator('.export-result').getAttribute('aria-describedby')) ?? '';
   assert.ok(
     describedBy && describedBy.startsWith(await guide.getAttribute('id')),
     'the result that takes focus is described by the guidance, so a screen reader reads it too'

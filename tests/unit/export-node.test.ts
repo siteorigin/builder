@@ -652,7 +652,9 @@ describe('a Password protected static website exported for any host (#2620, #310
     expect(note).toEqual({
       message:
         'Password protected is on, but these files check no password: anyone who can reach them can open the site. A static website is plain files, so it can’t check a password. Turn on password protection at your host, export the website for Cloudflare Pages, or build the site as a Node.js server.',
-      destination: { kind: 'site', field: 'visibility' }
+      destination: { kind: 'site', field: 'visibility' },
+      // Said before the files go to anyone (#6865).
+      beforeSharing: true
     });
     const files = filesIn(dest);
     expect(files.some((f) => f.endsWith('about/index.html'))).toBe(true);

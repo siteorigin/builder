@@ -45,6 +45,11 @@ export interface ExportNote {
    * the site, or each form's own. Without it, the dialog says to open each form and make the remedy.
    */
   remedySeveral?: string;
+  /**
+   * Said before anything else worth checking, with its warning mark, wherever the export is shown (#6865): what changes
+   * who can open the website, which the author needs to know before the files go to anyone.
+   */
+  beforeSharing?: true;
 }
 
 /** A page of a delivered website, at its address on the website (under the base path) and with its title, and why. */
@@ -93,6 +98,13 @@ export interface ExportResult {
   warnings: string[];
   /** The warnings again, with where to fix the ones that can be fixed in the editor. Absent from older results. */
   notes?: ExportNote[];
+  /**
+   * What an editable project export holds and leaves out (#6865): statements said under its file, never notes to
+   * review, so the result's own message stays a short verdict.
+   */
+  contents?: string[];
+  /** An editable project with the published content only (#2140), told apart from a complete one wherever it is shown. */
+  publishedOnly?: true;
   /** A failed website build: a report of everything it said, for the author to read and copy into a support request. */
   details?: string;
   revision?: number;
@@ -172,12 +184,25 @@ export interface RecentExport {
   notes?: ExportNote[];
   /** An editable project that carries the project brief or to-do list, at its author's word (#2194). */
   privateNotes?: true;
+  /** An editable project with the published content only (#2140): a handoff, not the complete project. */
+  publishedOnly?: true;
   /** A website that sends forms through Netlify Forms, which its preview cannot deliver (#1875). */
   netlifyForms?: boolean;
   /** Website content edited while it was built is missing from it (#1892, ExportResult.laterEdits). */
   laterEdits?: true;
   /** What the browser check left to do on this website, as ExportResult's, updated as its pages are checked again. */
   browserCheck?: ExportBrowserCheck;
+  /** A website exported as a Node.js server, started where it is published, not uploaded as it is (#6865). */
+  server?: true;
+  /** A website with the holding page alone (Coming soon or Maintenance), not the site's pages (#6865). */
+  holding?: true;
+  /** The starter's sample contact details its website shows, which the author hadn't kept on purpose (#6865). */
+  sampleContacts?: string[];
+  /**
+   * The website it holds, as a digest (websiteSum in main): an export whose digest is no longer the website's has
+   * changes since it was made (ProjectSnapshot.outdatedExports).
+   */
+  sum?: string;
 }
 
 /**

@@ -392,7 +392,8 @@ describe('exporting a project with a draft', () => {
     const r = await c.exportSourceTo(join(temp('out'), 'handoff'));
     expect(r).toMatchObject({
       ok: true,
-      message: 'Source project exported. Private files such as .env, keys and credentials were left out.'
+      message: 'Editable project exported.',
+      contents: ['Private files such as .env, keys and credentials were left out.']
     });
     expect(r.warnings).toEqual([]);
     expect(r.notes).toEqual([]);
@@ -400,7 +401,8 @@ describe('exporting a project with a draft', () => {
     const zip = await c.exportSourceTo(join(temp('out'), 'handoff.zip'), 'zip');
     expect(zip).toMatchObject({
       ok: true,
-      message: 'Source project exported as a ZIP file. Private files such as .env, keys and credentials were left out.',
+      message: 'Editable project exported.',
+      contents: ['Private files such as .env, keys and credentials were left out.'],
       warnings: [],
       notes: []
     });
@@ -429,7 +431,8 @@ describe('exporting a project with a draft', () => {
     const plain = await c.exportSourceTo(join(temp('out'), 'plain'));
     expect(plain).toMatchObject({
       ok: true,
-      message: 'Source project exported. Private files such as .env, keys and credentials were left out.'
+      message: 'Editable project exported.',
+      contents: ['Private files such as .env, keys and credentials were left out.']
     });
     expect(notesIn(plain.path!)).toEqual([]);
     expect(c.snapshot()!.recentExports[0]).not.toHaveProperty('privateNotes');
@@ -437,8 +440,11 @@ describe('exporting a project with a draft', () => {
     const handover = await c.exportSourceTo(join(temp('out'), 'handover'), 'folder', BOTH);
     expect(handover).toMatchObject({
       ok: true,
-      message:
-        'Source project exported. Private files such as .env, keys and credentials were left out. The project brief and to-do list are included: anyone with this copy can read them.',
+      message: 'Editable project exported.',
+      contents: [
+        'Private files such as .env, keys and credentials were left out.',
+        'The project brief and to-do list are included: anyone with this copy can read them.'
+      ],
       warnings: plain.warnings
     });
     expect(notesIn(handover.path!)).toEqual(['brief.json', 'tasks.json']);
@@ -453,7 +459,7 @@ describe('exporting a project with a draft', () => {
     // Only what was asked for: a brief the tick never named stays behind.
     const listOnly = await c.exportSourceTo(join(temp('out'), 'list-only'), 'folder', { brief: false, tasks: true });
     expect(notesIn(listOnly.path!)).toEqual(['tasks.json']);
-    expect(listOnly.message).toMatch(/The to-do list is included/);
+    expect(listOnly.contents).toContainEqual(expect.stringMatching(/^The to-do list is included/));
 
     const briefOnly = await c.exportSourceTo(join(temp('out'), 'brief-only'), 'folder', { brief: true, tasks: false });
     expect(notesIn(briefOnly.path!)).toEqual(['brief.json']);
@@ -471,14 +477,15 @@ describe('exporting a project with a draft', () => {
     const bare = await c.exportSourceTo(join(temp('out'), 'bare'), 'folder', BOTH);
     expect(bare).toMatchObject({
       ok: true,
-      message: 'Source project exported. Private files such as .env, keys and credentials were left out.'
+      message: 'Editable project exported.',
+      contents: ['Private files such as .env, keys and credentials were left out.']
     });
     expect(c.snapshot()!.recentExports[0]).not.toHaveProperty('privateNotes');
     expect(await c.apply({ operations: [{ type: 'task.add', taskId: 'task_spring001', title: 'Update the spring dates' }] })).toMatchObject(
       { ok: true }
     );
     const listed = await c.exportSourceTo(join(temp('out'), 'listed'), 'folder', BOTH);
-    expect(listed.message).toMatch(/The to-do list is included: anyone with this copy can read it\.$/);
+    expect(listed.contents?.at(-1)).toBe('The to-do list is included: anyone with this copy can read it.');
     expect(existsSync(join(listed.path!, 'siteorigin/brief.json'))).toBe(false);
     expect(existsSync(join(listed.path!, 'siteorigin/tasks.json'))).toBe(true);
   });

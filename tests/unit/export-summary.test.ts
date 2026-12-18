@@ -617,13 +617,13 @@ describe('the export result in the dialog’s words (#884)', () => {
       '6 warnings to check are in Project health.'
     ]);
     expect(dialogFixLines({ samples: [], seo: 0, warnings: 1 })).toEqual([
-      { kind: 'warnings', text: '1 warning to check is in Project health.' }
+      { kind: 'warnings', text: '1 warning to check is in Project health.', count: '1 warning to check' }
     ]);
     expect(dialogFixLines({ samples: [], seo: 0, problems: 1 })).toEqual([
-      { kind: 'warnings', text: '1 problem to check is in Project health.' }
+      { kind: 'warnings', text: '1 problem to check is in Project health.', count: '1 problem to check' }
     ]);
     expect(dialogFixLines({ samples: [], seo: 0, problems: 1, warnings: 3 })).toEqual([
-      { kind: 'warnings', text: '1 problem and 3 warnings to check are in Project health.' }
+      { kind: 'warnings', text: '1 problem and 3 warnings to check are in Project health.', count: '1 problem and 3 warnings to check' }
     ]);
     expect(nothingToFix({ ok: true, warnings: [], fixesListed: dialogFixes({ samples: [], seo: 0, warnings: 1 }) })).toBe(false);
   });
@@ -880,7 +880,7 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
       '105 sample items to replace or keep are in Project health.'
     ]);
     expect(dialogFixLines({ samples: [], seo: 0, content: 1 })).toEqual([
-      { kind: 'samples', text: '1 sample item to replace or keep is in Project health.' }
+      { kind: 'samples', text: '1 sample item to replace or keep is in Project health.', count: '1 sample item to replace or keep' }
     ]);
   });
 
