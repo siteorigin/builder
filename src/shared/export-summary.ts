@@ -798,6 +798,8 @@ export interface PublishChecks {
   samples: number;
   /** The search and AI audit failed, so its findings are not counted for want of an answer, not for want of any. */
   seoUnchecked?: boolean;
+  /** Something already said above stops the website or an export, so what is optional is never said to be all that remains (#6842). */
+  blocked?: boolean;
 }
 
 /**
@@ -865,7 +867,7 @@ export function publishChecksText(c: PublishChecks): {
   const lead = heads.length
     ? heads.map(sentence).join(' ')
     : optionals.length
-      ? `Only optional checks remain: ${optionalList}.`
+      ? `${c.blocked ? 'Optional' : 'Only optional checks remain'}: ${optionalList}.`
       : c.seoUnchecked
         ? SEO_UNCHECKED
         : '';

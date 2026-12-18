@@ -302,6 +302,39 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
     await expectBackOnBrand(saved);
   });
 
+  it('says in Publish, before anything is started, that Brand can’t be saved, and leads to it (#6842)', async () => {
+    await open();
+    const saved = await refuseBrand();
+    await closeStylesForContact();
+    const show = () => page!.evaluate(`window.__set({ modal: { kind: 'export' } })`);
+    await show();
+    const modal = page!.locator('.modal');
+    const note = modal.getByTestId('export-blocked-unsaved');
+    const go = modal.getByRole('button', { name: 'Go to the field' });
+    await note.waitFor();
+    expect(await note.innerText()).toContain('What you typed in Brand color value can’t be saved.');
+    expect(await go.count()).toBe(1);
+    // On Export files too, until the export it stops says it there, with the one way back.
+    await modal.getByRole('tab', { name: 'Export files' }).click();
+    expect(await note.isVisible()).toBe(true);
+    await page!.locator('.export-card:not(.secondary)').click();
+    await modal.locator('.export-failure').waitFor();
+    expect(await note.count()).toBe(0);
+    expect(await go.count()).toBe(1);
+    // The export it stopped is no reason for the checks to give the all-clear either.
+    expect(await modal.innerText()).not.toMatch(/only optional|don’t prevent|nothing left/i);
+    await modal.getByRole('tab', { name: 'Publish to web' }).click();
+    await note.getByRole('button', { name: 'Go to the field' }).click();
+    await poll(() => modal.count()).toBe(0);
+    await expectBackOnBrand(saved);
+    // Put back, nothing stands in the way.
+    await brand().press('Escape');
+    await poll(drafting).toBe(0);
+    await show();
+    await modal.getByTestId('publish-readiness').waitFor({ state: 'attached' });
+    expect(await note.count()).toBe(0);
+  });
+
   it('opens a page’s settings again at an Address it refused, once another page was selected', async () => {
     await open();
     await route(`openEditorDestination(${JSON.stringify({ kind: 'pageSeo', pageId: about.id, field: 'route' })})`);
