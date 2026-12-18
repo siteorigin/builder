@@ -92,7 +92,7 @@ import {
 import type { KeptFrame } from '@shared/kept-page';
 import { pointerPickOnPage } from '../../lib/inspector-focus';
 import { keyboardLeavesPage } from '../../lib/clip-keys';
-import { formSendOf, formsOf, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../../lib/form-practice';
+import { formMarkedOf, formSendOf, formsOf, sendSettled, type FormMarked, type FormSend, type PracticeResult, type PreviewForm } from '../../lib/form-practice';
 import { noteFormPractised, previewAt } from '../../lib/visitor-route';
 import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-session';
 import { canvasPickPanel, clickPickPanel, doubleClickPanel, pickOpensDock, rightSideKey } from '../../lib/right-rail';
@@ -230,9 +230,11 @@ export interface BridgeContext {
   // The canvas's state setters.
   setApplied: Dispatch<SetStateAction<number>>;
   setArrival: Dispatch<SetStateAction<{ key: string; n: number } | null>>;
-  setForms: Dispatch<SetStateAction<PreviewForm[]>>;
+  setForms: (forms: PreviewForm[]) => void;
+  /** The page's report on the form it rings for a real test (#6852). */
+  noteMarked: (report: FormMarked) => void;
   setFormsView: Dispatch<SetStateAction<number>>;
-  setLastSend: Dispatch<SetStateAction<FormSend | null>>;
+  setLastSend: (send: FormSend | null) => void;
   setPaged: (paged: string | null) => void;
   setReady: Dispatch<SetStateAction<boolean>>;
   setRetrying: Dispatch<SetStateAction<boolean>>;
@@ -409,6 +411,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       setApplied,
       setArrival,
       setForms,
+      noteMarked,
       setFormsView,
       setLastSend,
       setPaged,
@@ -1644,6 +1647,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         case 'forms':
           setForms(formsOf(p.forms));
           break;
+        case 'formMarked': {
+          const report = formMarkedOf(p);
+          if (report) noteMarked(report);
+          break;
+        }
         case 'formResult': {
           const send = formSendOf(p);
           // A live test's reports count only for the test the editor asked for.

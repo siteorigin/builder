@@ -58,6 +58,7 @@ import { reconcileReveal, setReveal, setTyped } from './reveal.js';
 import { askHidden, hiddenWatched, reconcileHidden, selectionChanged } from './hidden-reveal.js';
 import { restoreDisclosures } from './disclosures.js';
 import { liveTestForm } from './forms.js';
+import { clearFormMark, markForm } from './form-mark.js';
 import { pastePlain } from './paste.js';
 import { beginTextEdit, commitEdit, committed, editedForm, noteChanged, PLACE_TEXT_MAX, textAt, textNodeNth } from './inline-text.js';
 import { setChrome } from './chrome.js';
@@ -143,6 +144,8 @@ export function installCommands() {
             bridge.clickHit = null;
             if (bridge.editing) commitEdit();
             if (bridge.mode !== 'edit') dropGhost();
+            // A form ringed for Preview's real test is not Edit's to show.
+            if (bridge.mode !== 'preview') clearFormMark();
             document.documentElement.toggleAttribute('data-so-editing', bridge.mode === 'edit');
             // Preview's links take the pointer over their whole box, as the website's do; Edit reaches what they cover.
             endPassing();
@@ -865,6 +868,13 @@ export function installCommands() {
           case 'formLiveTest':
             liveTestForm(String(m.payload.id || ''), String(m.payload.target || ''), String(m.payload.requestId || ''));
             break;
+          // The form a real test would send from, ringed while the author confirms it, or one the author asked to see
+          // (#6852): '' takes the ring away.
+          case 'formMark': {
+            const p = m.payload || {};
+            markForm(String(p.id || '').slice(0, 100), p.show === true, typeof p.locate === 'string' ? p.locate.slice(0, 120) : '');
+            break;
+          }
         }
       })()
   );

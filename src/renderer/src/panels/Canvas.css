@@ -2071,6 +2071,17 @@
     color: var(--text);
     overflow-wrap: anywhere;
   }
+  /* An address breaks only after its separators (lib/form-practice addressPieces), never at a hyphen inside a name. */
+  .form-practice-dest > .nowrap {
+    white-space: nowrap;
+  }
+  /* Show on page: words in the line, as in a sentence, with a hit area of the WCAG 2.5.8 floor that moves nothing. */
+  .form-practice-show {
+    padding-block: 4px;
+    margin-block: -4px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
   .form-practice-row {
     display: flex;
     align-items: center;
@@ -2092,18 +2103,36 @@
   .form-practice-live[aria-disabled='true'] {
     cursor: not-allowed;
   }
-  /* The forms list: the house fold (ui.tsx Disclosure), its list set in under the label's words. */
+  /* The forms list: the house fold (ui.tsx Disclosure), its rows set in under the label's words. Each row is a form's
+     name, with Show on page beside it, over where it sends in the muted colour an address takes. */
   .form-practice-forms ul {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 6px;
     margin: 0;
-    padding-block: 0;
+    padding-block: 2px 0;
     padding-inline: 20px 0;
+    list-style: none;
     overflow-wrap: anywhere;
+  }
+  .form-practice-forms li {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .form-practice-list-name {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .form-practice-list-route,
+  .form-practice-list-route .form-practice-dest {
+    color: var(--text-2);
+    font-weight: 400;
   }
   /* A real send is the one consequential act here, so its confirmation is amber rather than the calm accent. */
   .form-practice-confirm {
+    /* A tint darkens what is behind its controls: their edge steps darker with it to keep 3:1 (tokens.css). */
+    --border-control: var(--border-control-tinted);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -2116,30 +2145,77 @@
   }
   .form-practice-ask {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 7px;
+    font-size: 13px;
+  }
+  .form-practice-ask strong {
+    font-weight: 600;
   }
   .form-practice-ask > svg {
     flex: none;
     width: 14px;
     height: 14px;
-    margin-top: 1px;
     color: var(--amber);
   }
-  .form-practice-pick {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  /* What a real test sends: the form (ringed on the page), what it holds and where it goes, as label and value rows set
+     in under the question's words. */
+  .form-practice-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
+    gap: 6px 12px;
+    margin: 0;
+    padding-inline-start: 21px;
   }
-  .form-practice-pick > .select {
-    flex: 1 1 0;
+  .form-practice-facts > div {
+    display: contents;
+  }
+  .form-practice-facts dt {
+    color: var(--text-2);
+  }
+  .form-practice-facts dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    min-width: 0;
+    margin: 0;
+  }
+  /* As wide as its longest name wants: Show on page, when it comes, goes under a chooser that needs the room, beside
+     one that does not, so a name is never cut short to make way for it. */
+  .form-practice-from > .select {
+    flex: 1 1 auto;
     width: auto;
     min-width: 0;
+    max-width: 100%;
   }
+  .form-practice-from > strong {
+    font-weight: 600;
+  }
+  .form-practice-fill[data-pending] {
+    color: var(--text-2);
+  }
+  /* Required answers missing: the page would not send it. Said in words, with the warning glyph in the note's amber. */
+  .form-practice-fill[data-short] {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  /* On the note's first line, however many it takes. */
+  .form-practice-fill > svg {
+    flex: none;
+    align-self: flex-start;
+    margin-top: calc((1lh - 13px) / 2);
+    width: 13px;
+    height: 13px;
+    color: var(--amber);
+  }
+  /* Set in under the question's words with the facts, so everything below the question shares one left edge. */
   .form-practice-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+    padding-inline-start: 21px;
   }
   .form-practice-confirm .btn[aria-disabled='true'] {
     cursor: not-allowed;
@@ -2156,9 +2232,27 @@
     border-radius: var(--r-sm);
   }
   /* Mounted from the start so the first send is announced; with nothing to say it takes no room. */
-  .form-practice-outcome:empty {
+  .form-practice-outcome:has(> .form-practice-said:empty) {
     margin-top: -8px;
     padding: 0;
+  }
+  /* A practice send beside a real test: with nothing to say it takes no room, as the last result's region does. */
+  .form-practice-aside:empty {
+    margin-top: -8px;
+  }
+  .form-practice-said {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  /* A real test's lines, and its link, set in under its lead's words, past the status glyph (13px and its 5px gap). */
+  .form-practice-outcome[data-kind='live'] > .form-practice-show {
+    align-self: flex-start;
+    margin-top: 0;
+    margin-inline-start: 18px;
+  }
+  .form-practice-outcome[data-kind='live'] .form-practice-result {
+    padding-inline-start: 18px;
   }
   .form-practice-lead {
     display: inline-flex;
@@ -2182,15 +2276,21 @@
     overflow-wrap: anywhere;
   }
   /* A practice result is one line where it fits, so a practice send moves the page as little as it can. */
+  /* A practice send's lines hang under its words, past the reply glyph (13px and its 5px gap), its link with them. */
   .form-practice-outcome[data-kind='practice'] {
     display: block;
     padding-block: 0;
+    padding-inline-start: 27px;
+    text-indent: -18px;
+  }
+  .form-practice-outcome[data-kind='practice'] > * {
+    text-indent: 0;
   }
   .form-practice-outcome[data-kind='practice'] .form-practice-lead {
     margin-inline-end: 6px;
     vertical-align: top;
   }
-  .form-practice-outcome[data-kind='practice'] .form-practice-result {
+  .form-practice-outcome[data-kind='practice'] :is(.form-practice-said, .form-practice-result) {
     display: inline;
   }
   .form-practice-outcome[data-kind='live'] {
@@ -2238,6 +2338,15 @@
     }
     .form-practice-live {
       margin-inline-start: 0;
+    }
+    /* The confirmation's facts stack, each label over its value. */
+    .form-practice-facts {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 2px;
+    }
+    .form-practice-facts dd + dt,
+    .form-practice-facts > div + div > dt {
+      margin-top: 6px;
     }
     /* Folded, the last result takes a line of its own under the title rather than being cut short. */
     .form-practice-head {
