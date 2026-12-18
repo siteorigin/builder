@@ -4242,7 +4242,9 @@ export class ExportCoordinator {
     // settings › Deployment offers it no more, before the target is read again.
     const host = known.targets.host;
     const targets =
-      host?.preview && runsOnNode(s.state.site) !== known.full ? { ...known.targets, host: { ...host, preview: undefined } } : known.targets;
+      host?.preview && runsOnNode(s.state.site) !== known.full
+        ? { ...known.targets, host: { ...host, preview: undefined } }
+        : known.targets;
     const status = publishStatus(targets, known.records, canonicalDir(s.dir), print, known.authored);
     if (!status || !known.destinations.length) return status;
     // Each destination's own (#4559), after Production's.

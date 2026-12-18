@@ -113,7 +113,12 @@ describe.skipIf(!browserInstalled)('the hosted preview in Share (#6991)', { time
   });
 
   const open = async (hostTarget: HostTarget | null): Promise<Page> => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 1000 },
+      reducedMotion: 'reduce',
+      timezoneId: 'UTC',
+      locale: 'en-US'
+    });
     const p = await context.newPage();
     page = p;
     errors = [];
@@ -132,9 +137,7 @@ describe.skipIf(!browserInstalled)('the hosted preview in Share (#6991)', { time
     return p;
   };
   const setTarget = (p: Page, hostTarget: HostTarget | null) =>
-    p.evaluate(
-      `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: ${json(statusOf(hostTarget))} } }))`
-    );
+    p.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: ${json(statusOf(hostTarget))} } }))`);
   const section = (p: Page) => p.getByTestId('share-hosted-preview');
 
   it('offers a preview alone, before anything is live, with its date and exact address to copy, and publishes nothing', async () => {
