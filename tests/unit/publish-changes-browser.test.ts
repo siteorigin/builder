@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { createStarterState } from '@catalogue/starters';
 import { hoverTip } from './app-tip';
 import { installComponent, makeInstance } from '@engine/install';
+import { unexportedChanges, websitePrint } from '../../src/main/later-edits';
 import type { ProjectState } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -526,6 +527,48 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await page.getByTestId('publish-state').click();
     await popover().waitFor();
     expect(await list.count()).toBe(0);
+  });
+
+  it('says what leaves the live site before the rest of the list is shown, drafts apart from deletions (#6976)', async () => {
+    const before = JSON.parse(project) as ProjectState;
+    const home = before.pages[before.site.homePageId];
+    const added = (id: string, title: string, draft?: true) => {
+      before.pages[id] = { ...home, id, title, route: `/${id}/`, ...(draft ? { draft } : {}) };
+      before.site.pageOrder.push(id);
+    };
+    const edited = Array.from({ length: 6 }, (_, i) => `edited-${i}`);
+    for (const id of edited) added(id, id);
+    added('gone', 'Old offer');
+    added('pulled', 'Pulled');
+    // Never live: deleted since, it is nothing the live site loses.
+    added('never', 'Never live', true);
+    const post = { id: 'later', title: 'Later', slug: 'later', draft: false, date: '2026-01-01', fields: {}, body: [] };
+    const posts = { settings: { id: 'blog', name: 'Blog' }, entries: { later: post } };
+    before.collections = { blog: posts } as unknown as ProjectState['collections'];
+
+    const now = structuredClone(before);
+    for (const id of edited) now.pages[id].title += ' again';
+    for (const id of ['gone', 'never']) delete now.pages[id];
+    now.site.pageOrder = now.site.pageOrder.filter((id) => id in now.pages);
+    now.pages['pulled'].draft = true;
+    now.collections.blog.entries.later.publishAt = '2999-01-01T00:00:00.000Z';
+
+    const changes = unexportedChanges(websitePrint(before), websitePrint(now));
+    await load({ ...BOUND, hostTarget: { ...TARGET, changes } }, JSON.stringify(now).replace(/</g, '\\u003c'));
+    await page.getByTestId('publish-state').click();
+    const list = page.getByTestId('published-changes');
+    await list.waitFor();
+    expect(await list.locator('li').count()).toBe(6);
+    const said = 'Publishing removes from the live site: 1 draft page, 1 scheduled post and 1 deleted page.';
+    expect(await list.getByTestId('published-removals').innerText()).toBe(said);
+    await list.getByRole('button', { name: /^Show \d+ more$/ }).click();
+    expect(await list.getByTestId('published-removals').innerText()).toBe(said);
+    expect(await list.getByRole('button', { name: 'Pulled' }).count()).toBe(1);
+    expect(await list.locator('li[data-key="entry:later"]').innerText()).toMatch(/Later\s*Post\s*Scheduled/);
+    expect(await list.getByRole('button', { name: 'Later' }).count()).toBe(1);
+    expect((await button().innerText()).trim()).toBe('Publish changes');
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
   });
 
   it('lists Production first, then each named destination with its own state, address and Publish (#4559)', async () => {

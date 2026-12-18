@@ -96,7 +96,13 @@ interface BoundTarget {
 }
 
 const PART = z
-  .object({ h: z.string().max(64), n: z.string().max(2000).optional(), c: z.string().max(200).optional(), f: z.literal(true).optional() })
+  .object({
+    h: z.string().max(64),
+    n: z.string().max(2000).optional(),
+    c: z.string().max(200).optional(),
+    f: z.literal(true).optional(),
+    held: z.literal(true).optional()
+  })
   .strict();
 const RECORD = z
   .object({

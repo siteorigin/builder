@@ -19,6 +19,13 @@
     font-weight: 500;
     color: var(--text-3);
   }
+  .published-changes-removals {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
   .published-changes-list {
     display: flex;
     flex-direction: column;

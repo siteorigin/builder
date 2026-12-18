@@ -1,4 +1,6 @@
 import type { PublishedChanges, PublishStatus } from '@shared/api';
+import { SITE_VISIBILITY_LABELS, type HoldingMode } from '@shared/site-visibility';
+import { listOf } from './list-of';
 
 /** Where a changed part leads in the editor: a page, a post, Site settings (or a redirect there) or Site styles; or nowhere. */
 export type ChangedPartTarget =
@@ -15,17 +17,19 @@ export interface ChangedPart {
   label: string;
   /** What it is, when the name alone doesn't say: a page, a post, a component. */
   kind: string;
-  /** New to the website, gone from it, or taken off it as a draft again (which can still be opened). */
-  change?: 'new' | 'removed' | 'draft';
+  /** New to the website, gone from it, or taken off it as a draft or until its scheduled time (which can still be opened). */
+  change?: 'new' | 'removed' | 'draft' | 'scheduled';
   target: ChangedPartTarget;
 }
 
 const named = (title: string, fallback: string) => title.trim() || fallback;
 
-/** Whether the project still holds a page or post gone from the website: a draft again, rather than deleted. */
+/** Whether the project still holds a page or post gone from the website: a draft or scheduled, rather than deleted. */
 export interface StillThere {
   page: (id: string) => boolean;
   entry: (id: string) => boolean;
+  /** A post held that is out of drafts, waiting for its time (#5504). */
+  scheduled?: (id: string) => boolean;
 }
 
 const NOWHERE: StillThere = { page: () => false, entry: () => false };
@@ -63,7 +67,7 @@ export function changedParts(changes: PublishedChanges, there: StillThere = NOWH
       key: `entry:${e.id}`,
       label: named(e.title, 'Untitled post'),
       kind: 'Post',
-      ...change(e, kept),
+      ...(kept && there.scheduled?.(e.id) ? { change: 'scheduled' as const } : change(e, kept)),
       target: e.removed && !kept ? null : { kind: 'entry', entryId: e.id }
     });
   }
@@ -105,6 +109,30 @@ export function changedParts(changes: PublishedChanges, there: StillThere = NOWH
   }
   if (changes.authored) out.push({ key: 'authored', label: 'Code files', kind: 'Code', target: null });
   return out;
+}
+
+const REMOVALS = [
+  ['draft', 'draft'],
+  ['scheduled', 'scheduled'],
+  ['removed', 'deleted']
+] as const;
+
+/**
+ * How many pages and posts the next publish takes off the live site, and why, said above the list so none waits behind
+ * its cutoff (#6976); or that all of them go, the site being in Coming soon or Maintenance now (`holding`). Null with
+ * none, or when the last publish delivered only the holding page (`wasHeld`): visitors never had them.
+ */
+export function removalSummary(parts: readonly ChangedPart[], wasHeld?: boolean, holding?: HoldingMode | null): string | null {
+  if (wasHeld) return null;
+  if (holding) return `Publishing replaces every page and post on the live site with the ${SITE_VISIBILITY_LABELS[holding]} page.`;
+  const counted = REMOVALS.flatMap(([change, word]) =>
+    (['page', 'post'] as const).flatMap((noun) => {
+      const prefix = noun === 'page' ? 'page:' : 'entry:';
+      const n = parts.filter((p) => p.change === change && p.key.startsWith(prefix)).length;
+      return n ? [`${n} ${word} ${noun}${n === 1 ? '' : 's'}`] : [];
+    })
+  );
+  return counted.length ? `Publishing removes from the live site: ${listOf(counted)}.` : null;
 }
 
 /**

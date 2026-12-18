@@ -5,13 +5,17 @@
  */
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HistoryInfo, PublishStatus } from '@shared/api';
 import { historyRuns, publishedBoundary } from '../../src/renderer/src/lib/history-steps';
-import { changedParts, shownPublishTarget } from '../../src/renderer/src/lib/published-changes';
+import { changedParts, removalSummary, shownPublishTarget } from '../../src/renderer/src/lib/published-changes';
 import { recentStatus } from '../../src/renderer/src/lib/recent-status';
 import { openWork } from '../../src/main/recent-work';
+import { unexportedChanges, websitePrint } from '../../src/main/later-edits';
+import { readPublishRecords } from '../../src/main/publish-status';
+import { printDigest } from '../../src/main/editorial/deploy';
+import { createStarterState } from '@catalogue/starters';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => env.userData, isPackaged: false } }));
@@ -302,5 +306,74 @@ describe('what waits in a project, on its Welcome card (#5310)', () => {
     ]);
     expect(recentStatus({ openTasks: 2, openNotes: 1 }).map((b) => b.text)).toEqual(['2 tasks to do', '1 note open']);
     expect(recentStatus({})).toEqual([]);
+  });
+});
+
+describe('What a publish takes off the live site (#6976)', () => {
+  const removed = (id: string) => ({ id, title: id, removed: true as const });
+  const post = (id: string) => ({ ...removed(id), collectionId: 'blog' });
+  const changes = {
+    pages: [{ id: 'edited', title: 'Edited' }, removed('page-draft'), removed('page-gone')],
+    entries: [post('draft-1'), post('draft-2'), post('later'), post('gone')],
+    shared: [{ kind: 'endpoint' as const, route: '/api/old', removed: true as const }]
+  };
+  const there = {
+    page: (id: string) => id === 'page-draft',
+    entry: (id: string) => id.startsWith('draft') || id === 'later',
+    scheduled: (id: string) => id === 'later'
+  };
+
+  it('counts pages and posts by why they leave, and nothing else', () => {
+    const parts = changedParts(changes, there);
+    expect(removalSummary(parts)).toBe(
+      'Publishing removes from the live site: 1 draft page, 2 draft posts, 1 scheduled post, 1 deleted page and 1 deleted post.'
+    );
+    expect(parts.find((p) => p.key === 'entry:later')).toMatchObject({ change: 'scheduled', target: { kind: 'entry' } });
+  });
+
+  it('counts more than one page of a kind', () => {
+    const two = changedParts({ pages: [removed('a'), removed('b')], entries: [], shared: [] });
+    expect(removalSummary(two)).toBe('Publishing removes from the live site: 2 deleted pages.');
+  });
+
+  it('says every page and post goes when the site has since turned to its holding page', () => {
+    const parts = changedParts(changes, there);
+    expect(removalSummary(parts, false, 'coming-soon')).toBe(
+      'Publishing replaces every page and post on the live site with the Coming soon page.'
+    );
+    expect(removalSummary(parts, false, 'maintenance')).toBe(
+      'Publishing replaces every page and post on the live site with the Maintenance page.'
+    );
+    expect(removalSummary(parts, true, 'maintenance')).toBeNull();
+  });
+
+  it('says nothing with no page or post leaving, or when the last publish only delivered the holding page', () => {
+    expect(removalSummary(changedParts({ pages: [{ id: 'a', title: 'A', added: true }], entries: [], shared: [] }))).toBeNull();
+    expect(removalSummary(changedParts({ pages: [{ id: 'a', title: 'A' }], entries: [], shared: [{ kind: 'header' }] }))).toBeNull();
+    expect(removalSummary(changedParts(changes, there), true)).toBeNull();
+  });
+
+  it.each(['coming-soon', 'maintenance'] as const)('knows from the kept print that a %s publish delivered no page', async (visibility) => {
+    const state = createStarterState('blank', 'Test Studio', false);
+    const home = state.pages[state.site.homePageId];
+    const about = { ...home, id: 'about', title: 'About', route: '/about/' };
+    const project = {
+      ...state,
+      pages: { ...state.pages, about },
+      site: { ...state.site, pageOrder: [...state.site.pageOrder, 'about'] }
+    };
+    const drafted = { ...project, pages: { ...project.pages, about: { ...about, draft: true } } };
+    const held = { ...project, site: { ...project.site, visibility } };
+    expect(unexportedChanges(websitePrint(project), websitePrint(drafted))).not.toHaveProperty('wasHeld');
+    // As publish history keeps it: the mark has to survive being written and read back.
+    const file = join(mkdtempSync(join(tmpdir(), 'so-held-')), 'publish.json');
+    const record = { bindingId: 'b', dir: '/p', publishedAt: '2026-12-01T10:00:00.000Z', url: 'https://a.test/', delivery: 'd' };
+    writeFileSync(file, JSON.stringify({ host: { ...record, print: websitePrint(held), authored: null } }));
+    const kept = (await readPublishRecords(file)).records.host!.print;
+    rmSync(dirname(file), { recursive: true });
+    expect(unexportedChanges(kept, websitePrint(drafted))).toMatchObject({ wasHeld: true });
+    // The mark alone is no change of the website: an approval made of it still stands.
+    const unmarked = { ...kept, site: { h: kept.site.h } };
+    expect(await printDigest(kept)).toBe(await printDigest(unmarked));
   });
 });
