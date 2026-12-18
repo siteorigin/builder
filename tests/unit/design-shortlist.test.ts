@@ -243,6 +243,8 @@ describe('what a saved design can be opened as', () => {
     // The other copy is offered in its place.
     const copy = savedDesignNow(cafe, at([harbor({ ...v1, digest: 'c'.repeat(64) })]));
     expect(copy).toMatchObject({ state: 'missing', why: 'gone', other: { release: '1.0.0', styleGone: false } });
+    const second = savedDesignNow(save(harbor(v1), 'gallery'), at([harbor({ ...v1, digest: 'c'.repeat(64) })]));
+    expect(second).toMatchObject({ other: { kit: { id: 'gallery' } } });
   });
 
   it('is that release once its theme is installed, and not another copy of the version', () => {
@@ -296,9 +298,11 @@ describe('what a saved design can be opened as', () => {
     const listed = { catalogue: [listing(release('1.0.0', 'a', [kit])).theme] };
     const open = savedDesignNow(own, at([{ ...installed, newer: '1.0.0' }], listed));
     expect(open).toMatchObject({ state: 'missing', why: 'held', installed: '0.9.0', other: { release: '0.9.0' } });
-    // One older than the version the project uses wouldn't be used with the project closed either.
-    const older: ProjectThemeChoice = { kind: 'installed', theme: pack('1.2.0', 'f'), newer: '2.0.0' };
-    expect(savedDesignNow(own, at([older], listed))).toMatchObject({ why: 'installed', installed: '1.2.0' });
+    // One no newer than the version the project uses wouldn't be used with the project closed either.
+    for (const version of ['1.0.0', '1.0.1']) {
+      const kept: ProjectThemeChoice = { kind: 'installed', theme: pack(version, 'f'), newer: '2.0.0' };
+      expect(savedDesignNow(own, at([kept], listed))).toMatchObject({ why: 'installed', installed: version });
+    }
     // Held or not, one the catalogue has dropped is gone.
     expect(savedDesignNow(own, at([{ ...installed, newer: '1.1.0' }], { catalogue: [] }))).toMatchObject({ why: 'gone' });
     // A theme of someone's own under the same ID is never updated from the catalogue.

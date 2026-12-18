@@ -2695,6 +2695,23 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await page.evaluate(`window.__emit('theme-catalog:changed', ${json(stale)})`);
       await expect.poll(() => why('Café')).toBe(offline);
       await page.getByRole('button', { name: 'Try again' }).waitFor();
+
+      // Opened from the results, a design steps through them; the same one opened from here is on its own.
+      const next = page.getByRole('button', { name: 'Next design' });
+      await page.evaluate(`window.__emit('theme-catalog:changed', ${json(view([HARBOR]))})`);
+      await page.getByRole('button', { name: 'Back to all designs' }).click();
+      await card('Café').click();
+      await next.waitFor();
+      await page.getByRole('button', { name: 'Back to designs' }).click();
+      await savedButton().click();
+      await tile('Café').locator('.design-card').click();
+      await page.getByRole('heading', { name: 'Café', exact: true }).waitFor();
+      expect(await next.count()).toBe(0);
+      // Lost under its preview, it is back in the list, which says why, the focus on the heading and not on Remove.
+      await page.evaluate(`window.__emit('theme-catalog:changed', ${json(view([]))})`);
+      await expect.poll(() => why('Café')).toBe('Version 1.0.0 is no longer available. No other version can be used now.');
+      expect(await focused()).toBe('Saved designs');
+      expect(await savedNames()).toEqual(['Café']);
     });
 
     it('opens and makes the very release saved while a newer one is offered, and holds its preview through a check', async () => {

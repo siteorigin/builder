@@ -1521,12 +1521,13 @@ function NewProjectForm({
       return focusGallery(formRef.current, body, grid, back);
     }
     if (view === 'shortlist') {
-      // The design its preview was opened from, or the list's heading when it was removed there.
+      // The design its preview was opened from, or the list's heading when it was removed there or can't be opened now:
+      // never its Remove.
       const back = returnTo.current;
       returnTo.current = null;
       const tile = back && formRef.current?.querySelector(`[data-saved="${CSS.escape(back.key)}"]`);
       if (body) body.scrollTop = (tile && back?.scroll) || 0;
-      (tile?.querySelector('button') ?? headingRef.current)?.focus();
+      (tile?.querySelector<HTMLElement>('button:not(.np-saved-remove)') ?? headingRef.current)?.focus();
       return;
     }
     if (body) body.scrollTop = 0;
