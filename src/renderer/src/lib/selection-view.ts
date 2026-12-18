@@ -52,3 +52,17 @@ export function sidewaysReveal(box: Across, view: View, rtl = false): number {
   if (right > view.right) return right + gap - view.right;
   return 0;
 }
+
+/**
+ * How far to scroll the page down (in the same pixels as the boxes) to show again a selection a zoom cut off at the
+ * foot of the frame (#6978): zooming in draws the page larger, so the frame shows less of it down the page, from the
+ * same place. Nothing while its foot still shows; else the least that shows it whole with a small gap, never taking its
+ * top above the top of the room it shows in (`view.top`, below a header that stays in view), so one taller than that
+ * room is brought only as far as puts its top there.
+ */
+export function downReveal(box: { top: number; height: number }, view: { top: number; bottom: number }): number {
+  const bottom = box.top + box.height;
+  if (bottom <= view.bottom) return 0;
+  const gap = Math.max(0, Math.min(REVEAL_GAP, (view.bottom - view.top - box.height) / 2));
+  return Math.max(0, Math.min(bottom + gap - view.bottom, box.top - view.top));
+}

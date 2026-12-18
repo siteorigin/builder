@@ -1178,6 +1178,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
               ? { key: queryKey(sel), width: qw }
               : null;
           if (JSON.stringify(query) !== JSON.stringify(getOverlay().queryWidth)) measured.queryWidth = query;
+          const tall = (p.viewport as { height?: unknown } | undefined)?.height;
+          const pageHeight = typeof tall === 'number' && Number.isFinite(tall) && tall > 0 ? tall : null;
+          if (pageHeight !== getOverlay().pageHeight) measured.pageHeight = pageHeight;
           if (Object.keys(measured).length) setOverlay(measured);
           // Kept only when it changes, with the selection it was found in.
           const texts = { desc: JSON.stringify(p.selectedDesc ?? null), texts: selectedTextsOf(p.selectedTexts) };

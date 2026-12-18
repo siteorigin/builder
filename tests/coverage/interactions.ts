@@ -4634,6 +4634,11 @@ export const INTERACTIONS: Interaction[] = [
         step: 'the canvas’s keys zoom it a step, to 100% and back to Fit, and switch Edit and Preview, from the editor and the page (#4198)'
       },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the preview width and zoom are remembered wherever they are chosen' },
+      {
+        test: 'tests/e2e/zoom-keeps-selection.mjs',
+        kind: 'e2e',
+        step: '100% from the Zoom menu scrolls the canvas sideways only as far as shows it whole'
+      },
       { test: 'tests/unit/view-menu.test.ts', kind: 'unit' },
       { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' }
     ]

@@ -341,6 +341,7 @@ export function Canvas() {
               outlines={outlines}
               controls={controls}
               strip={strip}
+              hovers={hovers}
             />
           </div>
           {frameNode}

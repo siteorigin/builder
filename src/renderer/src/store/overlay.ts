@@ -55,6 +55,9 @@ export interface OverlayState {
   /** How wide the nearest query container around the selection is on the page (`width` null: there is none), with the
    *  selection it was measured for (queryKey): whether the Style section's container widths reach it here (#4139). */
   queryWidth: { key: string; width: number | null } | null;
+  /** How tall the page's own window was when it last measured its boxes (null: not yet said): the frame's height in the
+   *  page's pixels, which a zoom changes, so a box can be read as the frame now shows it (#6978). */
+  pageHeight: number | null;
   /** The place a drag over Layers points at (#4655), drawn on the page while it does: see TreeDrop. */
   treeDrop: TreeDrop | null;
   /** The slot whose row in Layers the pointer is over (#6066): its region is drawn on the page, as the picked one is. */
@@ -84,14 +87,18 @@ export interface TreeDrop {
 /** Whether two tree drops name the same place, drawn the same way. */
 export const sameTreeDrop = (a: TreeDrop | null, b: TreeDrop | null): boolean => JSON.stringify(a) === JSON.stringify(b);
 /** What the page measures besides its outlines, as it is before the page says anything. */
-export const NO_MEASURES: Pick<OverlayState, 'spacing' | 'slots' | 'marks' | 'empty' | 'stylePart' | 'handleParts' | 'queryWidth'> = {
+export const NO_MEASURES: Pick<
+  OverlayState,
+  'spacing' | 'slots' | 'marks' | 'empty' | 'stylePart' | 'handleParts' | 'queryWidth' | 'pageHeight'
+> = {
   spacing: null,
   slots: [],
   marks: {},
   empty: null,
   stylePart: null,
   handleParts: null,
-  queryWidth: null
+  queryWidth: null,
+  pageHeight: null
 };
 /** What the page measures a styled part's boxes for: the selection as the page names it, and the part. */
 export const stylePartKey = (selected: unknown, part: string) => JSON.stringify([selected ?? null, part]);
