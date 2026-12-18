@@ -490,8 +490,11 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
     // A version in another language (#4164) is checked against every page's address and language, and Home's versions.
     case 'page.duplicate':
       return o.translation !== undefined || Object.keys(state.collections).length > 0;
+    // Pointing a page's links elsewhere as it becomes a draft (#6928) reaches every file that holds one, as a removal does.
     case 'page.update':
-      return o.route !== undefined && Object.keys(state.collections).length > 0;
+      return (
+        (o.route !== undefined && Object.keys(state.collections).length > 0) || o.linksTo !== undefined || o.dropMenuItems !== undefined
+      );
     case 'collection.create':
     case 'collection.remove':
     case 'entry.create':

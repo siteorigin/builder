@@ -145,6 +145,18 @@ describe('making a page a draft with its links pointed elsewhere (#6928)', () =>
     expect(toPage(after, about)).toEqual([]);
   });
 
+  it('tells a typed address apart from a page at the address a probe would take, and survives a malformed section', () => {
+    const { s: base, about, home } = site();
+    const s = apply(base, [
+      { type: 'site.update', baseUrl: 'https://example.com' },
+      { type: 'page.create', pageId: 'pg_taken001', title: 'Taken', route: '/so-draft-probe-0/' },
+      setLink('pg_linker01', 'n_link0001', { type: 'url', target: `https://example.com${base.pages[about].route}#%` })
+    ]);
+    const after = apply(s, [{ type: 'page.update', pageId: about, draft: true, linksTo: home }]);
+    expect(linkOf(after, 'pg_linker01', 'n_link0001')).toEqual({ type: 'url', target: 'https://example.com/' });
+    expect(toPage(after, about)).toEqual([]);
+  });
+
   it('is refused without making the page a draft, or with no published page to take the links', () => {
     const { s, about, home } = site();
     const refused = (op: Record<string, unknown>) => () => apply(s, [{ type: 'page.update', pageId: about, ...op } as EditOperation]);

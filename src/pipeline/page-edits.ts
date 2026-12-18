@@ -4,9 +4,10 @@ import { newPageAt, routeFolder } from '@shared/page-tree';
 import { translationClash, translationClashMessage, translationGroup } from '@shared/languages';
 import { normalizeRoute } from '@shared/routes';
 import { translationAddress, translationCopyProblem } from '@shared/translation-copy';
-import { isDraftPage } from '@engine/published-state';
+import { isDraftPage, publishedState } from '@engine/published-state';
 import { newId } from '@shared/ids';
-import { redirectsToPage, redirectTargetKey, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
+import { liveRedirects, redirectsToPage, redirectTargetKey, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
+import { archivePages } from '@shared/archives';
 import { refuseSyncedHolders } from '@engine/collections';
 import { isSyncedCollection } from '@shared/collections';
 import { publicUrl } from '@shared/public-url';
@@ -14,7 +15,7 @@ import { pageIds, NO_SHELL_IDS, ownSiteAddress, publicationPlan, redirectKey } f
 import { createSectionCheck } from '@generator/redirect-sections';
 import { copySubtree, leaveTranslations, linkTranslation } from '@engine/apply-pages';
 import { type PageLinkUse, pageLinkUses, pageLinkUsesInPlace } from '@engine/page-links';
-import { lockedAt } from '@engine/locks';
+import { lockedAt, parentMap } from '@engine/locks';
 import type { ReviewBaseline } from '@engine/translation-review';
 import { followsPageOrder, dropOwnMenuLinks, dropHeaderLinks } from '@engine/header-order';
 import { fail, EngineError } from '@engine/tree';
@@ -132,7 +133,7 @@ function sectionsOnReplacement(
   }
   return (anchor) => (ids.has(anchor) ? anchor : (chosen.get(anchor) ?? ''));
 }
-/** Page IDs a link is pointed at while pointDraftLinks asks which ones the website export reports: never a page's own (pg_). */
+/** What a link is pointed at while pointDraftLinks asks which ones the website export reports: a page ID and address of its own. */
 const PROBE = 'so-draft-probe-';
 
 /**
@@ -153,16 +154,22 @@ export function pointDraftLinks(state: ProjectState, op: Op<'page.update'>, revi
   const dest = to === undefined ? undefined : (own(state.pages, to) ?? fail('The page for its links does not exist.'));
   if (dest?.id === page.id) fail('Its links need another page to go to.');
   if (dest && isDraftPage(state, dest)) fail(`"${dest.title}" is a draft too: choose a published page for its links.`);
+  const parents = new WeakMap<object, ReturnType<typeof parentMap>>();
   const locked = (s: ProjectState, owner: PageLinkUse['owner'], nodeId: string | undefined) => {
     const tree = owner.kind === 'page' ? own(s.pages, owner.id) : owner.kind === 'shell' ? own(s.site.shell, owner.id) : undefined;
-    return !!tree && nodeId !== undefined && Object.hasOwn(tree.nodes, nodeId) && !!lockedAt(tree, nodeId);
+    if (!tree || nodeId === undefined || !Object.hasOwn(tree.nodes, nodeId)) return false;
+    if (!parents.has(tree)) parents.set(tree, parentMap(tree));
+    return !!lockedAt(tree, nodeId, parents.get(tree));
   };
   // A locked menu keeps its items: they are left for the author with the rest of what is locked.
   if (op.dropMenuItems) dropOwnMenuLinks(state, page.id, (menu, part) => locked(state, { kind: 'shell', id: part }, menu.node.id));
   if (!dest) return;
-  // The page's own address and the old addresses that lead to it, as a typed link on the site's public URL names them.
+  // The page's own address and the old addresses that lead to it, as a typed link on the site's public URL names them,
+  // apart from one an archive page or a redirect the website keeps still answers at, as the export reads them.
   const scan = (s: ProjectState) => {
     const routes = new Set([redirectKey(page.route), ...redirectsToPage(s, page.id).map((r) => redirectKey(r.from))]);
+    for (const p of archivePages(s)) routes.delete(redirectKey(p.route));
+    for (const r of liveRedirects(publishedState(s))) routes.delete(redirectKey(r.from));
     return pageLinkUsesInPlace(s, page.id, (v) => v.type === 'url' && routes.has(ownSiteAddress(s, v.target)?.route.toLowerCase() ?? ''));
   };
   const all = scan(state);
@@ -181,11 +188,23 @@ export function pointDraftLinks(state: ProjectState, op: Op<'page.update'>, revi
     return url.href;
   };
   const was = editable.map(({ link }) => ({ target: link.target, anchor: link.anchor }));
+  // IDs and addresses nothing in the project has, so no page, archive or kept address answers for a probe.
+  const taken = new Set([
+    ...Object.values(state.pages).flatMap((p) => [p.id, redirectKey(p.route)]),
+    ...archivePages(state).map((p) => redirectKey(p.route)),
+    ...liveRedirects(state).map((r) => redirectKey(r.from))
+  ]);
+  let n = 0;
+  const fresh = () => {
+    while (taken.has(`${PROBE}${n}`) || taken.has(`/${PROBE}${n}/`)) n++;
+    return `${PROBE}${n++}`;
+  };
+  const probeIds = editable.map(fresh);
   const probes: Record<string, PageDoc> = {};
   editable.forEach(({ link }, i) => {
-    const id = `${PROBE}${i}`;
-    probes[id] = { ...page, id, route: `/so-draft-probe-${i}/`, draft: true };
-    link.target = link.type === 'page' ? id : atPath(link.target, `/so-draft-probe-${i}/`, new URL(link.target).hash);
+    const id = probeIds[i];
+    probes[id] = { ...page, id, route: `/${id}/`, draft: true };
+    link.target = link.type === 'page' ? id : atPath(link.target, `/${id}/`, new URL(link.target).hash);
   });
   const view = {
     ...state,
@@ -197,13 +216,19 @@ export function pointDraftLinks(state: ProjectState, op: Op<'page.update'>, revi
     link.target = was[i].target;
     if (was[i].anchor !== undefined) link.anchor = was[i].anchor;
   });
-  const moving = editable.filter((_, i) => reported.has(`${PROBE}${i}`));
+  const moving = editable.filter((_, i) => reported.has(probeIds[i]));
   const ids = pageIds(state, dest.id);
   const follow = (links: PageLinkUse[]) => {
     for (const { link } of links) {
       if (link.type === 'url') {
         const hash = new URL(link.target).hash;
-        link.target = atPath(link.target, dest.route, ids.has(decodeURIComponent(hash.slice(1))) ? hash : '');
+        let section = '';
+        try {
+          section = decodeURIComponent(hash.slice(1));
+        } catch {
+          // A malformed section names none the page has.
+        }
+        link.target = atPath(link.target, dest.route, section && ids.has(section) ? hash : '');
         continue;
       }
       link.target = dest.id;

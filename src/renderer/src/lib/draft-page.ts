@@ -49,55 +49,83 @@ export interface DraftLinksPlan {
   hasMenuItems: boolean;
 }
 
-/** The links that would stop the export once `ops` are applied, or null when the change is refused. */
-function blockersAfter(state: ProjectState, pageId: string, ops: EditOperation[]): DraftLink[] | null {
+/** Every link that would stop the export once `ops` are applied, or null when the change is refused. */
+function linksAfter(state: ProjectState, ops: EditOperation[]): DraftLink[] | null {
   try {
-    return publicationPlan(applyOperations(state, ops).state).draftLinks.filter((l) => l.pageId === pageId);
+    return publicationPlan(applyOperations(state, ops).state).draftLinks;
   } catch {
     return null;
   }
 }
 
-/**
- * What planDraftLinks reads whatever page is chosen: the links that would stop the export, and those left once the
- * page's menu items are taken out (null when that is refused). A dialog reads them once, not on every choice.
- */
-export function draftMenuProbe(state: ProjectState, pageId: string): { blockers: DraftLink[]; menuless: DraftLink[] | null } {
+/** What planDraftLinks reads whatever page is chosen, so a dialog reads it once rather than on every choice. */
+export interface DraftMenuProbe {
+  /** The links to the page that would stop the export once it is a draft. */
+  blockers: DraftLink[];
+  /** Those left once its menu items are taken out too, or null when that is refused. */
+  menuless: DraftLink[] | null;
+  /** Links to other drafts that already stop the export once it is a draft: none of the change's doing. */
+  others: DraftLink[];
+}
+
+/** The links planDraftLinks compares a choice with, read once for the project as it is. */
+export function draftMenuProbe(state: ProjectState, pageId: string): DraftMenuProbe {
   const blockers = draftBlockers(state, pageId);
+  if (!blockers.length) return { blockers, menuless: [], others: [] };
+  const draft: EditOperation = { type: 'page.update', pageId, draft: true };
+  const menuless = linksAfter(state, [{ ...draft, dropMenuItems: true }]);
   return {
     blockers,
-    menuless: blockers.length ? blockersAfter(state, pageId, [{ type: 'page.update', pageId, draft: true, dropMenuItems: true }]) : []
+    menuless: menuless && menuless.filter((l) => l.pageId === pageId),
+    others: (linksAfter(state, [draft]) ?? []).filter((l) => l.pageId !== pageId)
   };
+}
+
+/** Takes from `list` the links `from` holds, each once (two links can read the same), and gives back those left over. */
+function without(list: DraftLink[], from: DraftLink[]): DraftLink[] {
+  const count = new Map<string, number>();
+  for (const l of from) count.set(linkKey(l), (count.get(linkKey(l)) ?? 0) + 1);
+  return list.filter((l) => {
+    const n = count.get(linkKey(l)) ?? 0;
+    if (n) count.set(linkKey(l), n - 1);
+    return !n;
+  });
 }
 
 /**
  * Making page `pageId` a draft with every link that would stop the export pointed at `linksTo`, its menu items taken
- * out first when `dropMenu` says so, tried on a copy so what the dialog lists is what the change does. Null when there
- * is nothing to point elsewhere, or the change is refused.
+ * out first when `dropMenu` says so, tried on a copy so what the dialog lists is what the change does: a link to
+ * another draft the change brings out (a card showing the chosen page's words, say) is listed as still stopping the
+ * export too. Null when there is nothing to point elsewhere, or the change is refused.
  */
 export function planDraftLinks(
   state: ProjectState,
   pageId: string,
   linksTo: string,
   dropMenu: boolean,
-  known: { blockers: DraftLink[]; menuless: DraftLink[] | null } = draftMenuProbe(state, pageId)
+  known: DraftMenuProbe = draftMenuProbe(state, pageId)
 ): DraftLinksPlan | null {
-  const { blockers, menuless } = known;
+  const { blockers, menuless, others } = known;
   if (!blockers.length) return null;
-  const draft: EditOperation = { type: 'page.update', pageId, draft: true };
   const hasMenuItems = !!menuless && menuless.length < blockers.length;
   const drop = dropMenu && hasMenuItems;
-  const operation: EditOperation = { ...draft, linksTo, ...(drop ? { dropMenuItems: true as const } : {}) };
-  const remaining = blockersAfter(state, pageId, [operation]);
-  if (!remaining) return null;
-  const left = (list: DraftLink[]) => new Set(list.map(linkKey));
-  const kept = drop ? left(menuless!) : left(blockers);
-  const still = left(remaining);
+  const operation: EditOperation = { type: 'page.update', pageId, draft: true, linksTo, ...(drop ? { dropMenuItems: true as const } : {}) };
+  const after = linksAfter(state, [operation]);
+  if (!after) return null;
+  const still = after.filter((l) => l.pageId === pageId);
+  const kept = drop ? menuless! : blockers;
+  const removed = without(blockers, kept);
   return {
     operation,
-    removed: blockers.filter((l) => !kept.has(linkKey(l))),
-    moved: blockers.filter((l) => kept.has(linkKey(l)) && !still.has(linkKey(l))),
-    remaining,
+    removed,
+    moved: without(without(blockers, removed), still),
+    remaining: [
+      ...still,
+      ...without(
+        after.filter((l) => l.pageId !== pageId),
+        others
+      )
+    ],
     hasMenuItems
   };
 }
