@@ -351,9 +351,23 @@ describe('AI events reach only their own conversation', () => {
   it('keeps what each request’s working time counts from beside the other requests, until it stops working (#6942)', () => {
     store.setState({ conversation: null, ...store.detachedRun() });
     const clock = (runId: string) => store.getState().aiRuns?.[runId]?.workingSince;
-    store.applyAiEvent({ runId: 'r_clocked', conversationId: 'c_one', kind: 'status', status: 'running', mode: 'edit', workingSince: 1000 });
+    store.applyAiEvent({
+      runId: 'r_clocked',
+      conversationId: 'c_one',
+      kind: 'status',
+      status: 'running',
+      mode: 'edit',
+      workingSince: 1000
+    });
     // Another's status rebuilds the registry, the request holding the app read back from the run fields.
-    store.applyAiEvent({ runId: 'r_clocked_ask', conversationId: 'c_two', kind: 'status', status: 'running', mode: 'ask', workingSince: 2000 });
+    store.applyAiEvent({
+      runId: 'r_clocked_ask',
+      conversationId: 'c_two',
+      kind: 'status',
+      status: 'running',
+      mode: 'ask',
+      workingSince: 2000
+    });
     expect([clock('r_clocked'), clock('r_clocked_ask')]).toEqual([1000, 2000]);
     store.applyAiEvent({ runId: 'r_clocked', conversationId: 'c_one', kind: 'status', status: 'awaiting-input', mode: 'edit' });
     expect([clock('r_clocked'), clock('r_clocked_ask')]).toEqual([undefined, 2000]);
