@@ -1623,10 +1623,12 @@ describe('the Shopify tools’ host in the main process', () => {
       h.catalogue({ kind: 'product', first: 8, ...asked }),
       h.lookup({ kind: 'product', handle: 'deep-orange-soy-candle', ...asked })
     ];
+    const testing = h.testDemo('coffee.mock.shop');
     await new Promise((res) => setTimeout(res, 20));
-    expect(tracked.size).toBe(2);
+    expect(tracked.size).toBe(3);
     reads.abort();
     for (const r of await Promise.all(pending)) expect(r).toEqual({ ok: false, message: 'Canceled.' });
+    expect(await testing).toMatchObject({ ok: false, canceled: true });
     expect(tracked.size).toBe(0);
   });
 

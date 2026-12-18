@@ -483,6 +483,19 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     expect(await undo.isVisible()).toBe(true);
   });
 
+  it('lets go of the question a guest’s edit waits on once it is stopped to keep its changes (#6943)', async () => {
+    await open();
+    await page!.evaluate(`(() => {
+      const s = window.__store;
+      s.setState({ remoteAi: { ...s.getState().remoteAi, turns: [{ runId: 'run-1', request: 'Plan it', reply: '', status: 'awaiting-input', activities: [], question: { id: 'q1', text: 'How?', choices: ['A Collection', 'Pages'] }, result: null }], activeRunId: 'run-1' } });
+    })()`);
+    const choice = page!.getByRole('button', { name: 'Pages', exact: true });
+    await choice.waitFor();
+    await page!.locator('.run-strip').getByRole('button', { name: 'Stop and keep' }).click();
+    await choice.waitFor({ state: 'detached' });
+    expect(await page!.locator('.run-strip .run-phase').innerText()).toBe('Stopping and keeping changes');
+  });
+
   it('says nothing of a Stop and keep that failed once Stop and undo was pressed, and offers both again when both did (#6943)', async () => {
     await open();
     await running('run-1');

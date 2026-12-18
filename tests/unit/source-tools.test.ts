@@ -192,14 +192,8 @@ const fp = (s: { state: { sources?: Record<string, unknown> } }) => sourceFinger
 
 describe('in an AI turn', () => {
   it('stops reading a source at once when the run is stopped to keep its changes, and never calls off a sync for it (#6943)', async () => {
-    const { s } = await setup();
-    const asked: Record<string, AbortSignal> = {};
-    const calledOff = (name: string, signal: AbortSignal) =>
-      new Promise<{ ok: false; message: string; recoverable: boolean }>((r) => {
-        asked[name] = signal;
-        signal.addEventListener('abort', () => r({ ok: false, message: 'Canceled', recoverable: false }), { once: true });
-        void orch.stopRun(orch.runId!, 'keep');
-      });
+    const { s, runner, secrets, approvals } = await setup();
+    const asked: AbortSignal[] = [];
     const adapter = new FakeAdapter([() => [call('c1', 'inspect_source_sample', { sourceId: 'crew' })]]);
     const ended: string[] = [];
     const orch: InstanceType<typeof Orchestrator> = new Orchestrator({
@@ -209,12 +203,11 @@ describe('in an AI turn', () => {
       compileAll: async () => [],
       inspectLayout: async () => ({ issues: [] }),
       onBusyChange: () => undefined,
-      sources: (signal) => ({
-        inspect: () => calledOff('inspect', signal),
-        verify: () => calledOff('verify', signal),
-        approve: async () => false,
-        sync: () => calledOff('sync', signal)
-      })
+      sources: (signal, _runId, reads) => {
+        asked.push(signal, reads);
+        const host = createAgentSources({ project: () => s, runner, stores: () => ({ secrets, approvals }) })(signal, undefined, reads);
+        return { ...host, inspect: (...args) => (void orch.stopRun(orch.runId!, 'keep'), host.inspect(...args)) };
+      }
     });
     const r = await orch.send('Map the Crew API into the Team collection', {
       pageId: s.state.site.homePageId,
@@ -226,8 +219,20 @@ describe('in an AI turn', () => {
     });
     expect(r.message).toBeUndefined();
     while (orch.busy) await new Promise((res) => setTimeout(res, 10));
-    expect(Object.keys(asked)).toEqual(['inspect']);
     expect(ended.at(-1)).toBe('cancelled');
+    expect(asked).toHaveLength(2);
+
+    // What only reads or tests a source is called off by that signal alone, and a sync, a change, by the other.
+    const called: Record<string, AbortSignal> = {};
+    const host = createAgentSources({
+      project: () => s,
+      runner,
+      stores: () => ({ secrets, approvals }),
+      sync: async (_project, sourceId, _runId, signal) => ((called[sourceId] = signal), { ok: false, message: 'Not synced here.' })
+    } as Parameters<typeof createAgentSources>[0])(new AbortController().signal, 'r1', AbortSignal.abort());
+    expect(await host.inspect('crew', fp(s))).toMatchObject({ ok: false, message: expect.stringMatching(/cancel/i) });
+    expect(await host.sync!('crew')).toMatchObject({ ok: false, message: 'Not synced here.' });
+    expect(called.crew.aborted).toBe(false);
   });
 
   it('reads the API’s records, has an unsafe and a broken converter refused, and saves a verified one, undone in one step', async () => {

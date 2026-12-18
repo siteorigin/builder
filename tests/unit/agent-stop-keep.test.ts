@@ -480,6 +480,11 @@ describe('Stop and keep (#6943)', () => {
     const kept = await setup((e) => [() => [file()], silent(() => void e.keep())]);
     const ended = await kept.run('Give me a launch checklist I can download');
     expect(ended.result).toMatchObject({ status: 'no-changes', files: [expect.objectContaining({ name: 'checklist.md' })] });
+    // Unfinished, so it can be carried on.
+    expect(ended.result).toMatchObject({
+      incomplete: true,
+      summary: 'This request was stopped before it finished. Reply "continue" to carry on.'
+    });
 
     const env = await setup((e) => [() => [file()], silent(() => void e.keep())]);
     const abort = env.session.abortRun.bind(env.session);
@@ -490,6 +495,51 @@ describe('Stop and keep (#6943)', () => {
     const { result } = await env.run('Give me a launch checklist I can download');
     expect(result).toMatchObject({ status: 'cancelled', summary: 'Stopped.' });
     expect(result?.files).toBeUndefined();
+  });
+
+  it('takes back the file too when Stop and undo comes as it is being written', async () => {
+    const env = await setup((e) => [
+      () => [call('d1', 'create_download', { filename: 'checklist', format: 'md', content: '# Launch\n' })],
+      silent(() => void e.keep())
+    ]);
+    const queued = env.orch as unknown as { queueFileChange(change: () => Promise<unknown>): Promise<unknown> };
+    const queue = queued.queueFileChange.bind(env.orch);
+    const abort = env.session.abortRun.bind(env.session);
+    env.session.abortRun = async (...args: Parameters<typeof abort>) => {
+      const r = await abort(...args);
+      // Its turn among the conversation's file changes comes once the project is let go of.
+      queued.queueFileChange = (change) =>
+        queue(async () => {
+          queued.queueFileChange = queue;
+          void env.undo();
+          return change();
+        });
+      return r;
+    };
+    const { result } = await env.run('Give me a launch checklist I can download');
+    expect(result).toMatchObject({ status: 'cancelled', summary: 'Stopped.' });
+    expect(result?.files).toBeUndefined();
+    expect(result?.checks).toBeUndefined();
+    expect(result?.incomplete).toBeUndefined();
+  });
+
+  it('ends partial when it comes as the checked changes are being kept, without the version to save after them', async () => {
+    const env = await setup((e) => [
+      () => [call('v', 'save_version', { name: 'Launch', when: 'after_changes' })],
+      () => [gap('s1', e.session)],
+      () => finish('The hero has more room, and Launch is saved.')
+    ]);
+    const complete = env.session.completeRunWithVersions!.bind(env.session);
+    env.session.completeRunWithVersions = (...args: Parameters<typeof complete>) => {
+      void env.keep();
+      return complete(...args);
+    };
+    const { result } = await env.run('Give the hero more room, then save a version called Launch when you are done');
+    expect(result).toMatchObject({ status: 'partial', incomplete: true, canUndo: true });
+    expect(result?.summary).toMatch(/^This request was stopped before it finished\. The changes so far are checked and kept/);
+    expect(result?.changes).toHaveLength(1);
+    expect(env.session.versionsInfo().list).toEqual([]);
+    expect(result?.checks?.map((c) => c.text)).toContainEqual(expect.stringMatching(/"Launch" was not saved: the request was stopped/));
   });
 
   it('asks the model for no repair once stopped, and undoes what it would have had to fix', async () => {

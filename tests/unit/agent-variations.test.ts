@@ -415,7 +415,7 @@ describe('Try variations (#5176)', () => {
     expect(await env.orch.stopRun(stopped.runId!, 'keep')).toEqual({ stopped: true, status: 'partial' });
     await until(() => !env.orch.busy, 'both variations to end');
     const { result } = (await env.orch.readConversation(stopped.conversationId)).conversation.messages.at(-1)!;
-    expect(result).toMatchObject({ status: 'partial', canUndo: false });
+    expect(result).toMatchObject({ status: 'partial', incomplete: true, canUndo: false });
     expect(result?.summary).toBe(
       'This request was stopped before it finished. The changes so far are checked and kept. Reply "continue" to carry on.'
     );
