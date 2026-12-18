@@ -7,7 +7,16 @@ import { ownVisibility } from '@shared/layers';
 import type { ComponentDefinition, ConditionalDefault, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import { codeTakesBlocks } from '@shared/component-props';
-import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isStateRef } from '@shared/types';
+import {
+  TEXT_TAGS,
+  conditionRef,
+  isBinding,
+  isBindingRef,
+  isComparison,
+  isContainerScope,
+  isEntryBinding,
+  isStateRef
+} from '@shared/types';
 import { isTextBlock, toRichText, type RichText } from '@shared/richtext';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
@@ -152,11 +161,12 @@ export function entryCases(headings: readonly OutlineHeading[]): Array<(h: Outli
     if (cases.length * options.length > MAX_ENTRY_CASES) return [() => true];
     cases = cases.flatMap((c) => options.map((o) => new Map(c).set(field, o)));
   }
-  return cases.map((c) => (h) =>
-    (h.entryConditions ?? []).every((t) => {
-      const o = c.get(t.field)!;
-      return (t.value === undefined ? o.present : o.value === t.value) === t.holds;
-    })
+  return cases.map(
+    (c) => (h) =>
+      (h.entryConditions ?? []).every((t) => {
+        const o = c.get(t.field)!;
+        return (t.value === undefined ? o.present : o.value === t.value) === t.holds;
+      })
   );
 }
 
