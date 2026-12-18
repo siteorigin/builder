@@ -1,5 +1,6 @@
 import { treeFor } from '@shared/model';
-import type { ElementRef, ProjectSnapshot } from '@shared/types';
+import type { ProjectSnapshot } from '@shared/api';
+import type { ElementRef } from '@shared/types';
 import { getState, toast, undoAction } from '../store';
 
 /** The words of the notice an insert from Insert or Components gives: "Pricing added". */

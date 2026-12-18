@@ -919,6 +919,12 @@ const fullName = (it: Item) => (it.variant ? `${it.name} (${it.variant.option})`
 
 /** A place in words, then why it is there, as sentences of their own. */
 const withWhy = (text: string, why: string | null | undefined) => (why ? `${text}. ${why}.` : text);
+/** A placement on a row of its own, compact: "New section after", "After", "Inside", "At the end of". */
+const placeLead = (lead: string) => {
+  const short = lead.replace(/^in a new section /, 'new section ');
+  return short[0].toUpperCase() + short.slice(1);
+};
+
 /**
  * The component a pattern's tile draws: its first root component, or, when that is a plain section wrapping exactly one
  * component (as Newsletter sign-up's does), the component inside, since the empty section says nothing about what it adds.

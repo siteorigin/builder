@@ -1,6 +1,7 @@
 /**
- * Find in Insert on a saved component's card (#6051), in a real browser with the Components tab and Insert both
- * mounted: the card asked for is the result Insert highlights and Enter adds, even beside another of the same name.
+ * Insert from a Components card (#6828), in a real browser with the Components tab and Insert both mounted: a card's
+ * Insert adds the component it is for, even beside another of the same name, and Insert itself is the title, search,
+ * the Sections and Elements tabs and the category menu, with one section picture to a row.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -14,7 +15,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 
 const browserInstalled = existsSync(chromium.executablePath());
-const SITE = 'http://find-in-insert.test';
+const SITE = 'http://insert-from-components.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 const NAME = 'Museum invitation';
 
@@ -70,7 +71,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
-        name: 'find-in-insert',
+        name: 'insert-from-components',
         enforce: 'pre',
         resolveId: (id) => (id === '\0entry' ? id : null),
         load: (id) => (id === '\0entry' ? ENTRY : null)
@@ -114,7 +115,7 @@ function withLocal(): ProjectState {
   return r.state;
 }
 
-describe.skipIf(!browserInstalled)('Find in Insert keeps the saved card it was asked for (#6051)', { timeout: 30_000 }, () => {
+describe.skipIf(!browserInstalled)('Insert from a Components card, and Insert’s own layout (#6828)', { timeout: 30_000 }, () => {
   let browser: Browser;
   let built: { script: string; styles: string };
   let page: Page;
@@ -151,136 +152,104 @@ describe.skipIf(!browserInstalled)('Find in Insert keeps the saved card it was a
     await page.goto(`${SITE}/`);
   };
 
-  const search = () => page.getByRole('combobox', { name: 'Search items to add' });
-  const activeKey = () => page.locator('.insert-result.active').getAttribute('data-key');
-  /** The result the combobox names as its active one. */
-  const describedKey = async () => {
-    const id = await search().getAttribute('aria-activedescendant');
-    return id ? page.locator(`[id="${id}"]`).getAttribute('data-key') : null;
-  };
   const inserted = () => page.evaluate<string[]>('window.__inserted');
-  const find = async (from: string) => {
-    await page.evaluate("window.store.setState({ leftTab: 'components' })");
-    await page.locator('.cmp-card', { hasText: `From ${from}` }).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Find in Insert' }).click();
-    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Search items to add');
-  };
-  const expectAimed = async (c: SavedComponent) => {
-    await expect.poll(activeKey).toBe(`saved:${c.id}`);
-    expect(await describedKey()).toBe(`saved:${c.id}`);
-    expect(await page.locator('.insert-result[aria-selected="true"]').getAttribute('data-key')).toBe(`saved:${c.id}`);
-  };
+  const applied = () => page.evaluate<number>('window.__applied');
+  const savedCard = (from: string) => page.locator('.cmp-row', { has: page.locator('.cmp-card', { hasText: `From ${from}` }) });
 
-  it('highlights and adds the second of two saved components with one name', async () => {
+  it('adds the second of two saved components with one name from its card’s Insert', async () => {
     await load(createStarterState('business', 'Acme', false));
-    await find(POTTERY.from!);
-    await expectAimed(POTTERY);
-    await search().press('Enter');
+    const row = savedCard(POTTERY.from!);
+    await row.hover();
+    await row.getByRole('button', { name: `Insert ${NAME}` }).click();
     await expect.poll(inserted).toEqual([POTTERY.id]);
   });
 
-  it('moves to the other card when the search already holds that name', async () => {
-    await load(createStarterState('business', 'Acme', false));
-    await find(POTTERY.from!);
-    await expectAimed(POTTERY);
-    await find(MUSEUM.from!);
-    await expectAimed(MUSEUM);
-    await find(POTTERY.from!);
-    await expectAimed(POTTERY);
-    await search().press('Enter');
-    await expect.poll(inserted).toEqual([POTTERY.id]);
-  });
-
-  it('keeps the saved card ahead of the site’s own component of the same name', async () => {
+  it('adds the one a card’s menu is for, beside the site’s own component of the same name', async () => {
     await load(withLocal());
-    await find(POTTERY.from!);
-    await expectAimed(POTTERY);
-    await search().press('Enter');
-    await expect.poll(inserted).toEqual([POTTERY.id]);
+    await savedCard(MUSEUM.from!).locator('.cmp-card').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /^Insert/ }).click();
+    await expect.poll(inserted).toEqual([MUSEUM.id]);
   });
 
-  /** Find in Insert with the library's answer to Insert held back, and the site's own component already listed. */
-  const findHeld = async (state: ProjectState = withLocal()) => {
-    await load(state);
-    await page.locator('.cmp-card', { hasText: `From ${POTTERY.from}` }).waitFor();
-    await page.evaluate('window.__hold = true');
-    await find(POTTERY.from!);
-    await expect.poll(() => page.evaluate('window.__held.length')).toBeGreaterThan(0);
-  };
-  const answerLibrary = () => page.evaluate('window.__hold = false; window.__held.forEach((done) => done(window.__saved))');
-
-  it('highlights and adds nothing until the asked-for card is listed', async () => {
-    await findHeld();
-    await expect.poll(() => page.locator('.insert-result').count()).toBeGreaterThan(0);
-    expect(await page.locator('.insert-result.active').count()).toBe(0);
-    expect(await search().getAttribute('aria-activedescendant')).toBeNull();
-    await search().press('Enter');
+  it('adds the site’s own component from its card, as one change', async () => {
+    await load(withLocal());
+    const row = page.locator('.cmp-group[data-group="own"] .cmp-row').first();
+    await row.hover();
+    await row.getByRole('button', { name: `Insert ${NAME}` }).click();
+    await expect.poll(applied).toBe(1);
     expect(await inserted()).toEqual([]);
-    // Nor the site's own component of the name, nor the code editor.
-    expect(await page.evaluate('[window.__applied, window.store.getState().modal]')).toEqual([0, null]);
-    await answerLibrary();
-    await expectAimed(POTTERY);
-    expect(await inserted()).toEqual([]);
-    await search().press('Enter');
-    await expect.poll(inserted).toEqual([POTTERY.id]);
   });
 
-  it('leaves the highlight where the author put it when the library arrives late', async () => {
-    await findHeld();
-    await expect.poll(() => page.locator('.insert-result').count()).toBeGreaterThan(0);
-    await search().press('ArrowDown');
-    const chosen = await activeKey();
-    expect(chosen).toMatch(/^c:/);
-    await answerLibrary();
-    await expect.poll(() => page.locator('.insert-result[data-kind="saved"]').count()).toBe(2);
-    expect(await activeKey()).toBe(chosen);
-  });
-
-  it('still wants that card after an arrow press that had nothing to choose', async () => {
-    await findHeld(createStarterState('business', 'Acme', false));
-    expect(await page.locator('.insert-result').count()).toBe(0);
-    await search().press('ArrowDown');
-    await answerLibrary();
-    await expectAimed(POTTERY);
-  });
-
-  it('keeps that card through showing and hiding variants', async () => {
-    await load(createStarterState('business', 'Acme', false));
-    await find(POTTERY.from!);
-    await expectAimed(POTTERY);
-    const variants = page.locator('.insert-variants');
-    for (const pressed of ['true', 'false']) {
-      await variants.click();
-      await expect.poll(() => variants.getAttribute('aria-pressed')).toBe(pressed);
-      await expectAimed(POTTERY);
-    }
-  });
-
-  it('lets the card go once the author types, even back to the same name', async () => {
-    await load(createStarterState('business', 'Acme', false));
-    await find(POTTERY.from!);
-    await expectAimed(POTTERY);
-    await search().fill(`${NAME} `);
-    await expect.poll(activeKey).toBe(`saved:${MUSEUM.id}`);
-    await search().fill(NAME);
-    await expect.poll(() => search().inputValue()).toBe(NAME);
-    await expect.poll(activeKey).toBe(`saved:${MUSEUM.id}`);
-  });
-
-  it('is not offered for a saved card Insert leaves out, one that brings code outside Developer mode', async () => {
+  it('offers no Insert for a saved card that brings code outside Developer mode', async () => {
     await load(createStarterState('business', 'Acme', false), [{ ...POTTERY, code: true }]);
-    await page.locator('.cmp-card', { hasText: `From ${POTTERY.from}` }).click({ button: 'right' });
+    await savedCard(POTTERY.from!).locator('.cmp-card').click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Rename/ }).waitFor();
-    expect(await page.getByRole('menuitem', { name: 'Find in Insert' }).count()).toBe(0);
+    expect(await page.getByRole('menuitem', { name: /^Insert/ }).count()).toBe(0);
+    await page.keyboard.press('Escape');
+    expect(
+      await savedCard(POTTERY.from!)
+        .getByRole('button', { name: `Insert ${NAME}` })
+        .count()
+    ).toBe(0);
   });
 
-  it('hands the highlight back to the author once they arrow', async () => {
+  it('says how to keep a component for every project while the personal library is empty', async () => {
+    await load(createStarterState('business', 'Acme', false), []);
+    await expect.poll(() => page.locator('.cmp-group[data-group="saved"] [data-empty="saved"]').count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Import component' }).count()).toBe(1);
+  });
+
+  it('shows Insert as its title, search, two tabs and the category menu, with one section picture to a row', async () => {
     await load(createStarterState('business', 'Acme', false));
-    await find(POTTERY.from!);
-    await expectAimed(POTTERY);
-    await search().press('ArrowUp');
-    await expect.poll(activeKey).toBe(`saved:${MUSEUM.id}`);
-    await search().press('ArrowDown');
-    await expect.poll(activeKey).toBe(`saved:${POTTERY.id}`);
+    await page.evaluate("window.store.setState({ leftTab: 'insert' })");
+    const insert = page.locator('.insert-panel');
+    const search = insert.getByRole('combobox', { name: 'Search sections and elements' });
+    await search.waitFor();
+    // Title, search, tabs and the category menu, in that order, and no other control above the list.
+    const order = await insert.evaluate((el) =>
+      [
+        ...el.querySelectorAll(
+          ':scope > .insert-title, :scope > .insert-search, :scope > [role="tablist"], :scope > .insert-category, :scope > .insert-body'
+        )
+      ].map((n) => n.className.split(' ').find((c) => c.startsWith('insert-')) ?? n.getAttribute('role'))
+    );
+    expect(order).toEqual(['insert-title', 'insert-search', 'insert-tabs', 'insert-category', 'insert-body']);
+    expect(await insert.locator(':scope > :not(.insert-body) button:not([role="tab"])').count()).toBe(0);
+    expect(await insert.getByRole('tab').allTextContents()).toEqual(['Sections', 'Elements']);
+    expect(await insert.getByRole('tab', { name: 'Sections' }).getAttribute('aria-selected')).toBe('true');
+    // One line across the panel: under the tabs (a field's own frame is not a line across it).
+    const lines = await insert.evaluate((el) =>
+      [el, ...el.querySelectorAll<HTMLElement>(':scope > *')]
+        .filter((n) => {
+          if (n !== el && n.offsetWidth < el.offsetWidth - 1) return false;
+          const cs = getComputedStyle(n);
+          return [cs.borderTopWidth, cs.borderBottomWidth].some((w) => parseFloat(w) > 0);
+        })
+        .map((n) => n.getAttribute('role') ?? n.className)
+    );
+    expect(lines).toEqual(['tablist']);
+    // Every category under All sections, each with its heading; one chosen, its heading is for screen readers only.
+    const category = insert.getByRole('combobox', { name: 'Category' });
+    expect(await category.locator('option').first().textContent()).toBe('All sections');
+    const headings = await insert.locator('.insert-body .insert-head').count();
+    expect(headings).toBeGreaterThan(1);
+    const second = await category.locator('option').nth(1).getAttribute('value');
+    await category.selectOption(second!);
+    await expect.poll(() => insert.locator('.insert-body .insert-group').count()).toBe(1);
+    expect(await insert.locator('.insert-body .insert-group h4').getAttribute('class')).toBe('sr-only');
+    // One picture to a row.
+    const tops = await insert
+      .locator('.insert-body .insert-tile.section')
+      .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+    expect(tops.length).toBeGreaterThan(1);
+    expect(new Set(tops).size).toBe(tops.length);
+    // Elements holds the layouts and basic elements; the category menu is for sections only.
+    await insert.getByRole('tab', { name: 'Elements' }).click();
+    await insert.locator('.insert-group[data-group="basics"]').waitFor();
+    expect(await insert.getByRole('combobox', { name: 'Category' }).count()).toBe(0);
+    // Searching reaches both, and hides the tabs.
+    await search.fill('text');
+    await insert.locator('.insert-results').waitFor();
+    expect(await insert.getByRole('tab').count()).toBe(0);
   });
 });
