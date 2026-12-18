@@ -55,7 +55,7 @@ import { Md } from './Markdown';
 import { Locations, openChange } from './Locations';
 import { AnswerSources } from './AnswerSources';
 import { GeneratedFiles } from './GeneratedFiles';
-import { Steps, HandledBy, DeveloperModeOffer, SaveReviewSheet } from './TurnParts';
+import { Steps, HandledBy, DeveloperModeOffer, SaveReviewSheet, shownDetail } from './TurnParts';
 import { TurnChanges } from './TurnChanges';
 import { ForkFromHere, TurnForkContext } from './TurnFork';
 import { DesignDirections } from './DesignDirections';
@@ -195,7 +195,12 @@ export function ResultCard({
   // The report opens under its toggle, in the card's body, with what follows it there.
   useRevealOnOpen(reportOpened, reportToggle, (t) => t.parentElement);
   // Find in the transcript opens the steps, and an undone turn's report, while they hold what it looks for (#4541).
-  const stepsFound = useFindOpens(() => [...steps.flatMap((a) => [a.label, a.detail]), ...issues, ...unverified, ...passes]);
+  const stepsFound = useFindOpens(() => [
+    ...steps.flatMap((a) => [a.label, shownDetail(a, r.status === 'failed', stopped)]),
+    ...issues,
+    ...unverified,
+    ...passes
+  ]);
   const reportFound = useFindOpens(() =>
     reverted
       ? [

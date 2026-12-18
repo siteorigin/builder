@@ -585,8 +585,11 @@ export class RunAttempt {
   activeMs = 0;
   lastResume!: number;
   readonly failures = new Map<string, number>();
-  /** Failed changes not made since, by retryKeyFor (#6941): a later call that makes the same change marks each as retried. */
-  readonly failedChanges = new Map<string, ChatActivity[]>();
+  /**
+   * Failed changes not made since, by retryKeyFor (#6941), each with what its implicit target was read from: the request's
+   * reach and the section read. A later call that makes the same change from the same reach marks each as retried.
+   */
+  readonly failedChanges = new Map<string, Array<{ step: ChatActivity; reach: Authority; read: string }>>();
   /** Failed local writes since the last applied change or author response, including retries with new arguments. */
   deviceWriteFailures = 0;
   // Small models sometimes send the successful edit again as their answer, with a fresh call ID each time.

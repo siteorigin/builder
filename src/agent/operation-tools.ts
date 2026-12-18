@@ -251,7 +251,10 @@ export async function applyOperations(
     const hint = dependent
       ? 'Nothing in this batch was applied, including its page.create. A new page cannot be referred to in the batch that creates it: create the page alone, then fill it in your next step with the pageId and revision that call returns.'
       : (spacingRepair(ops, res.error?.message ?? '') ?? fontsourceHint(ops, host, res.error));
-    return applyFailure(res, hint);
+    const failed = applyFailure(res, hint);
+    // The fonts it chose were added first, in a write of their own, and stay (#6941).
+    const author = 'The fonts this change chose were added, but the rest of it was not applied.';
+    return fonts.families.length ? { ...failed, content: { ...failed.content, error: { ...failed.content.error, author } } } : failed;
   }
   // A component this batch made or changed that every placement would show the same way is said now, while the
   // model still has its node IDs to hand.

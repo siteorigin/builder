@@ -188,24 +188,35 @@ describe('run budget, parallel calls and validation', () => {
     const { result } = await run('Say hello');
     expect(result?.status).toBe('failed');
     const last = [...events].reverse().find((e) => e.message?.activities?.length)?.message;
-    expect(last?.activities?.filter((a) => a.tool === 'provider').map((a) => a.status)).toEqual(['error']);
+    // It says what went wrong, no longer that it is retrying.
+    expect(last?.activities?.filter((a) => a.tool === 'provider')).toEqual([
+      expect.objectContaining({ status: 'error', label: 'The provider is overloaded.' })
+    ]);
   });
 
-  it('keeps saying it is retrying while the retry has no answer yet', async () => {
+  it('keeps a provider retry in progress until the retried request is answered', async () => {
+    let whileAsked: unknown;
     const env = await setup([
-      () => [{ type: 'error', code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs: 15000 }],
-      () => finish('Done.')
+      () => [{ type: 'error', code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs: 0 }],
+      () => {
+        const shown = [...env.events].reverse().find((e) => e.message?.activities?.some((a) => a.tool === 'provider'));
+        whileAsked = structuredClone(shown?.message?.activities?.find((a) => a.tool === 'provider'));
+        return finish('Done.');
+      }
     ]);
-    const pending = env.run('Do something');
-    for (let i = 0; i < 200 && !env.events.some((e) => e.message?.activities?.some((a) => a.tool === 'provider')); i++)
-      await new Promise((r) => setTimeout(r, 10));
-    const step = [...env.events]
-      .reverse()
-      .find((e) => e.message?.activities?.some((a) => a.tool === 'provider'))
-      ?.message?.activities?.find((a) => a.tool === 'provider');
-    expect(step).toMatchObject({ status: 'running', label: expect.stringMatching(/rate limiting requests\. Retrying/) });
-    env.orch.stop();
-    await pending;
+    await env.run('Do something');
+    expect(whileAsked).toMatchObject({ status: 'running', label: expect.stringMatching(/rate limiting requests\. Retrying/) });
+  });
+
+  it('keeps one provider step when a retried reply breaks off part way and is asked again', async () => {
+    const lost = { type: 'error', code: 'network', message: 'Could not reach the provider.', retryAfterMs: 0 } as const;
+    const { run, events } = await setup([() => [lost], () => [{ type: 'text', delta: 'Half' }, lost], () => finish('Done.')]);
+    const { result } = await run('Say hello');
+    expect(result?.status).not.toBe('failed');
+    const last = [...events].reverse().find((e) => e.message?.activities?.length)?.message;
+    expect(last?.activities?.filter((a) => a.tool === 'provider')).toEqual([
+      expect.objectContaining({ status: 'done', label: 'The connection to the provider came back.' })
+    ]);
   });
 
   /**

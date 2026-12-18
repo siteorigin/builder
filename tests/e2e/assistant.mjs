@@ -263,7 +263,7 @@ try {
   assert.deepEqual(declined.shown.reply.answers, [{ question: 'May I also rename the site?', answer: 'No, only change the selection' }]);
   assert.match(
     declined.run.steps.find((st) => st.status === 'error')?.detail ?? '',
-    /(None of it was applied|so it was not made)\.$/,
+    /^This change was not available to the assistant here, so it was not made\.$/,
     `the change outside the selection was refused (${JSON.stringify(declined.run.steps)})`
   );
   assert.equal(await siteName(), nameBefore, 'the site keeps its name');

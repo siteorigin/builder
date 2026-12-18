@@ -15,6 +15,9 @@ export const RETRIED = 'The first try was refused, so it was tried again.';
 export const retried = (a: ChatActivity, failed?: boolean, stopped?: boolean) =>
   a.status === 'error' && !!a.retriedBy && !failed && !stopped;
 
+/** The detail a step shows: the tried-again line in place of a failure a later step made after all. */
+export const shownDetail = (a: ChatActivity, failed?: boolean, stopped?: boolean) => (retried(a, failed, stopped) ? RETRIED : a.detail);
+
 /** A turn's steps. A step that went wrong is marked in red only on a turn that failed: on any other it is a finding the
  *  turn worked past, said in the quiet ink its checks use, or, when a later step made the same change, a step tried
  *  again. */
@@ -38,7 +41,7 @@ export function Steps({
   // Folding a single step saves nothing, so at least two fold or none do.
   const extra = recent && items.length > recent + 1 ? items.length - recent : 0;
   // Find in the transcript shows the earlier steps while one of them holds what it looks for (#4541).
-  const found = useFindOpens(() => items.slice(0, extra).flatMap((a) => [a.label, retried(a, failed, stopped) ? RETRIED : a.detail]));
+  const found = useFindOpens(() => items.slice(0, extra).flatMap((a) => [a.label, shownDetail(a, failed, stopped)]));
   const hidden = all || found ? 0 : extra;
   return (
     <ul className={`activity-list${failed ? ' failed' : ''}`} aria-label="Steps">
@@ -54,7 +57,7 @@ export function Steps({
         // A step cut short by Stop is not an error, and a pause for your answer is not work in progress.
         const wasStopped = stopped && a.status === 'error' && !a.detail;
         const again = retried(a, failed, stopped);
-        const detail = again ? RETRIED : a.detail;
+        const detail = shownDetail(a, failed, stopped);
         const icon = again ? (
           <RotateCw />
         ) : a.status === 'running' ? (

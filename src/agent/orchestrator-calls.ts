@@ -54,12 +54,22 @@ import {
   RERUN_READS,
   assignmentKeyFor,
   retryKeyFor,
+  draftKeyFor,
+  repairsDraft,
   sectionInsertKey,
   mutatingCall,
   tasksReadOutside,
   viewOutside
 } from './orchestrator-prompts';
-import { LIMITS, NO_SPAN, OVERLAPPING_TOOLS, QUESTION_TOOLS, plainFailure, repeatedFailureSummary } from './orchestrator-shared';
+import {
+  ALL_OR_NOTHING,
+  LIMITS,
+  NO_SPAN,
+  OVERLAPPING_TOOLS,
+  QUESTION_TOOLS,
+  plainFailure,
+  repeatedFailureSummary
+} from './orchestrator-shared';
 import { isLocalStudent } from '@shared/ai-students';
 import { projectReadWindow, repeatedProjectReads, repeatsProjectReadCycle } from './read-guard';
 import type { ModelReply } from './orchestrator-stream';
@@ -444,12 +454,29 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   }
   if (signal.aborted) throw new Error('Canceled');
   activity.status = outcome.ok ? 'done' : 'error';
-  // A change refused and then made after all, to the same target, reads as tried again rather than failed (#6941).
+  // A change refused and then made after all, to the same target, reads as tried again rather than failed (#6941). The
+  // same words can aim elsewhere once the request's reach widens or another section is read, so those must match too.
+  // A page upsert's repair finishes the draft its page's refusal left, so it is filed under that page too.
   const retryKey = mutating ? retryKeyFor(call.name, args) : null;
-  if (retryKey && outcome.ok && outcome.mutated) {
-    for (const failed of attempt.failedChanges.get(retryKey) ?? []) failed.retriedBy = activity.id;
-    attempt.failedChanges.delete(retryKey);
-  } else if (retryKey && !outcome.ok) attempt.failedChanges.set(retryKey, [...(attempt.failedChanges.get(retryKey) ?? []), activity]);
+  const draftKey = mutating ? draftKeyFor(call.name, args) : null;
+  if (retryKey) {
+    const reach = attempt.authority;
+    const r = sectionRead(attempt);
+    const read = r ? JSON.stringify([r.pageId, r.shared ?? null, r.wholePage]) : '';
+    if (outcome.ok && outcome.mutated) {
+      for (const key of [retryKey, ...(draftKey && repairsDraft(call.name, args) ? [draftKey] : [])]) {
+        const pending = attempt.failedChanges.get(key) ?? [];
+        const same = pending.filter((f) => f.reach === reach && f.read === read);
+        for (const f of same) f.step.retriedBy ??= activity.id;
+        attempt.failedChanges.set(
+          key,
+          pending.filter((f) => !same.includes(f))
+        );
+      }
+    } else if (!outcome.ok)
+      for (const key of [retryKey, ...(draftKey ? [draftKey] : [])])
+        attempt.failedChanges.set(key, [...(attempt.failedChanges.get(key) ?? []), { step: activity, reach, read }]);
+  }
   // A page the author asked to go to opens now. The editor moves, the site does not: nothing is recorded as a change.
   // An attempt handed on (#3866) opens nothing the one before it already opened: the author may have moved since.
   if (outcome.ok && outcome.openPage && firstOpening(attempt, { page: outcome.openPage })) {
@@ -493,7 +520,9 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
     if (outcome.mutated || (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined)) attempt.deviceWriteFailures = 0;
   } else {
     // The author is told in their own words where the failure has some; the model's message is the model's.
-    activity.detail = outcome.content.ok ? undefined : (outcome.content.error.author ?? plainFailure(outcome.content.error.code, mutating));
+    activity.detail = outcome.content.ok
+      ? undefined
+      : (outcome.content.error.author ?? plainFailure(outcome.content.error.code, mutating, ALL_OR_NOTHING.has(call.name)));
     // Only a change that keeps failing ends the run; a read or check that fails (a preview that is
     // not running) costs a step but never throws away the work.
     // A tool this step did not offer never ran, so it says nothing about the change itself.
@@ -684,7 +713,11 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
         ? rerun
         : protectedDesign
           ? stamp(
-              toolError('SCOPE_MISMATCH', protectedDesign, { recoverable: false, details: CONTENT_MODE_DETAILS }),
+              toolError('SCOPE_MISMATCH', protectedDesign, {
+                recoverable: false,
+                details: CONTENT_MODE_DETAILS,
+                author: 'The site’s design is protected in Content mode, so this was not made.'
+              }),
               readRevision(attempt)
             )
           : !offered

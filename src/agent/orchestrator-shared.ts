@@ -73,23 +73,26 @@ export function repeatedFailureSummary(detail: string | undefined): string {
 
 /**
  * What the author reads for a failed step with no wording of its own (#6941): what kind of problem it was, from its code,
- * never the model's message (#1975). A change refused before it ran is all or nothing, so it also says none of it landed.
+ * never the model's message (#1975). `change`: the step was a change. `allOrNothing`: one that is made in a single write
+ * or refused whole, so a refusal can say that none of it landed.
  */
-export function plainFailure(code: ToolErrorCode, change = false): string {
-  const said = PLAIN_FAILURES[code];
-  return change && !SAYS_WHAT_LANDED.has(code) ? `${said(true)} None of it was applied.` : said(change);
+export function plainFailure(code: ToolErrorCode, change = false, allOrNothing = false): string {
+  const said = PLAIN_FAILURES[code](change);
+  return change && allOrNothing && !SAYS_WHAT_LANDED.has(code) ? `${said} None of it was applied.` : said;
 }
 
 const PLAIN_FAILURES: Record<ToolErrorCode, (change: boolean) => string> = {
   INVALID_ARGUMENT: (change) =>
-    change ? 'The change was not asked for in a way that could be made.' : 'This was not asked for in a way that could be used.',
+    change
+      ? 'The assistant sent this change in a form that could not be used.'
+      : 'The assistant asked for this in a form that could not be used.',
   STALE_REVISION: () => 'The site changed in the meantime, so this was not applied.',
   SCOPE_MISMATCH: (change) => (change ? 'This went beyond what the request may change.' : 'This went beyond what the request may look at.'),
   PATH_DENIED: () => 'This needed a file the request may not use.',
   VALIDATION_FAILED: (change) => (change ? 'The change did not pass the site’s checks.' : 'This did not pass the site’s checks.'),
-  CONFLICT: () => 'This clashed with something already on the site.',
+  CONFLICT: () => 'This could not go ahead as things stood.',
   CANCELLED: () => 'This was canceled.',
-  BUSY: () => 'The project was busy with another change.',
+  BUSY: () => 'Something this step needed was busy at the time.',
   ONE_CHANGE_PER_TURN: () => 'Another change was being made at the same time, so this one waited.',
   UPDATE_HELD: () => 'This needs a theme update the project cannot take yet.',
   SAVE_FAILED: () => 'The change could not be saved to the project folder.'
@@ -97,6 +100,24 @@ const PLAIN_FAILURES: Record<ToolErrorCode, (change: boolean) => string> = {
 
 /** Codes whose wording already says what came of the change, or for which no more can be said for sure. */
 const SAYS_WHAT_LANDED = new Set<ToolErrorCode>(['STALE_REVISION', 'CANCELLED', 'SAVE_FAILED']);
+
+/**
+ * The changes made in one write of their operations, or refused whole before anything lands (#6941). A tool that writes
+ * anything first (a font it adds, one of several files) says so in its own wording when the rest is refused.
+ */
+export const ALL_OR_NOTHING = new Set([
+  'apply_operations',
+  'set_selected_style',
+  'set_selected_text',
+  'update_selected_props',
+  'edit_selected_list',
+  'edit_selected_table',
+  'style_selected_element',
+  'edit_section',
+  'add_section',
+  'move_section',
+  'upsert_page_with_sections'
+]);
 
 /** The temporary provider errors a run asks again after. */
 export type ProviderRetryCode = 'rate_limit' | 'overloaded' | 'network';
