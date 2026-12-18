@@ -11,11 +11,15 @@
     top: 0;
     z-index: 2;
     padding: 12px 14px 10px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid transparent;
     background: var(--panel);
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+  /* The column head's rule is the panel's one line at rest (#6827): the selection draws its edge once fields scroll under it. */
+  .insp[data-scrolled] .insp-head {
+    border-bottom-color: var(--border);
   }
   .insp-title {
     display: flex;

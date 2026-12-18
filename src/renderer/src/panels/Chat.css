@@ -74,7 +74,12 @@
     height: 36px;
     padding-block: 0;
     padding-inline: 14px 10px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid transparent;
+  }
+  /* The column head's rule is the panel's one line at rest (#6827): the conversation's row draws its edge once the log
+     scrolls under it. */
+  .ai-column:has(.chat-log[data-scrolled]) :is(.chat-head, .remote-chat-head) {
+    border-bottom-color: var(--border);
   }
   .chat-title {
     flex: 1;

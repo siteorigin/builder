@@ -419,12 +419,6 @@
   .col-head > .icon-btn:last-child {
     margin-inline-start: auto;
   }
-  /* One line at the top of the column (#6827): where a row of the view's own sits fixed under the head (the Inspector's
-     selection, an open Site styles section, the AI's conversation), that row's rule is the one, and the head's goes. */
-  .dock-panel:has(.insp-head, .ss-section:not([hidden]) > .ss-section-head) > .col-head,
-  .ai-column:has(.chat-head, .remote-chat-head) > .col-head {
-    border-bottom-color: transparent;
-  }
   /* The AI's run in words beside its name: what the rail's mark stands for, said in full where there is room. */
   .col-status {
     display: inline-flex;

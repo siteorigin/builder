@@ -236,46 +236,58 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     it(`lines the head, tabs, search and grid up on the 14px edge at ${width}px, under one line`, async () => {
       const { page, close } = await open(width, narrow);
       try {
-        const geometry = () =>
-          page.evaluate(() => {
-            const side = document.querySelector('.side-panel')!.getBoundingClientRect().left;
-            /** Where an element's first letter starts. */
-            const word = (el: Element) => {
-              const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent!.trim() ? 1 : 3) });
-              const node = walk.nextNode()!;
-              const range = document.createRange();
-              const at = node.textContent!.length - node.textContent!.trimStart().length;
-              range.setStart(node, at);
-              range.setEnd(node, at + 1);
-              return range.getBoundingClientRect().left - side;
-            };
-            const head = document.querySelector('.panel-head')!;
-            const title = head.querySelector('h3')!;
-            const ruled = (el: Element | null) => !!el && getComputedStyle(el).borderBottomColor !== 'rgba(0, 0, 0, 0)';
-            return {
-              size: getComputedStyle(title).fontSize,
-              title: word(title),
-              tab: word(document.querySelector('#asset-section-tab-images')!),
-              search: document.querySelector('.asset-tools .search .input')!.getBoundingClientRect().left - side,
-              tile: document.querySelector('[data-asset]')!.getBoundingClientRect().left - side,
-              lines: [head, document.querySelector('.asset-sections'), document.querySelector('.asset-tools')].map(ruled)
-            };
-          });
+        /** The panel's measures, from its inner edges (its seam aside), in the page itself. */
+        const GEOMETRY = `(() => {
+          const aside = document.querySelector('.side-panel');
+          const box = aside.getBoundingClientRect();
+          const left = box.left + aside.clientLeft;
+          const right = left + aside.clientWidth;
+          // Where an element's first letter starts.
+          const word = (el) => {
+            const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent.trim() ? 1 : 3) });
+            const node = walk.nextNode();
+            const range = document.createRange();
+            const at = node.textContent.length - node.textContent.trimStart().length;
+            range.setStart(node, at);
+            range.setEnd(node, at + 1);
+            return range.getBoundingClientRect().left - left;
+          };
+          // A rule drawn: a bottom border with width, style and a colour that shows.
+          const ruled = (el) => {
+            const cs = getComputedStyle(el);
+            return parseFloat(cs.borderBottomWidth) > 0 && cs.borderBottomStyle !== 'none' && cs.borderBottomColor !== 'rgba(0, 0, 0, 0)';
+          };
+          const head = document.querySelector('.panel-head');
+          const title = head.querySelector('h3');
+          const tiles = [...document.querySelectorAll('[data-asset]')];
+          const top = tiles[0].getBoundingClientRect().top;
+          return {
+            size: getComputedStyle(title).fontSize,
+            title: word(title),
+            tab: word(document.querySelector('#asset-section-tab-images')),
+            search: document.querySelector('.asset-tools .search .input').getBoundingClientRect().left - left,
+            tile: tiles[0].getBoundingClientRect().left - left,
+            // The ends: the search row's last button and the first row's last tile, 14px in with the gutter counted.
+            searchEnd: right - document.querySelector('.asset-search-row').getBoundingClientRect().right,
+            tileEnd: right - Math.max(...tiles.filter((t) => Math.abs(t.getBoundingClientRect().top - top) < 2).map((t) => t.getBoundingClientRect().right)),
+            lines: [head, document.querySelector('.asset-sections'), document.querySelector('.asset-tools')].map(ruled)
+          };
+        })()`;
+        type Geometry = Record<'title' | 'tab' | 'search' | 'tile' | 'searchEnd' | 'tileEnd', number> & { size: string; lines: boolean[] };
+        const geometry = () => page.evaluate<Geometry>(GEOMETRY);
         const at = await geometry();
         expect(at.size).toBe('15px');
-        for (const edge of ['title', 'tab', 'search', 'tile'] as const)
+        for (const edge of ['title', 'tab', 'search', 'tile', 'searchEnd', 'tileEnd'] as const)
           expect(Math.abs(at[edge] - 14), `${edge} at ${at[edge]}`).toBeLessThanOrEqual(1);
         expect(at.lines).toEqual([false, true, false]);
         // Scrolled under the search, the grid shows its edge there; back at the top, it goes again.
         const body = page.locator('#asset-section-panel-images .panel-body').first();
-        await page.evaluate(() => {
-          const tiles = document.querySelector<HTMLElement>('#asset-section-panel-images .panel-body')!;
-          tiles.style.height = '120px';
-          tiles.style.flex = 'none';
-        });
-        await body.evaluate((el) => (el.scrollTop = 40));
+        await body.evaluate((el) =>
+          Object.assign((el as unknown as { style: Record<string, string> }).style, { height: '120px', flex: 'none' })
+        );
+        await body.evaluate((el) => ((el as unknown as { scrollTop: number }).scrollTop = 40));
         await expect.poll(async () => (await geometry()).lines).toEqual([false, true, true]);
-        await body.evaluate((el) => (el.scrollTop = 0));
+        await body.evaluate((el) => ((el as unknown as { scrollTop: number }).scrollTop = 0));
         await expect.poll(async () => (await geometry()).lines).toEqual([false, true, false]);
       } finally {
         await close();

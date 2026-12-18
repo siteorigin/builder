@@ -99,7 +99,7 @@
     padding-inline-start: 4px;
   }
   .asset-sections .dock-tab:first-child[aria-selected='true']::after {
-    left: 4px;
+    inset-inline-start: 4px;
   }
   /* The bar can scroll (a last resort), so it clips: focus is drawn 2px in, as in any clipping container (tokens.css). */
   .asset-sections .dock-tab:focus-visible {
@@ -197,7 +197,7 @@
     scrollbar-gutter: stable;
     scrollbar-width: thin;
   }
-  :is(.asset-section, .asset-host)[data-scrolled] .asset-tools {
+  .asset-tools:has(~ .panel-body[data-scrolled], ~ .asset-split > .asset-split-main > .panel-body[data-scrolled]) {
     border-bottom-color: var(--border);
   }
   .asset-replace-top .asset-tools {
@@ -477,11 +477,11 @@
     padding-inline: 14px var(--asset-end);
   }
   /* Smaller thumbnails: three to a row at the default width, pictures only (names are in each tile's tooltip). */
-  /* 72px is the narrowest a tile gets: wide enough for its widest short chip ("Original") whole, and three to a row
-     between the panel's 14px edges at the default width. */
+  /* 75px is the narrowest a tile gets: wide enough for its widest short chip ("Original") whole. A 3px gap keeps three
+     to a row between the panel's 14px edges at the default width. */
   .asset-grid.compact {
-    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-    gap: 6px;
+    grid-template-columns: repeat(auto-fill, minmax(75px, 1fr));
+    gap: 3px;
   }
   /* List (#4637): a row an image, every row one fixed height, so the windowed grid's estimate for rows not yet drawn is
      exact and nothing moves as pictures load or a record gains its size. Widened over the canvas, rows take columns. */

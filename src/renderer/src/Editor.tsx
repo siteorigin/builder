@@ -1,5 +1,5 @@
 import './Editor.css';
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type UIEvent } from 'react';
 import {
   EXTERNAL_SOURCE_REFUSED,
   type DifferentProject,
@@ -289,6 +289,15 @@ const PREVIEW_HELD_MENU: ReadonlySet<string> = new Set([
 
 /** The Inspector brought forward, as its rail button does: a field in it gone back to while another view has its place
  *  (lib/hideable usePanelReveal). Site styles is shown by name (openSiteStyles), so its own rules apply. */
+/**
+ * A right-column view's own scroller (the Inspector's fields, an open Site styles section's pane) says when it is
+ * scrolled, so the fixed row over it draws its edge only then and the column head's rule is the one line at rest
+ * (#6827). Scroll events don't bubble: the view listens for them on the way down.
+ */
+const markScrolledBody = (e: UIEvent<HTMLElement>) => {
+  const body = e.target;
+  if (body instanceof HTMLElement && body.classList.contains('panel-body')) body.toggleAttribute('data-scrolled', body.scrollTop > 0);
+};
 const showInspector = () => setState({ rightTab: 'inspect', dockOpen: true });
 /** The post the writer holds, written again: a field in it gone back to while the writer is put away. */
 const showWriter = () => {
@@ -2169,6 +2178,7 @@ export function Editor() {
               role="region"
               aria-label={dockViews[v].label}
               hidden={dockView !== v}
+              onScrollCapture={markScrolledBody}
             >
               {/* The column's one head, the same for every view (the AI's below): its name, level with the sidebar's. */}
               <div className="col-head">

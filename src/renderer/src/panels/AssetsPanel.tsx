@@ -1846,6 +1846,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // Counts on the tabs only while all five kinds keep a clear gap with them: measured, since the library's numbers
   // decide the width. Otherwise the bar shows the names alone (each kind's count is in its own view).
   const hostRef = useRef<HTMLDivElement>(null);
+  // The library's host, as state, so what it needs is set up whenever it is drawn, whichever way Assets got there.
+  const [hostEl, setHostEl] = useState<HTMLDivElement | null>(null);
+  const hostAt = useCallback((el: HTMLDivElement | null) => {
+    hostRef.current = el;
+    setHostEl(el);
+  }, []);
   const counted = `${assets.length}/${videos.length}/${fonts.length}/${documents.length}/${recordings.length}`;
   useLayoutEffect(() => {
     const bar = hostRef.current?.querySelector<HTMLElement>(':scope > .asset-sections');
@@ -1862,28 +1868,27 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const watch = new ResizeObserver(fit);
     watch.observe(bar);
     return () => watch.disconnect();
-  }, [counted, !!snap, sel?.id, replacing, shownSource]);
-  // A kind's list scrolled under its search and filter: the divider under them shows (#6827). Scroll events don't
-  // bubble, so the host listens for them on the way down; an image's details beside the grid scroll on their own.
-  // The scrollbar's gutter, which the lists' and the tools' 14px end inset includes (AssetsPanel.css, --asset-end): read
-  // from the kind's list showing, since every list keeps the same stable gutter.
+  }, [counted, !!snap, sel?.id, replacing, shownSource, hostEl]);
   useLayoutEffect(() => {
-    const host = hostRef.current;
-    const list = host && [...host.querySelectorAll<HTMLElement>('.panel-body')].find((b) => b.offsetWidth > 0);
-    if (list) host.style.setProperty('--gutter', `${scrollbarGutter(list)}px`);
-  }, [!!snap, shownSource, section]);
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
+    if (!hostEl) return;
+    // The scrollbar's gutter, which the lists' and the tools' 14px end inset includes (AssetsPanel.css, --asset-end): a
+    // list's own, read from a hidden one, since a list showing may be an empty one with no gutter.
+    const probe = document.createElement('div');
+    probe.className = 'panel-body';
+    probe.style.cssText = 'position: absolute; flex: none; width: 100px; height: 20px; visibility: hidden; pointer-events: none';
+    hostEl.append(probe);
+    hostEl.style.setProperty('--gutter', `${scrollbarGutter(probe)}px`);
+    probe.remove();
+    // A kind's list scrolled under its search and filter: the divider under them shows (#6827). Scroll events don't
+    // bubble, so the host listens for them on the way down. The mark is the list's own, so a list drawn again starts
+    // unmarked at its top.
     const mark = (e: Event) => {
       const body = e.target;
-      if (!(body instanceof HTMLElement) || !body.classList.contains('panel-body') || body.classList.contains('asset-inspector-body'))
-        return;
-      (body.closest('.asset-section') ?? host).toggleAttribute('data-scrolled', body.scrollTop > 0);
+      if (body instanceof HTMLElement && body.classList.contains('panel-body')) body.toggleAttribute('data-scrolled', body.scrollTop > 0);
     };
-    host.addEventListener('scroll', mark, true);
-    return () => host.removeEventListener('scroll', mark, true);
-  }, [!!snap, shownSource]);
+    hostEl.addEventListener('scroll', mark, true);
+    return () => hostEl.removeEventListener('scroll', mark, true);
+  }, [hostEl]);
   // AI's alt text still to check (#4263): whether the open image's is, and whether any image's is.
   const toCheck = !!sel && altUnchecked(sel);
   const anyToCheck = assets.some(altUnchecked);
@@ -4715,7 +4720,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           />
         </div>
       ) : (
-        <div className="asset-host" ref={hostRef} {...dropProps} {...pasteProps} onKeyDown={escapeKey}>
+        <div className="asset-host" ref={hostAt} {...dropProps} {...pasteProps} onKeyDown={escapeKey}>
           {adding && (
             <p className="asset-importing" role="status">
               <Spinner decorative /> Adding files…

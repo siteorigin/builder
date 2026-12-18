@@ -110,6 +110,13 @@
   .pages-panel .panel-head {
     gap: 2px;
   }
+  /* With a contribution waiting for review in a narrow sidebar, the 15px title gives way before the badge and buttons do
+     (#6827): they stay inside the panel, and the title ends in an ellipsis rather than pushing them out. */
+  .pages-panel .panel-head h3 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .pages-panel .panel-head > .btn,
   .side-panel.narrow .pages-panel .panel-head > .btn {
     font-size: 12px;
@@ -1179,7 +1186,7 @@
     }
   }
   .pages-group-body {
-    padding: 4px 6px 10px;
+    padding: 4px 14px 10px;
   }
   .pages-group-toggle {
     display: flex;

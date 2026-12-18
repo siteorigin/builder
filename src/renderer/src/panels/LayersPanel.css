@@ -641,7 +641,8 @@
     .layers-tree .list {
       --layers-pad: 6px;
       --layers-indent: 9px;
-      --layers-indent-deep: 6px;
+      /* Past the third level, 4px a level: deep rows keep their buttons inside the list's 14px edges (#6827). */
+      --layers-indent-deep: 4px;
       --layers-cap: 3;
     }
     .layers-tree .layer-row {
