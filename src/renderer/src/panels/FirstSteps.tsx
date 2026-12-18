@@ -22,7 +22,7 @@ import { openInsertOn } from '../lib/insert-focus';
 import { contentMode } from '../lib/content-mode';
 import { shownFirstSteps } from '../lib/first-steps-shown';
 import { useMadeDark } from '../lib/first-steps-made-dark';
-import { healthDiagnostics, unkeptSampleValues } from '../lib/sample-review';
+import { healthDiagnostics, unkeptSamples } from '../lib/sample-review';
 import { keepingPages } from '../lib/small-window-pages';
 import { headingCodeText, headingElement, headingRef, headingScope, requestHeadingEdit } from '../lib/first-heading';
 import { sameRef, type ElementRef } from '@shared/types';
@@ -117,7 +117,7 @@ function useContactSettled(): boolean {
       !!s.snapshot &&
       !s.firstSteps?.hidden &&
       contactStep(s.firstSteps) === 'offer' &&
-      !unkeptSampleValues(s.snapshot.state, s.keptSamples).length
+      !unkeptSamples(s.snapshot.state, s.keptSamples).length
   );
 }
 
