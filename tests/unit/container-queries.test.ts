@@ -459,6 +459,8 @@ describe('query containers', () => {
       'flex: max-content',
       'flex: 0 0 calc(20rem + var(--so-space-l))',
       'width: CALC(20rem)',
+      'flex: calc(1) 0 auto',
+      'flex-grow: calc(1)',
       'width: 240px; flex: none',
       'width: 240px; flex-basis: auto'
     ])
@@ -478,6 +480,9 @@ describe('query containers', () => {
       'min-width: 0',
       'flex-shrink: 1',
       'width: 240px; flex: 0',
+      'flex: calc(0) 1 auto',
+      'flex: -0',
+      'flex-grow: calc(0)',
       'width: 240px; width: auto',
       'min-width: 240px; min-width: 0',
       'flex: 1; flex-grow: 0'

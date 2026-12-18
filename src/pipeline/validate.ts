@@ -3399,16 +3399,21 @@ function givesRoom(value: string): boolean {
   return isPositiveLength(length) || (length.includes('(') && isTokenLength(length));
 }
 
+/** A flex factor as written: a signed number, or math on numbers alone. */
+const isFactor = (value: string) => !/[a-z%]/i.test(value.replace(/(calc|min|max|clamp)\(/gi, '('));
+/** Whether a factor can be above zero. Math is not worked out: any digit but 0 in it counts. */
+const grows = (value: string) => isFactor(value) && !value.startsWith('-') && /[1-9]/.test(value);
+
 /** What a `flex` shorthand sets: whether it grows the box, and whether its basis is room (null: auto, the width's). */
 function flexParts(value: string): { grow: boolean; basis: boolean | null } {
   const word = value.toLowerCase();
   if (word === 'auto') return { grow: true, basis: null };
   if (/^(none|initial|inherit|unset|revert|revert-layer)$/.test(word)) return { grow: false, basis: null };
   const parts = splitTop(value, (ch) => ch === ' ');
-  // Unitless numbers are grow, then shrink, then a basis of 0; anything else is the basis. Left out: grow 1, basis 0.
-  const numbers = parts.filter((p) => /^\+?(\d*\.)?\d+$/.test(p));
+  // Factors are grow, then shrink, then a basis of 0; anything else is the basis. Left out: grow 1, basis 0.
+  const numbers = parts.filter(isFactor);
   const basis = parts.find((p) => !numbers.includes(p)) ?? numbers[2] ?? '0';
-  return { grow: !numbers.length || Number(numbers[0]) > 0, basis: basis.toLowerCase() === 'auto' ? null : givesRoom(basis) };
+  return { grow: !numbers.length || grows(numbers[0]), basis: basis.toLowerCase() === 'auto' ? null : givesRoom(basis) };
 }
 
 /**
@@ -3432,7 +3437,7 @@ function roomOf(r: StyleProps) {
       room.width = givesRoom(value);
       room.fit = /^(min-content|max-content|fit-content)/i.test(value);
     } else if (prop === 'min-width') room.minWidth = givesRoom(value);
-    else if (prop === 'flex-grow') room.grow = Number(value) > 0 || /\(/.test(value);
+    else if (prop === 'flex-grow') room.grow = grows(value);
     else if (prop === 'flex-basis') room.basis = value.toLowerCase() === 'auto' ? null : givesRoom(value);
     else if (prop === 'flex') Object.assign(room, flexParts(value));
   }
