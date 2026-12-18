@@ -943,48 +943,97 @@
     font-weight: 600;
     color: var(--text-2);
   }
-  /* Crawlers: one row per listed crawler, its name and who runs it beside what the policy does with it. */
+  /* Crawlers, Custom: each group of crawlers is a band holding its rule (the preset's, or its own) and its control, with its
+     crawlers as rows under it. Every control sits in one column whose words are the answer: a crawler that follows its
+     group says so in quiet ink, and a choice made here is told by the reset mark after its name, never by a colour or an
+     edge. */
+  .crawler-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .crawler-group + .crawler-group {
+    margin-top: 6px;
+  }
+  /* The crawlers' controls are a step smaller than their group's, and their right edges line up with it. */
+  .crawler-group-head,
   .crawler-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 96px;
+    grid-template-columns: minmax(0, 1fr) 178px;
     align-items: center;
-    column-gap: 8px;
-    padding: 3px 0;
+    column-gap: 12px;
+    padding: 5px 10px;
   }
-  .crawler-outcome {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-2);
+  .crawler-group-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: 8px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
   }
-  .crawler-outcome.blocked {
+  .crawler-group-choice .segmented button {
+    white-space: nowrap;
+  }
+  .crawler-text {
+    min-width: 0;
+  }
+  .crawler-name {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 20px;
+  }
+  .crawler-group-name {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
     color: var(--text);
   }
   .crawler-row .ss-name {
-    display: block;
     font-weight: 500;
   }
-  /* A kind's own row: its whole group let in, kept out, or left to the preset. */
-  .crawler-group-row .ss-group-label {
-    padding: 0;
+  .crawler-row .field-hint {
+    text-wrap: pretty;
   }
-  /* A choice made for a crawler or a group rather than inherited stands out from the quiet inherited rows. */
-  .crawler-row.overridden {
-    box-shadow: inset 2px 0 0 var(--accent);
-    padding-inline-start: 8px;
-  }
-  .crawler-row.overridden .crawler-outcome {
-    color: var(--text);
-    font-weight: 600;
-  }
-  .crawler-outcome-row {
+  .crawler-rule {
     display: flex;
     align-items: center;
-    gap: 6px;
-    min-height: 22px;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--text-2);
   }
-  .crawler-reset {
-    padding-block: 0;
-    min-height: 20px;
+  .crawler-mark {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+  /* A crawler's control: the answer's glyph inside the select, before its words. */
+  .crawler-choice {
+    position: relative;
+    display: flex;
+    min-width: 0;
+  }
+  .crawler-choice .select {
+    width: 100%;
+    padding-inline-start: 29px;
+  }
+  .crawler-choice .crawler-mark {
+    position: absolute;
+    inset-inline-start: 10px;
+    top: 50%;
+    translate: 0 -50%;
+    color: var(--text);
+    pointer-events: none;
+  }
+  /* The glyph is the answer, so it keeps its strength while the words go quiet; a choice made here is in full ink and
+     weight, as a chosen segment is. */
+  .crawler-choice.inherit .crawler-mark {
+    color: var(--text-2);
+  }
+  .crawler-row.own .select {
+    font-weight: 600;
+  }
+  .crawler-choice:has(.select:disabled) .crawler-mark {
+    color: var(--disabled-ink);
   }
   /* Closed paths: one rule to a row, what it closes in words over its pattern and how many pages it reaches. */
   .crawler-paths {

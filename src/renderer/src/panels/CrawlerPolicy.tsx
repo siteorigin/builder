@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Ban, Check, RotateCcw } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import {
   checkCrawlerPathLines,
@@ -40,11 +41,12 @@ import {
 } from '@shared/crawler-path-rules';
 import { publicUrl } from '@shared/public-url';
 import type { Checked } from '@shared/site-identity';
-import { DraftInput, Field, SwitchRow, useLockedFields, type DraftProblem } from '../components/ui';
+import { DraftInput, Field, Segmented, SwitchRow, useLockedFields, type DraftProblem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { commitDraft, useStore } from '../store';
 import { revealSiteSection } from '../lib/site-settings';
 import { crawlerRoutes } from '../lib/crawler-routes';
+import { announcementText } from '../lib/announce';
 
 const PRESET_HINTS: Record<CrawlerPreset, string> = {
   'allow-all': 'Every crawler may read every page: search engines, AI search engines and AI training crawlers alike.',
@@ -62,9 +64,88 @@ const KIND_LABELS: Record<CrawlerKind, string> = {
   'ai-training': 'AI training'
 };
 const ACTION_LABELS: Record<CrawlerAction, string> = { allow: 'Allowed', disallow: 'Blocked' };
-/** What a crawler's row says of where its answer comes from, after Allowed or Blocked. */
-const SOURCE_WORDS: Record<CrawlerActionSource, string> = { own: ' here', group: ' with its group', preset: ' by the preset' };
+/**
+ * What a crawler's control says while the crawler follows its group rather than choosing for itself: the answer it
+ * follows and where that comes from, so the control column reads as the policy. Short, to fit the column; the reset
+ * mark says it in full.
+ */
+const FOLLOWED: Record<Exclude<CrawlerActionSource, 'own'>, Record<CrawlerAction, string>> = {
+  group: { allow: 'Allowed by group', disallow: 'Blocked by group' },
+  preset: { allow: 'Allowed by preset', disallow: 'Blocked by preset' }
+};
+/** Whether a save's answer says it landed: null, false and `{ ok: false }` are refusals. */
+const landed = (r: unknown) => !(r === null || r === false || (typeof r === 'object' && (r as { ok?: unknown }).ok === false));
+/** A group's own choice of the three: following the preset, or its own Allow or Block. */
+type GroupChoice = 'preset' | CrawlerAction;
 const isAction = (v: string): v is CrawlerAction => v === 'allow' || v === 'disallow';
+/** Allowed or blocked, as a glyph beside its words: never told by colour. */
+const ResultMark = ({ action }: { action: CrawlerAction }) =>
+  action === 'allow' ? <Check className="crawler-mark" aria-hidden="true" /> : <Ban className="crawler-mark" aria-hidden="true" />;
+
+/** Names in a sentence, every one of them: "A", "A and B", "A, B and C". */
+const nameList = (names: readonly string[]) =>
+  names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+/** Names by what they were set to: "A and B blocked, C allowed". */
+const byAction = (names: Record<CrawlerAction, string[]>) =>
+  (['disallow', 'allow'] as const)
+    .filter((a) => names[a].length)
+    .map((a) => `${nameList(names[a])} ${ACTION_LABELS[a].toLowerCase()}`)
+    .join(', ');
+
+/** What a crawler or a group was set to, as its control says it. */
+const CHOICE_LABELS: Record<CrawlerAction, string> = { allow: 'Allow', disallow: 'Block' };
+
+/**
+ * What Custom changes over the preset it starts from, for the line under Starts from, by how each choice relates to
+ * what it would otherwise follow: groups that differ from the preset, crawlers that differ from their group (the
+ * exceptions), and choices that match what they'd follow anyway, which change nothing now but hold when the preset or
+ * the group changes. Every choice is named, so the line is the whole audit.
+ */
+function crawlerChangeSummary(rules: Pick<CrawlerRules, 'base' | 'groups' | 'overrides'>): string {
+  const none = (): Record<CrawlerAction, string[]> => ({ allow: [], disallow: [] });
+  const groups = none();
+  const exceptions = none();
+  const groupsSame = none();
+  const crawlersSame = none();
+  for (const kind of CRAWLER_KINDS) {
+    const preset = groupPresetAction(rules.base, kind);
+    const g = rules.groups[kind];
+    if (g) (g === preset ? groupsSame : groups)[g].push(KIND_LABELS[kind]);
+    const followed = g ?? preset;
+    for (const c of KNOWN_CRAWLERS) {
+      const own = c.kind === kind ? rules.overrides.get(foldToken(c.token)) : undefined;
+      if (own) (own.action === followed ? crawlersSame : exceptions)[own.action].push(c.token);
+    }
+  }
+  const count = (names: Record<CrawlerAction, string[]>) => names.allow.length + names.disallow.length;
+  const same = (names: Record<CrawlerAction, string[]>, matching: (n: number) => string) =>
+    (['disallow', 'allow'] as const)
+      .filter((a) => names[a].length)
+      .map((a) => `${nameList(names[a])} set to ${CHOICE_LABELS[a]}, ${matching(names[a].length)}`);
+  const parts = [
+    byAction(groups),
+    count(exceptions) ? `${byAction(exceptions)} as ${count(exceptions) > 1 ? 'exceptions' : 'an exception'}` : '',
+    ...same(groupsSame, () => 'matching the preset'),
+    ...same(crawlersSame, (n) => (n > 1 ? 'each matching its group' : 'matching its group'))
+  ].filter(Boolean);
+  return parts.length ? `Your changes: ${parts.join('. ')}.` : '';
+}
+
+/**
+ * The house reset mark on a choice made here (a group's own Allow or Block, a crawler's own), as Site styles and
+ * Visitor text mark a changed value: it names what the choice goes back to.
+ */
+function ResetMark({ name, back, onReset, beside }: { name: string; back: string; onReset: () => void; beside?: boolean }) {
+  return (
+    // Clear of what the reset is weighed against: a group's opens above it, off its rule; a crawler's opens beside it,
+    // into the row's empty middle, off its purpose and its group's band above.
+    <Tooltip label="Reset" state={`Changed. Goes back to “${back}”.`} side={beside ? 'right' : 'top'} align={beside ? 'start' : undefined}>
+      <button type="button" className="reset-dot" aria-label={`Set ${name} back to ${back.toLowerCase()}`} onClick={onReset}>
+        <RotateCcw />
+      </button>
+    </Tooltip>
+  );
+}
 const isMode = (v: string): v is CrawlerPathMode => (CRAWLER_PATH_MODES as readonly string[]).includes(v);
 /** The most addresses a closed path's tooltip names before saying how many more it closes. */
 const LISTED_ROUTES = 12;
@@ -468,6 +549,10 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
   const mount = siteMount(site);
   const url = publicUrl(site);
   const origin = url ? new URL(url).origin : '';
+  // What a reset did, said once it has saved (a polite status, emptied and refilled so the same words are heard again).
+  const [said, setSaid] = useState({ text: '', count: 0 });
+  const say = (text: string) => setSaid((s) => announcementText(text, s.count) ?? s);
+  const changes = crawlerChangeSummary(rules);
   return (
     <>
       <Field label="Crawler policy" info={PRESET_HINTS[rules.preset]}>
@@ -489,7 +574,8 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
         <>
           <Field
             label="Starts from"
-            info={`Custom starts from this preset. A group left on Inherit follows it, and a crawler left on Inherit follows its group. ${PRESET_HINTS[rules.base]}`}
+            hint={changes || 'Each group follows this preset until you choose for it, and each crawler follows its group.'}
+            info={`Custom starts from this preset. A group on Use preset follows it, and a crawler follows its group until you choose Allow or Block for it. ${PRESET_HINTS[rules.base]}`}
           >
             <select
               id="site-crawler-base"
@@ -508,81 +594,134 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
           {CRAWLER_KINDS.map((kind) => {
             const group = rules.groups[kind];
             const groupId = `site-crawler-group-${kind}`;
-            const groupAction = group ?? groupPresetAction(rules.base, kind);
+            const presetAction = groupPresetAction(rules.base, kind);
+            const groupAction = group ?? presetAction;
+            const crawlers = KNOWN_CRAWLERS.filter((c) => c.kind === kind);
+            // Crawlers whose answer differs from their group's: the exceptions the group's line names. A crawler that
+            // chose what its group says anyway is its own choice, not an exception.
+            const exceptions = crawlers.filter((c) => crawlerAction(rules, c.token).action !== groupAction).map((c) => c.token);
+            // Who decided, and whether a group's own choice changes anything: "Blocked by the preset", "Blocked by your
+            // choice", "Blocked by your choice, matching the preset".
+            const rule = !group
+              ? `${ACTION_LABELS[presetAction]} by the preset`
+              : `${ACTION_LABELS[group]} by your choice${group === presetAction ? ', matching the preset' : ''}`;
+            const followed = FOLLOWED[group ? 'group' : 'preset'][groupAction];
+            const followedInFull = `${ACTION_LABELS[groupAction]} by the ${group ? 'group' : 'preset'}`;
             return (
-              <div key={kind} className="ss-group" role="group" aria-labelledby={`${uid}-${kind}`}>
-                <div className={`crawler-row crawler-group-row${group ? ' overridden' : ''}`}>
-                  <div>
-                    <label className="ss-group-label" id={`${uid}-${kind}`} htmlFor={groupId}>
-                      {KIND_LABELS[kind]}
-                    </label>
-                    <div className={`crawler-outcome${groupAction === 'disallow' ? ' blocked' : ''}`} id={`${groupId}-o`}>
-                      {group ? `${ACTION_LABELS[group]} for the whole group` : `${ACTION_LABELS[groupAction]} by the preset`}
+              <div key={kind} className="crawler-group" role="group" aria-labelledby={`${uid}-${kind}`}>
+                <div className="crawler-group-head">
+                  <div className="crawler-text">
+                    <div className="crawler-name">
+                      <span className="crawler-group-name" id={`${uid}-${kind}`}>
+                        {KIND_LABELS[kind]}
+                      </span>
+                      {group && !locked && (
+                        <ResetMark
+                          name={KIND_LABELS[kind]}
+                          back={`${ACTION_LABELS[presetAction]} by the preset`}
+                          onReset={() => {
+                            // Focus stays in the row: on Use preset, which the reset chooses, never on the mark it removes.
+                            document.querySelector<HTMLElement>(`[id="${groupId}"] button`)?.focus();
+                            void Promise.resolve(save({ groups: { [kind]: null } })).then(
+                              (r) =>
+                                landed(r) &&
+                                say(`${KIND_LABELS[kind]} follows the preset again: ${ACTION_LABELS[presetAction].toLowerCase()}.`)
+                            );
+                          }}
+                        />
+                      )}
+                    </div>
+                    <div className="crawler-rule" id={`${groupId}-o`}>
+                      <ResultMark action={groupAction} />
+                      <span>{exceptions.length ? `${rule}, except ${nameList(exceptions)}` : rule}</span>
                     </div>
                   </div>
-                  <select
-                    id={groupId}
-                    className="select"
-                    aria-describedby={`${groupId}-o`}
-                    value={group ?? ''}
-                    disabled={locked}
-                    onChange={(e) => save({ groups: { [kind]: isAction(e.target.value) ? e.target.value : null } })}
-                  >
-                    <option value="">Inherit</option>
-                    <option value="allow">Allow</option>
-                    <option value="disallow">Block</option>
-                  </select>
+                  <div id={groupId} className="crawler-group-choice">
+                    <Segmented<GroupChoice>
+                      label={`Rule for ${KIND_LABELS[kind]}`}
+                      describedBy={`${groupId}-o`}
+                      value={group ?? 'preset'}
+                      locked={locked}
+                      onChange={(v) => save({ groups: { [kind]: v === 'preset' ? null : v } })}
+                      options={[
+                        {
+                          value: 'preset',
+                          label: 'Use preset',
+                          tip: `${FOLLOWED.preset[presetAction]}: ${CRAWLER_PRESET_LABELS[rules.base]}`
+                        },
+                        { value: 'allow', label: 'Allow', tip: `Allow every ${KIND_LABELS[kind]} crawler that has no choice of its own` },
+                        { value: 'disallow', label: 'Block', tip: `Block every ${KIND_LABELS[kind]} crawler that has no choice of its own` }
+                      ]}
+                    />
+                  </div>
                 </div>
-                {KNOWN_CRAWLERS.filter((c) => c.kind === kind).map((c) => {
+                {crawlers.map((c) => {
                   const own = rules.overrides.get(foldToken(c.token));
-                  const { action, from } = crawlerAction(rules, c.token);
+                  const { action } = crawlerAction(rules, c.token);
                   const id = `site-crawler-${c.token}`;
                   return (
-                    <div key={c.token} className={`crawler-row${own ? ' overridden' : ''}`}>
-                      <div>
-                        <label className="ss-name" htmlFor={id}>
-                          {c.token}
-                        </label>
+                    <div key={c.token} className={`crawler-row${own ? ' own' : ''}`}>
+                      <div className="crawler-text">
+                        <div className="crawler-name">
+                          <label className="ss-name" htmlFor={id}>
+                            {c.token}
+                          </label>
+                          {own && !locked && (
+                            <ResetMark
+                              beside
+                              name={c.token}
+                              back={followedInFull}
+                              onReset={() => {
+                                // Focus moves to the crawler's control before the mark it was on goes.
+                                document.getElementById(id)?.focus();
+                                void Promise.resolve(save({ overrides: { [c.token]: null } })).then(
+                                  (r) =>
+                                    landed(r) &&
+                                    say(`${c.token} follows ${KIND_LABELS[kind]} again: ${ACTION_LABELS[groupAction].toLowerCase()}.`)
+                                );
+                              }}
+                            />
+                          )}
+                        </div>
                         <div className="field-hint" id={`${id}-h`}>
                           {c.operator}: {c.purpose}
                         </div>
-                        {/* What it is told, in words: the short choice beside it never has to carry the group's or preset's answer. */}
-                        <div className="crawler-outcome-row">
-                          <span className={`crawler-outcome${action === 'disallow' ? ' blocked' : ''}`} id={`${id}-o`}>
-                            {ACTION_LABELS[action]}
-                            {SOURCE_WORDS[from]}
-                          </span>
-                          {own && (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-ghost crawler-reset"
-                              aria-label={`Reset ${c.token} to inherit from ${KIND_LABELS[kind]}`}
-                              disabled={locked}
-                              onClick={() => save({ overrides: { [c.token]: null } })}
-                            >
-                              Reset
-                            </button>
-                          )}
-                        </div>
+                        {/* Said to a screen reader as what it is set against; the row shows it by its mark and its control. */}
+                        <span className="sr-only" id={`${id}-o`}>
+                          {!own
+                            ? group
+                              ? `${ACTION_LABELS[action]} by the ${KIND_LABELS[kind]} group, which you set.`
+                              : `${ACTION_LABELS[action]} by the preset, through the ${KIND_LABELS[kind]} group.`
+                            : own.action === groupAction
+                              ? `${ACTION_LABELS[own.action]} by your choice, matching the ${KIND_LABELS[kind]} group.`
+                              : `${ACTION_LABELS[own.action]} by your choice. The ${KIND_LABELS[kind]} group is ${ACTION_LABELS[groupAction].toLowerCase()}.`}
+                        </span>
                       </div>
-                      <select
-                        id={id}
-                        className="select"
-                        aria-describedby={`${id}-h ${id}-o`}
-                        value={own?.action ?? ''}
-                        disabled={locked}
-                        onChange={(e) => save({ overrides: { [c.token]: isAction(e.target.value) ? e.target.value : null } })}
-                      >
-                        <option value="">Inherit</option>
-                        <option value="allow">Allow</option>
-                        <option value="disallow">Block</option>
-                      </select>
+                      {/* The control reads as the answer: followed in quiet ink with where it comes from, or the crawler's own choice. */}
+                      <span className={`crawler-choice${own ? '' : ' inherit'}`}>
+                        <ResultMark action={action} />
+                        <select
+                          id={id}
+                          className={`select sm${own ? '' : ' inherit'}`}
+                          aria-describedby={`${id}-o ${id}-h`}
+                          value={own?.action ?? ''}
+                          disabled={locked}
+                          onChange={(e) => save({ overrides: { [c.token]: isAction(e.target.value) ? e.target.value : null } })}
+                        >
+                          <option value="">{followed}</option>
+                          <option value="allow">Allow</option>
+                          <option value="disallow">Block</option>
+                        </select>
+                      </span>
                     </div>
                   );
                 })}
               </div>
             );
           })}
+          <div className="sr-only" role="status" aria-live="polite">
+            {said.text}
+          </div>
           <CheckedLines
             id="site-crawler-extra"
             label="Also block"
