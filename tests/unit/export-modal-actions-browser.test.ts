@@ -2238,8 +2238,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await open(1100, 700, { quiet: true, recent: [row(0, true), row(1)] });
     const hints = await page.locator('.export-history-hint').allTextContents();
     expect(hints).toEqual([
-      'Runs until you close this project. It can’t send Netlify forms: to test delivery, send them from the site published on Netlify.',
-      'Runs until you close this project.'
+      'This preview is only on this computer, and runs until you close this project. It can’t send Netlify forms: to test delivery, send them from the site published on Netlify.',
+      'This preview is only on this computer, and runs until you close this project.'
     ]);
     // Read with the preview button it describes.
     const described = await page.getByRole('button', { name: 'Preview in browser' }).first().getAttribute('aria-describedby');
@@ -2417,6 +2417,58 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => page.evaluate<unknown[][]>('window.__calls.length')).toBe(1);
     // The website export, asked for with the check that holds the password's hash.
     expect((await page.evaluate<unknown[][]>('window.__calls'))[0][3]).toEqual({ cloudflarePages: true });
+  });
+
+  it('says in the receipt that the files are on this computer, and leads to Publish to web before the setup steps (#6840)', async () => {
+    const steps = 'Addresses your site does not have show its not-found page, 404.html.';
+    const zipped = {
+      kind: 'site',
+      format: 'zip',
+      path: '/exports/site.zip',
+      exportedAt: '2026-11-29T09:00:00.000Z',
+      revision: 1,
+      notes: []
+    };
+    const answer = { ok: true, warnings: [], notes: [], revision: 1, hosting: steps };
+    const cases = [
+      { result: { path: '/exports/site' }, says: 'or upload what is inside the folder to your web host.', folded: true },
+      {
+        result: { path: zipped.path },
+        recent: [zipped],
+        says: 'or extract the ZIP file and upload what is inside it to your web host.',
+        folded: true
+      },
+      {
+        result: { path: '/exports/site', pagesWorker: true },
+        says: 'or upload the whole folder to a Cloudflare Pages project, since these files are made for it.',
+        folded: true
+      },
+      { result: { path: '/exports/site', nodeServer: true }, says: 'or run this server on your own host.', folded: false }
+    ];
+    for (const { result, recent, says, folded } of cases) {
+      await open(1100, 700, { quiet: true, bridge: LATER_BRIDGE, ...(recent ? { recent } : {}) });
+      await page.evaluate(`window.__answers = [${JSON.stringify({ ...answer, message: 'Exported 1 page.', ...result })}]`);
+      await page.locator('.export-card:not(.secondary)').click();
+      const guide = page.getByTestId('export-hosting');
+      await expect.poll(() => guide.count()).toBe(1);
+      expect(await guide.innerText()).toContain(
+        `These files are on your computer. To get a link for customers, use Publish to web, ${says}`
+      );
+      // Read out with the result, which takes the focus.
+      const describedBy = await page.locator('.export-result').getAttribute('aria-describedby');
+      expect(await page.locator(`[id="${describedBy}"]`).innerText()).toContain('These files are on your computer.');
+      // A static website's host setup is folded under what it holds; a server's start instructions never are.
+      expect(await guide.getByText(steps).isVisible()).toBe(!folded);
+      expect(await guide.getByText('Not-found page and cPanel upload steps', { exact: true }).count()).toBe(folded ? 1 : 0);
+      await guide.getByRole('button', { name: 'Open Publish to web' }).click();
+      const tab = page.getByRole('tab', { name: 'Publish to web' });
+      expect(await tab.getAttribute('aria-selected')).toBe('true');
+      expect(await tab.evaluate((el) => el === document.activeElement)).toBe(true);
+      // The receipt is still there to come back to, and nothing was published.
+      await page.getByRole('tab', { name: 'Export files' }).click();
+      expect(await guide.isVisible()).toBe(true);
+      await page.context().close();
+    }
   });
 
   it('offers no password check for Cloudflare Pages to a public website or a Node.js server (#3101)', async () => {

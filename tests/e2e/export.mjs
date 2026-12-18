@@ -1691,9 +1691,9 @@ await win.keyboard.press('Tab');
 nextFocus = await next();
 let reviews = 0;
 for (let i = 0; i < 12 && nextFocus.row === -1; i++) {
-  // The export's own notes fold and the hosting note's disclosure (#4115) sit in the tab order too, before Recent
-  // exports.
-  if (/^(Steps for each host|\d+ notes? about this export)/.test(nextFocus.name ?? '')) {
+  // The export's own notes fold, and the hosting note's way to Publish to web (#6840) and disclosure (#4115), sit in
+  // the tab order too, before Recent exports.
+  if (/^(Open Publish to web|Not-found page and cPanel upload steps|\d+ notes? about this export)/.test(nextFocus.name ?? '')) {
     await win.keyboard.press('Tab');
     nextFocus = await next();
     continue;
@@ -2037,10 +2037,11 @@ step('#817, #884: a site exports with nothing to fix only once the dialog lists 
   );
   assert.match(
     await guide.innerText(),
-    /Cloudflare Pages, Netlify and Vercel need nothing.*any other host needs \/404\.html set as its 404 error document/s,
-    'the guidance summarises the hosts the Redirects setting offers (#4115)'
+    /These files are on your computer\..*use Publish to web, or upload what is inside the folder to your web host/s,
+    'the guidance says where the site is and how to get a link to it (#6840)'
   );
-  await guide.getByText('Steps for each host').click();
+  assert.doesNotMatch(await guide.innerText(), /404|cPanel hosting/, 'the setup steps are folded away');
+  await guide.getByText('Not-found page and cPanel upload steps').click();
   assert.match(
     await guide.innerText(),
     /Cloudflare Pages, Netlify and Vercel use it automatically.*set the 404 error document to \/404\.html.*Show Hidden Files/s,

@@ -226,7 +226,6 @@ import {
   missingWebsiteAssets,
   notFoundAddressWarning,
   notFoundHostNote,
-  notFoundHostSummary,
   notFoundPageProblem,
   omittedAssetsWarning,
   ownNotFoundFileNote,
@@ -3181,6 +3180,8 @@ export class ExportCoordinator {
           message: `The website’s forms send to its form handler, which its _worker.js and _routes.json run on Cloudflare Pages, and nowhere else: upload the whole folder to a Pages project (by Direct Upload or wrangler pages deploy).`
         });
     }
+    // Whether the files carry a _worker.js, which only Cloudflare Pages runs (#6840).
+    const pagesWorker = pagesGate || (pagesForms && !node);
     // Where the built-in forms' messages go is the Pages project's to say (#5509): its variables, set at Cloudflare.
     if (pagesForms) notes.push({ message: pagesFormNote(live) });
     // Published straight to a host (#2492): the checked build is handed over from the staging copy, and nothing of a
@@ -3387,7 +3388,8 @@ export class ExportCoordinator {
         notes,
         revision,
         hosting,
-        ...(node ? {} : { hostingSummary: notFoundHostSummary(basePath(state)) }),
+        ...(node ? { nodeServer: true } : {}),
+        ...(pagesWorker ? { pagesWorker: true as const } : {}),
         ...(browserCheck ? { browserCheck } : {}),
         ...later
       };
@@ -3419,7 +3421,8 @@ export class ExportCoordinator {
       revision,
       previewUrl,
       hosting,
-      ...(node ? {} : { hostingSummary: notFoundHostSummary(basePath(state)) }),
+      ...(node ? { nodeServer: true } : {}),
+      ...(pagesWorker ? { pagesWorker: true as const } : {}),
       ...(browserCheck ? { browserCheck } : {}),
       ...later
     };
