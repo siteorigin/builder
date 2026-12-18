@@ -314,6 +314,7 @@ describe('reviewing them in the project worker', () => {
       listedWords: [],
       calls: [],
       labelsOff: [],
+      sample: null,
       role: null,
       grant: null,
       ...over

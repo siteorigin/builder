@@ -28,7 +28,7 @@ const ENTRY = [
   `import { listThemes, registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'window.__catalogue = { listThemes, registerPacks };',
   "flushSync(() => useStore.setState({ screen: 'editor', snapshot: { workspaceKey: 'w', revision: 1, state: window.project.state }, modal: { kind: 'find' } }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(FindReplaceModal, { initial: window.project.find ?? 'Acme' })));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(FindReplaceModal, { initial: window.project.find ?? 'Acme', sample: window.project.sample, replace: !!window.project.sample })));"
 ].join('\n');
 
 /** The preload bridge: every call answers nothing, but an edit sent is kept, and answered only where a test says how. */
@@ -113,8 +113,8 @@ describe.skipIf(!browserInstalled)('Find and replace searching in the project wo
     expect(errors).toEqual([]);
   });
 
-  const open = async (state: ProjectState, changed?: ProjectState, find?: string) => {
-    const data = JSON.stringify({ state, changed, find }).replace(/</g, '\\u003c');
+  const open = async (state: ProjectState, changed?: ProjectState, find?: string, sample?: string) => {
+    const data = JSON.stringify({ state, changed, find, sample }).replace(/</g, '\\u003c');
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -254,6 +254,55 @@ describe.skipIf(!browserInstalled)('Find and replace searching in the project wo
     await still.getByRole('button', { name: 'Find +15550100142' }).click();
     await expect.poll(() => page.locator('[data-match]').count()).toBe(1);
     expect(await page.locator('[data-match]').innerText()).toContain('+15550100142');
+  });
+
+  it('says a sample’s removal takes its contact details whole, before it is made (#6832)', async () => {
+    const base = createStarterState('business', 'Acme Kilns', false);
+    await open(base, undefined, '12 Harbor Lane, Millbrook', 'address');
+    await page.getByRole('button', { name: 'remove this street address' }).click();
+    await expect.poll(() => replaceButton().innerText()).toBe('Remove 2 contact details');
+    const rows = page.locator('[data-match]');
+    expect(await rows.nth(0).innerText()).toContain('Removes the whole contact detail, with its label “Studio” and icon.');
+    expect(await rows.nth(1).innerText()).toContain('Removes the whole contact detail.');
+    expect(await page.locator('.find-results').innerText()).not.toContain('Also changes');
+    // The footer's left out: only the card on Contact goes.
+    await rows.nth(1).getByRole('checkbox').uncheck();
+    await expect.poll(() => replaceButton().innerText()).toBe('Remove 1 contact detail');
+    await expect.poll(() => replaceButton().isEnabled()).toBe(true);
+    await replaceButton().click();
+    const [{ batch }] = await expect.poll(applied).toHaveLength(1).then(applied);
+    const contact = Object.values(base.pages).find((p) => p.route === '/contact/')!;
+    const details = Object.values(contact.nodes).find(
+      (n) => n.kind === 'instance' && base.components[n.definitionId].componentId === 'contact.details'
+    )!;
+    const [studio] = findContent(base, '12 Harbor Lane, Millbrook').map((m) => m.field.source as { itemId: string });
+    expect((batch as { operations: unknown[] }).operations).toEqual([
+      {
+        type: 'instance.listRemove',
+        owner: { kind: 'page', id: contact.id },
+        nodeId: details.id,
+        prop: 'items',
+        itemId: studio.itemId
+      }
+    ]);
+  });
+
+  it('counts a sample email’s contact details apart from the link that still needs an address (#6832)', async () => {
+    await open(createStarterState('business', 'Acme Kilns', false), undefined, 'hello@example.com', 'email');
+    await page.getByRole('button', { name: 'remove this email address' }).click();
+    const leave = page.getByRole('button', { name: 'Leave out the link' });
+    await leave.waitFor();
+    expect(await page.locator('.find-error').first().innerText()).toContain('leave it out to remove the rest.');
+    expect(await page.locator('.modal-foot').innerText()).toContain('2 contact details can be removed without the link.');
+    await leave.click();
+    await expect.poll(() => replaceButton().innerText()).toBe('Remove 2 contact details');
+    await expect.poll(() => replaceButton().isEnabled()).toBe(true);
+    // The link of a contact detail goes with it, ticked or not.
+    const link = page.locator('[data-match]', { hasText: 'Link address' }).first();
+    expect(await link.innerText()).toContain('Goes with its contact detail.');
+    await link.getByRole('checkbox').uncheck();
+    await expect.poll(() => link.innerText()).toContain('Goes anyway, with its contact detail.');
+    await expect.poll(() => replaceButton().innerText()).toBe('Remove 2 contact details');
   });
 
   it('changes the labels of the call links it replaces with them, unless one is left out (#6815)', async () => {
