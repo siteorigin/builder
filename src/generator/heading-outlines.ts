@@ -433,7 +433,13 @@ function headingsIn(
         // list is not one: what reads an author reads its first row, so the two are not apart.)
         if (n.kind === 'repeat' && mayShowHeadings(tree, n)) {
           const field = isEntryListLoop(n) ? (n.list as { $entry?: unknown }).$entry : undefined;
-          const rows = typeof field === 'string' && field.startsWith('field.') && !!collection && !!entryListField(collection, field);
+          // Given to a slot, a design's own content for the slot may show in its place.
+          const rows =
+            !scope.slots?.length &&
+            typeof field === 'string' &&
+            field.startsWith('field.') &&
+            !!collection &&
+            !!entryListField(collection, field);
           brk(scope, undefined, rows ? [{ key: `stored:${field}`, test: 'present' }] : []);
         }
         const off = ownVisibility(state, n).hiddenAt;
@@ -464,11 +470,13 @@ function headingsIn(
           // Either slot may show it: only what both ask of the entry still says when it shows.
           h.conditions = h.conditions?.filter(asked);
         }
-        // A break a slot shows again counts for every entry, where it first shows and, in a collection's layout,
-        // where it shows again: which entries see it in either place is not followed through the slots.
-        const shown = breaksBySlot.get(slot) ?? [];
-        for (const b of shown) delete b.conditions;
-        if (shown.length && (owner.kind === 'template' || owner.kind === 'archive')) breaks.push({ at: out.length });
+        // A break a slot shows again, still read where it first shows, counts for the entries either slot shows it
+        // to: only what both ask of the entry still says when it shows.
+        for (const b of breaksBySlot.get(slot) ?? []) {
+          const kept = b.conditions?.filter(asked);
+          if (kept?.length) b.conditions = kept;
+          else delete b.conditions;
+        }
       },
       node: (n, scope, reportId, inDef) => {
         if (!inDef) return;

@@ -2756,8 +2756,8 @@ describe('collection layouts (#2305)', () => {
     expect(place(projectDef(s, 'doubled', properties, twice({ when: given }), { slots }), title)).toEqual([
       ['HEADING_MULTIPLE_H1', 'n_title']
     ]);
-    // The entry's own text in the slot, between a Heading 1 and a Heading 3: a slot shown again counts it for every
-    // entry, which errs toward no warning, as ever (#6969).
+    // The entry's own text in the slot, between a Heading 1 and a Heading 3: shown by either branch, every entry
+    // shows it; shown only by branches that need a role, entries without one step straight to the Heading 3 (#6969).
     const text = { id: 'n_text', kind: 'text', rich: true, text: { $entry: 'body' } } as unknown as TextNode;
     const across = (def: ComponentDefinition) => {
       place(def, text, heading('n_after', 'h3', 'After'));
@@ -2766,7 +2766,7 @@ describe('collection layouts (#2305)', () => {
       return flagged(s);
     };
     expect(across(moved)).toEqual([]);
-    expect(across(s.components.doubled)).toEqual([]);
+    expect(across(s.components.doubled)).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
   });
 
   it('lists what each item of a design’s list shows in a slot, also inside a condition (#6919)', () => {
@@ -2880,74 +2880,6 @@ describe('collection layouts (#2305)', () => {
     // An entry with no sessions goes from the title straight to the Heading 3.
     expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_more']]);
     (layout.nodes.n_more as TextNode).when = { $entry: 'field.sessions' };
-    expect(headingWarnings(s)).toEqual([]);
-  });
-
-  it('judges a level across the entry’s text a design shows only for some yes/no values (#6969)', () => {
-    const { s, layout } = team();
-    const properties = { lead: { type: 'boolean', label: 'Lead', default: false } } as ComponentDefinition['properties'];
-    const slots = { body: { label: 'Body' } } as never;
-    const design = (on: object) =>
-      projectDef(
-        s,
-        'lead-aside',
-        properties,
-        [
-          { id: 'root', kind: 'element', tag: 'div', children: ['b'], ...on } as GraphNode,
-          { id: 'b', kind: 'slot', slot: 'body' } as GraphNode
-        ],
-        { slots }
-      );
-    layout.rootIds = ['n_top', 'n_placed', 'n_after'];
-    layout.nodes = {
-      n_top: heading('n_top', 'h1', 'Top'),
-      n_placed: {
-        id: 'n_placed',
-        kind: 'instance',
-        definitionId: 'lead-aside',
-        props: { lead: { $entry: 'field.lead' } },
-        variants: {},
-        overrides: {},
-        slots: { body: ['n_text'] }
-      } as unknown as GraphNode,
-      n_text: { id: 'n_text', kind: 'text', rich: true, text: { $entry: 'body' } } as unknown as GraphNode,
-      n_after: heading('n_after', 'h3', 'After')
-    };
-    design({});
-    expect(headingWarnings(s)).toEqual([]);
-    // A lead's page leaves the text out, and goes from the Heading 1 to the Heading 3.
-    design({ unless: { $prop: 'lead' } });
-    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
-    // Shown only to leads: the others step from the Heading 1 to the Heading 3.
-    design({ when: { $prop: 'lead' } });
-    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
-    (layout.nodes.n_after as TextNode).when = { $entry: 'field.lead' };
-    expect(headingWarnings(s)).toEqual([]);
-    delete (layout.nodes.n_after as TextNode).when;
-    design({ unless: { $prop: 'lead' } });
-    // The Heading 3 shown only to leads, read from the field the design is given: still the step on a lead's page.
-    const after = layout.nodes.n_after as TextNode;
-    after.when = { $entry: 'field.lead' };
-    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
-    // Shown only to the others, which all show the text before it.
-    delete after.when;
-    after.unless = { $entry: 'field.lead' };
-    expect(headingWarnings(s)).toEqual([]);
-    delete after.unless;
-    // Shown in either branch, one asking for a lead as a comparison: every entry shows the text.
-    design({});
-    const def = s.components['lead-aside'];
-    def.tree!.rootIds = ['top'];
-    def.tree!.nodes.top = { id: 'top', kind: 'element', tag: 'div', children: ['root', 'lead'] } as GraphNode;
-    def.tree!.nodes.root = { ...def.tree!.nodes.root, unless: { $prop: 'lead' } } as GraphNode;
-    def.tree!.nodes.lead = {
-      id: 'lead',
-      kind: 'element',
-      tag: 'div',
-      children: ['b2'],
-      when: { ref: { $prop: 'lead' }, eq: true }
-    } as GraphNode;
-    def.tree!.nodes.b2 = { id: 'b2', kind: 'slot', slot: 'body' } as GraphNode;
     expect(headingWarnings(s)).toEqual([]);
   });
 

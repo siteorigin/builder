@@ -517,13 +517,10 @@ export function effectiveProps(
  */
 
 /**
- * Whether a property placed in a collection's layout is read through the entry's field it is given: words, plain or
- * rich, which the entry fills in, and a yes/no choice, which what the design shows may turn on (read as a condition on
- * the entry, Scope.conditions). Any other (a picture, a list) may have nothing in some entries, and what shows only
- * with one is not known to show.
+ * Whether a property holds words, plain or rich, which an entry's field fills in. Any other (a picture, a list, a
+ * yes/no choice) may have nothing in some entries, and what shows only with one is not known to show.
  */
-const readFromEntry = (schema: PropSchema | undefined) =>
-  schema?.type === 'string' || schema?.type === 'richtext' || schema?.type === 'boolean';
+const holdsWords = (schema: PropSchema | undefined) => schema?.type === 'string' || schema?.type === 'richtext';
 
 /** Whether a property is a computed list (a list of posts). */
 const isFeed = (schema: PropSchema | undefined) => schema?.type === 'list' && !!schema.feed;
@@ -546,11 +543,9 @@ function lets(c: Condition, negate: boolean, scope: Scope, state: ProjectState):
     return !gate || holds(gate, scope, state);
   }
   // What shows only without an entry's field (Visit.entryValues) may show: an entry may leave any but its title empty.
-  // So may what shows for one of a yes/no field's values: the condition on the entry says which (Scope.conditions).
-  const yesNo = isComparison(c) && typeof ('eq' in c ? c.eq : c.ne) === 'boolean';
-  if ((negate && !isComparison(c)) || yesNo) {
+  if (negate && !isComparison(c)) {
     const v = evaluate(ref, scope);
-    if (isEntryBinding(v) && (yesNo || v.$entry !== 'title')) return true;
+    if (isEntryBinding(v) && v.$entry !== 'title') return true;
   }
   return holds(c, scope, state) !== negate;
 }
@@ -779,7 +774,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const props = effectiveProps(state, def, n, frame.scope, entry, visit.listed, archive, frame.def ? undefined : frame.tree);
         if (visit.entryValues && !frame.def)
           for (const [k, v] of Object.entries(n.props))
-            if (isEntryBinding(v) && Object.hasOwn(props, k) && props[k] === undefined && readFromEntry(def.properties[k])) props[k] = v;
+            if (isEntryBinding(v) && Object.hasOwn(props, k) && props[k] === undefined && holdsWords(def.properties[k])) props[k] = v;
         if (def.kind === 'managed' && def.tree) {
           const trail = `${frame.scope.trail ?? ''}/${n.id}${frame.scope.item ? `[${String(frame.scope.item.id ?? '')}]` : ''}`;
           // A component inside a design reads the placement's own fields only through the bindings it is given.
