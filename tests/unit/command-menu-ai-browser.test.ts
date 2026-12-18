@@ -198,7 +198,9 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
     }
     // The manual needs no AI, so "help" still finds it (#6860).
     await search.fill('help');
-    await expect.poll(() => page.getByRole('option', { name: /Studio Help/ }).isVisible()).toBe(true);
+    await page.getByRole('option', { name: /Studio Help/ }).click();
+    await expect.poll(async () => (await seen()).modal?.kind).toBe('help');
+    await page.evaluate('window.__reopen()');
     await search.fill('AI assistant settings');
     await page.getByRole('option', { name: /AI assistant settings/ }).waitFor();
     expect(errors).toEqual([]);

@@ -1498,8 +1498,8 @@ export function CommandMenu() {
               run: () => void requestAnimationFrame(() => openShareAt('live'))
             }
           ]),
-      // The installed manual, as Help → Studio Help opens it. Opened a frame after the menu has handed focus back, so
-      // closing the reader returns it to where the menu was opened from, not to the menu's field, which has gone.
+      // The installed manual, as Help → Studio Help opens it. It is handed what the menu was opened from, so closing the
+      // reader returns focus there rather than to the menu's field, which has gone.
       {
         id: 'studio-help',
         label: 'Studio Help',
@@ -1507,7 +1507,7 @@ export function CommandMenu() {
         action: 'Search the manual on this computer',
         group: 'App',
         icon: <CircleHelp />,
-        run: () => void requestAnimationFrame(() => requestAnimationFrame(() => setState({ modal: { kind: 'help' } })))
+        run: () => setState({ modal: { kind: 'help', opener: openedFrom } })
       },
       {
         id: 'keyboard-shortcuts',

@@ -360,7 +360,7 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
 
   // The manual is found by its name and by "help", apart from the AI chat's guide and the shortcuts (#6860).
   it.each(['Studio Help', 'studio help', 'manual', 'documentation'])('"%s" opens Studio Help', async (query) => {
-    expect((await pick(query)).modal).toEqual({ kind: 'help' });
+    expect((await pick(query)).modal).toMatchObject({ kind: 'help' });
     expect(errors).toEqual([]);
   });
 
@@ -373,10 +373,10 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     await share.focus();
     await pick('Studio Help');
     const field = page.getByRole('dialog', { name: 'Studio Help' }).getByRole('searchbox');
-    await expect.poll(() => field.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => field.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
     await page.keyboard.press('Escape');
     await page.getByRole('dialog', { name: 'Studio Help' }).waitFor({ state: 'detached' });
-    await expect.poll(() => share.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => share.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
     expect(errors).toEqual([]);
   });
 
