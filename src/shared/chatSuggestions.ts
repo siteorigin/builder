@@ -917,11 +917,12 @@ const LONG_CHARS = 120;
  */
 function focusedStarters(state: ProjectState, page: PageDoc, locked: boolean): ChatSuggestion[] {
   const on = pageName(state, page);
-  const pieces = focusPieces(state, page).map((text) => ({ text, opening: quoted(text) }));
-  // Named by its opening words: two pieces that open alike could each be the one meant, so neither is offered.
+  const pieces = focusPieces(state, page).map((p) => ({ ...p, opening: quoted(p.text) }));
+  // Named by its opening words: two pieces the page shows that open alike could each be the one meant, so neither is
+  // offered, whether or not the other is one a change may make.
   const openings = new Map<string, number>();
   for (const p of pieces) openings.set(p.opening, (openings.get(p.opening) ?? 0) + 1);
-  const named = pieces.filter((p) => openings.get(p.opening) === 1);
+  const named = pieces.filter((p) => p.editable && openings.get(p.opening) === 1);
   const long = named.find((p) => p.text.length >= LONG_CHARS);
   const out: string[] = [];
   if (long) out.push(`Shorten the text that starts ${long.opening} on the ${on} page, keeping its facts`);
@@ -932,30 +933,34 @@ function focusedStarters(state: ProjectState, page: PageDoc, locked: boolean): C
 }
 
 /**
- * The words the page shows, in its order, that a change to this page may rewrite where they are: the page's own text
- * and button labels, and a placement's own text fields its section is known to show (renderedContentKnown). Not words
- * fixed in a design, read only by a custom component's code, shown from a list's entries or a table, or shown only
- * while a form cannot work; nor a field Content mode keeps (writableProp).
+ * The words the page shows, in its order (renderedContentKnown), and whether a change to this page may rewrite them
+ * where they are: the page's own text and button labels, and a placement's own text fields. Not words fixed in a
+ * design, read only by a custom component's code, shown from a list's entries or a table, or shown only while a form
+ * cannot work; nor a locked node's, nor a field Content mode keeps (writableProp).
  */
-function focusPieces(state: ProjectState, page: PageDoc): string[] {
+function focusPieces(state: ProjectState, page: PageDoc): Array<{ text: string; editable: boolean }> {
   const { content, known } = renderedContentKnown(state, page);
   // A locked node, or one inside a locked node, is the author's to unlock first.
   const up = hasLocks(page) ? parentMap(page) : null;
-  const out: string[] = [];
+  const editable = (c: (typeof content)[number]): boolean => {
+    if (!known.has(c) || c.custom || c.computed || c.inTable || !c.source) return false;
+    if (up && lockedAt(page, c.nodeId, up)) return false;
+    if (c.source.kind === 'node') return true;
+    if (c.source.kind !== 'prop') return false;
+    const n = own(page.nodes, c.nodeId);
+    const def = n?.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
+    if (n?.kind !== 'instance' || !def || !writableProp(n, def, c.source.prop)) return false;
+    // Words, not a choice among options that shows its label (an enum), which is changed by choosing another. A list
+    // row's or an object's field is its own.
+    const schema = own(def.properties, c.source.prop);
+    const field = (schema?.type === 'list' || schema?.type === 'object') && c.source.field ? own(schema.fields, c.source.field) : schema;
+    return field?.type === 'string' || field?.type === 'richtext';
+  };
+  const out: Array<{ text: string; editable: boolean }> = [];
   for (const c of content) {
-    if (c.kind !== 'text' || !known.has(c) || c.custom || c.computed || c.standby || c.inTable || c.alt || !c.source) continue;
-    if (up && lockedAt(page, c.nodeId, up)) continue;
-    if (c.source.kind === 'prop') {
-      const n = own(page.nodes, c.nodeId);
-      const def = n?.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
-      if (n?.kind !== 'instance' || !def || !writableProp(n, def, c.source.prop)) continue;
-      // Words, not a choice among options that shows its label (an enum), which is changed by choosing another.
-      const schema = own(def.properties, c.source.prop);
-      const field = schema?.type === 'list' && c.source.field ? own(schema.fields, c.source.field) : schema;
-      if (field?.type !== 'string' && field?.type !== 'richtext') continue;
-    } else if (c.source.kind !== 'node') continue;
+    if (c.kind !== 'text' || c.alt || c.standby) continue;
     const text = plainOf(c.value).replace(/\s+/g, ' ').trim();
-    if (text) out.push(text);
+    if (text) out.push({ text, editable: editable(c) });
   }
   return out;
 }

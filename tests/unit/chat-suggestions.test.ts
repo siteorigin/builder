@@ -1363,6 +1363,16 @@ describe('Studio One, chosen for the chat, is offered one small edit to what the
     (first as { text: string }).text = `${opening}then one thing.`.repeat(2);
     (second as { text: string }).text = `${opening}then another.`.repeat(2);
     expect(focused(site, siteHome)).toEqual([]);
+    // Locking one leaves the other's opening shared all the same: the page still shows both.
+    second.locked = true;
+    expect(focused(site, siteHome)).toEqual([]);
+    second.locked = false;
+    (second as { text: string }).text = 'A short line';
+    expect(texts(focused(site, siteHome))).toEqual([expect.stringMatching(/^Shorten the text that starts “A long opening/)]);
+    // Text inside a locked section is locked too.
+    const section = page.rootIds.find((id) => page.nodes[id].kind === 'instance')!;
+    page.nodes[section].locked = true;
+    expect(focused(site, siteHome)).toEqual([]);
   });
 
   it('stays with a selected heading, in its own words, whether a text or a section’s heading part', () => {
