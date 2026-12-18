@@ -39,7 +39,7 @@ describe('a chat’s missing offline model', () => {
     ['available', 'Download Studio One 2B'],
     ['paused', 'Resume Studio One 2B'],
     ['update', 'Update Studio One 2B'],
-    ['error', 'Repair Studio One 2B'],
+    ['error', 'Manage offline models'],
     ['installed', 'Start Studio One 2B']
   ] as const)('needs the author while %s', (phase, label) => {
     expect(about(phase)).toMatchObject({ target: at, busy: false, action: { label, at } });
@@ -70,6 +70,26 @@ describe('a chat’s missing offline model', () => {
     expect(about(phase, { offline: true }).text).toContain('Connect to the internet');
     expect(about(phase, { downloads: false })).toMatchObject({ busy: false, action: null });
     expect(about(phase, { downloads: false }).text).toContain('preview access');
+  });
+
+  it('speaks for the size the chat is kept on, whichever comes first', () => {
+    const r = deviceRecovery('local-0.8b', status(model(at, 'ready')), at, false);
+    expect(r).toMatchObject({ target: 'local-0.8b', action: { label: 'Download Studio One 0.8B', at: 'local-0.8b' } });
+    expect(r.text).toContain('When it finishes, choose Use for new chats');
+    expect(about('available').text).not.toContain('Use for new chats');
+  });
+
+  it('gives the reason a download failed', () => {
+    const failed = { ...model(at, 'error'), error: 'This model is not available to download yet. Try again later.' };
+    expect(deviceRecovery(at, status(failed), at, false).text).toBe(`Studio One 2B isn’t ready. ${failed.error}`);
+  });
+
+  it('waits for the size Settings is working on, whose turn comes first', () => {
+    for (const phase of ['downloading', 'verifying', 'loading'] as const) {
+      const r = deviceRecovery(at, status(model(at, 'installed'), {}, phase), at, false);
+      expect(r).toMatchObject({ busy: false, action: { label: 'Manage offline models', at } });
+      expect(r.text).toContain('still setting up Studio One 0.8B');
+    }
   });
 
   it('still leads to another size that is already here', () => {

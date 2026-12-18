@@ -190,7 +190,9 @@ try {
   await win.fill('.composer textarea', draft);
   await install('local-0.8b', 'set_selected_text', { field: 'heading', text: 'Unused' });
   // What it says depends on this computer's downloads: always the size by name, and never to wait for nothing.
-  const paused = win.locator('.chat-connect [role="status"]').filter({ hasText: /^Studio One 2B (needs a download|isn’t|can’t)/ });
+  const paused = win
+    .locator('.chat-connect [role="status"]')
+    .filter({ hasText: /^Studio One 2B (needs a download, which|isn’t on this computer|isn’t available right now|can’t run)/ });
   await paused.waitFor();
   assert.equal(await win.locator('.composer textarea').count(), 0);
   assert.ok(await win.getByRole('button', { name: 'New conversation', exact: true }).isEnabled());

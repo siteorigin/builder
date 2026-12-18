@@ -58,7 +58,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  'window.so = { patch: (p) => useStore.setState(p), write: () => { useStore.setState({ chatDrafts: {} }); writePageWithAi(useStore.getState().pageId); }, show: (id, messages) => useStore.setState({ conversation: { id, title: "Models", createdAt: time, messages } }), drafted: () => useStore.getState().chatDrafts.c_m, shots: (list) => useStore.setState({ chatScreenshots: { c_m: list } }), arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, variationsStage: () => useStore.getState().designVariations, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
+  'window.so = { patch: (p) => useStore.setState(p), write: () => { useStore.setState({ chatDrafts: {} }); writePageWithAi(useStore.getState().pageId); }, show: (id, messages) => useStore.setState({ conversation: { id, title: "Models", createdAt: time, messages } }), drafted: () => useStore.getState().chatDrafts.c_m, shots: (list) => useStore.setState({ chatScreenshots: { c_m: list } }), arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), picks: () => useStore.getState().chatModels, modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, variationsStage: () => useStore.getState().designVariations, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
 ].join('\n');
 
 /**
@@ -710,7 +710,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
         bridge.editorModels = next;
         for (const hear of bridge.heard['app:editorModels'] ?? []) hear(next);
       }, s);
-    const returning = async (messages: object[], first: object) => {
+    const returning = async (messages: object[], first: object, pick: object = PINNED) => {
       await mount([hosted('openai', true)], 'openai');
       await tell(first);
       await page.evaluate(
@@ -722,7 +722,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
           so.show('c_m', list);
           so.patch({ chatModels: { c_m: pick }, settings: { ...bridge.settings, ai: { ...bridge.settings.ai, editorModel: 'local-2b' } } });
         },
-        [messages, PINNED] as const
+        [messages, pick] as const
       );
     };
     const earlier = [
@@ -746,6 +746,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
 
       await tell(status('downloading'));
       await says('Downloading Studio One 2B…');
+      await page.getByRole('button', { name: 'View progress', exact: true }).waitFor();
       await tell(status('loading'));
       await says('Starting Studio One 2B… You can continue this chat when it’s ready.');
       // Another size being ready is not this chat's.
@@ -756,10 +757,37 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       await tell(status('ready', 'local-2b'));
       await expect.poll(() => box().inputValue()).toBe(DRAFT);
       // The keyboard was on a button that went: it goes on in the message box.
-      await expect.poll(() => box().evaluate((el) => el === document.activeElement)).toBe(true);
+      await expect.poll(() => box().and(page.locator(':focus')).count()).toBe(1);
       await modelButton('Studio One 2B on this computer').waitFor();
       expect(await page.evaluate('so.drafted()')).toBe(DRAFT);
       for (const path of ['ai.send', 'app.setSettings', 'app.changeEditorModel']) expect(await calls(path)).toEqual([]);
+    });
+
+    it('keeps its own size beside another default, and goes on in the message box once Settings close', async () => {
+      const small = { provider: 'local', id: 'siteorigin-qwen3.5-0.8b', onDevice: 'local-0.8b' };
+      const pins = () => page.evaluate('JSON.stringify(so.picks())');
+      await returning(earlier, status('ready', 'local-2b'), small);
+      const pinned = await pins();
+      expect(JSON.parse(pinned as string)).toEqual({ c_m: small });
+      await page.getByRole('button', { name: 'Download Studio One 0.8B', exact: true }).click();
+      expect(await modal()).toEqual({ kind: 'settings', tab: 'ai', editorModel: 'local-0.8b' });
+      // Downloaded in Settings, it still isn't the size they start, and then it is.
+      await tell(status('ready', 'local-2b', 'installed'));
+      await says('Studio One 0.8B is downloaded but not in use. Choose Use for new chats in Settings to start it.');
+      expect(await box().count()).toBe(0);
+      await tell(status('installed', 'local-0.8b', 'ready'));
+      await modelButton('Studio One 0.8B on this computer').waitFor();
+      await page.evaluate('document.activeElement?.blur(); so.patch({ modal: null })');
+      await expect.poll(() => box().and(page.locator(':focus')).count()).toBe(1);
+      expect(await pins()).toBe(pinned);
+      expect(await box().inputValue()).toBe(DRAFT);
+      expect(await calls('ai.send')).toEqual([]);
+      // Only the author's Send sends it, to the size this chat was kept on.
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+      const [sent] = await calls('ai.send');
+      expect(sent[0]).toBe(DRAFT);
+      expect(JSON.stringify(sent)).toContain('local-0.8b');
     });
 
     it('offers no download it can’t make, and keeps the choice of another model', async () => {

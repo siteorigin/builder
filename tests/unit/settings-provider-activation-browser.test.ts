@@ -61,6 +61,7 @@ const ENTRY = [
   '    const ready = offlinePhase === "ready";',
   '    Object.assign(settings.ai, { enabled: true, editorModel: target, routing: ready ? "fixed" : "automatic" });',
   '    window.bridge.answers["app.editorModels"] = () => ({ sequence: 1, platform: "darwin-arm64", downloads: false, memory: { total: 16 * 1024 ** 3, available: 7 * 1024 ** 3 }, recommended: target, active: ready ? target : null, models: [{ target, inMemory: ready, phase: offlinePhase, bytes: 1000, received: 1000, version: "test", canReload: offlinePhase === "error" }] });',
+  '    if (editorModel) { const one = window.bridge.answers["app.editorModels"](); one.models.unshift({ target: "local-0.8b", phase: "available", bytes: 1000, received: 0, version: "test" }); window.bridge.answers["app.editorModels"] = () => one; }',
   '    window.setReplyBusy = (busy) => flushSync(() => useStore.setState({ aiRuns: busy ? { active: {} } : {} }));',
   '  }',
   '  window.bridge.settings = settings;',
@@ -243,10 +244,10 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   it('opens at the offline model a chat asked for, with its action next (#6980)', async () => {
     await mount([free(), hosted('openai', false)], 'openai', undefined, undefined, { offlinePhase: 'installed', editorModel: 'local-2b' });
     const row = page.getByRole('group', { name: 'Studio One 2B', exact: true });
-    await expect.poll(() => row.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => row.and(page.locator(':focus')).count()).toBe(1);
     await page.keyboard.press('Tab');
     const start = page.getByRole('button', { name: 'Start Studio One 2B', exact: true });
-    expect(await start.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await start.and(page.locator(':focus')).count()).toBe(1);
     // Nothing starts until it is pressed.
     expect(await asked('app.changeEditorModel')).toBe(0);
     expect(await asked('app.setSettings')).toBe(0);

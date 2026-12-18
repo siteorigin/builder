@@ -259,7 +259,7 @@ export function ChatLog(chat: {
                   </div>
                 )}
                 {recovery ? (
-                  <RecoveryActions className="chat-connect-start" recovery={recovery} onOpen={openSetup} onGone={focusComposer}>
+                  <RecoveryActions className="chat-connect-start" recovery={recovery} state={chat.state} onOpen={openSetup}>
                     {connectedModelButton(!recovery.action)}
                   </RecoveryActions>
                 ) : !configured ? (

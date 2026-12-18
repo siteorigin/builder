@@ -11,6 +11,8 @@ export interface DeviceRecovery {
   action: { label: string; at?: LocalStudent } | null;
 }
 
+const MANAGE = 'Manage offline models';
+
 /**
  * `selected` is the size Settings starts (`ai.editorModel`). Only that one starts by itself once its files are here:
  * another needs Use for new chats, which is the author's to press. `status` is null until main answers, and always for
@@ -47,6 +49,13 @@ export function deviceRecovery(
     case 'ready':
       return wait(`Starting ${name}… You can continue this chat when it’s ready.`);
   }
+  // Settings works on one size at a time, so this one's buttons wait for the other. It can be watched or paused there.
+  const ahead = status.models.find((m) => m.target !== target && ['downloading', 'verifying', 'loading'].includes(m.phase));
+  if (ahead)
+    return say(
+      `${name} isn’t ready, and Settings is still setting up ${localStudentName(ahead.target)}. Once that finishes, come back to ${name}.`,
+      MANAGE
+    );
   if (info.phase === 'installed' || info.canReload) {
     if (!starts) return say(`${name} is downloaded but not in use. Choose Use for new chats in Settings to start it.`, `Set up ${name}`);
     return info.canReload
@@ -62,17 +71,18 @@ export function deviceRecovery(
           ? `${name} needs a download. Connect to the internet to get it, or choose another model.`
           : `${name} needs a download, which requires preview access. Choose another model to continue this chat.`
       ),
-      action: other ? { label: 'Manage offline models' } : null
+      action: other ? { label: MANAGE } : null
     };
   }
   switch (info.phase) {
     case 'paused':
-      return say(`The download of ${name} is paused. Resume it to continue this chat.`, `Resume ${name}`);
+      return say(`The download of ${name} is paused. Resume it to continue this chat.${then}`, `Resume ${name}`);
     case 'update':
-      return say(`${name} needs an update to work with this version of Studio.`, `Update ${name}`);
+      return say(`${name} needs an update to work with this version of Studio.${then}`, `Update ${name}`);
     case 'error':
-      return say(`The download of ${name} needs a repair before you can continue this chat.`, `Repair ${name}`);
+      // Damaged files, a full disk or a download the server refuses: main says which, and what to do.
+      return say(`${name} isn’t ready. ${info.error ?? 'Its download needs a repair.'}`, MANAGE);
     default:
-      return say(`${name} isn’t on this computer. Download it to continue this chat.`, `Download ${name}`);
+      return say(`${name} isn’t on this computer. Download it to continue this chat.${then}`, `Download ${name}`);
   }
 }

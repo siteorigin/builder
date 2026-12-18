@@ -101,8 +101,7 @@ export function Chat() {
     aiSetup,
     conversation,
     announce,
-    elsewhereNote,
-    focusComposer
+    elsewhereNote
   } = state;
   const { recovery, provider, configured, anyConnected, settingUp, freeTier, msgs } = model;
   const { chatRoot } = shortcuts;
@@ -191,7 +190,7 @@ export function Chat() {
           {recovery ? (
             <>
               <span role="status">{recovery.text}</span>
-              <RecoveryActions className="chat-connect-actions" small recovery={recovery} onOpen={openSetup} onGone={focusComposer}>
+              <RecoveryActions className="chat-connect-actions" small recovery={recovery} state={state} onOpen={openSetup}>
                 {connectedModelButton(!recovery.action, true)}
               </RecoveryActions>
             </>

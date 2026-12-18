@@ -351,7 +351,7 @@ export function useChatQueue(chat: {
         queue.conversationId,
         // Kept while the model downloads and starts, so it says what holds the queue rather than how far that has got.
         recovery
-          ? `${localStudentName(recovery.target)} wasn’t ready. Resume when it is.`
+          ? `${localStudentName(recovery.target)} wasn’t ready. Check the model under the box, then resume.`
           : 'The AI is not set up. Connect a provider, then resume.'
       );
     if (!sameDestination(head, destination) || !!chatNotice(msgs, next, routed, compactions) || (msgs.length > 0 && next?.id == null))
