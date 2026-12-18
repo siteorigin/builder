@@ -378,6 +378,9 @@ describe('the one field a selected part shows (#6933)', () => {
     (def.tree!.nodes['card-title'] as { link: unknown }).link = { $prop: 'more' };
     def.properties.more = { type: 'link', label: 'More', default: { type: 'url', target: 'https://example.com' } } as never;
     expect(field(r.state, at('card-title'))).toBe('title');
+    // Handed down from the item around the placement, outside the design's own repeat, it is another entry's.
+    placedList.props = { ...placedList.props, more: { $item: 'pageLink' } } as never;
+    expect(field(r.state, at('card-title'))).toBeNull();
   });
 
   it('reads the fields a code part shows itself, and none it can’t tell', () => {

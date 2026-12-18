@@ -377,16 +377,18 @@ export function shownEntryField(
       if (read && !feed) read = [...new Set([...read, ...codePartItemFields(r.def, ref.partId)])];
     }
   } else {
-    // A binding passed down from the placements around it (`{ $prop }`), as far as the one that binds it to the item.
-    const walk = (bound: unknown): { bound: unknown; k: number } | null => {
+    // A binding passed down from the placements around it (`{ $prop }`), as far as the one that binds it to the item;
+    // `crossed` once it is passed out of a repeat of the design it is in, whose item is not the one around the placement.
+    const walk = (bound: unknown): { bound: unknown; k: number; crossed: boolean } | null => {
       let k = ref.instancePath.length;
+      let crossed = false;
       for (; k > 0 && isBinding(bound) && '$prop' in bound && typeof bound.$prop === 'string'; k--) {
         const placed = placementAt(state, ref, k - 1);
-        // Inside a repeat of the design it places, the item around the element is that repeat's, not the one around the placement.
-        if (!placed || repeatAround(placed.def.tree, k === ref.instancePath.length ? ref.nodeId : ref.instancePath[k])) return null;
+        if (!placed) return null;
+        if (repeatAround(placed.def.tree, k === ref.instancePath.length ? ref.nodeId : ref.instancePath[k])) crossed = true;
         bound = own(placed.node.props as Record<string, unknown>, bound.$prop);
       }
-      return { bound, k };
+      return { bound, k, crossed };
     };
     const item = (b: unknown) => (isBinding(b) && '$item' in b && typeof b.$item === 'string' ? b.$item : undefined);
     // A button shows its words and goes where its link says: both are the entry's when both are bound to the item.
@@ -400,10 +402,12 @@ export function shownEntryField(
             : [];
     const [shows, link] = binds.map(walk);
     const k = shows?.k;
-    const words = shows ? item(shows.bound) : undefined;
-    // A link that is not the item's (a fixed address handed down) is none of the entry's; one of another item's is unknown.
-    const linked = link && item(link.bound) !== undefined ? link : undefined;
-    read = words === undefined || (linked && linked.k !== k) ? null : [words, ...(linked ? [item(linked.bound)!] : [])];
+    const words = shows && !shows.crossed ? item(shows.bound) : undefined;
+    // A fixed address (handed down, or the design's own default) is none of the entry's; any other binding of the link
+    // is another field, of this item only when it comes from the same place and no repeat between.
+    const fixed = !!link && !isBinding(link.bound);
+    const linked = link && !fixed ? (!link.crossed && link.k === k ? item(link.bound) : undefined) : null;
+    read = words === undefined || linked === undefined ? null : [words, ...(linked ? [linked] : [])];
     if (read && k !== undefined && k < ref.instancePath.length) {
       // What the placement is handed comes from the item around it: that one entry, as the list or loop there shows it.
       const from = { owner: ref.owner, instancePath: ref.instancePath.slice(0, k), nodeId: ref.instancePath[k], itemPath: ref.itemPath };
