@@ -1,4 +1,14 @@
-import type { ComponentDefinition, GraphNode, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState } from '@shared/types';
+import type {
+  ComponentDefinition,
+  GraphNode,
+  InstanceNode,
+  LinkNode,
+  LinkValue,
+  NodeTree,
+  PageDoc,
+  ProjectState,
+  TextNode
+} from '@shared/types';
 import { SCHEMA_VERSION, GENERATOR_VERSION } from '@shared/types';
 import { installComponent, makeInstance } from '@engine/install';
 import { newId } from '@shared/ids';
@@ -111,6 +121,8 @@ function inst(state: ProjectState, componentId: string, props: Record<string, un
 export interface StarterCopy {
   /** Each placement's own values, as the kit gives them (a section's defaults are its design's, not the kit's). */
   placed: Array<{ componentId: string; props: Record<string, unknown> }>;
+  /** Each text and button element it writes itself, on its pages, in its header and footer, and in the layouts it gives its collections. */
+  elements: Array<TextNode | LinkNode>;
   /** The site's description and its pages' search descriptions. */
   descriptions: string[];
   /** The site's description alone, which the footer's tagline may say and follow. */
@@ -127,8 +139,18 @@ export function kitStarterCopy(themeId: string, kitId: string, siteName: string)
     (componentId, props) => void placed.push({ componentId, props }),
     () => createStarterState(kitId, siteName, false, themeId)
   );
+  // A collection's layout is the kit's where the kit gives one: the one a collection starts with otherwise is the app's.
+  const layouts = (findKit(siteTheme(s), kitId).collections ?? []).flatMap((c) => {
+    const made = s.collections[c.key]?.settings;
+    const given = c.settings.archiveTemplate;
+    return [c.entryLayout ? made?.template : undefined, c.archiveLayout || typeof given === 'object' ? made?.archiveTemplate : undefined];
+  });
+  const trees = [...Object.values(s.pages), s.site.shell.header, s.site.shell.footer, ...layouts];
   return {
     placed,
+    elements: trees.flatMap((t) =>
+      Object.values(t?.nodes ?? {}).filter((n): n is TextNode | LinkNode => n.kind === 'text' || n.kind === 'link')
+    ),
     descriptions: [s.site.description, ...Object.values(s.pages).map((p) => p.seo.description ?? '')].filter((d) => !!d),
     siteDescription: s.site.description
   };

@@ -3154,6 +3154,8 @@ export interface RenderedOptions {
   alts?: boolean | 'all';
   /** A page's list of entries with no rows given is read once, its row values blank (Visit.loopsOnce). */
   loopsOnce?: boolean;
+  /** The rows of the tree's lists of entries, as prepareLoops gives them with the tree (Visit.loops). */
+  loops?: Visit['loops'];
 }
 
 /** An image value whose alternative text a visitor's screen reader reads: words of its own, and not decorative. */
@@ -3196,7 +3198,7 @@ export function fromRow(b: unknown, scope: Scope): boolean {
 export function renderedContentKnown(
   state: ProjectState,
   tree: NodeTree,
-  { alts = false, loopsOnce = false }: RenderedOptions = {}
+  { alts = false, loopsOnce = false, loops }: RenderedOptions = {}
 ): { content: RenderedContent[]; known: Set<RenderedContent> } {
   const out: RenderedContent[] = [];
   // The images listed: those that say something, or with `all`, every one with a picture (#4143).
@@ -3257,6 +3259,7 @@ export function renderedContentKnown(
     !!image.assetId && !!f && followsPageField(state, tree, placementId, f) && followsPage(placedValue(state, tree, placementId, f));
   walkRendered(state, tree, {
     loopsOnce,
+    loops,
     text: (n, scope, reportId, inDef) => {
       const value = evaluate(n.text, scope);
       push({

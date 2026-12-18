@@ -1,17 +1,29 @@
 /**
  * Sample content the published site still shows (#1640), for Project health to name: a placed component's defaults its
  * design marks as sample content (shared/sample-defaults.ts), a basic element's words as it was inserted
- * (shared/element-stubs.ts), the Business starter's own copy and photos, and each collection entry its kit made that
- * still holds any of what the kit wrote (shared/starter-entries.ts, #6443, #6931). Each finding leads to the field,
- * element or entry that holds it, and the author can keep one as it is: that value at that place (or that entry) stops
- * being named, and nothing else does (withoutKeptSamples). Only what the published site shows counts: drafts, values a list's collection fills
+ * (shared/element-stubs.ts), the starter's own copy (in its sections' fields and in its own text and buttons, on its
+ * pages and in its collections' layouts, #6939) and photos, and each collection entry its kit made that still holds any
+ * of what the kit wrote (shared/starter-entries.ts, #6443, #6931). Each finding leads to the field, element or entry that holds it,
+ * and the author can keep one as it is: that value at that place (or that entry) stops being named, and nothing else does
+ * (withoutKeptSamples). Only what the published site shows counts: drafts, values a list's collection fills
  * in, words the site leaves out (a button with nowhere to go, text a section shows only in another
  * state), and fields only code reads, whose markup decides, are left out. The sample contact details and images not
  * chosen yet are reviewed elsewhere, so none of these names them.
  */
-import type { Collection, ComponentDefinition, EntryDoc, InstanceNode, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import type { Collection, ComponentDefinition, EntryDoc, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { codePartsHidden, hiddenInTree, renderedContentKnown, treeParents, type RenderedContent } from '@generator/checks';
+import {
+  archiveLayout,
+  codePartsHidden,
+  entryArticle,
+  hiddenInTree,
+  renderedContent,
+  renderedContentKnown,
+  treeParents,
+  type RenderedContent
+} from '@generator/checks';
+import type { LoopPlace } from '@generator/collection-loops';
+import { prepareLoops } from '@generator/prepare-loops';
 import { tableOccurrencesIn } from '@generator/table-content';
 import { teaserFields } from '@shared/page-teasers';
 import { resolveLink } from '@generator/index';
@@ -25,7 +37,16 @@ import { richTextToPlain, toRichText } from '@shared/richtext';
 import { stableHash } from '@shared/ids';
 import { allTrees } from '@engine/tree';
 import { entryKeptFiles } from '@engine/published-files';
-import { collectionHasBody, entryNoun, hasDetailPages, inSentence, orderedEntries, siteEntries } from '@shared/collections';
+import { archivePages } from '@shared/archives';
+import {
+  collectionHasBody,
+  entryNoun,
+  hasDetailPages,
+  inSentence,
+  isDraftEntry,
+  orderedEntries,
+  siteEntries
+} from '@shared/collections';
 import {
   customField,
   type EntryPiece,
@@ -187,6 +208,8 @@ const NAME = 'Starter-Site-Name-9d41';
 interface CopyLookup {
   fields: Map<string, string[]>;
   byProp: Map<string, string[]>;
+  /** The words of the text and of the buttons it writes as elements of its own (elementWords), `{siteName}` for the site's name. */
+  elements: Record<'text' | 'link', ReadonlySet<string>>;
   descriptions: string[];
   /**
    * The shared footer's copyright lines that add the kit's sample words to the holder (#6243), such as "© {year}
@@ -297,9 +320,16 @@ function starterCopy(kit: { theme: string; kit: string }): CopyLookup | null {
             for (const [field, x] of Object.entries(it)) field !== 'id' && add(componentId, `${prop}|${field}`, x);
         else add(componentId, `${prop}|`, v);
       }
+    const elements = { text: new Set<string>(), link: new Set<string>() };
+    for (const n of made.elements) {
+      const words = elementWords(n)?.split(NAME).join('{siteName}');
+      // A divider's mark, or the site's name alone, is nothing to write over.
+      if (words && /[\p{L}\p{N}]/u.test(words.split('{siteName}').join(''))) elements[n.kind].add(words);
+    }
     const lookup = {
       fields,
       byProp,
+      elements,
       descriptions: made.descriptions.map(stableJson),
       copyright,
       siteDescription: made.siteDescription
@@ -310,6 +340,57 @@ function starterCopy(kit: { theme: string; kit: string }): CopyLookup | null {
     // Its theme not loaded yet, say: read again next time.
     return null;
   }
+}
+
+/** The words a text or button element holds itself, on one line whatever its formatting; undefined for any it is bound to. */
+function elementWords(n: GraphNode | undefined): string | undefined {
+  const v: unknown = n?.kind === 'text' ? n.text : n?.kind === 'link' ? n.label : undefined;
+  if (v === undefined || isBinding(v)) return undefined;
+  return shortWords(n?.kind === 'text' && n.rich && typeof v === 'string' ? richTextToPlain(toRichText(v)) : wordsOf(v));
+}
+
+/** The text and button elements of a tree that say what the kit wrote in one (#6939), with the site's name as one of `names`. */
+function kitElements(tree: NodeTree, copy: CopyLookup | null, names: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!copy) return out;
+  const filled = (written: ReadonlySet<string>) =>
+    new Set([...written].flatMap((t) => (t.includes('{siteName}') ? names.map((n) => shortWords(fillSiteName(t, n))) : [t])));
+  const said = { text: filled(copy.elements.text), link: filled(copy.elements.link) };
+  for (const [id, n] of Object.entries(tree.nodes)) {
+    const words = elementWords(n);
+    if (words && (n.kind === 'text' || n.kind === 'link') && said[n.kind].has(words)) out.set(id, words);
+  }
+  return out;
+}
+
+/**
+ * Which of `wanted`, text and button elements of `t`, the website shows on some page: a collection's layout as its
+ * published entries or archive pages fill it, since an entry decides a layout's conditions and whether a button it
+ * links goes anywhere, and the rows of a list of entries as the website lists them. Read until each has been seen.
+ */
+function shownElements(live: ProjectState, { owner, tree }: CheckedTree, wanted: ReadonlySet<string>): Set<string> {
+  const shown = new Set<string>();
+  const read = (filled: NodeTree, place: LoopPlace) => {
+    const { tree: ready, loops } = prepareLoops(live, filled, { state: live, ...place });
+    for (const c of renderedContent(live, ready, { loops }))
+      if (c.kind === 'text' && c.source?.kind === 'node' && wanted.has(c.nodeId)) shown.add(c.nodeId);
+    return loops.size;
+  };
+  if (owner.kind === 'template') {
+    for (const { collection, entry } of siteEntries(live)) {
+      if (collection.settings.id !== owner.id || isDraftEntry(entry)) continue;
+      read(entryArticle(live, collection, entry), { entry: { collectionId: owner.id, entryId: entry.id } });
+      if (shown.size === wanted.size) break;
+    }
+  } else if (owner.kind === 'archive') {
+    const layout = archiveLayout(live, owner.id);
+    for (const { collectionId, entryIds } of layout ? archivePages(live) : []) {
+      if (collectionId !== owner.id) continue;
+      // With no list of entries in it, the layout shows the same on every archive page.
+      if (!read(layout!, { archive: { collectionId, entryIds } }) || shown.size === wanted.size) break;
+    }
+  } else read(tree, {});
+  return shown;
 }
 
 /** Every installed theme's sample pictures, as the assets a project gets for them. */
@@ -507,7 +588,8 @@ function treeFindings(
   t: CheckedTree,
   copy: CopyLookup | null,
   names: readonly string[],
-  photos: Map<string, StarterAsset>
+  photos: Map<string, StarterAsset>,
+  keep: Keeper
 ): Diagnostic[] {
   const { owner, tree, label } = t;
   const out: Diagnostic[] = [];
@@ -539,10 +621,22 @@ function treeFindings(
     (owner.kind === 'shell' &&
       live.site.pageOrder.some((id) => Object.hasOwn(live.pages, id) && showsPart(live.pages[id], owner.id as 'header' | 'footer')));
 
+  const kit = kitElements(tree, copy, names);
+  const wanted = new Set(kit.keys());
+  // A layout's are kept while the project but its pages' trees is the same: reading them can take every entry's page.
+  const layout = owner.kind === 'template' || owner.kind === 'archive';
+  const shown = !kit.size
+    ? wanted
+    : layout
+      ? keep.shared(`sample-elements:${owner.kind}:${owner.id}`, () => shownElements(live, t, wanted))
+      : shownElements(live, t, wanted);
+  const said = new Set<string>();
+
   for (const c of content) {
     if (c.kind !== 'text' || c.computed) continue;
     if (c.source?.kind === 'node') {
-      stub(c);
+      if (kit.has(c.nodeId)) kitElement(c.nodeId);
+      else stub(c);
       continue;
     }
     if (c.source?.kind !== 'prop') continue;
@@ -617,6 +711,9 @@ function treeFindings(
         short
       );
   }
+
+  // Then what only a page's own entries show: a row's words, or a button an entry links.
+  for (const id of kit.keys()) kitElement(id);
 
   // Each list item shown: one of the items a sample list starts with (one finding for the item), or else each field
   // of it that is the starter's copy, or a new item's sample text, and then what is left of a sample item written over
@@ -876,6 +973,34 @@ function treeFindings(
     );
   }
 
+  /** A text or button element that still says what the kit wrote in it, named once. */
+  function kitElement(nodeId: string) {
+    const n = own(tree.nodes, nodeId);
+    const words = kit.get(nodeId);
+    if (!n || !words || !shown.has(nodeId) || said.has(nodeId) || (reviewed && holdsSampleContact(words))) return;
+    said.add(nodeId);
+    const [where, what] =
+      n.kind === 'link'
+        ? n.appearance === 'link' || n.appearance === 'plain'
+          ? ['a link', 'Link']
+          : ['a button', 'Button']
+        : n.kind === 'text' && n.rich
+          ? ['a text block', 'Text block']
+          : n.kind === 'text' && typeof n.tag === 'string' && HEADING_TAGS.has(n.tag)
+            ? ['a heading', 'Heading']
+            : n.kind === 'text' && n.tag === 'p'
+              ? ['a paragraph', 'Paragraph']
+              : ['a line of text', 'Text'];
+    found(
+      'SAMPLE_STARTER_COPY',
+      `${where} still shows sample text, ${quoted(words)}. Write your own, or keep it as it is.`,
+      nodeId,
+      { kind: 'element', nodeId },
+      words,
+      naming(what, words)
+    );
+  }
+
   /** A basic element still showing the words it was inserted with, in the shape it was inserted as. */
   function stub(c: RenderedContent) {
     const n = own(tree.nodes, c.nodeId);
@@ -1090,7 +1215,7 @@ export function sampleContentDiagnostics(
   for (const t of trees) {
     let found: Diagnostic[] = [];
     try {
-      found = keep.tree(t, 'sample-content', () => treeFindings(live, t, copy, names, photos));
+      found = keep.tree(t, 'sample-content', () => treeFindings(live, t, copy, names, photos, keep));
     } catch {
       /* the structural checks say what is wrong with it */
     }
