@@ -165,6 +165,9 @@ export interface SampleArea {
   name: string;
   /** A page's or a collection's address, where another place has the same name: what tells the two apart. */
   where?: string;
+  /** The page a page's place is, or the collection whose entries a collection's place lists: what retires them (#6940). */
+  pageId?: string;
+  collectionId?: string;
   sections: SampleSection[];
   count: number;
 }
@@ -248,7 +251,8 @@ export function sampleInventory(state: ProjectState, diagnostics: readonly Diagn
                   ? 4e5 + seen
                   : 5e5;
       const where = page?.route ?? collection?.settings.route;
-      built = { area: { key, kind, name, ...(where ? { where } : {}), sections: [], count: 0 }, rank, sections: new Map() };
+      const ids = page ? { pageId: page.id } : collection ? { collectionId: collection.settings.id } : {};
+      built = { area: { key, kind, name, ...(where ? { where } : {}), ...ids, sections: [], count: 0 }, rank, sections: new Map() };
       areas.set(key, built);
     }
     // The section: the element at the top of the page that holds it.

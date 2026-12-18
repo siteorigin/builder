@@ -13,7 +13,10 @@ import { applyOperations } from '@pipeline/apply';
 import { uncheckedAltMessage, validateState } from '@pipeline/validate';
 import { ASSET_ALT_UNCHECKED } from '@shared/asset-alt';
 import { isSampleFinding, keptSampleKey, samplePlace } from '@pipeline/sample-content';
-import { sampleDiagnostics, sampleGroups } from '../../src/renderer/src/lib/sample-review';
+import { sampleDiagnostics, sampleGroups, sampleInventory } from '../../src/renderer/src/lib/sample-review';
+import { draftBlockers } from '../../src/renderer/src/lib/draft-page';
+import type { EditOperation } from '@shared/ops';
+import type { ProjectState } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://sample-health.test';
@@ -25,17 +28,25 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { HealthModal } from ${renderer('panels/StatusBar')};`,
+  `import { DeletePageModal, DraftPageModal } from ${renderer('panels/Dialogs')};`,
   `import { useStore } from ${renderer('store')};`,
   'const snapshot = (diagnostics) => ({ state: window.__project, revision: 1, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics, ...(window.__readOnly ? { readOnly: { reason: "Another copy has it open." } } : {}) });',
   // Opened at a section when a test asks, as the Export dialog's line opens it at its warnings (#4050).
   "flushSync(() => useStore.setState({ screen: 'editor', modal: window.__section ? { kind: 'health', section: window.__section } : { kind: 'health' }, keptSampleContent: [], snapshot: snapshot(window.__diagnostics) }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(HealthModal)));",
+  // Project health, or the page review it hands over to (#6940): the editor shows one dialog at a time.
+  // Each visit of Project health its own (window.__reopen).
+  'let visit = 0;',
+  'const Shown = () => { const m = useStore((s) => s.modal); return m?.kind === "delete-page" ? h(DeletePageModal, { pageId: m.pageId, back: m.back }) : m?.kind === "draft-page" ? h(DraftPageModal, { pageId: m.pageId, label: m.label, opening: m.opening, back: m.back }) : h(HealthModal, { key: visit }); };',
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(Shown)));",
   // The project as main sends it again, without what was kept; `extra` sets its revision and History when a test needs them.
   'window.__send = (diagnostics, extra) => flushSync(() => useStore.setState({ snapshot: { ...snapshot(diagnostics), ...extra } }));',
   'window.__kept = () => useStore.getState().keptSampleContent;',
   'window.__selected = () => useStore.getState().selection;',
   'window.__opened = () => ((s) => [s.post, s.postReveal?.text?.words, s.sampleReview?.at?.area])(useStore.getState());',
-  'window.__where = () => [useStore.getState().modal, useStore.getState().leftTab];'
+  'window.__where = () => [useStore.getState().modal, useStore.getState().leftTab];',
+  'window.__review = () => useStore.getState().sampleReview;',
+  // Project health closed and opened again at its sample content.
+  "window.__reopen = () => { visit++; flushSync(() => useStore.setState({ modal: { kind: 'health', section: 'samples' } })); };"
 ].join('\n');
 
 /**
@@ -53,7 +64,12 @@ const BRIDGE = `
   const own = {
     saveLocalState: async (state, key) => void window.__saved.push([state, key]),
     resolveConflict: async () => ({ ok: true, saved: [] }),
-    apply: async (batch, opts) => (window.__applied.push([batch, opts?.label]), { ok: true, revision: 2, entryId: 'e' + window.__applied.length }),
+    // Answered at once, or, with window.__holdApply set, when the test calls window.__answer (with a reply of its own, or done).
+    apply: async (batch, opts) => {
+      window.__applied.push([batch, opts?.label]);
+      const done = { ok: true, revision: 2, entryId: 'e' + window.__applied.length };
+      return window.__holdApply ? new Promise((resolve) => { window.__answer = (r) => resolve(r ?? done); }) : done;
+    },
     undoEntry: async (entryId, key) => (
       window.__undone.push([entryId, key]),
       window.__refuseUndo ? { ok: false, revision: 2, error: { code: 'CONFLICT', message: 'That step can’t be undone on its own.' } } : { ok: true, revision: 3 }
@@ -271,6 +287,274 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
       ]);
       if (!text) await expect.poll(() => page.evaluate('document.activeElement?.ariaLabel')).toBe(label);
     }
+  });
+
+  describe('retiring what the starter put there (#6940)', () => {
+    const journal = createStarterState('journal', 'Kitchen notes', false);
+    const pageId = (s: ProjectState, title: string) => s.site.pageOrder.find((id) => s.pages[id].title === title)!;
+    const sampleOf = (s: ProjectState) => validateState(s).filter(isSampleFinding);
+    const place = (key: string) => panel().locator(`[data-area="${key}"]`);
+    /** The project as main sends it once the step `e1` has made it `next`, with `findings` (its own, unless said). */
+    const arrive = (next: ProjectState, findings = sampleOf(next)) =>
+      page.evaluate(
+        `window.__project = ${json(next)}; window.__send(${json(findings)}, ${json({
+          revision: 2,
+          history: {
+            canUndo: true,
+            canRedo: false,
+            entries: [{ id: 'e1', label: 'e1', source: 'user', time: '', revision: 2, applied: true }]
+          }
+        })})`
+      );
+    /** The place keyboard focus is on, by its name. */
+    const focusedPlace = () =>
+      page.evaluate(`document.activeElement?.closest('.sample-area-head')?.querySelector('.sample-area-name')?.textContent ?? null`);
+    const undoRetire = () => page.locator('.health-receipt .health-receipt-undo');
+
+    it('makes a page a draft from its place, saying when the whole page is the starter’s, and offers Home nothing of the kind', async () => {
+      // Contact out of both menus: no link the website shows holds its draft back, so it is made at once, as in Pages.
+      const project = structuredClone(journal);
+      const contact = pageId(project, 'Contact');
+      for (const part of ['header', 'footer'] as const)
+        for (const n of Object.values(project.site.shell[part]?.nodes ?? {}))
+          if (n.kind === 'instance' && Array.isArray(n.props.links))
+            n.props.links = n.props.links.filter((l) => (l as { link?: { target?: string } })?.link?.target !== contact);
+      expect(draftBlockers(project, contact)).toEqual([]);
+      await open(false, { project, diagnostics: sampleOf(project) });
+      // Home is never retired here, though it says it is the starter's as a whole.
+      await toggle('Home page').click();
+      const home = place(`page:${project.site.homePageId}`);
+      expect(await home.locator('.sample-retire-note').textContent()).toBe(
+        'Every section on this page and its search settings are still as the starter made them, so the whole page is sample content. '
+      );
+      expect(await home.locator('.sample-retire-act').count()).toBe(0);
+      await toggle('Contact page').click();
+      expect(await place(`page:${contact}`).locator('.sample-retire-note').textContent()).toBe(
+        'Every section on this page and its search settings are still as the starter made them, so the whole page is sample content. Taking a page out of the menu leaves it on the website.'
+      );
+      // Up and Down go from the place to its actions and on to its items.
+      await toggle('Contact page').focus();
+      await page.keyboard.press('ArrowDown');
+      expect(await page.evaluate('document.activeElement?.textContent')).toBe('Make draft');
+      await page.keyboard.press('ArrowDown');
+      expect(await page.evaluate('document.activeElement?.textContent')).toBe('Delete page…');
+      await page.keyboard.press('ArrowDown');
+      expect(await page.evaluate(`!!document.activeElement?.closest('.health-row')`)).toBe(true);
+      // A second click while the first is on its way asks for nothing more.
+      await place(`page:${contact}`).getByRole('button', { name: 'Make draft, the Contact page' }).dblclick();
+      const step: EditOperation[] = [{ type: 'page.update', pageId: contact, draft: true }];
+      await expect
+        .poll(() => page.evaluate('window.__applied'))
+        .toEqual([[{ operations: step, expectedRevision: 1 }, 'Make page Contact a draft']]);
+      await expect.poll(() => receipt().textContent()).toBe('Made the Contact page a draft, so the website leaves it out.');
+      // Gone from the review once the project says so: focus carries on at the place that takes its row. Not before, when
+      // another place's findings change first.
+      const after = applyOperations(project, step).state;
+      const homeArea = sampleInventory(project, sampleOf(project)).find((a) => a.key === `page:${project.site.homePageId}`)!;
+      const homeFirst = keptSampleKey(homeArea.sections[0].items[0].d);
+      expect(
+        await panel()
+          .locator(`[data-sample=${JSON.stringify(homeFirst)}]`)
+          .count()
+      ).toBe(1);
+      await arrive(
+        after,
+        sampleOf(project).filter((d) => keptSampleKey(d) !== homeFirst)
+      );
+      await expect
+        .poll(() =>
+          panel()
+            .locator(`[data-sample=${JSON.stringify(homeFirst)}]`)
+            .count()
+        )
+        .toBe(0);
+      expect(await page.evaluate(`!!document.activeElement?.closest('[data-group="samples"]')`)).toBe(false);
+      const next = sampleInventory(after, sampleOf(after))[2].name;
+      await arrive(after);
+      await expect.poll(focusedPlace).toBe(next);
+      // One Undo takes the step back.
+      await undoRetire().click();
+      await expect.poll(() => page.evaluate('window.__undone')).toEqual([['e1', 'w1']]);
+    });
+
+    it('leaves focus to the author once they have moved it elsewhere while a retirement was on its way', async () => {
+      const project = structuredClone(journal);
+      const contact = pageId(project, 'Contact');
+      for (const part of ['header', 'footer'] as const)
+        for (const n of Object.values(project.site.shell[part]?.nodes ?? {}))
+          if (n.kind === 'instance' && Array.isArray(n.props.links))
+            n.props.links = n.props.links.filter((l) => (l as { link?: { target?: string } })?.link?.target !== contact);
+      await open(false, { project, diagnostics: sampleOf(project) });
+      await toggle('Contact page').click();
+      await place(`page:${contact}`).getByRole('button', { name: 'Make draft, the Contact page' }).click();
+      await expect.poll(() => receipt().textContent()).toBe('Made the Contact page a draft, so the website leaves it out.');
+      // On to another place, then nowhere, before the project says the page has gone.
+      await toggle('Home page').focus();
+      await page.evaluate('document.activeElement.blur()');
+      await arrive(applyOperations(project, [{ type: 'page.update', pageId: contact, draft: true }]).state);
+      await expect.poll(() => toggle('Contact page').count()).toBe(0);
+      expect(await page.evaluate(`!!document.activeElement?.closest('[data-group="samples"]')`)).toBe(false);
+    });
+
+    it('hands focus to the footer’s Undo once the last place is retired', async () => {
+      const project = structuredClone(journal);
+      const contact = pageId(project, 'Contact');
+      for (const part of ['header', 'footer'] as const)
+        for (const n of Object.values(project.site.shell[part]?.nodes ?? {}))
+          if (n.kind === 'instance' && Array.isArray(n.props.links))
+            n.props.links = n.props.links.filter((l) => (l as { link?: { target?: string } })?.link?.target !== contact);
+      const only = sampleInventory(project, sampleOf(project))
+        .find((a) => a.key === `page:${contact}`)!
+        .sections.flatMap((sec) => sec.items.map((it) => it.d));
+      await open(false, { project, diagnostics: only });
+      // The only place is open already.
+      if ((await toggle('Contact page').getAttribute('aria-expanded')) !== 'true') await toggle('Contact page').click();
+      await place(`page:${contact}`).getByRole('button', { name: 'Make draft, the Contact page' }).click();
+      await expect.poll(() => receipt().textContent()).toBe('Made the Contact page a draft, so the website leaves it out.');
+      await arrive(applyOperations(project, [{ type: 'page.update', pageId: contact, draft: true }]).state, []);
+      await expect.poll(() => page.evaluate(`document.activeElement?.classList.contains('health-receipt-undo') ?? false`)).toBe(true);
+    });
+
+    it('comes back from deleting the last place with focus on the footer’s Undo, the place passed over for good', async () => {
+      const about = pageId(journal, 'About');
+      const only = sampleInventory(journal, sampleOf(journal))
+        .find((a) => a.key === `page:${about}`)!
+        .sections.flatMap((sec) => sec.items.map((it) => it.d));
+      await open(false, { project: journal, diagnostics: only });
+      if ((await toggle('About page').getAttribute('aria-expanded')) !== 'true') await toggle('About page').click();
+      await place(`page:${about}`).getByRole('button', { name: 'Delete page, the About page' }).click();
+      await page.getByRole('dialog', { name: 'Delete “About”?' }).getByRole('button', { name: 'Delete page' }).click();
+      await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+      const [{ operations: batch }] = await page.evaluate<[{ operations: EditOperation[] }]>('window.__applied[0]');
+      // The findings say nothing is left before Project health is back.
+      await arrive(applyOperations(journal, batch).state, []);
+      await expect.poll(() => page.evaluate('window.__where()[0]')).toEqual({ kind: 'health', section: 'samples' });
+      await expect.poll(() => page.evaluate(`document.activeElement?.classList.contains('health-receipt-undo') ?? false`)).toBe(true);
+      expect(await page.evaluate('window.__review()?.at?.retired')).toBeUndefined();
+    });
+
+    it('deletes a page through the review Pages gives, and comes back to the next place, or to where it was on Cancel', async () => {
+      const about = pageId(journal, 'About');
+      await open(false, { project: journal, diagnostics: sampleOf(journal) });
+      await toggle('About page').click();
+      const remove = () => place(`page:${about}`).getByRole('button', { name: 'Delete page, the About page' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Delete “About”?' });
+      await remove();
+      await dialog.waitFor();
+      expect(await page.evaluate('window.__where()[0]')).toEqual({ kind: 'delete-page', pageId: about, back: 'samples' });
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => page.evaluate('window.__where()[0]')).toEqual({ kind: 'health', section: 'samples' });
+      await expect.poll(focusedPlace).toBe('About page');
+      expect(await page.evaluate('window.__applied')).toEqual([]);
+      await remove();
+      await dialog.getByRole('button', { name: 'Delete page' }).click();
+      await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+      const [{ operations: batch, expectedRevision }, label] =
+        await page.evaluate<[{ operations: EditOperation[]; expectedRevision: number }, string]>('window.__applied[0]');
+      expect(label).toBe('Delete page About');
+      expect(expectedRevision).toBe(1);
+      expect(batch.at(-1)).toMatchObject({ type: 'page.remove', pageId: about });
+      const after = applyOperations(journal, batch).state;
+      // The change arrives before its findings do: the review comes back on the place for now, and carries on past it
+      // once they come.
+      await arrive(after, sampleOf(journal));
+      await expect.poll(() => page.evaluate('window.__where()[0]')).toEqual({ kind: 'health', section: 'samples' });
+      await expect.poll(() => receipt().textContent()).toBe('Deleted the About page.');
+      await expect.poll(() => page.evaluate(`document.activeElement?.closest('[data-area]')?.dataset.area`)).toBe(`page:${about}`);
+      await arrive(after);
+      await expect.poll(focusedPlace).toBe(sampleInventory(after, sampleOf(after))[1].name);
+      expect(await undoRetire().count()).toBe(1);
+    });
+
+    it('makes a linked page a draft through the review Pages gives, and comes back to the next place', async () => {
+      const about = pageId(journal, 'About');
+      expect(draftBlockers(journal, about).length).toBeGreaterThan(0);
+      await open(false, { project: journal, diagnostics: sampleOf(journal) });
+      await toggle('About page').click();
+      await place(`page:${about}`).getByRole('button', { name: 'Make draft, the About page' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Make “About” a draft?' });
+      await dialog.waitFor();
+      expect(await page.evaluate('window.__applied')).toEqual([]);
+      // Kept published, it is back on the place.
+      await dialog.getByRole('button', { name: 'Keep published' }).click();
+      await expect.poll(() => page.evaluate('window.__where()[0]')).toEqual({ kind: 'health', section: 'samples' });
+      await expect.poll(focusedPlace).toBe('About page');
+      await place(`page:${about}`).getByRole('button', { name: 'Make draft, the About page' }).click();
+      await dialog.getByRole('button', { name: 'Make draft' }).click();
+      // Its links pointed at Home and its menu items dropped, as the dialog offers by default.
+      const step: EditOperation[] = [
+        { type: 'page.update', pageId: about, draft: true, linksTo: journal.site.homePageId, dropMenuItems: true }
+      ];
+      await expect
+        .poll(() => page.evaluate('window.__applied'))
+        .toEqual([[{ operations: step, expectedRevision: 1 }, 'Make page About a draft']]);
+      const after = applyOperations(journal, step).state;
+      await arrive(after);
+      await expect.poll(() => page.evaluate('window.__where()[0]')).toEqual({ kind: 'health', section: 'samples' });
+      await expect.poll(() => receipt().textContent()).toBe('Made the About page a draft, so the website leaves it out.');
+      await expect.poll(focusedPlace).toBe(sampleInventory(after, sampleOf(after))[1].name);
+      expect(await undoRetire().count()).toBe(1);
+    });
+
+    it('asks once for a retirement until the project shows it, even with Project health opened again', async () => {
+      await open(false, { project: journal, diagnostics: sampleOf(journal) });
+      await toggle('Journal').click();
+      const move = () => place('collection:journal').getByRole('button', { name: 'Move all 3 posts to drafts, in Journal' });
+      await move().click();
+      await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+      await page.evaluate('window.__reopen()');
+      if ((await toggle('Journal').getAttribute('aria-expanded')) !== 'true') await toggle('Journal').click();
+      expect(await move().getAttribute('aria-disabled')).toBe('true');
+      // Held, though it still takes a click (Playwright waits for a held button to be enabled unless forced).
+      await move().click({ force: true });
+      await new Promise((r) => setTimeout(r, 300));
+      expect(await page.evaluate('window.__applied.length')).toBe(1);
+    });
+
+    it('lets a refused retirement be asked again, in a Project health opened since', async () => {
+      await open(false, { project: journal, diagnostics: sampleOf(journal) });
+      await page.evaluate('window.__holdApply = true');
+      await toggle('Journal').click();
+      const move = () => place('collection:journal').getByRole('button', { name: 'Move all 3 posts to drafts, in Journal' });
+      await move().click();
+      await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+      await page.evaluate('window.__reopen()');
+      if ((await toggle('Journal').getAttribute('aria-expanded')) !== 'true') await toggle('Journal').click();
+      expect(await move().getAttribute('aria-disabled')).toBe('true');
+      // Refused (the project changed meanwhile): it can be asked for again, and says so, with nothing else drawn since.
+      await page.evaluate(`window.__answer({ ok: false, revision: 1, error: { code: 'CONFLICT', message: 'The project changed.' } })`);
+      await expect.poll(() => move().getAttribute('aria-disabled')).toBe(null);
+      await page.evaluate('window.__holdApply = false');
+      await move().click();
+      await expect.poll(() => page.evaluate('window.__applied.length')).toBe(2);
+    });
+
+    it('moves a collection’s sample entries to drafts in one step, saying what still leads to it', async () => {
+      await open(false, { project: journal, diagnostics: sampleOf(journal) });
+      await toggle('Journal').click();
+      const area = place('collection:journal');
+      expect(await area.locator('.sample-retire-note').textContent()).toBe('Drafts stay in Content and leave the website.');
+      // A second click while the first is on its way asks for nothing more.
+      await area.getByRole('button', { name: 'Move all 3 posts to drafts, in Journal' }).dblclick();
+      const ids = sampleOf(journal)
+        .filter((d) => d.code === 'SAMPLE_STARTER_ENTRY')
+        .map((d) => d.owner!.id);
+      const step = ids.map((entryId) => ({ type: 'entry.update', collectionId: 'journal', entryId, draft: true }) as EditOperation);
+      await expect
+        .poll(() => page.evaluate('window.__applied'))
+        .toEqual([[{ operations: step, expectedRevision: 1 }, 'Move the 3 sample posts in Journal to drafts']]);
+      await expect
+        .poll(() => receipt().textContent())
+        .toBe(
+          'Moved the 3 sample posts in Journal to drafts. Its index page at /journal/ and a section on the Home page still lead to Journal.'
+        );
+      const after = applyOperations(journal, step).state;
+      const at = sampleInventory(journal, sampleOf(journal)).findIndex((a) => a.key === 'collection:journal');
+      await arrive(after);
+      await expect.poll(focusedPlace).toBe(sampleInventory(after, sampleOf(after))[at].name);
+      await undoRetire().click();
+      await expect.poll(() => page.evaluate('window.__undone')).toEqual([['e1', 'w1']]);
+    });
   });
 
   it('shows every detail left of a sample row written over in part, and keeps them together (#6851)', async () => {
@@ -658,6 +942,17 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     expect(await panel().locator('.sample-keep').count()).toBe(0);
     expect(await panel().getByRole('button', { name: /^Keep/ }).count()).toBe(0);
     expect(await panel().locator('.health-note').textContent()).toContain('You can replace or keep them once the project is editable.');
+    // Nor any way to retire a page, though a page still the starter's as a whole says so (#6940).
+    await toggle('About page').click();
+    await expect.poll(() => toggle('About page').getAttribute('aria-expanded')).toBe('true');
+    expect(await panel().locator('.sample-retire-act').count()).toBe(0);
+    expect(
+      await panel()
+        .locator('[data-area]')
+        .filter({ has: page.locator('.sample-area-toggle', { hasText: 'Home page' }) })
+        .locator('.sample-retire-note')
+        .textContent()
+    ).toBe('Every section on this page and its search settings are still as the starter made them, so the whole page is sample content. ');
   });
 
   it('keeps what a large site’s findings draw bounded, the rest a Show more away (#5315)', async () => {

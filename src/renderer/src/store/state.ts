@@ -813,16 +813,22 @@ export interface State {
    */
   sampleKeep: { keys: string[]; text: string; workspaceKey: string; back?: SampleSpot; undone?: string } | null;
   /**
-   * The last change to Project health's rules made while it was open (#4553), for the Undo its footer offers in place of
-   * a notice's, which can't be reached past the dialog: what it says, the History step its Undo takes back (none once
-   * an Undo was refused, when the text says why), and the opening it was made in.
+   * The last change to Project health's rules made while it was open (#4553), or a page or a collection's entries
+   * retired from its sample content (#6940), for the Undo its footer offers in place of a notice's, which can't be
+   * reached past the dialog: what it says, the History step its Undo takes back (none once an Undo was refused, when the
+   * text says why), and the opening it was made in.
    */
   healthRuleReceipt: { text: string; entryId?: string; revision?: number; workspaceKey: string } | null;
   /**
    * Where the author is in Project health's sample content, so leaving it to rewrite a field and coming back carries
    * on there: the places they opened, and the item they last went to (its place, its key, its position in the place).
    */
-  sampleReview: { workspaceKey: string; open: string[]; at: (SampleSpot & { placeIndex?: number }) | null } | null;
+  sampleReview: {
+    workspaceKey: string;
+    open: string[];
+    /** `retired`: its place's page was deleted or made a draft from a dialog (#6940), so the review carries on past it. */
+    at: (SampleSpot & { placeIndex?: number; retired?: true }) | null;
+  } | null;
   /**
    * Where the author left Project health to fix something (#6777), so reopening it offers to carry on from there: the
    * section, the item's place among its rows, what it is known by (to tell whether it is still listed), and its words and

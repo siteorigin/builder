@@ -109,6 +109,8 @@ import {
 } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { draftBlockers, draftMenuProbe, planDraftLinks, sameBlockers } from '../lib/draft-page';
+import { backToSamples } from '../lib/page-settings';
+import { deletedPageText, draftedPageText } from '../lib/sample-retire';
 import { HistoryNote, historyLock, SavedVersionsPanel } from './SavedVersions';
 import { clock, clockSeconds, dayKey, dayName, fullWhen } from '../lib/when';
 import { appliedCount, historyRuns, historyStep, publishedBoundary, runStep, type HistoryRun } from '../lib/history-steps';
@@ -2471,8 +2473,11 @@ function pagesUnder(st: ProjectState, pageId: string) {
 /** Labels in quotes, joined the way a sentence lists them. */
 const quoted = (uses: PageLinkUse[]) => listAll([...new Set(uses.map((u) => `“${u.label}”`))]);
 
-/** `picking` is for the only page chosen in Pages' Select mode, which ends once the page has gone. */
-export function DeletePageModal({ pageId, picking }: { pageId: string; picking?: boolean }) {
+/**
+ * `picking` is for the only page chosen in Pages' Select mode, which ends once the page has gone. `back`: asked from
+ * Project health's sample content (#6940), which it goes back to, kept or deleted.
+ */
+export function DeletePageModal({ pageId, picking, back }: { pageId: string; picking?: boolean; back?: 'samples' }) {
   const snap = useStore((s) => s.snapshot);
   const st = snap!.state;
   const page = st.pages[pageId];
@@ -2534,9 +2539,10 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
   // A page deleted some other way (the assistant) takes its dialog with it, so an undo never brings the dialog back.
   useEffect(() => {
     const modal = getState().modal;
-    if (!page && !busy && modal?.kind === 'delete-page' && modal.pageId === pageId) setState({ modal: null });
-  }, [page, busy, pageId]);
-  const close = () => !busy && setState({ modal: null });
+    if (!page && !busy && modal?.kind === 'delete-page' && modal.pageId === pageId)
+      void (back ? backToSamples() : setState({ modal: null }));
+  }, [page, busy, pageId, back]);
+  const close = () => !busy && void (back ? backToSamples() : setState({ modal: null }));
   if (!page) return null;
   const pick = (id: string) => (setBlankChosen(false), setPicked(id));
   const choose = (fragment: string, value: string) => setSections({ key, choices: new Map(choices).set(fragment, value) });
@@ -2547,23 +2553,37 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
     const workspaceKey = snap?.workspaceKey;
     // Read before the change lands: the project's update can move the canvas off a deleted page before applyOps answers.
     const wasOpen = getState().pageId === pageId;
+    // Only leave the current page when it is the one that went.
+    const leave = () => {
+      const current = getState().pageId;
+      // A new blank Home is the Home page the deletion left.
+      if (wasOpen || current === pageId || !getState().snapshot?.state.pages[current ?? ''])
+        selectPage(pagePicked ?? getState().snapshot?.state.site.homePageId ?? st.site.homePageId);
+    };
+    const mine = () => {
+      const now = getState();
+      return now.snapshot?.workspaceKey === workspaceKey && now.modal?.kind === 'delete-page' && now.modal.pageId === pageId;
+    };
     setBusy(true);
-    let done: Awaited<ReturnType<typeof applyOps>> = null;
+    let done: Awaited<ReturnType<typeof commitOps>> = null;
     try {
-      done = await applyOps(plan.operations, `Delete page ${page.title}`, undefined, snap?.revision);
+      done = await commitOps(plan.operations, `Delete page ${page.title}`, undefined, snap?.revision);
+      // Back to sample content once the page has left it, still busy here meanwhile, so the dialog goes back once.
+      if (done && back && mine()) {
+        await backToSamples({ text: deletedPageText(page.title), r: done });
+        // Not in another project opened meanwhile.
+        if (getState().snapshot?.workspaceKey === workspaceKey) leave();
+        return;
+      }
     } finally {
       setBusy(false);
     }
     // Only this dialog closes, and only in the project it was opened in.
     const now = getState();
     if (!done || now.snapshot?.workspaceKey !== workspaceKey) return;
-    if (now.modal?.kind === 'delete-page' && now.modal.pageId === pageId) setState({ modal: null });
+    if (mine()) setState({ modal: null });
     if (picking) window.dispatchEvent(new CustomEvent(PAGES_DELETED_EVENT, { detail: { opening: workspaceKey } }));
-    // Only leave the current page when it is the one that went.
-    const current = getState().pageId;
-    // A new blank Home is the Home page the deletion left.
-    if (wasOpen || current === pageId || !getState().snapshot?.state.pages[current ?? ''])
-      selectPage(pagePicked ?? getState().snapshot?.state.site.homePageId ?? st.site.homePageId);
+    leave();
     // The row that opened this is gone: keyboard focus goes to the current page's row.
     setTimeout(
       () =>
@@ -3045,7 +3065,7 @@ function DraftLinkRow({ st, link: l }: { st: ProjectState; link: DraftLink }) {
  * The page can stay published, or become a draft with those links pointed at a published page (Home unless another is
  * chosen) and its menu items taken out, as one change (#6928), or with every link left as it is.
  */
-export function DraftPageModal({ pageId, label, opening }: { pageId: string; label: string; opening: string }) {
+export function DraftPageModal({ pageId, label, opening, back }: { pageId: string; label: string; opening: string; back?: 'samples' }) {
   const snap = useStore((s) => s.snapshot);
   const st = snap!.state;
   const page = st.pages[pageId];
@@ -3070,28 +3090,36 @@ export function DraftPageModal({ pageId, label, opening }: { pageId: string; lab
   const choiceId = useId();
   // Nothing left to ask once the page is gone, is a draft or is Home (an undo, the assistant).
   const settled = !page || isDraftPage(st, page) || st.site.homePageId === pageId || snap?.workspaceKey !== opening;
+  // Asked from Project health's sample content (#6940), it goes back there, in the project it was asked in.
+  const here = snap?.workspaceKey === opening;
+  const goBack = () => void (back && here ? backToSamples() : setState({ modal: null }));
   useEffect(() => {
     const modal = getState().modal;
-    if (settled && !busy && modal?.kind === 'draft-page' && modal.pageId === pageId) setState({ modal: null });
-  }, [settled, busy, pageId]);
-  const close = () => !busy && setState({ modal: null });
+    if (settled && !busy && modal?.kind === 'draft-page' && modal.pageId === pageId) goBack();
+  }, [settled, busy, pageId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const close = () => !busy && goBack();
   if (settled) return null;
   const ready = !pointing || !!plan;
   const draft = async () => {
     if (busy || hold || !ready) return;
     // A list that has changed is shown before it is agreed to.
     if (!sameBlockers(draftBlockers(st, pageId), links)) return setRead(read + 1);
+    const mine = () => {
+      const now = getState();
+      return now.snapshot?.workspaceKey === opening && now.modal?.kind === 'draft-page' && now.modal.pageId === pageId;
+    };
     setBusy(true);
-    let done: Awaited<ReturnType<typeof applyOps>> = null;
+    let done: Awaited<ReturnType<typeof commitOps>> = null;
     try {
       // Only the project whose links are listed: after another change the list is read again first.
       const op: EditOperation = plan ? plan.operation : { type: 'page.update', pageId, draft: true };
-      done = await applyOps([op], label, undefined, snap?.revision);
+      done = await commitOps([op], label, undefined, snap?.revision);
+      // Back to sample content once the page has left it, still busy here meanwhile, so the dialog goes back once.
+      if (done && back && mine()) return void (await backToSamples({ text: draftedPageText(page.title), r: done }));
     } finally {
       setBusy(false);
     }
-    const now = getState().modal;
-    if (done && now?.kind === 'draft-page' && now.pageId === pageId) setState({ modal: null });
+    if (done && mine()) setState({ modal: null });
   };
   const count = (n: number) => (n === 1 ? '1 link' : `${n} links`);
   const target = linksTo ? st.pages[linksTo] : undefined;

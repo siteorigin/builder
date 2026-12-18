@@ -102,7 +102,7 @@ import {
 } from './parts';
 import { SeoReadiness } from './SeoReadiness';
 import { PerformanceReadiness, performanceWarnings } from './Performance';
-import { SampleContent } from './SampleContent';
+import { SampleContent, focusRetireUndo } from './SampleContent';
 import { FormerLinkFix } from './FormerLink';
 import { PackagesGroup } from './Packages';
 import { RepairFolders } from './RepairFolders';
@@ -353,7 +353,8 @@ export function HealthModal() {
   const askedMigration = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'wordpress-migration');
   // The last keep of sample content, offered back in the footer until undone, in the project it was made in.
   const sampleKeep = useStore((s) => (s.sampleKeep && s.sampleKeep.workspaceKey === s.snapshot?.workspaceKey ? s.sampleKeep : null));
-  // Or the last change to the project's rules made here (#4553), offered back in the same place. Gone once History can't
+  // Or the last change to the project's rules made here (#4553), or a page or entries retired from its sample content
+  // (#6940), offered back in the same place. Gone once History can't
   // take it back: undone some other way, or no longer the newest step (a rule change is only ever undone as the newest).
   const ruleReceipt = useStore((s) => {
     const r = s.healthRuleReceipt;
@@ -512,6 +513,13 @@ export function HealthModal() {
   // start of its list below, for as long as it keeps the focus it opened with and the author hasn't scrolled.
   useEffect(() => {
     const body = bodyRef.current;
+    // Back from retiring the last sample place in a dialog (#6940): with nothing left to carry on at, the footer's Undo
+    // of it, and the place is passed over for good (Sample content, when listed, does both in its resume).
+    const review = getState().sampleReview;
+    if (atSamples && !samplesResume.current && review?.at?.retired && review.workspaceKey === getState().snapshot?.workspaceKey) {
+      setState({ sampleReview: { ...review, at: { ...review.at, retired: undefined } } });
+      focusRetireUndo(review.workspaceKey, getState().healthRuleReceipt?.text, document.activeElement);
+    }
     if (!atSamples || samplesResume.current?.() || !body) return;
     const heading = body.querySelector<HTMLElement>('[data-group="samples"] h3');
     if (!heading) return;
@@ -1961,7 +1969,8 @@ export function HealthModal() {
             {arrowHint && !status && !ruleReceipt && !sampleKeep && (
               <span className="health-receipt-hint">Up and Down move between items, and Tab between their actions.</span>
             )}
-            {/* The last change to the project's rules made here (#4553) takes the keep's place while it can be undone. */}
+            {/* The last change to the project's rules made here (#4553), or a page or entries retired from its sample
+                content (#6940), takes the keep's place while it can be undone. */}
             <span className={`health-receipt-item${ruleReceipt || sampleKeep ? '' : ' empty'}`}>
               {(ruleReceipt ? !!ruleReceipt.entryId : !!sampleKeep) && <Check aria-hidden="true" />}
               <span className="health-receipt-line">
@@ -1970,7 +1979,7 @@ export function HealthModal() {
                 </span>
                 {ruleReceipt?.entryId && (
                   <button
-                    className="btn btn-sm btn-ghost"
+                    className="btn btn-sm btn-ghost health-receipt-undo"
                     aria-describedby={`${summaryId}-kept`}
                     disabled={undoingRule}
                     onClick={() => void undoRule(ruleReceipt)}
