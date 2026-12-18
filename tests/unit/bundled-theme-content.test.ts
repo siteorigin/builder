@@ -6,7 +6,7 @@ import { applyOperations } from '@pipeline/apply';
 import { unmarkedSource } from '@engine/shipped-copy';
 import { samplePlace } from '@pipeline/sample-content';
 import { validateState } from '@pipeline/validate';
-import { renderedContent, unlinkedButtons } from '@generator/checks';
+import { renderedContent, unlabelledButtonsAt, unlinkedButtons } from '@generator/checks';
 import { pageText } from '@generator/search';
 import { findContent, planReplace } from '@shared/find-content';
 import { shownWhenProblems } from '@shared/shown-when';
@@ -193,6 +193,77 @@ describe('another bundled theme’s sections (#3808)', () => {
       ]).state;
       expect(unlinkedButtons(linked, home(linked))).toEqual([]);
       expect(findContent(linked, 'Book a visit').map((m) => [m.field.label, m.blocked])).toEqual([['Primary button label', undefined]]);
+    });
+  });
+
+  it('asks for the label of a bundled theme’s button that has somewhere to go', async () => {
+    const pack = secondTheme(['hero.split', 'features.grid']);
+    await withSecondTheme(pack, () => {
+      const { state, placed } = placedOn(pack, {
+        'hero.split': { secondaryLabel: '', secondaryLink: { type: 'url', target: 'https://example.org' } }
+      });
+      const hero = placed['hero.split'];
+      expect(unlabelledButtonsAt(state, home(state), hero)).toEqual([{ nodeId: hero, label: { prop: 'secondaryLabel' } }]);
+      const grid = placed['features.grid'];
+      const items = node(state, grid).props.items as Array<Record<string, unknown>>;
+      items[0] = { ...items[0], linkLabel: '', link: { type: 'url', target: 'https://example.org/guide' } };
+      expect(unlabelledButtonsAt(state, home(state), grid)).toEqual([
+        { nodeId: grid, label: { prop: 'items', itemId: items[0].id, field: 'linkLabel' } }
+      ]);
+    });
+  });
+
+  it('asks for the label a design waits on around a bundled theme’s section, its markup naming the link first', async () => {
+    const pack = secondTheme(['hero.split']);
+    const [hero] = pack.components;
+    const guarded = hero.source!.replace('{#if has(secondaryLabel)}', '{#if has(secondaryLink) && has(secondaryLabel)}');
+    expect(guarded).not.toBe(hero.source);
+    hero.source = guarded;
+    await withSecondTheme(pack, () => {
+      const { state } = placedOn(pack);
+      const design = projectDesign(state, {
+        componentId: 'project.offer',
+        name: 'Offer',
+        properties: {
+          words: { type: 'string', label: 'Words', default: '' },
+          to: { type: 'link', label: 'Destination', default: { type: 'none', target: '' } }
+        },
+        parts: { root: { nodeId: 'root', label: 'Offer' } },
+        build: (b) => b.el('root', 'section', { name: 'Offer' }, [])
+      });
+      design.tree!.nodes.hero = {
+        id: 'hero',
+        kind: 'instance',
+        definitionId: 'acme.hero.split',
+        when: { $prop: 'words' },
+        props: { secondaryLabel: { $prop: 'words' }, secondaryLink: { $prop: 'to' } }
+      } as unknown as InstanceNode;
+      (design.tree!.nodes.root as { children: string[] }).children.push('hero');
+      const r = applyOperations(state, [
+        {
+          type: 'node.insert',
+          owner: { kind: 'page', id: state.site.homePageId },
+          parentId: null,
+          definitionId: design.id,
+          props: { to: { type: 'url', target: 'https://example.org' } }
+        }
+      ]);
+      const id = r.results[0].nodeId as string;
+      expect(unlabelledButtonsAt(r.state, home(r.state), id)).toEqual([{ nodeId: id, label: { prop: 'words' } }]);
+    });
+  });
+
+  it('asks for no label where a bundled theme’s markup draws the button for its link alone', async () => {
+    const pack = secondTheme(['hero.split']);
+    const [hero] = pack.components;
+    const drawn = hero.source!.replace('{#if has(secondaryLabel)}', '{#if has(secondaryLabel) || secondaryLink}');
+    expect(drawn).not.toBe(hero.source);
+    hero.source = drawn;
+    await withSecondTheme(pack, () => {
+      const { state, placed } = placedOn(pack, {
+        'hero.split': { secondaryLabel: '', secondaryLink: { type: 'url', target: 'https://example.org' } }
+      });
+      expect(unlabelledButtonsAt(state, home(state), placed['hero.split'])).toEqual([]);
     });
   });
 

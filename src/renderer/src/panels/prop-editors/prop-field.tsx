@@ -39,6 +39,7 @@ function PropFieldBody({
   openItem,
   label,
   hint,
+  fieldHint,
   annotate,
   hiddenFields,
   lastFields,
@@ -85,6 +86,8 @@ function PropFieldBody({
   label?: string;
   /** For a scalar: what to say under it in place of the schema's description. */
   hint?: ReactNode;
+  /** What is said quietly under one field of an object property. */
+  fieldHint?: (field: string) => ReactNode;
   /** For a list: what to say about each item, such as the key a form field is sent under. */
   annotate?: (item: ListItem, index: number) => ListItemNotes | undefined;
   /** For a list: the fields of an item that do nothing for it (a form field's choices while it asks for text). */
@@ -202,6 +205,7 @@ function PropFieldBody({
           error={error ?? refused?.({}) ?? missingNote(schema, value)}
           action={action}
           refused={refused && ((field) => refused({ field }))}
+          fieldHint={fieldHint}
         />
       </FieldHome>
     );
@@ -309,7 +313,8 @@ function ObjectEditor({
   everywhere,
   error,
   action,
-  refused
+  refused,
+  fieldHint
 }: {
   name: string;
   schema: ObjectProp;
@@ -321,6 +326,7 @@ function ObjectEditor({
   error?: string;
   action?: FieldAction;
   refused?: (field: string) => string | undefined;
+  fieldHint?: (field: string) => ReactNode;
 }) {
   const v = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : schema.default;
   const errorId = useId();
@@ -342,6 +348,7 @@ function ObjectEditor({
               state={state}
               everywhere={everywhere}
               error={refused?.(key)}
+              hint={fieldHint?.(key)}
             />
           </FieldHome>
         </div>

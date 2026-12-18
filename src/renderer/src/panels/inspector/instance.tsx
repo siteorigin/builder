@@ -136,7 +136,17 @@ import {
   heldByLock,
   deleteLayers
 } from '../../lib/actions';
-import { unlinkedAt, hideButtonOp, hideAt, unlinkedNote, unlinkedField, SOCIAL_UNLINKED_NOTE } from '../../lib/unlinked';
+import {
+  unlinkedAt,
+  unlabelledAt,
+  unlabelledNote,
+  hideButtonOp,
+  hideAt,
+  unlinkedNote,
+  unlinkedField,
+  SOCIAL_UNLINKED_NOTE,
+  UNLABELLED_NOTE
+} from '../../lib/unlinked';
 import { pickImagesField } from '../../lib/gallery-picks';
 import { hiddenItemParts, hiddenItemScope } from '../../lib/list-visibility';
 import { itemFocusScope, itemHasOwnFocus, listPictureParts } from '../../lib/list-pictures';
@@ -717,6 +727,8 @@ export function InstanceInspector({
   // Buttons with no link are left out of the site: flag each at the field that sets its link. Hide is offered there
   // only when that field and the label belong to the same one button (not a link or label every item shares).
   const unlinked = unlinkedAt(state, owner, node.id);
+  // A button whose link is set and whose label is empty is left out too: said under that label.
+  const unlabelled = unlabelledAt(state, owner, node.id);
   // The footer's social links that go nowhere, which it leaves out: each says so at its Profile (#4049).
   const footer = shippedCode(state, def) === 'shell.footer';
   const socialUnlinked = new Set(
@@ -873,7 +885,8 @@ export function InstanceInspector({
     const summaries = formQuestions(key);
     // The header menu's links say where they go when their label doesn't (#5926).
     const menuLinks = key === 'links' && !!headerMenuId && headerMenuId === node.id;
-    if (!content && !pictures && !hiddenParts && !summaries && !menuLinks) return undefined;
+    const waiting = unlabelled.filter((b) => b.label.prop === key && b.label.itemId);
+    if (!content && !pictures && !hiddenParts && !summaries && !menuLinks && !waiting.length) return undefined;
     // A form field's limits the form cannot read, said under the setting to fix (#4133).
     const limits = key === 'fields' && hintsEveryField(def);
     return (item: ListItem, i: number): ListItemNotes => {
@@ -881,7 +894,12 @@ export function InstanceInspector({
       const limit = limits ? formLimitNote(item) : undefined;
       const said = pictures?.(item);
       return {
-        fields: [...(note ? [note] : []), ...(limit ? [limit] : []), ...(said?.fields ?? [])],
+        fields: [
+          ...(note ? [note] : []),
+          ...(limit ? [limit] : []),
+          ...waiting.flatMap((b) => (b.label.itemId === item.id && b.label.field ? [{ field: b.label.field, hint: UNLABELLED_NOTE }] : [])),
+          ...(said?.fields ?? [])
+        ],
         meta: said?.meta,
         hidden: hiddenParts?.(item),
         summary: summaries ? formFieldSummary(def, item, choicesFrom(item)) : menuLinks ? menuLinkSummary(state, item) : undefined
@@ -1201,8 +1219,10 @@ export function InstanceInspector({
                     )}
                     label={label}
                     tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, key, text) : undefined}
+                    fieldHint={(field) => unlabelledNote(unlabelled, key, undefined, field)}
                     hint={
-                      levelGroup && isHeadingLevel(schema) && key === levelGroup.group.prop ? (
+                      unlabelledNote(unlabelled, key) ??
+                      (levelGroup && isHeadingLevel(schema) && key === levelGroup.group.prop ? (
                         <LevelReach
                           state={state}
                           group={levelGroup.group}
@@ -1252,7 +1272,7 @@ export function InstanceInspector({
                         ) ??
                         footerLogoNote(state, def, node.props, key) ??
                         detailHint(key))
-                      )
+                      ))
                     }
                     value={node.props[key] ?? ruled.fallback(key)}
                     onChange={(v, edit) =>
