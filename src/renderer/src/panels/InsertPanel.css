@@ -70,6 +70,95 @@
   .insert-tile.section > .insert-label {
     padding-inline: 6px;
   }
+  /* A column layout's card is its picture too (#6831): its sketch runs to the card's top and side edges over its name,
+     twice as wide as it is tall, since a layout is a band of a page rather than a page. Two to a row at the sidebar's
+     usual width and three when it is wide, eight apart as the section pictures are; a name too long for its card wraps
+     under it, and only its own row grows. */
+  .insert-grid.layouts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .insert-grid.layouts.wide {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .insert-grid.layouts.list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .insert-tile.layout {
+    gap: 6px;
+    padding: 0 0 7px;
+  }
+  /* The bars start where the name does, 8px in. A wider card gets a wider picture, no taller than 64px: past that the
+     extra height says nothing more about the shape, and the basic elements stay close. */
+  .insert-tile.layout > .layout-sketch {
+    --layout-ticks: 5px;
+    height: auto;
+    max-height: 64px;
+    aspect-ratio: 2 / 1;
+    padding: 8px;
+    gap: 3px;
+    border-radius: var(--r-md) var(--r-md) 0 0;
+    box-shadow: 0 1px 0 var(--border);
+  }
+  .insert-tile.layout {
+    container: layout-card / inline-size;
+  }
+  .insert-tile.layout strong {
+    padding-inline: 2px;
+  }
+  /* A hyphenated word ("Twelve-column") wraps whole, never at its hyphen, while the card is wide enough to hold it:
+     narrower (two to a row just above the narrow sidebar), it breaks at the hyphen rather than run past the card. */
+  .insert-tile.layout .whole {
+    white-space: nowrap;
+  }
+  @container layout-card (width < 110px) {
+    .insert-tile.layout .whole {
+      white-space: normal;
+    }
+  }
+  /* The pin shows on the cards (12px), and on the small sketches of a narrow sidebar and of search (8px). */
+  .insert-grid.layouts:not(.list) .layout-sketch svg.pin-lg,
+  :is(.insert-grid.layouts.list, .insert-thumb) .layout-sketch svg.pin-sm {
+    display: block;
+  }
+  .insert-tile.layout > .insert-label {
+    padding-inline: 6px;
+  }
+  /* In a narrow sidebar, one to a row: a small sketch in the thumbnail's frame, as search shows it, beside the name. */
+  .insert-grid.layouts.list .insert-tile.layout {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 6px;
+  }
+  .insert-grid.layouts.list .insert-tile.layout > .layout-sketch {
+    --layout-ticks: 3px;
+    flex: none;
+    width: 56px;
+    height: 36px;
+    aspect-ratio: auto;
+    padding: 4px;
+    gap: 2px;
+    border-radius: var(--r-xs);
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  .insert-grid.layouts.list .insert-tile.layout > .insert-label {
+    flex: 1;
+    padding: 0;
+  }
+  .insert-grid.layouts.list .insert-tile.layout strong {
+    padding: 0;
+  }
+  /* Under the pointer or the keyboard the picture takes the accent's ink, as the + popover's highlighted layout does. */
+  .insert-tile.layout:not([data-refused]):is(:hover, :focus-visible) > .layout-sketch,
+  .insert-result.active:not([data-refused]) .layout-sketch {
+    --sketch-ink: var(--sketch-lit);
+  }
+  /* Refused, a layout's picture is drawn unavailable (LayoutSketch's `off`), never faded on top of that. */
+  :is(.insert-tile, .insert-result)[data-refused] > :is(.layout-sketch, .insert-thumb.layout) {
+    opacity: 1;
+  }
   /* Title, search, the two tabs and, on Sections, the category menu, then the list (#6828). One 14px edge on both sides,
      12px between the parts, 8px between a heading and its list, and one line in the whole panel: under the tabs. */
   .side-panel .insert-panel .panel-head.insert-title {
@@ -337,8 +426,9 @@
       0 0 0 1px var(--accent),
       var(--shadow-sm);
   }
-  /* An element tile already turns its own icon to a check when just added, so its corner badge waits for the pointer. */
-  .insert-tile.basic.just-added .insert-add {
+  /* An element tile already turns its own icon to a check when just added, so its corner badge waits for the pointer. A
+     layout keeps its picture, and its badge shows the check, as a section's does. */
+  .insert-tile.basic:not(.layout).just-added .insert-add {
     opacity: 0;
   }
   /* A refused item is still dragged, never clicked in: no add cue, and its edge stays quiet under the pointer. */
@@ -349,6 +439,16 @@
     box-shadow:
       0 0 0 1px var(--border-control),
       var(--shadow-sm);
+  }
+  /* Forced colours drop the tiles' rings, which are shadows: each tile draws its own edge instead, in the system's
+     highlight under the pointer and once just added, so every tile still shows where it ends. */
+  @media (forced-colors: active) {
+    .insert-tile {
+      border: 1px solid ButtonBorder;
+    }
+    .insert-tile:not([data-refused]):is(:hover, .just-added) {
+      border-color: Highlight;
+    }
   }
   /* In Variants, the theme's own look names its defaults under "Theme default". */
   .insert-defaults {
@@ -959,6 +1059,17 @@
   .insert-result.active[data-refused] small {
     color: var(--text-3);
   }
+  /* Forced colours drop the highlighted result's tint and ring: an outline in the system's highlight marks the one
+     Enter adds, since focus stays in the search field. */
+  @media (forced-colors: active) {
+    .insert-result.active {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+    .insert-result.active[data-refused] {
+      outline-color: GrayText;
+    }
+  }
   /* The same sketch drawn small at its real size (never scaled), so every edge stays a whole pixel. */
   /* The hairline is on the frame, which clips the image's own. */
   .insert-thumb {
@@ -992,6 +1103,10 @@
     height: 11px;
   }
   .insert-thumb .insert-shot {
+    box-shadow: none;
+  }
+  .insert-thumb > .layout-sketch {
+    border-radius: 0;
     box-shadow: none;
   }
   .insert-thumb :is(.sp-frame, .sp-fallback, .sp) {
@@ -1322,6 +1437,133 @@
   }
   .insert-none .btn {
     margin-top: 6px;
+  }
+
+  /* Column layout sketches (LayoutSketch): a layout's columns at desktop width, wherever a layout is offered (Insert's
+     Column layouts and its search, the canvas's + popover), each host setting only its size. The ground is the section
+     sketches'. Every mark is structural (the whole picture), so each holds 3:1 on it, as a section sketch's headings and
+     buttons do: --text-3 at 78% in light and 62% in dark. A host's highlighted layout takes the accent's ink
+     (--sketch-lit). A refused one is drawn, not faded (tokens.css): its marks are outlines in the unavailable ink
+     (--sketch-off, 3:1), so its shape still reads where it can be dragged and it never looks like one on offer. A mark
+     drawn on a tint of the ink rather than on the ground (the pinned block and its pin, the empty Grid's edges) takes
+     the firmer ink, --sketch-firm, so it keeps 3:1 there too. */
+  .layout-sketch {
+    --sketch-ink: color-mix(in srgb, var(--text-3) 78%, var(--panel-2));
+    --sketch-lit: color-mix(in srgb, var(--accent) 80%, var(--panel-2));
+    --sketch-off: var(--disabled-ink);
+    --sketch-firm: color-mix(in srgb, var(--sketch-ink) 70%, var(--text));
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    height: 100%;
+    padding: 4px;
+    border-radius: var(--r-xs);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  :where(:root[data-appearance='dark']) .layout-sketch {
+    --sketch-ink: color-mix(in srgb, var(--text-3) 62%, var(--panel-2));
+  }
+  /* Each mark is filled (--sketch-fill: the ink, or nothing when the sketch is off) inside a 1px edge of the ink. */
+  .layout-sketch i {
+    min-width: 0;
+    border-radius: 2px;
+    background: var(--sketch-fill, var(--sketch-ink));
+    box-shadow: inset 0 0 0 1px var(--sketch-ink);
+  }
+  .layout-sketch.off {
+    --sketch-ink: var(--sketch-off);
+    --sketch-fill: transparent;
+  }
+  /* A sidebar that stays in view as the page scrolls: one column, a tint of the ink inside its edge, with its content
+     a block at the top of it in a firmer ink (3:1 on the tint as well as the ground), and where the sketch is large
+     enough, a pin on that block. Refused, the column keeps its edge and the block is the tint, its pin in the firm ink. */
+  .layout-sketch i.pinned {
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+    place-items: center;
+    background: linear-gradient(var(--sketch-firm) 0 50%, color-mix(in srgb, var(--sketch-ink) 26%, transparent) 0);
+    box-shadow: inset 0 0 0 1px var(--sketch-firm);
+  }
+  .layout-sketch.off i.pinned {
+    background: linear-gradient(color-mix(in srgb, var(--sketch-ink) 22%, transparent) 0 50%, transparent 0);
+    box-shadow: inset 0 0 0 1px var(--sketch-ink);
+  }
+  /* Two pins, each drawn on its own pixel grid: 12px where the sketch is a card's picture, 8px in the small sketches.
+     A host shows the one its size takes. */
+  .layout-sketch i.pinned svg {
+    display: none;
+    grid-row: 1;
+    fill: var(--panel-2);
+  }
+  .layout-sketch svg.pin-lg {
+    width: 12px;
+    height: 12px;
+  }
+  .layout-sketch svg.pin-sm {
+    width: 8px;
+    height: 8px;
+  }
+  .layout-sketch.off i.pinned svg {
+    fill: var(--sketch-firm);
+  }
+  /* A plain Grid goes in with no cells: its places are open, dashed areas waiting for content, as an empty section's
+     sketch draws its own, each with a quiet tint inside and a firm dashed edge (2px on a card). Refused, they lose the
+     tint and thin to a 1px edge in the unavailable ink, as every refused sketch is outline alone. */
+  .layout-sketch.empty i {
+    background: color-mix(in srgb, var(--sketch-ink) 16%, transparent);
+    box-shadow: none;
+    outline: 1.5px dashed var(--sketch-firm);
+    outline-offset: -1.5px;
+  }
+  .insert-tile.layout > .layout-sketch.empty:not(.off) i {
+    outline-width: 2px;
+    outline-offset: -2px;
+  }
+  .layout-sketch.empty.off i {
+    background: transparent;
+    outline: 1px dashed var(--sketch-ink);
+    outline-offset: -1px;
+  }
+  /* The twelve tracks a full-width cell spans, as ticks under it. */
+  .layout-sketch i.track {
+    border-radius: 1px;
+  }
+  /* A Row: items side by side at the start, each as wide as its content. */
+  .layout-sketch.row {
+    display: flex;
+    align-items: center;
+  }
+  .layout-sketch.row i {
+    flex: none;
+    height: 50%;
+  }
+  /* Forced colours flatten the sketch's ground and drop its edge: its marks take the text colour on the window's,
+     inside a drawn edge. */
+  @media (forced-colors: active) {
+    .layout-sketch {
+      --sketch-ink: CanvasText;
+      --sketch-lit: CanvasText;
+      --sketch-off: GrayText;
+      --sketch-firm: var(--sketch-ink);
+      border: 1px solid CanvasText;
+      background: Canvas;
+      box-shadow: none;
+    }
+    .layout-sketch i,
+    .layout-sketch i.pinned svg {
+      forced-color-adjust: none;
+    }
+    .layout-sketch i.pinned svg {
+      fill: Canvas;
+    }
+    /* A card's picture meets its name at a rule: the card draws its own edge. */
+    .insert-tile.layout > .layout-sketch {
+      border-width: 0 0 1px;
+    }
+    .insert-grid.layouts.list .insert-tile.layout > .layout-sketch {
+      border-width: 1px;
+    }
   }
 
   /* Section sketches: wireframes of each section's layout. Structural marks (headings, buttons, image and card

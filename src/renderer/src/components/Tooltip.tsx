@@ -254,6 +254,19 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     window.addEventListener(type, (e) => e.isTrusted && (pointerAt = { x: e.clientX, y: e.clientY }), true);
 }
 
+/**
+ * A tooltip `offset` that stands the bubble just past the sidebar's edge that faces the canvas, so the control it
+ * explains, and its neighbours in the sidebar, stay in view beside it: a Layers row's explanation (#6066), a column
+ * layout's shape in Insert (#6831). The editor mirrors right to left, the sidebar with it: its canvas side is then its
+ * left, where the bubble asked for on the right turns, with no room past the window's edge.
+ */
+export const pastSidebar = (control: HTMLElement) => {
+  const panel = control.closest('.side-panel')?.getBoundingClientRect();
+  if (!panel) return 6;
+  const box = control.getBoundingClientRect();
+  return Math.max(6, (control.matches(':dir(rtl)') ? box.left - panel.left : panel.right - box.right) + 10);
+};
+
 /** Closes the tooltip on screen and opens none until the pointer moves: what is under it changed, not the person. */
 export function holdTooltipsForPointer() {
   still = { ...pointerAt };
@@ -317,6 +330,7 @@ export function Tooltip({
   alignOffset,
   skip,
   silent,
+  show,
   clipped = false,
   className,
   children
@@ -337,6 +351,11 @@ export function Tooltip({
   skip?: (control: HTMLElement) => boolean;
   /** Nothing to show for now (a name that is not cut short): the control keeps its place and its description, and the tooltip stays shut. */
   silent?: boolean;
+  /**
+   * Shown while true, as the keyboard's focus shows it, and closed when it turns false: an option a combobox's arrows
+   * highlight while the focus stays in its field. Left unset, the pointer and focus alone show it.
+   */
+  show?: boolean;
   /**
    * For a name the control cuts short: the label shows only while it is cut, and never repeats it whole. A selector
    * names the parts of a control with several lines of words (a card's name, its reach): the bubble says whole each of
@@ -372,6 +391,9 @@ export function Tooltip({
   const [apart, setApart] = useState(typeof offset === 'number' ? offset : 6);
   const shownRef = useRef(shownNow);
   shownRef.current = shownNow;
+  /** Held open by `show`: it stays through the closes it didn't ask for (a scroll of the list it is in), as focus keeps it. */
+  const kept = useRef(!!show);
+  kept.current = !!show;
   const trigger = useRef<HTMLElement | null>(null);
   const anchor = useRef<(() => void) | null>(null);
   /** Pressed since the pointer came: nothing shows for the pointer until it leaves. */
@@ -514,12 +536,52 @@ export function Tooltip({
         setShown(true);
         return;
       }
-      // While the keyboard's focus is on the control, the pointer passing over and off it does not close it (WCAG 1.4.13).
-      if (!closing.current && !pressed.current && el && el === document.activeElement && el.matches(':focus-visible')) return;
+      // While the keyboard's focus is on the control, or its highlight (`show`), the pointer passing over and off it does
+      // not close it (WCAG 1.4.13), nor does a scroll of the list it is in.
+      if (!closing.current && !pressed.current && el && (kept.current || (el === document.activeElement && el.matches(':focus-visible'))))
+        return;
       setShown(false);
     },
     [settle, vetoed, nameCut, clipped, detail, cutWords, alignOffset, offset, me]
   );
+
+  // An option the arrows highlight shows its tooltip as the keyboard's focus would, and gives it up as they move on, in
+  // the same frame as the highlight. Not while it is silent or has nothing to say, nor over a press or a drag. The caller
+  // keeps the other options silent while the keyboard holds the highlight, so no pointer's wait or arrival elsewhere
+  // takes it over.
+  const changeRef = useRef(change);
+  changeRef.current = change;
+  useLayoutEffect(() => {
+    if (show === undefined) return;
+    if (!show) {
+      if (shownRef.current) me.close();
+      return;
+    }
+    // A button down now, not one pressed on this control earlier and let go (that is the pointer's to keep quiet).
+    if (muted || (held && performance.now() - heldAt < HELD_LAPSE)) return;
+    settle();
+    focusing.current = true;
+    changeRef.current(true);
+  }, [show, muted, me, settle]);
+
+  // An option silent while the pointer moved onto it (another option's highlight held the keyboard's) speaks again where
+  // the pointer now rests: its wait starts as if the pointer had just moved there, as it would have, had it not been
+  // silent. Only for an option a highlight shows (`show` set): any other control waits for the pointer's next move.
+  const quietAt = useRef<{ x: number; y: number } | null>(null);
+  const highlighted = show !== undefined;
+  useEffect(() => {
+    if (muted) {
+      quietAt.current = { ...pointerAt };
+      return;
+    }
+    const was = quietAt.current;
+    quietAt.current = null;
+    const el = trigger.current;
+    if (!highlighted || !was || !el || still || (held && performance.now() - heldAt < HELD_LAPSE)) return;
+    if ((was.x === pointerAt.x && was.y === pointerAt.y) || !el.matches(':hover')) return;
+    const { x: clientX, y: clientY } = pointerAt;
+    el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX, clientY, pointerType: 'mouse' }));
+  }, [muted, highlighted]);
 
   const own = children.props;
   // Only a button with something to say is kept focusable when unavailable; any other control keeps its native `disabled`.
@@ -697,12 +759,13 @@ function Control({
   const radixClick = radix.onClick as Handler | undefined;
   closer.current = radixClick ? () => radixClick({ defaultPrevented: false }) : null;
   const own = control.props as Record<string, unknown>;
-  // Silent: the control is not Radix's to open, so it never starts a delay, an open or a handoff of its own.
+  // Silent: the control is not Radix's to open, so it never starts a delay, an open or a handoff of its own. The pointer
+  // leaving it still ends what an earlier hover began, so the next one starts afresh.
   const props: Record<string, unknown> = silent
-    ? Object.fromEntries(Object.entries(radix).filter(([name]) => !/^on[A-Z]/.test(name)))
+    ? Object.fromEntries(Object.entries(radix).filter(([name]) => name === 'onPointerLeave' || !/^on[A-Z]/.test(name)))
     : { ...radix };
   for (const [name, value] of Object.entries(own)) {
-    const theirs = silent ? undefined : radix[name];
+    const theirs = silent && name !== 'onPointerLeave' ? undefined : radix[name];
     // A prop the control leaves unset (an unavailable button's press handlers) leaves Radix's in place.
     if (value === undefined && theirs !== undefined) continue;
     // The control's own handler first, then Radix's, as Radix's Slot composes them; anything else is the control's.

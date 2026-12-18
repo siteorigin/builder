@@ -8,8 +8,13 @@ export interface SketchCell {
   pinned?: boolean;
 }
 
-/** What a column layout looks like on desktop: its tracks and its cells, or a Row's run of items side by side. */
-export type LayoutShape = { kind: 'grid'; columns: number; rows: number; cells: SketchCell[]; tracks?: boolean } | { kind: 'row' };
+/**
+ * What a column layout looks like on desktop: its tracks and its cells, or a Row's run of items side by side. `empty`: a
+ * plain Grid, which goes in with no cells at all, so its cells are places to fill rather than cells it makes.
+ */
+export type LayoutShape =
+  | { kind: 'grid'; columns: number; rows: number; cells: SketchCell[]; tracks?: boolean; empty?: boolean }
+  | { kind: 'row' };
 
 /**
  * How many rows `cells` fill on `columns` tracks, placed as a grid auto-places them: across, wrapping to the next row
@@ -69,5 +74,35 @@ export function layoutShape(spec: InsertSpec): LayoutShape | null {
   }
   const columns = spec.columns && Number.isInteger(spec.columns) && spec.columns > 1 ? spec.columns : 0;
   if (columns) return { kind: 'grid', columns, rows: 1, cells: [...Array(columns)].map(() => ({ across: 1, down: 1 })) };
-  return { kind: 'grid', columns: 2, rows: 2, cells: [...Array(4)].map(() => ({ across: 1, down: 1 })) };
+  return { kind: 'grid', columns: 2, rows: 2, cells: [...Array(4)].map(() => ({ across: 1, down: 1 })), empty: true };
+}
+
+const EVEN = ['', '', 'Two', 'Three', 'Four'];
+
+/**
+ * What a column layout's sketch shows, in words, for the people who can't see it and anyone who wants it said: which
+ * column is wide, what spans two rows or two columns, what stays in view. In reading order ("then"), never left or
+ * right: the page lays its columns out in the site's own direction, which need not be the editor's. Null for anything
+ * that is not a layout.
+ */
+export function layoutWords(spec: InsertSpec): string | null {
+  if (spec.primitive === 'row') return 'Items side by side, each as wide as its content.';
+  if (spec.primitive !== 'grid') return null;
+  switch (spec.starter) {
+    case 'split-5-7':
+      return 'A narrower column, then a wider one.';
+    case 'split-7-5':
+      return 'A wider column, then a narrower one.';
+    case 'sidebar-4-8':
+      return 'A narrow sidebar that stays in view, then a wide main column.';
+    case 'grid-12':
+      return 'One full-width cell on twelve columns, to divide as you like.';
+    case 'bento':
+      return 'A featured tile spans two columns, a tall tile beside it spans both rows, and two small tiles sit under the featured one.';
+    case 'columns-4':
+      return 'Four columns of equal width.';
+  }
+  if (spec.starter) return null;
+  if (spec.columns && EVEN[spec.columns]) return `${EVEN[spec.columns]} columns of equal width.`;
+  return 'An empty grid that lays out what you add in rows and columns.';
 }
