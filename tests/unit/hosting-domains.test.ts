@@ -4,7 +4,7 @@
  * status, the records still needed, a host that takes an apex only with its DNS, and removal.
  */
 import { describe, expect, it } from 'vitest';
-import { HOSTING_DOMAIN_STATUSES, hostingDomainName } from '@shared/hosting';
+import { HOSTING_DOMAIN_STATUSES, hostingDomainName, isOwnHostAddress } from '@shared/hosting';
 import { HostingError, type EnvTarget, type HostingProviderAdapter } from '../../src/main/hosting/provider';
 import { FAKE_APEX_ADDRESS, FAKE_APEX_TARGET, FAKE_HOST_TOKEN, fakeHost, type FakeApexDns } from './fixtures/fake-hosting';
 
@@ -26,6 +26,33 @@ const refusal = async (p: Promise<unknown>) => {
   expect(e).toBeInstanceOf(HostingError);
   return (e as HostingError).code;
 };
+
+describe('the free address the host already gave the website', () => {
+  const address = 'https://spoke-mobile-repairs-web.pages.dev/';
+
+  it('is recognised as pasted from the address shown, or typed as its name alone', () => {
+    for (const typed of [
+      'https://spoke-mobile-repairs-web.pages.dev',
+      address,
+      '  HTTPS://Spoke-Mobile-Repairs-Web.Pages.Dev/about?from=card#top  ',
+      'http://spoke-mobile-repairs-web.pages.dev',
+      'spoke-mobile-repairs-web.pages.dev',
+      'spoke-mobile-repairs-web.pages.dev.',
+      'spoke-mobile-repairs-web.pages.dev/'
+    ])
+      expect(isOwnHostAddress(typed, address), typed).toBe(true);
+    for (const name of ['shop.netlify.app', 'shop.vercel.app', 'shop.studio.workers.dev'])
+      expect(isOwnHostAddress(name, `https://${name}/`), name).toBe(true);
+  });
+
+  it('is never another address, nor a domain of the author’s own the website is served at', () => {
+    for (const typed of ['', 'repairs.example.com', 'other.pages.dev', 'www.spoke-mobile-repairs-web.pages.dev', 'https://'])
+      expect(isOwnHostAddress(typed, address), typed).toBe(false);
+    expect(isOwnHostAddress('repairs.co.za', 'https://repairs.co.za/')).toBe(false);
+    expect(isOwnHostAddress('shop.pages.dev.example.org', 'https://shop.pages.dev.example.org/')).toBe(false);
+    expect(isOwnHostAddress('spoke-mobile-repairs-web.pages.dev', null)).toBe(false);
+  });
+});
 
 describe('a domain an author can attach', () => {
   it('is taken trimmed, in lower case, without a trailing dot, and an internationalized one in its ASCII form', () => {

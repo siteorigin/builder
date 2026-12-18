@@ -2748,6 +2748,13 @@
     color: var(--text);
     overflow-wrap: anywhere;
   }
+  .publish-domain-own {
+    color: var(--text);
+  }
+  /* Out of the column while empty, so it adds no gap, and still there to be heard. */
+  .publish-domain-own:empty {
+    position: absolute;
+  }
   .publish-domain-www input {
     flex: none;
     margin: 2px 0 0;

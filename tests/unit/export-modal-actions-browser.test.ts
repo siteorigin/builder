@@ -11713,6 +11713,51 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await offer().count()).toBe(0);
     });
 
+    it('says the host’s free address is the website’s already, however it is pasted, and sends no request for it (#6869)', async () => {
+      const own = 'https://studio-pages.pages.dev/';
+      const PAGES = `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-pages', siteName: 'studio-pages', mode: 'static', receipt: { ...window.__binding.receipt, url: '${own}', kind: 'pages' } };`;
+      await open({ setup: PAGES });
+      await openDomains();
+      const field = () => section().getByRole('textbox', { name: 'Your domain' });
+      const add = () => section().getByRole('button', { name: 'Add domain' });
+      const said = () => section().getByTestId('publish-domain-own');
+
+      for (const typed of [own, 'studio-pages.pages.dev']) {
+        await field().fill(typed);
+        await expect.poll(() => said().innerText()).toContain('This is already your website’s address. You can share it now.');
+        expect(await section().getByTestId('publish-domain-www').count()).toBe(0);
+        expect(await add().getAttribute('aria-disabled')).toBe('true');
+        expect(await said().getAttribute('role')).toBe('status');
+        expect(await field().getAttribute('aria-describedby')).toBe(await said().getAttribute('id'));
+        await field().press('Enter');
+        expect(await section().getByRole('alert').count()).toBe(0);
+        expect(await field().getAttribute('aria-invalid')).toBeNull();
+      }
+      expect(await domainCalls('addDomain')).toEqual([]);
+      expect(await page.getByRole('button', { name: 'Copy address' }).count()).toBeGreaterThan(0);
+
+      // A domain of the author's own is connected as before.
+      await field().fill('test-studio.org');
+      expect(await said().innerText()).toBe('');
+      expect(await section().getByTestId('publish-domain-www').count()).toBe(1);
+      await add().click();
+      await expect.poll(() => domainCalls('addDomain')).toHaveLength(1);
+
+      // A publish the project couldn't record still shows where it went live: that address is the website's too.
+      const moved = { ...RECEIPT, url: 'https://studio-pages-abc.pages.dev/', kind: 'pages', deployId: 'dep-3' };
+      await page.getByTestId('publish-target').locator('.publish-go').click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      await page.evaluate(
+        `window.__settlePublish(${JSON.stringify({ ok: true, receipt: moved, receiptSaved: false, firstPublish: false, warnings: [], notes: [] })})`
+      );
+      await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+      await openDomains();
+      await section().getByTestId('publish-domain-add-another').click();
+      await field().fill(moved.url);
+      await expect.poll(() => said().innerText()).toContain('This is already your website’s address.');
+      expect(await domainCalls('addDomain')).toHaveLength(1);
+    });
+
     it('starts www unticked for a Cloudflare browser sign-in, and allows what it lacks beside a refused add, a refused removal and a skipped www, keeping what was typed (#2637)', async () => {
       const ID = 'hc_0f0123456789abcdef012345';
       const PAGES = `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__methods = { cloudflare: 'oauth' }; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, connectionId: '${ID}', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-pages', siteName: 'studio-pages', mode: 'static' };`;
