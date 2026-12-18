@@ -38,6 +38,7 @@ import {
   RefreshCw,
   SearchX,
   Smartphone,
+  Sparkles,
   X
 } from 'lucide-react';
 import type { SiteType } from '@catalogue/content';
@@ -51,6 +52,7 @@ import {
   designInstalled,
   filterGallery,
   galleryFacetCounts,
+  gallerySiteTypes,
   galleryTagSuggestions,
   themeContentFacts,
   type Design,
@@ -61,6 +63,7 @@ import {
   type ShorterSearch
 } from '../lib/design-gallery';
 import { GalleryFacet, GallerySearch } from './GalleryFinder';
+import type { GalleryRecovery } from '../lib/design-gallery-state';
 import type { DesignSort } from '../lib/design-order';
 import type { StyleFont } from '@catalogue/site-look';
 import { formatBytes } from '../lib/storage';
@@ -774,6 +777,8 @@ export function DesignGallery({
   fresh,
   matches = null,
   shorter = [],
+  recovery,
+  onAskForDesigns,
   fileElsewhere = false
 }: {
   grid: ReturnType<typeof useDesignGrid>;
@@ -813,6 +818,10 @@ export function DesignGallery({
   matches?: GalleryMatches | null;
   /** Searches with fewer of the words typed that find designs, when all of them together find none (#6818). */
   shorter?: readonly ShorterSearch[];
+  /** The ways on from a search that finds nothing and has no shorter one (#6927). */
+  recovery?: GalleryRecovery;
+  /** Where the AI design finder can be reached: asks it for designs for the words searched (#6927). */
+  onAskForDesigns?: (query: string) => void;
   /** The host offers a theme file itself (the Themes view's Manage themes menu): the gallery doesn't. */
   fileElsewhere?: boolean;
 }) {
@@ -893,10 +902,16 @@ export function DesignGallery({
     [controls.search, designs, type, theme, query]
   );
   const kinds = controls.types && types.length > 0;
+  // A search that finds nothing, with no shorter one to offer (#6927): the kinds of site holding designs, counted with
+  // the theme and On this computer kept and the search left out, since that is what browsing one shows.
+  const elsewhere = !!query.trim() && !!recovery && !recovery.checking && shorter.length === 0;
+  const browsable = useMemo(() => galleryFacetCounts(designs, { type: null, theme, matches: null }).kinds, [designs, theme]);
+  const browseKinds = gallerySiteTypes(designs).filter((id) => browsable.get(id));
   // A choice that would leave no design is listed, and says so, but isn't chosen (the one chosen always can be).
   const kindOptions = [
     { value: '', label: 'Any kind of site', status: designCount(counts.kinds.get(null) ?? 0) },
-    ...types.map((id) => {
+    // With the kind browsed from an empty search (#6927), which may be one the filter leaves out.
+    ...(type && !types.includes(type) ? [...types, type] : types).map((id) => {
       const n = counts.kinds.get(id) ?? 0;
       return !n && type !== id
         ? { value: id as string, label: t(`siteType.${id}`), detail: 'No matches', disabled: true }
@@ -1062,6 +1077,22 @@ export function DesignGallery({
       <span className="sr-only" id={`${uid}-opens-preview`}>
         {t('designs.opensPreview')}
       </span>
+      {/* The search set aside to browse a kind of site (#6927) is kept, one press from coming back. */}
+      {recovery?.aside && !query && (
+        <div className="np-set-aside">
+          <span>Browsing without your search for “{recovery.aside}”.</span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              recovery.restore();
+              searchRef.current?.focus();
+            }}
+          >
+            Restore search
+          </button>
+        </div>
+      )}
       {found.length > 0 ? (
         <DesignGrid
           grid={grid}
@@ -1156,6 +1187,40 @@ export function DesignGallery({
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+          {elsewhere && (
+            <div className="np-empty-elsewhere">
+              <p className="np-empty-hint">
+                A design’s words and photos are replaced with your own, so one made for a different business is a fair starting point.
+              </p>
+              {browseKinds.length > 0 && (
+                <div className="np-empty-kinds" role="group" aria-labelledby={`${uid}-browse`}>
+                  <p className="np-empty-hint" id={`${uid}-browse`}>
+                    Browse by kind of site
+                  </p>
+                  <div className="np-empty-actions">
+                    {browseKinds.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          recovery.browse(id);
+                          searchRef.current?.focus();
+                        }}
+                      >
+                        {t(`siteType.${id}`)} <span className="np-empty-count">{designCount(browsable.get(id)!)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {onAskForDesigns && (
+                <button type="button" className="btn" onClick={() => onAskForDesigns(query.trim())}>
+                  <Sparkles aria-hidden="true" /> Ask AI for designs
+                </button>
+              )}
             </div>
           )}
           <div className="np-empty-actions">

@@ -365,11 +365,13 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const finderId = useId();
   const finderEntry = useRef<HTMLButtonElement>(null);
   // What showed the finder, which takes the focus back when it is hidden: the strip, or the hero's prompt (which steps
-  // aside while the finder is shown, the conversation going on there, and is back once it is hidden).
-  const finderFrom = useRef<'entry' | 'hero'>('entry');
+  // aside while the finder is shown, the conversation going on there, and is back once it is hidden), or the empty
+  // gallery's Ask AI for designs (#6927), while it is still there.
+  const finderFrom = useRef<'entry' | 'hero' | 'gallery'>('entry');
+  const finderAsker = useRef<HTMLElement | null>(null);
   const [heroPrompt, setHeroPrompt] = useState('');
   const heroPromptBox = useRef<HTMLTextAreaElement>(null);
-  const openFinder = (from: 'entry' | 'hero') => {
+  const openFinder = (from: 'entry' | 'hero' | 'gallery') => {
     finderFrom.current = from;
     if (narrow) setOverlayOpen(true);
     else {
@@ -385,7 +387,23 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       writeFinderHidden(true);
     }
     const from = finderFrom.current;
-    requestAnimationFrame(() => ((from === 'hero' && heroPromptBox.current) || finderEntry.current)?.focus());
+    requestAnimationFrame(() => {
+      const asker = from === 'gallery' && finderAsker.current?.isConnected ? finderAsker.current : null;
+      (asker ?? ((from === 'hero' && heroPromptBox.current) || finderEntry.current))?.focus();
+    });
+  };
+  /**
+   * The words a gallery search found no design for (#6927), written into the finder's box for the author to send, or
+   * not: nothing goes to a model until they do. A message already being written is kept, the request added after it.
+   */
+  const askForDesigns = (query: string) => {
+    const request = `Suggest designs for my business. I searched for “${query}”.`.slice(0, STARTUP_CHAT_TEXT_MAX);
+    const written = finderChat.draft.trim();
+    const next = !written ? request : written.includes(request) ? finderChat.draft : `${written}\n\n${request}`;
+    if (next.length <= STARTUP_CHAT_TEXT_MAX) finderChat.setDraft(next);
+    else toast('Your message has no room for this request. Shorten it, then ask again.', 'info');
+    finderAsker.current = document.activeElement as HTMLElement | null;
+    openFinder('gallery');
   };
   /** First run: the hero's prompt starts the conversation, which carries on in the finder. */
   const sendHeroPrompt = () => {
@@ -1584,6 +1602,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             after={designsAfter}
             galleryRequest={designsRun}
             onClose={closeThemes}
+            onAskForDesigns={aiOn ? askForDesigns : undefined}
           />
         ) : recents === null || groups === null || shown === null ? null : recents.length === 0 ? (
           // First run leads with the catalogue's designs (#5151): its one action is the way to every design, and a card

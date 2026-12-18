@@ -1088,7 +1088,9 @@
     gap: 8px;
   }
   /* Shorter searches that find designs (#6818), above the way back to all of them. */
-  .np-empty-shorter {
+  .np-empty-shorter,
+  .np-empty-elsewhere,
+  .np-empty-kinds {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1101,7 +1103,8 @@
     overflow-wrap: anywhere;
   }
   /* A long search offered wraps inside the gallery rather than running past it. */
-  .np-empty-shorter .btn {
+  .np-empty-shorter .btn,
+  .np-empty-elsewhere .btn {
     max-width: 100%;
     height: auto;
     min-height: 30px;
@@ -1112,6 +1115,18 @@
   .np-empty-count {
     color: var(--text-3);
     font-weight: normal;
+  }
+  .np-empty-elsewhere {
+    gap: 16px;
+  }
+  /* The search set aside to browse a kind of site, over the designs it browses (#6927). */
+  .np-set-aside {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
   }
   .np-empty-mark {
     width: 28px;
