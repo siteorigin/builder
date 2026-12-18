@@ -882,7 +882,7 @@ function FileList({
               </button>
             ))
           ) : (
-            <p className="cw-files-note">None yet. Create one from Insert.</p>
+            <p className="cw-files-note">None yet. Create one from Components.</p>
           )}
         </div>
         <div className="cw-section" role="group" aria-label="Project files">

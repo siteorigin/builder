@@ -127,13 +127,15 @@ export function treeListSpec(state: ProjectState, owner: OwnerRef, parentId: str
  */
 export function insertSpot(
   state: ProjectState,
-  at: InsertAt | null
-): { owner: OwnerRef; parentId: string | null; slot?: string; before: string | null; lineOnly: true } | null {
+  at: InsertAt | null,
+  own: number | null = 0
+): { owner: OwnerRef; parentId: string | null; slot?: string; before: string | null; own: number | null; lineOnly: true } | null {
   if (!at) return null;
   const list = treeListSpec(state, at.owner, at.parentId, at.slot);
   if (!list) return null;
   const before = at.index === undefined ? null : (list.childIds[at.index] ?? null);
-  return { owner: at.owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), before, lineOnly: true };
+  // `own`: the CSS order what is added comes with (incomingOrder), which moves it among ordered siblings as it lands.
+  return { owner: at.owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), before, own, lineOnly: true };
 }
 
 /** What a set of lists needs measured: each list's holder and each child, once each, by node ID, and each empty slot's

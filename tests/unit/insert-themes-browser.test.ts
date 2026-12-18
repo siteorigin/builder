@@ -514,5 +514,41 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
       await expect.poll(() => panel().locator('.insert-tile.basic').count()).toBeGreaterThan(0);
       expect(await over()).toEqual([]);
     });
+
+    // One 14px edge on both sides: search, the category menu and the tiles end together, whether scrollbars overlay
+    // the list (macOS) or take room beside it.
+    it.each(['overlay', 'classic'] as const)(
+      'lines search and the category menu up with the tiles, with %s scrollbars (#6828)',
+      async (bars) => {
+        await width(280);
+        if (bars === 'classic')
+          await page.addStyleTag({
+            content:
+              '#dock-panel-insert :is(.insert-body, .insert-edge) { scrollbar-width: auto !important; scrollbar-color: auto !important; } #dock-panel-insert ::-webkit-scrollbar { width: 11px; } #dock-panel-insert ::-webkit-scrollbar-thumb { background: #888; }'
+          });
+        await show();
+        await expect.poll(() => tiles().count()).toBeGreaterThan(0);
+        const rights = () =>
+          inPage<number[]>(
+            `['.insert-search', '.insert-category', '.insert-tile.section'].map((s) =>
+            Math.round(document.querySelector('#dock-panel-insert ' + s).getBoundingClientRect().right))`
+          );
+        const lefts = () =>
+          inPage<number[]>(
+            `['.insert-search', '.insert-category', '.insert-tile.section'].map((s) =>
+            Math.round(document.querySelector('#dock-panel-insert ' + s).getBoundingClientRect().left - document.querySelector('#dock-panel-insert').getBoundingClientRect().left))`
+          );
+        const [search, menu, tile] = await rights();
+        expect(menu).toBe(search);
+        expect(tile).toBe(search);
+        expect(await lefts()).toEqual([14, 14, 14]);
+        const gutter = await inPage<number>(
+          `(() => { const b = document.querySelector('#dock-panel-insert .insert-body'); return b.offsetWidth - b.clientWidth; })()`
+        );
+        if (bars === 'classic') expect(gutter).toBeGreaterThan(0);
+        const panelRight = await inPage<number>(`Math.round(document.querySelector('#dock-panel-insert').getBoundingClientRect().right)`);
+        expect(panelRight - tile).toBe(14 + gutter);
+      }
+    );
   });
 });

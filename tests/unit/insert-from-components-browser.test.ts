@@ -27,6 +27,9 @@ const ENTRY = [
   `import { ComponentsPanel } from ${renderer('panels/ComponentsPanel')};`,
   `import { InsertPanel } from ${renderer('panels/InsertPanel')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { setInsertDropTarget } from ${renderer('lib/insert-drag')};`,
+  // The canvas, standing in: it takes every drag a card hands it, and keeps it for the test to drop.
+  'window.takeDrops = () => { window.__drags = []; setInsertDropTarget((drag) => { window.__drags.push(drag); return true; }); };',
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   "const snapshot = { state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], history: { entries: [] } };",
@@ -43,12 +46,13 @@ const ENTRY = [
 /** The preload bridge: the personal library answers what the test saved, and each insert of one is recorded. */
 const BRIDGE = `
   window.__inserted = [];
+  window.__places = [];
   window.__held = [];
   window.__applied = 0;
   const answer = (path, args) => {
     // Held, the library answers only once the test lets it, as a slow read of it would.
     if (path === 'project.savedComponents') return window.__hold ? new Promise((done) => window.__held.push(done)) : window.__saved;
-    if (path === 'project.insertSavedComponent') { window.__inserted.push(args[0]); return { ok: false }; }
+    if (path === 'project.insertSavedComponent') { window.__inserted.push(args[0]); window.__places.push(args[2]); return { ok: false }; }
     if (path === 'project.apply') window.__applied++;
     return null;
   };
@@ -138,7 +142,7 @@ describe.skipIf(!browserInstalled)('Insert from a Components card, and Insert’
     expect(errors).toEqual([]);
   });
 
-  const load = async (state: ProjectState, library: SavedComponent[] = [MUSEUM, POTTERY]) => {
+  const load = async (state: ProjectState, library: SavedComponent[] = [MUSEUM, POTTERY], hold = false) => {
     const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
@@ -146,7 +150,7 @@ describe.skipIf(!browserInstalled)('Insert from a Components card, and Insert’
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__saved = ${json(library)};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__hold = ${hold};window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__saved = ${json(library)};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -193,10 +197,63 @@ describe.skipIf(!browserInstalled)('Insert from a Components card, and Insert’
     ).toBe(0);
   });
 
-  it('says how to keep a component for every project while the personal library is empty', async () => {
-    await load(createStarterState('business', 'Acme', false), []);
-    await expect.poll(() => page.locator('.cmp-group[data-group="saved"] [data-empty="saved"]').count()).toBe(1);
+  it('says how to keep a component for every project once the personal library is read and empty', async () => {
+    await load(createStarterState('business', 'Acme', false), [], true);
+    const empty = page.locator('.cmp-group[data-group="saved"] [data-empty="saved"]');
+    // Not while it is still being read: it isn't known to be empty yet.
+    await expect.poll(() => page.evaluate<number>('window.__held.length')).toBeGreaterThan(0);
+    expect(await empty.count()).toBe(0);
+    await page.evaluate('window.__held.forEach((done) => done([]))');
+    await expect.poll(() => empty.count()).toBe(1);
     expect(await page.getByRole('button', { name: 'Import component' }).count()).toBe(1);
+  });
+
+  /** Press a card's Insert, move well past the drag threshold onto the page's side of the window, and let go there. */
+  const dragOut = async (row: ReturnType<typeof savedCard>) => {
+    await row.hover();
+    const box = (await row.getByRole('button', { name: `Insert ${NAME}` }).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 300, box.y + 60, { steps: 5 });
+    await page.mouse.up();
+  };
+  const home = (state: ProjectState) => ({ kind: 'page' as const, id: state.site.homePageId });
+
+  it('drags a saved card onto the page and places it where it is dropped, imported as one change', async () => {
+    const state = createStarterState('business', 'Acme', false);
+    await load(state);
+    await page.evaluate('window.takeDrops()');
+    await dragOut(savedCard(POTTERY.from!));
+    await expect.poll(() => page.evaluate<number>('window.__drags.length')).toBe(1);
+    expect(await page.evaluate('window.__drags[0].saved.role')).toBe('section');
+    // Letting go of the drag is not a click on the card: nothing was added yet.
+    expect(await inserted()).toEqual([]);
+    const at = { owner: home(state), parentId: null, index: 1 };
+    await page.evaluate(`window.__drags[0].saved.drop(${JSON.stringify(at)})`);
+    await expect.poll(inserted).toEqual([POTTERY.id]);
+    expect(await page.evaluate('window.__places[0]')).toEqual(at);
+  });
+
+  it('takes the first click on another card after a drag let go of over the page', async () => {
+    await load(withLocal());
+    await page.evaluate('window.takeDrops()');
+    await dragOut(page.locator('.cmp-group[data-group="own"] .cmp-row').first());
+    await expect.poll(() => page.evaluate<number>('window.__drags.length')).toBe(1);
+    // The release gave the dragged card no click, so nothing it left may swallow this one.
+    const row = savedCard(MUSEUM.from!);
+    await row.hover();
+    await row.getByRole('button', { name: `Insert ${NAME}` }).click();
+    await expect.poll(inserted).toEqual([MUSEUM.id]);
+  });
+
+  it('puts a theme component’s preview away before adding a card, so the page shows it arriving', async () => {
+    await load(withLocal());
+    await page.evaluate("window.store.setState({ componentPreview: { opening: 'w1', id: 'theme.hero' } })");
+    const row = page.locator('.cmp-group[data-group="own"] .cmp-row').first();
+    await row.hover();
+    await row.getByRole('button', { name: `Insert ${NAME}` }).click();
+    await expect.poll(applied).toBe(1);
+    expect(await page.evaluate('window.store.getState().componentPreview')).toBeNull();
   });
 
   it('shows Insert as its title, search, two tabs and the category menu, with one section picture to a row', async () => {
@@ -208,8 +265,8 @@ describe.skipIf(!browserInstalled)('Insert from a Components card, and Insert’
     // Title, search, tabs and the category menu, in that order, and no other control above the list.
     const order = await page.evaluate<
       string[]
-    >(`[...document.querySelectorAll('.insert-panel > :is(.insert-title, .insert-search, [role="tablist"], .insert-category, .insert-body)')]
-      .map((n) => n.className.split(' ').find((c) => c.startsWith('insert-')))`);
+    >(`[...document.querySelectorAll('.insert-panel > :is(.insert-title, .insert-edge, [role="tablist"], .insert-body)')]
+      .map((n) => (n.matches('.insert-edge') ? n.firstElementChild : n).className.split(' ').find((c) => c.startsWith('insert-')))`);
     expect(order).toEqual(['insert-title', 'insert-search', 'insert-tabs', 'insert-category', 'insert-body']);
     expect(await insert.locator(':scope > :not(.insert-body) button:not([role="tab"])').count()).toBe(0);
     expect(await insert.getByRole('tab').allTextContents()).toEqual(['Sections', 'Elements']);

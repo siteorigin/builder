@@ -70,18 +70,30 @@
   .insert-tile.section > .insert-label {
     padding-inline: 6px;
   }
-  /* Title, search, the two tabs and, on Sections, the category menu, then the list (#6828). One 14px edge on both sides
-     (the list's right edge stops at its scrollbar gutter, 11px, so what stands above it ends there too), 12px between
-     the parts, 8px between a heading and its list, and one line in the whole panel: under the tabs. */
+  /* Title, search, the two tabs and, on Sections, the category menu, then the list (#6828). One 14px edge on both sides,
+     12px between the parts, 8px between a heading and its list, and one line in the whole panel: under the tabs. */
   .side-panel .insert-panel .panel-head.insert-title {
     border-bottom: 0;
     margin-bottom: 0;
     padding-inline: 14px;
   }
-  .insert-panel .search.insert-search {
+  /* The list keeps a gutter for its thin scrollbar, as wide as the scrollbar when one takes room and none when
+     scrollbars overlay it. The edge around search and the category menu keeps the same gutter, so all of them end where
+     the tiles do. The 3px around the field is room for its focus ring, which the gutter's overflow would otherwise clip. */
+  .insert-edge {
     flex: none;
-    margin-block: 0 12px;
-    margin-inline: 14px 25px;
+    overflow: hidden;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    padding: 3px 14px;
+    margin-block: -3px 9px;
+  }
+  .insert-category-edge {
+    margin-block: 9px -3px;
+  }
+  .insert-panel .search.insert-search {
+    margin: 0;
+    padding-inline: 0;
   }
   .insert-tabs {
     display: flex;
@@ -94,11 +106,10 @@
     height: 32px;
   }
   .insert-category.select {
-    flex: none;
-    width: auto;
+    display: block;
+    width: 100%;
     min-width: 0;
-    margin-block: 12px 0;
-    margin-inline: 14px 25px;
+    margin: 0;
     text-overflow: ellipsis;
   }
   .insert-body {

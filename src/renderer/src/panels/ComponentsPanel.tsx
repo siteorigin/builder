@@ -94,18 +94,20 @@ import {
   exportSavedFile,
   importComponentFile,
   insertSaved,
+  insertSavedAt,
   removeFromLibrary,
   saveToLibrary,
   updateInLibrary
 } from '../lib/saved-components';
 import type { SavedComponent } from '@shared/api';
+import type { InsertAt } from '@shared/insert-at';
 import { addWithNotice } from '../lib/insert-notice';
 import { beginInsertDrag, watchPress } from '../lib/insert-drag';
 import { codeParents, overviewPlaces, showOverviewPlace, type OverviewPlace } from '../lib/component-overview';
 import { askAiAboutComponent, currentOwner, insert, liveGroup, openComponentStudio } from '../lib/actions';
 import { editWithAiOffered, shellRole } from '../lib/remote-session';
 import { useSavedLibrary } from '../lib/use-saved-library';
-import { componentPreviewShown, openComponentEntry, pickedEntry } from '../lib/component-open';
+import { closeComponentPreview, componentPreviewShown, openComponentEntry, pickedEntry } from '../lib/component-open';
 import { structuralLockWhy } from '../lib/locks';
 import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
 import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
@@ -344,7 +346,9 @@ export function ComponentsPanel() {
   const askOn = useStore(editWithAiOffered);
   // A live session's viewer adds nothing to the page.
   const viewer = useStore((s) => shellRole(s) === 'viewer');
-  const { saved } = useSavedLibrary(open);
+  const { saved, library: savedLibrary } = useSavedLibrary(open);
+  // Whether the personal library has been read for this project: until then an empty one isn't known to be empty.
+  const savedKnown = !!savedLibrary && savedLibrary.opening === snap?.workspaceKey;
   // One insert from a card at a time; and a press on a card that became a drag onto the page opens nothing on release.
   const adding = useRef(false);
   const dragged = useRef(false);
@@ -499,31 +503,52 @@ export function ComponentsPanel() {
     !readOnly &&
     !viewer &&
     (entry.source === 'own' ? dev || entry.kind === 'managed' : entry.source === 'saved' ? !guest && (dev || !entry.saved.code) : false);
-  /** Add a card's component where Insert puts one now (beside or after what is selected), selected and said with an Undo. */
+  /** Add a card's component where Insert puts one now (beside or after what is selected), selected and said with an Undo.
+   *  A theme component's preview over the page goes first, so the page shows it arriving. */
   const insertCard = (entry: LibraryEntry, tile?: HTMLElement) => {
     if (adding.current || !insertable(entry)) return;
-    let run: () => Promise<string | undefined>;
+    let run: Parameters<typeof addWithNotice>[1];
     if (entry.source === 'saved') {
       const one = entry.saved;
-      run = () => insertSaved(one, tile);
+      run = (landed) => insertSaved(one, tile, landed);
     } else if (entry.source === 'own') {
       const def = entry.def;
-      run = () => insert({ definitionId: def.id }, def.name, tile);
+      run = (landed) => insert({ definitionId: def.id }, def.name, tile, false, landed);
     } else return;
     adding.current = true;
+    closeComponentPreview();
     void addWithNotice(entry.name, run).finally(() => (adding.current = false));
   };
-  /** A press on one of the site's own cards (or its Insert) that moves is dragged onto the page, as an Insert tile is. A
-   *  saved one is imported as it is added, so it is clicked in rather than dragged. */
+  /** A press on a card that can be added (or its Insert) that moves is dragged onto the page, as an Insert tile is. A
+   *  saved one is imported and placed where it is dropped, as one change. */
   const dragCard = (entry: LibraryEntry) =>
-    entry.source === 'own' && insertable(entry)
+    insertable(entry) && (entry.source === 'own' || entry.source === 'saved')
       ? {
           onPointerDown: (e: PointerEvent<HTMLElement>) => {
-            dragged.current = false;
             const tile = e.currentTarget;
-            const def = entry.def;
             watchPress(e, (at) => {
-              if (adding.current || !beginInsertDrag({ spec: { definitionId: def.id }, name: def.name, tile }, at)) return;
+              if (adding.current) return;
+              const drag =
+                entry.source === 'own'
+                  ? { spec: { definitionId: entry.def.id }, name: entry.def.name, tile }
+                  : {
+                      spec: {},
+                      name: entry.name,
+                      tile,
+                      saved: {
+                        role: entry.saved.role,
+                        drop: (place: InsertAt) => {
+                          const one = entry.saved;
+                          adding.current = true;
+                          void addWithNotice(entry.name, (landed) => insertSavedAt(one, place, tile, landed)).finally(
+                            () => (adding.current = false)
+                          );
+                        }
+                      }
+                    };
+              // The page under a theme component's preview is the one it goes on: shown before it is aimed at.
+              closeComponentPreview();
+              if (!beginInsertDrag(drag, at)) return;
               dragged.current = true;
               window.getSelection()?.removeAllRanges();
             });
@@ -1246,7 +1271,7 @@ export function ComponentsPanel() {
     // A group the site has nothing in is left out, except Your components, which offers to make one, and the personal
     // library, which says how to keep one for every project.
     if (g.id === 'own' && noOwn) return narrowed ? null : section(g, ownEmpty);
-    if (g.id === 'saved' && !g.total && !guest) return narrowed ? null : section(g, savedEmpty);
+    if (g.id === 'saved' && !g.total && !guest) return narrowed || !savedKnown ? null : section(g, savedEmpty);
     if (!g.rows.length) return null;
     if (g.id === 'theme') return section(g, themeBody(g), themeSource);
     return section(g, list(g.label, g.rows));
@@ -1295,7 +1320,9 @@ export function ComponentsPanel() {
   // Which of two components of one name it holds, as Copy's choice said it: the author's edited copy, or the theme's.
   const copiedWhich = copiedNote ? sameNameWhich(copiedNote.definitionId, copiedNote.label, versions, library) : null;
   return (
-    <div className="components-panel">
+    // Every press starts afresh: a drag released over the page gives its card no click, so what it left is cleared here
+    // rather than swallowing the next click on another card.
+    <div className="components-panel" onPointerDownCapture={() => (dragged.current = false)}>
       <div className="panel-head">
         <h3>Components</h3>
         {/* Two ways to make one, side by side: described for the AI to build, or started blank. Both open Create component. */}

@@ -14,6 +14,12 @@ export interface InsertDrag {
   name: string;
   /** The tile pressed, which keeps focus through the drag (see claimForInsert). */
   tile?: unknown;
+  /**
+   * A component from the personal library, dragged from its Components card (#6828): not in the project until it is
+   * dropped, so the drag places it by its role alone and the drop hands the place to `drop`, which imports and places it
+   * as one change. `spec` is then unused.
+   */
+  saved?: { role: InsertRole; drop: (at: InsertAt) => void };
 }
 
 /** Where the drag is in the window, and the pointer that is dragging it. */

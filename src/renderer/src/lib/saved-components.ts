@@ -10,7 +10,7 @@ import { insertionPoint } from './actions';
 import { markArrival } from './arrival';
 import { claimForInsert } from './clip-keys';
 import { treeFor } from '@shared/model';
-import { specPlace } from '@shared/insert-at';
+import { specPlace, type InsertAt } from '@shared/insert-at';
 
 /** The personal library changed: Insert lists it again. */
 export const libraryChanged = () => setState({ libraryVersion: getState().libraryVersion + 1 });
@@ -152,12 +152,32 @@ async function restoreToLibrary(entry: Pick<SavedComponent, 'id' | 'digest' | 'n
  * inserted into somewhere else. Selected, with the arrival cue, once the page shows it, unless the author has moved on
  * meanwhile. Resolves to the history entry it made, for an Undo beside it.
  */
-export async function insertSaved(entry: SavedComponent, tile?: unknown): Promise<string | undefined> {
+export async function insertSaved(
+  entry: SavedComponent,
+  tile?: unknown,
+  selected?: (ref: ElementRef, called: string) => void
+): Promise<string | undefined> {
   const start = getState();
   const snap = start.snapshot;
   // Its design is read once it is imported: until then it is a block, which goes beside a selected paragraph or span
   // container rather than into it, as its Insert tile says (see specPlace).
   const at = snap ? specPlace(snap.state, insertionPoint(entry.role, start.selection, snap, undefined, start.slotTarget), {}) : null;
+  return insertSavedAt(entry, at, tile, selected);
+}
+
+/**
+ * Insert a saved component at `at` (where insertSaved puts it, or where it was dropped on the page, #6828) as
+ * insertSaved does, planned on the project as it is now. `selected`: told the node selected and the name it went in
+ * under, once it is.
+ */
+export async function insertSavedAt(
+  entry: SavedComponent,
+  at: InsertAt | null,
+  tile?: unknown,
+  selected?: (ref: ElementRef, called: string) => void
+): Promise<string | undefined> {
+  const start = getState();
+  const snap = start.snapshot;
   if (!snap || !at) return;
   const place = {
     owner: at.owner,
@@ -206,5 +226,6 @@ export async function insertSaved(entry: SavedComponent, tile?: unknown): Promis
   if (now.mode === 'edit') markArrival(ref);
   setState({ selection: ref, ...placedPanel(now) });
   claimForInsert(tile, ref);
+  selected?.(ref, r.name ?? entry.name);
   return r.entryId;
 }

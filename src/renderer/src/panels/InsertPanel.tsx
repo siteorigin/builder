@@ -13,8 +13,8 @@ import { childLists } from '@engine/tree';
 import { catalogueComponent, CATEGORY_LABELS } from '@catalogue/index';
 import type { PackTree } from '@catalogue/content';
 import type { ComponentPreviews } from '@catalogue/pack';
-import { api, getOverlay, getState, sameTreeDrop, setOverlay, setState, useStore, type TreeDrop } from '../store';
-import { insertSpot } from '../lib/insert-drop';
+import { api, getOverlay, getState, sameTreeDrop, setOverlay, setState, toast, useStore, type TreeDrop } from '../store';
+import { incomingOrder, insertSpot } from '../lib/insert-drop';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { useEditorDirection } from '../lib/i18n';
 import { perfMark, perfOn, picturesOf } from '../lib/perf';
@@ -1250,7 +1250,10 @@ export function InsertPanel() {
     if (!figmaAsk) return;
     setState({ toolRequest: null });
     const now = getState().snapshot;
-    if (now && figmaAsk.opening === now.workspaceKey && !guest && !now.readOnly) setFigmaFor(now.workspaceKey);
+    if (!now || figmaAsk.opening !== now.workspaceKey || guest || now.readOnly) return;
+    // A ready-made index shows no Insert to place a frame from: said, rather than the request kept for later.
+    if (presetIndex) return void toast('This index uses a ready-made layout. Design the index to import a Figma frame into it.', 'info');
+    setFigmaFor(now.workspaceKey);
   }, [figmaAsk]); // eslint-disable-line react-hooks/exhaustive-deps
   // The release the site adopted too (#5351): its own theme is offered as that release ships it.
   const offered = useMemo(
@@ -1641,8 +1644,9 @@ export function InsertPanel() {
     setPeek(null);
     try {
       const name = fullName(it);
-      const done = await addWithNotice(name, () =>
-        it.pattern ? insertPattern(it.pattern.packId, it.pattern.id, name) : insert(it.spec, name, tile)
+      // A pattern is named for itself, though its first section is what is selected.
+      const done = await addWithNotice(name, (landed) =>
+        it.pattern ? insertPattern(it.pattern.packId, it.pattern.id, name, landed) : insert(it.spec, name, tile, false, landed)
       );
       if (!done) return;
       if (keyboard) focusInserted(done.at);
@@ -1989,7 +1993,11 @@ export function InsertPanel() {
   // as search is typed in, is marked there by a line (#6828): drawn only while Insert shows and the place takes it.
   const aim = query ? (typing ? (current?.key ?? null) : null) : (pointed ?? focused);
   const aimItem = aim ? byKey.get(aim) : undefined;
-  spot.current = open && aimItem && !refusalOf(aimItem) ? insertSpot(st, planOf(aimItem).at) : null;
+  // Shown only where a click would add it: never in a read-only project, nor for a pattern (several sections, no one order).
+  spot.current =
+    open && !snap.readOnly && aimItem && !refusalOf(aimItem)
+      ? insertSpot(st, planOf(aimItem).at, aimItem.pattern ? 0 : incomingOrder(st, aimItem.spec))
+      : null;
 
   const peekItem = peek && byKey.get(peek.key);
   /** Where an item that is wrapped as it goes in lands, for its preview. */
@@ -2028,6 +2036,14 @@ export function InsertPanel() {
   );
   /** One category's sections: under "All sections" each with its heading; chosen alone, the menu names it, so its
    *  heading is kept for assistive technology only. */
+  // A theme's section or block picture opens its Manage menu on a right-click, under Sections and Elements alike.
+  const manageMenu = (it: Item) =>
+    themeEntry(it)
+      ? (e: React.MouseEvent<HTMLElement>) => {
+          e.preventDefault();
+          menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, e.currentTarget);
+        }
+      : undefined;
   const sectionGroup = (key: string, list: Item[], gi: number, alone: boolean) => (
     <section key={key} className="insert-group" data-kind={list[0].kind} aria-labelledby={`${id}-g${gi}`}>
       <h4 className={alone ? 'sr-only' : 'insert-head'} id={`${id}-g${gi}`}>
@@ -2044,14 +2060,7 @@ export function InsertPanel() {
             <button
               className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`}
               {...tileProps(it)}
-              onContextMenu={
-                themeEntry(it)
-                  ? (e) => {
-                      e.preventDefault();
-                      menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, e.currentTarget);
-                    }
-                  : undefined
-              }
+              onContextMenu={manageMenu(it)}
             >
               <SectionThumb it={it} />
               {/* One picture to a row: its name on one line under it, cut short where it must be and read in full in
@@ -2111,38 +2120,42 @@ export function InsertPanel() {
       <div className="panel-head insert-title">
         <h3>Insert</h3>
       </div>
-      <div className="search insert-search">
-        <Search aria-hidden="true" />
-        <input
-          ref={searchRef}
-          className="input"
-          role="combobox"
-          aria-expanded={!!query && total > 0}
-          aria-controls={query && total ? `${id}-results` : undefined}
-          aria-autocomplete="list"
-          aria-activedescendant={query && total && at >= 0 ? `${id}-r${at}` : undefined}
-          placeholder="Search sections and elements"
-          aria-label="Search sections and elements"
-          value={q}
-          spellCheck={false}
-          onChange={(e) => search(e.target.value)}
-          onKeyDown={onSearchKey}
-          onFocus={() => {
-            setTyping(true);
-            peekResult();
-          }}
-          onBlur={() => {
-            setTyping(false);
-            if (query) setPeek(null);
-          }}
-        />
-        {q && (
-          <Tooltip side="right" label="Clear search" shortcut="clearSearch">
-            <button className="icon-btn sm insert-clear" aria-label="Clear search" onClick={clear}>
-              <X />
-            </button>
-          </Tooltip>
-        )}
+      {/* Search and the category menu stand in an edge that keeps the list's scrollbar gutter, so their right edge
+          meets the tiles' whether scrollbars overlay the list or take room beside it. */}
+      <div className="insert-edge">
+        <div className="search insert-search">
+          <Search aria-hidden="true" />
+          <input
+            ref={searchRef}
+            className="input"
+            role="combobox"
+            aria-expanded={!!query && total > 0}
+            aria-controls={query && total ? `${id}-results` : undefined}
+            aria-autocomplete="list"
+            aria-activedescendant={query && total && at >= 0 ? `${id}-r${at}` : undefined}
+            placeholder="Search sections and elements"
+            aria-label="Search sections and elements"
+            value={q}
+            spellCheck={false}
+            onChange={(e) => search(e.target.value)}
+            onKeyDown={onSearchKey}
+            onFocus={() => {
+              setTyping(true);
+              peekResult();
+            }}
+            onBlur={() => {
+              setTyping(false);
+              if (query) setPeek(null);
+            }}
+          />
+          {q && (
+            <Tooltip side="right" label="Clear search" shortcut="clearSearch">
+              <button className="icon-btn sm insert-clear" aria-label="Clear search" onClick={clear}>
+                <X />
+              </button>
+            </Tooltip>
+          )}
+        </div>
       </div>
       {/* Hidden while searching, which reaches both tabs. */}
       {!query && (
@@ -2163,25 +2176,27 @@ export function InsertPanel() {
           ))}
         </div>
       )}
-      {!query && tab === 'sections' && sectionEntries.length > 1 && (
-        <select
-          className="select sm insert-category"
-          aria-label="Category"
-          value={shownCategory}
-          onChange={(e) => {
-            setCategory(e.target.value);
-            setPeek(null);
-            if (bodyRef.current) bodyRef.current.scrollTop = 0;
-            browseTop.current = 0;
-          }}
-        >
-          <option value={ALL_SECTIONS}>All sections</option>
-          {sectionEntries.map(([key, list]) => (
-            <option key={key} value={key}>
-              {list[0].group}
-            </option>
-          ))}
-        </select>
+      {!query && tab === 'sections' && sectionEntries.length > 0 && (
+        <div className="insert-edge insert-category-edge">
+          <select
+            className="select sm insert-category"
+            aria-label="Category"
+            value={shownCategory}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              setPeek(null);
+              if (bodyRef.current) bodyRef.current.scrollTop = 0;
+              browseTop.current = 0;
+            }}
+          >
+            <option value={ALL_SECTIONS}>All sections</option>
+            {sectionEntries.map(([key, list]) => (
+              <option key={key} value={key}>
+                {list[0].group}
+              </option>
+            ))}
+          </select>
+        </div>
       )}
       <p className="sr-only" role="status">
         {found}
@@ -2324,7 +2339,11 @@ export function InsertPanel() {
                   render={(it) =>
                     tileTip(
                       it,
-                      <button className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`} {...tileProps(it)}>
+                      <button
+                        className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`}
+                        {...tileProps(it)}
+                        onContextMenu={manageMenu(it)}
+                      >
                         <SectionThumb it={it} />
                         <span className="insert-label">
                           <strong>{it.name}</strong>

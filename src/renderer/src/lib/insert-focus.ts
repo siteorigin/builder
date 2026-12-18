@@ -23,10 +23,11 @@ export function focusInserted(ref: ElementRef) {
   });
 }
 
-/** Opens Insert ready to search. The panel focuses its own search field as it opens, but not when it was open
- *  already, and a button in another panel must not keep focus once Insert has taken its place. */
-export function openInsertSearch() {
-  openInsert(null);
+/** Opens Insert ready to search, on its Sections or Elements tab when `tab` says which (#6828). The panel focuses its own
+ *  search field as it opens, but not when it was open already, and a button in another panel must not keep focus once
+ *  Insert has taken its place. */
+export function openInsertSearch(tab?: 'sections' | 'elements') {
+  openInsert(null, undefined, tab);
 }
 
 /** Opens Insert searching for `query` (as if typed, so the panel's own search takes it); an empty one clears what it
@@ -35,11 +36,14 @@ export function openInsertSearchFor(query: string, key?: string) {
   openInsert(query, key);
 }
 
-function openInsert(query: string | null, key?: string) {
+function openInsert(query: string | null, key?: string, tab?: 'sections' | 'elements') {
   // Asked for before the query is written below, so Enter meanwhile never adds another result.
   setState({ leftTab: 'insert', ...(query !== null ? { insertAim: key ? { key, query } : null } : {}) });
   requestAnimationFrame(() => {
-    const input = document.querySelector<HTMLInputElement>('.side-panel-view:not([hidden]) .insert-search input');
+    const view = '.side-panel-view:not([hidden]) .insert-panel';
+    if (tab)
+      document.querySelector<HTMLElement>(`${view} .insert-tabs [role="tab"][id$="-tab-${tab}"]:not([aria-selected="true"])`)?.click();
+    const input = document.querySelector<HTMLInputElement>(`${view} .insert-search input`);
     if (!input) return;
     if (query !== null && input.value !== query) {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, query);

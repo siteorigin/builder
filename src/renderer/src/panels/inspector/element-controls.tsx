@@ -143,7 +143,7 @@ export function useAddInside(owner: OwnerRef, node: GraphNode): boolean {
 
 export function AddInsideButton() {
   return (
-    <button type="button" className="btn btn-sm insp-inline-btn" onClick={openInsertSearch}>
+    <button type="button" className="btn btn-sm insp-inline-btn" onClick={() => openInsertSearch('elements')}>
       <Plus /> Add element
     </button>
   );

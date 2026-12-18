@@ -209,7 +209,7 @@ function go(id: FirstStepId) {
     // page's own Add a section does. A read-only project takes no new section, and only opens the page.
     backToEdit();
     selectPage(snap.state.site.homePageId, null);
-    if (!snap.readOnly) openInsertSearch();
+    if (!snap.readOnly) openInsertSearch('sections');
     return;
   }
   if (id === 'style') return openColors();

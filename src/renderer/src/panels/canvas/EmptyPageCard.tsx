@@ -105,7 +105,7 @@ export function EmptyPageCard(canvas: {
             </ul>
           )}
           <div className="empty-actions">
-            <button className="btn btn-primary" onClick={openInsertSearch}>
+            <button className="btn btn-primary" onClick={() => openInsertSearch('sections')}>
               <Plus /> {starts.length ? 'Browse all sections' : 'Add a section'}
             </button>
             {writeWithAi('btn')}

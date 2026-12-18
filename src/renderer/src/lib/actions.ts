@@ -1242,7 +1242,12 @@ export async function insert(
  * one change, with the sample pictures they show added to the library in it (#4055), and the first of them selected.
  * Resolves to the history entry the change made.
  */
-export async function insertPattern(packId: string, patternId: string, label: string): Promise<string | undefined> {
+export async function insertPattern(
+  packId: string,
+  patternId: string,
+  label: string,
+  selected?: (ref: ElementRef) => void
+): Promise<string | undefined> {
   const snap = getState().snapshot;
   const at = insertionPoint('section', getState().selection, snap, undefined, getState().slotTarget);
   if (!snap || !at) return;
@@ -1270,6 +1275,7 @@ export async function insertPattern(packId: string, patternId: string, label: st
   const now = getState();
   if (now.mode === 'edit' && now.pageId === from.pageId && now.templateMode === from.templateMode) markArrival(ref);
   setState({ selection: ref, ...placedPanel(getState()) });
+  selected?.(ref);
   return done?.entryId;
 }
 

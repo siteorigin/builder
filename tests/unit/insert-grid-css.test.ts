@@ -45,7 +45,12 @@ describe('Insert panel layout (#6828)', () => {
     }
   });
   it('keeps one 14px edge, 12px between parts and 8px under a heading, with its one line under the tabs', () => {
-    expect(css).toMatch(/\.insert-panel \.search\.insert-search \{[^}]*margin-block: 0 12px;\s*margin-inline: 14px 25px;/);
+    // Search and the category menu keep the list's scrollbar gutter, so they end where its tiles do.
+    expect(css).toMatch(
+      /\.insert-edge \{[^}]*overflow: hidden;\s*scrollbar-gutter: stable;\s*scrollbar-width: thin;\s*padding: 3px 14px;\s*margin-block: -3px 9px;/
+    );
+    expect(css).toMatch(/\.insert-body \{[^}]*scrollbar-gutter: stable;/);
+    expect(css).not.toMatch(/margin-inline: 14px 25px/);
     expect(css).toMatch(/\.insert-tabs \{[^}]*border-bottom: 1px solid var\(--border\);/);
     expect(css).toMatch(/\.insert-group \+ \.insert-group \{\s*margin-top: 12px;\s*\}/);
     expect(css).toMatch(/\.insert-head \{[^}]*margin: 0 0 8px;\s*padding: 0 14px;/);
