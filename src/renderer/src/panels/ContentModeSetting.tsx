@@ -1,6 +1,6 @@
 /**
- * The Content mode switch (#2403), in Site settings' Project group (#2897) and beside the editable project in Export: turned on before a
- * project is handed to a client, it shows at once the workspace the client will open. Turning it off asks first
+ * The Content mode switch (#2403), in Site settings' Project group (#2897): turned on before a project is handed to a
+ * client, it shows at once the workspace the client will open. Export locks a copy alone instead (#6992). Turning it off asks first
  * (setContentMode), so the site's owner can always unlock their own site but never does it by accident.
  */
 import { useState } from 'react';
@@ -10,7 +10,7 @@ import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } fro
 import { authorSnapshot } from '../lib/view-as-snapshot';
 import { viewAsRole } from '../lib/view-as';
 
-/** `disabled`: held by the caller, as Export holds it while an export copies the project, so what is copied is what the switch says. */
+/** `disabled`: held by the caller while the switch can't be changed. */
 export function ContentModeSetting({
   hint = CONTENT_MODE_HINT,
   disabled = false,
