@@ -794,8 +794,8 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
         await draftSite();
         await findings(2, []);
         // Pressed with focus nowhere and without the button taking it, as assistive technology may.
-        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-        await page.getByRole('button', { name: 'Undo' }).evaluate((b: HTMLElement) => b.click());
+        await page.evaluate('document.activeElement?.blur()');
+        await page.getByRole('button', { name: 'Undo' }).dispatchEvent('click');
         await page.evaluate(
           (diagnostics) => {
             const store = (globalThis as unknown as { useStore: { getState(): { snapshot: object }; setState(p: unknown): void } })
