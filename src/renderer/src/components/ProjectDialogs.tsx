@@ -56,7 +56,6 @@ import {
   DesignSummary,
   DownloadBlocked,
   focusGallery,
-  galleryStart,
   scrollingAncestor,
   THEME_SHELL,
   type PreviewPlace
@@ -1415,6 +1414,7 @@ function NewProjectForm({
   // Where the gallery was scrolled to as the saved designs were opened over it, and the button that opened them.
   const leftGallery = useRef<number | null>(null);
   const savedRef = useRef<HTMLButtonElement>(null);
+  const footCancelRef = useRef<HTMLButtonElement>(null);
   // This dialog's own attempt and its run: only their progress is shown, and Cancel reaches only them.
   const attempt = useRef<string | null>(null);
   const run = useRef<CatalogueProjectRun | null>(null);
@@ -1507,23 +1507,15 @@ function NewProjectForm({
       const left = leftGallery.current;
       returnTo.current = null;
       leftGallery.current = null;
-      // Back from the saved designs: the button that opened them, or a card in sight once the last of them is removed and
-      // the button with it, the gallery scrolled to where it was.
+      // Back from the saved designs: the button that opened them, the gallery scrolled to where it was. Once the last of
+      // them is removed and the button with it, what is beside it in the footer, in sight wherever the gallery is.
       if (!back && left !== null) {
-        (savedRef.current ?? galleryStart(formRef.current))?.focus({ preventScroll: true });
+        const beside = formRef.current?.closest('.modal')?.querySelector<HTMLElement>('.np-foot-starts button');
+        (savedRef.current ?? beside ?? footCancelRef.current)?.focus({ preventScroll: true });
         if (body) body.scrollTop = left;
         // A long gallery is laid out to its whole height once it is drawn, outside this effect (WindowedGrid's reveal).
         const first = (redesign ? found : ordered)[0];
-        const frame = requestAnimationFrame(() => {
-          if (first) grid.reveal.current?.(first.key, left);
-          if (savedRef.current || !body) return;
-          // The focus is in sight too: on the first card shown whole, unless it was moved on meanwhile.
-          const at = document.activeElement;
-          if (at && at !== document.body && at !== galleryStart(formRef.current)) return;
-          const top = body.getBoundingClientRect().top;
-          const cards = [...body.querySelectorAll<HTMLElement>('.design-card')];
-          cards.find((c) => c.getBoundingClientRect().top >= top)?.focus({ preventScroll: true });
-        });
+        const frame = requestAnimationFrame(() => first && grid.reveal.current?.(first.key, left));
         return () => cancelAnimationFrame(frame);
       }
       return focusGallery(formRef.current, body, grid, back);
@@ -2193,7 +2185,7 @@ function NewProjectForm({
               </div>
             )}
             <span className="spacer" />
-            <button className="btn" onClick={onClose}>
+            <button ref={footCancelRef} className="btn" onClick={onClose}>
               Cancel
             </button>
           </>

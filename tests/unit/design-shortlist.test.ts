@@ -119,6 +119,7 @@ describe('the designs saved in New project', () => {
     saveDesign(cafe);
     // Two themes may share a name as well: the theme's ID tells them apart.
     saveDesign({ ...cafe, themeId: 'meadow' });
+    expect(savedDesigns().map((d) => d.themeId)).toEqual(['harbor', 'meadow']);
     removeSavedDesign(savedKey(cafe));
     expect(savedDesigns().map((d) => [d.themeId, d.starter])).toEqual([['meadow', 'cafe']]);
   });
@@ -212,7 +213,7 @@ describe('the designs saved in New project', () => {
     const unsigned = { ...now, digest: undefined };
     expect(savedState(unsigned, { ...unsigned, release: '1.1.0' })).toBe('version');
     expect(savedState(now, { ...now, release: '1.1.0', variation: 'night', variationName: 'Night' })).toBe('version');
-    expect(savedState(unsigned, now)).toBe('version');
+    expect([savedState(unsigned, now), savedState(now, unsigned)]).toEqual(['version', 'version']);
     // Another copy of the same version is another release.
     expect(savedState(now, save(harbor(release('1.0.0', 'c', ['cafe'])), 'cafe'))).toBe('version');
   });
@@ -239,7 +240,9 @@ describe('what a saved design can be opened as', () => {
     // The release without the style saved, or another copy of its version, is not the design saved.
     const dusk = { ...cafe, variation: 'dusk', variationName: 'Dusk' };
     expect(savedDesignNow(dusk, at([harbor(v1)]))).toMatchObject({ state: 'missing', why: 'gone' });
-    expect(savedDesignNow(cafe, at([harbor({ ...v1, digest: 'c'.repeat(64) })]))).toMatchObject({ state: 'missing', why: 'gone' });
+    // The other copy is offered in its place.
+    const copy = savedDesignNow(cafe, at([harbor({ ...v1, digest: 'c'.repeat(64) })]));
+    expect(copy).toMatchObject({ state: 'missing', why: 'gone', other: { release: '1.0.0', styleGone: false } });
   });
 
   it('is that release once its theme is installed, and not another copy of the version', () => {
@@ -280,10 +283,12 @@ describe('what a saved design can be opened as', () => {
     expect(over('1.2.0')).toMatchObject({ state: 'missing', why: 'installed', installed: '1.2.0', other: { release: '1.3.0' } });
     // Nor another copy of the version installed, which an install keeps.
     expect(over('1.0.0')).toMatchObject({ state: 'missing', why: 'installed', installed: '1.0.0' });
-    // By version, not by spelling: 1.10 is newer than 1.0, and 0.10 older.
-    expect(over('1.10.0').state).toBe('missing');
     // One the saved release would update is made from it.
     expect(over('0.10.0').state).toBe('ready');
+    // By version, not by spelling: 1.10 is newer than 1.2.
+    const v2 = release('1.2.0', 'c', ['cafe']);
+    const spelled = { ...harbor(release('2.0.0', 'b', ['cafe']), v2), installed: pack('1.10.0', 'f') };
+    expect(savedDesignNow(save(harbor(v2), 'cafe'), at([spelled]))).toMatchObject({ why: 'installed', other: { release: '2.0.0' } });
   });
 
   it('tells a release the open project or a lost connection keeps back from one that is gone', () => {
@@ -291,6 +296,9 @@ describe('what a saved design can be opened as', () => {
     const listed = { catalogue: [listing(release('1.0.0', 'a', [kit])).theme] };
     const open = savedDesignNow(own, at([{ ...installed, newer: '1.0.0' }], listed));
     expect(open).toMatchObject({ state: 'missing', why: 'held', installed: '0.9.0', other: { release: '0.9.0' } });
+    // One older than the version the project uses wouldn't be used with the project closed either.
+    const older: ProjectThemeChoice = { kind: 'installed', theme: pack('1.2.0', 'f'), newer: '2.0.0' };
+    expect(savedDesignNow(own, at([older], listed))).toMatchObject({ why: 'installed', installed: '1.2.0' });
     // Held or not, one the catalogue has dropped is gone.
     expect(savedDesignNow(own, at([{ ...installed, newer: '1.1.0' }], { catalogue: [] }))).toMatchObject({ why: 'gone' });
     // A theme of someone's own under the same ID is never updated from the catalogue.
@@ -302,6 +310,8 @@ describe('what a saved design can be opened as', () => {
     expect(savedDesignNow(cafe, at([], { checking: true }))).toEqual({ state: 'checking' });
     const others = [harbor(release('1.1.0', 'b', ['cafe']))];
     expect(savedDesignNow(cafe, at(others, { checking: true }))).toEqual({ state: 'checking' });
+    const installed: ProjectThemeChoice = { kind: 'installed', theme: pack('0.9.0', 'f') };
+    expect(savedDesignNow(own, at([installed], { checking: true }))).toEqual({ state: 'checking' });
     // One already there is opened without waiting.
     expect(savedDesignNow(cafe, at([harbor(v1)], { checking: true })).state).toBe('ready');
   });
@@ -312,8 +322,10 @@ describe('what a saved design can be opened as', () => {
     // Another copy of the version, installed, is not the one saved.
     const copy: ProjectThemeChoice = { kind: 'installed', theme: pack('1.0.0', 'f') };
     expect(savedDesignNow(own, at([copy], none))).toMatchObject({ why: 'offline', other: { release: '1.0.0' } });
-    const installed: ProjectThemeChoice = { kind: 'installed', theme: pack('0.9.0', 'f') };
-    expect(savedDesignNow(own, at([installed], none))).toMatchObject({ why: 'offline', other: { release: '0.9.0' } });
+    for (const version of ['0.9.0', '1.2.0']) {
+      const installed: ProjectThemeChoice = { kind: 'installed', theme: pack(version, 'f') };
+      expect(savedDesignNow(own, at([installed], none))).toMatchObject({ why: 'offline', other: { release: version } });
+    }
   });
 
   it('offers no release the catalogue withdrew, and no kit the engine refused, and says which, offline too', () => {
@@ -345,6 +357,7 @@ describe('what a saved design can be opened as', () => {
     expect(said('held', '0.9.0', { release: '0.9.0' })).toMatch(
       /^The open project uses version 0\.9\.0 of the theme, so version 1\.0\.0 can’t be used until that project is closed\./
     );
+    expect(said('held', '0.9.0')).toMatch(/ until that project is closed\. No other version can be used now\.$/);
     expect(said('installed', '1.2.0', { release: '1.3.0' })).toMatch(/^Version 1\.2\.0 of the theme is installed on this computer/);
     expect(said('installed', '1.0.0', { release: '1.3.0' })).toMatch(/^Another copy of version 1\.0\.0 is installed on this computer/);
     expect(said('offline')).toBe(

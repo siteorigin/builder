@@ -2690,6 +2690,11 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await page.evaluate(`window.__emit('theme-catalog:changed', ${json(view([]))})`);
       await expect.poll(() => why('Café')).toBe('Version 1.0.0 is no longer available. No other version can be used now.');
       expect(await focused()).toBe('Saved designs');
+      // A saved copy of the catalogue that doesn't list it can't say it is gone, and can still be checked.
+      const stale = view([], { state: 'stale', reason: OFFLINE, canCheck: true } as Partial<ThemeCatalogueView>);
+      await page.evaluate(`window.__emit('theme-catalog:changed', ${json(stale)})`);
+      await expect.poll(() => why('Café')).toBe(offline);
+      await page.getByRole('button', { name: 'Try again' }).waitFor();
     });
 
     it('opens and makes the very release saved while a newer one is offered, and holds its preview through a check', async () => {
@@ -2761,15 +2766,12 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await savedButton().click();
       await page.getByRole('button', { name: /^Remove / }).click();
       await page.getByRole('button', { name: 'Back to all designs' }).click();
-      await expect.poll(at).toMatch(/ card$/);
+      await expect.poll(() => page.evaluate<number>(`${body}.scrollTop`)).toBe(top);
+      await page.evaluate(frames);
       expect(await page.evaluate<number>(`${body}.scrollTop`)).toBe(top);
-      // The focus is on a card in sight.
-      expect(
-        await page.evaluate<boolean>(`(() => {
-          const card = document.activeElement.getBoundingClientRect(), box = ${body}.getBoundingClientRect();
-          return card.top >= box.top && card.top < box.bottom;
-        })()`)
-      ).toBe(true);
+      // The focus is in the footer, where the button was, and not on the search scrolled out of sight.
+      expect(await page.evaluate<boolean>("!!document.activeElement.closest('.modal-foot')")).toBe(true);
+      expect(await focused()).toBe('Start from a blank site');
     });
   });
 });
