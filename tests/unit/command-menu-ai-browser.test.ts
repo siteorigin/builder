@@ -248,11 +248,10 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
       await expect.poll(() => option().count()).toBe(1);
       expect(await option().innerText()).toContain(label);
       // Seen whole: the hint of what Enter does never cuts short what is needed.
-      const cut = await option().evaluate(
-        (row) =>
-          [...row.querySelectorAll('*')].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow === 'hidden')
-            .length
+      const cut = await page.evaluate(
+        `[...document.querySelectorAll('[role="option"][aria-selected="true"] *')].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow === 'hidden').length`
       );
+      expect(await option().getAttribute('aria-selected')).toBe('true');
       expect(cut).toBe(0);
       await option().click();
       await expect.poll(asked).toMatchObject(DOWNLOADS);
