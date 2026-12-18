@@ -1005,21 +1005,25 @@ export function StyleControls({
   const root = useRef<HTMLDivElement>(null);
   // Where keyboard focus goes once an action has removed the control that had it: the first of these
   // selectors that exists after the next update.
-  const pendingFocus = useRef<string[] | null>(null);
+  const pendingFocus = useRef<{ selectors: string[]; still: boolean } | null>(null);
   useEffect(() => {
     const want = pendingFocus.current;
     if (!want || !root.current) return;
-    for (const sel of want) {
+    for (const sel of want.selectors) {
       const el = root.current.querySelector<HTMLElement>(sel);
       if (el) {
-        el.focus();
+        el.focus({ preventScroll: want.still });
         break;
       }
     }
     pendingFocus.current = null;
   });
   const focusNext = (...selectors: string[]) => {
-    if (root.current?.contains(document.activeElement)) pendingFocus.current = selectors;
+    if (root.current?.contains(document.activeElement)) pendingFocus.current = { selectors, still: false };
+  };
+  // The same without scrolling the control into view, where the list must hold still under the pointer.
+  const focusStill = (selector: string) => {
+    if (root.current?.contains(document.activeElement)) pendingFocus.current = { selectors: [selector], still: true };
   };
   // What must stay where it is on screen through the next update (#6836): a side or corner reset or cleared lists the
   // others that follow, some above it, and a pair's summary lists or tucks them above itself; the list scrolls by as
@@ -1043,7 +1047,9 @@ export function StyleControls({
     if (!kept || !root.current) return;
     const el = root.current.querySelector(kept.selector);
     const box = el && scroller(el);
-    if (!el || (box?.scrollTop ?? 0) !== kept.scroll) {
+    // A list made shorter than where it was scrolled to is pulled back to its end, which is no scroll of the author's.
+    const pulled = !!box && box.scrollTop < kept.scroll && box.scrollTop >= box.scrollHeight - box.clientHeight - 1;
+    if (!el || ((box?.scrollTop ?? 0) !== kept.scroll && !pulled)) {
       placeKept.current = null;
       return;
     }
@@ -1898,7 +1904,7 @@ export function StyleControls({
                   keepPart();
                   focusNext(
                     `[data-prop="${p.id}"] .style-control :is(select, input, textarea, button:not(:disabled))`,
-                    `[data-group="${p.group}"] .style-group-toggle`,
+                    `[data-group="${p.group}"] :is(.style-group-toggle, .style-group-more)`,
                     '[role="radio"][aria-checked="true"]'
                   );
                   onSet(p.id, startValue ?? null, undefined, state ?? undefined);
@@ -2294,7 +2300,7 @@ export function StyleControls({
   };
 
   // Each group once, in registry order. A group in a long list shows its common rows and anything set at any size;
-  // the rest open from its own heading, so every group is a direct way in.
+  // the rest open from a line under those rows, or from the heading of a group that shows none.
   // The four offsets stay together: one set anywhere keeps the whole box in view.
   const columned = textColumnGap ? props.map((p) => (p.id === 'columnGap' ? { ...p, group: 'multicol' as const } : p)) : props;
   const grouping = textElement ? withTextColor(columned) : columned;
@@ -2717,12 +2723,9 @@ export function StyleControls({
     const expanded = hidden > 0 && open.has(g);
     const title = STYLE_GROUP_LABELS[g];
     const bodyId = `${moreId}-${g}`;
-    // A group showing its common rows offers the rest ("4 more", then "Fewer"); a closed one counts what opening it
-    // shows, and once open its turned chevron says so on its own.
-    const partial = visible.length > 0;
-    // One rule for every group: while closed, a count of what opening it shows ("4 more" beside rows already showing,
-    // "8 options" for a closed band) and a chevron pointing in; while open, the chevron turned down alone.
-    const count = expanded ? '' : partial ? `${hidden} more` : `${hidden} option${hidden === 1 ? '' : 's'}`;
+    // One control a group, one job each (#7024): a group that shows nothing closed opens from its header; one that shows
+    // some rows (a code part's own variables among them) has a plain heading, and a line under its rows shows the rest.
+    const partial = visible.length > 0 || (g === 'layout' && !!variableFields);
     // Border's sides and Corner radius's corners, under a shorthand listed here (#6836), are listed by its summary of
     // those that follow it (see partsBlock).
     const shown = expanded ? rel : visible;
@@ -2734,19 +2737,23 @@ export function StyleControls({
     const rows = withSidesUnderPairs(shown.filter((p) => !inPair(p)));
     const listed = new Set(rows.map((p) => p.id));
     const head =
-      hidden > 0 ? (
+      hidden > 0 && !partial ? (
         <button type="button" className="style-group-toggle" aria-expanded={expanded} aria-controls={bodyId} onClick={() => toggle(g)}>
           <span className="style-group-name">{title}</span>
-          <span className="style-group-count">
-            {count}
-            <ChevronRight aria-hidden="true" />
-          </span>
+          <ChevronRight aria-hidden="true" />
         </button>
       ) : (
         <div className="style-group-title" aria-hidden="true">
           {title}
         </div>
       );
+    // The first control among the rows opening the group adds, as they are drawn. A side or corner is left to its
+    // shorthand's summary.
+    const firstRevealed = () =>
+      `:is(${rel
+        .filter((p) => !visible.includes(p) && !inListedPair(p.id, rel))
+        .map((p) => `[data-prop="${CSS.escape(p.id)}"]`)
+        .join(', ')}) .style-control :is(select, input, textarea, button):not(:disabled)`;
     // The Layout group's header offers the container's quick restructuring (#4898) beside its name.
     const actions = g === 'layout' && layoutActions?.length ? layoutActions : null;
     return (
@@ -2796,6 +2803,24 @@ export function StyleControls({
           })}
           {g === 'layout' && variableFields}
         </div>
+        {hidden > 0 && partial && (
+          <button
+            type="button"
+            className="style-pair-toggle style-group-more"
+            aria-expanded={expanded}
+            aria-controls={bodyId}
+            onClick={(e) => {
+              // The line stays under the pointer as rows come and go above it. The first row it shows takes focus, so
+              // Tab goes on through what was opened; from the keyboard, the list scrolls to it.
+              keepPlace(`[data-group="${g}"] .style-group-more`);
+              if (!expanded) (e.detail === 0 ? focusNext : focusStill)(firstRevealed());
+              toggle(g);
+            }}
+          >
+            <ChevronRight aria-hidden="true" />
+            <span>{expanded ? 'Show fewer' : `Show ${hidden} more`}</span>
+          </button>
+        )}
       </div>
     );
   };

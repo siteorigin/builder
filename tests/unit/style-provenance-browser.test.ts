@@ -48,7 +48,7 @@ const ENTRY = [
   '  return h(StyleControls, { styles, inherited: undefined, allowed, tokens: window.__theme.tokens, onSet: () => {}, measured: true });',
   '}',
   // A design edited everywhere whose Text style is as it was stored, and whose Font it started with a value for: in a
-  // long list, Font shows (it can be reset) while the Text style row stays tucked under its group's heading.
+  // long list, Font shows (it can be reset) while the Text style row stays tucked behind Show more.
   'function TuckedHost() {',
   "  const stored = { base: { textStyle: { token: 'text.body' } } };",
   "  const start = { phone: { fontFamily: 'serif' } };",

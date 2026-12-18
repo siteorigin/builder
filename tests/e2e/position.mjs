@@ -46,7 +46,7 @@ await win.keyboard.press('ArrowRight');
 await layer(made.text).click();
 await openInspector(win);
 const position = win.locator('[data-group="position"]').first();
-const toggle = position.locator('.style-group-toggle');
+const toggle = position.locator(':is(.style-group-toggle, .style-group-more)');
 await toggle.waitFor({ timeout: 15000 });
 if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
 

@@ -124,7 +124,8 @@ describe.skipIf(!browserInstalled)('Numeric style fields dragged sideways (#5204
     await page.goto(`${SITE}/`);
     await page.locator('[data-prop="opacity"]').waitFor({ state: 'attached' });
     // Every group open, with the rows kept behind each.
-    for (const toggle of await page.locator('.style-group-toggle[aria-expanded="false"]').all()) await toggle.click();
+    const closed = page.locator(':is(.style-group-toggle, .style-group-more)[aria-expanded="false"]');
+    while (await closed.count()) await closed.first().click();
   };
   afterEach(async () => {
     await page?.context().close();

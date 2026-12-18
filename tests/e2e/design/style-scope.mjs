@@ -252,7 +252,7 @@ await shot('band-container', ['.style-scope-note'], { themes: ['dark'], area: 'd
 await chooseIn('.style-container-trigger', 'Any width');
 await pause(400);
 // Inside a query container: the Stack made one (Layout's Query container, Its width), a Stack inserted in it.
-const layout = dock.locator('.style-group[data-group="layout"] .style-group-toggle').first();
+const layout = dock.locator('.style-group[data-group="layout"] :is(.style-group-toggle, .style-group-more)').first();
 if ((await layout.getAttribute('aria-expanded')) !== 'true') await layout.click();
 await pause(300);
 await styleSelect('Query container').selectOption('inline-size');

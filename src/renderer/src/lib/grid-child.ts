@@ -478,8 +478,8 @@ export function withTextColor(props: StylePropDef[]): StylePropDef[] {
 
 /**
  * The inspector's style rows by group, in the order the properties come. A long list shows the common rows of its
- * first two groups, a group of a single row and anything set at any size; the rest are tucked behind their group's heading. A grid item's
- * placement controls always show. Neither they nor Order make a list long or take another group's place among the first two.
+ * first two groups, a group of a single row and anything set at any size; the rest are tucked behind their group's own control. A grid
+ * item's placement controls always show. Neither they nor Order make a list long or take another group's place among the first two.
  * Multi-column is an advanced group of its own: closed in a short list too until something in it is set, it comes
  * ahead of Appearance whatever order the list names it in.
  */

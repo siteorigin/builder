@@ -111,7 +111,7 @@ const radiusRow = dock.locator('.style-row[data-prop="radius"]').first();
 const shapeMap = dock.locator('.shape-map').first();
 const borderTop = async () => ((await shapeMap.count()) ? shapeMap : borderRow);
 // The Appearance group's own toggle, when its list is long enough to tuck rows away.
-const appearanceToggle = dock.locator('.style-group[data-group="appearance"] .style-group-toggle').first();
+const appearanceToggle = dock.locator('.style-group[data-group="appearance"] :is(.style-group-toggle, .style-group-more)').first();
 if ((await appearanceToggle.count()) && (await appearanceToggle.getAttribute('aria-expanded')) === 'false') await appearanceToggle.click();
 await borderRow.waitFor();
 

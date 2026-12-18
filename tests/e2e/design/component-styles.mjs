@@ -175,8 +175,8 @@ await showRightPanel(win, 'inspect').catch(() => {});
 await pause(400);
 await openStyle('prim-style');
 await shot('primitive-rest', ['.style-row']);
-// Long lists open group by group from each group's heading.
-const groupToggles = panel.locator('.style-group-toggle[aria-expanded="false"]');
+// Long lists open group by group from its heading, or the line under its rows.
+const groupToggles = panel.locator(':is(.style-group-toggle, .style-group-more)[aria-expanded="false"]');
 if (await groupToggles.count()) {
   await pickToken('Gap', 1).catch(() => console.log('primitive: no Gap control'));
   await panel.locator('[data-group="motion"] .style-group-toggle').click();
