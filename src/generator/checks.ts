@@ -132,7 +132,7 @@ import { checkMap, isMapContract, mapFieldNotes, readMap } from '@shared/map';
 import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { isAudioContract } from '@shared/audio';
 import { derived } from './cache';
-import { entryConditions, type EntryCondition, type EntryFieldType } from './entry-conditions';
+import { entryConditions, type EntryCondition, type EntryFieldType } from '@shared/entry-conditions';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
 import { connectedListItems, keptBack, type LoopRows } from './collection-loops';
 import { selectedVariants, selectedVariantStyles, startingVariants } from '@shared/variants';

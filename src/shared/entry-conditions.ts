@@ -2,16 +2,8 @@
  * The conditions on an entry's values that what a collection's layout shows depends on, and whether two things showing
  * under such conditions can show on one entry's page together.
  */
-import {
-  conditionRef,
-  isComparison,
-  isEntryBinding,
-  type Condition,
-  type ConditionValue,
-  type GraphNode,
-  type PropSchema
-} from '@shared/types';
-import { entryValuePresent } from '@shared/entry-fields';
+import { conditionRef, isComparison, isEntryBinding, type Condition, type ConditionValue, type GraphNode, type PropSchema } from './types';
+import { entryValuePresent } from './entry-fields';
 
 /** One thing an entry's value must be for a node to show: there, not there, one value, or any other than it. */
 export interface EntryCondition {

@@ -23,7 +23,7 @@ import {
   type HeadingReview,
   type OutlineHeading
 } from '@generator/checks';
-import { canLeaveNone } from '@generator/entry-conditions';
+import { canLeaveNone } from '@shared/entry-conditions';
 import { bundledOutline } from '@generator/shipped-outlines';
 import { scopeForWidth, type ScreenSize } from '@shared/responsive-scopes';
 import { VIEWPORT_PRESETS, type ViewportPreset } from '@shared/styles';

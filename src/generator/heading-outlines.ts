@@ -13,7 +13,7 @@ import { entryFieldLabel, entryFieldSchema } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { rendersAsShipped, shippedAsIs } from '@engine/shipped-copy';
-import { canShowTogether, type EntryCondition } from './entry-conditions';
+import { canShowTogether, type EntryCondition } from '@shared/entry-conditions';
 import { isMenuSection, menuSection } from './menu-section';
 import { isScheduleSection, scheduleSection } from './schedule-section';
 import { bundledOutline, headingInMarkdownOnly, itemHeadingTag, shownWhenChosen } from './shipped-outlines';

@@ -41,7 +41,7 @@ import {
 } from '@shared/outline';
 import { removeRendered, serverHtml } from './generated-site';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
-import { keepHint } from '../../src/renderer/src/panels/OutlinePanel';
+import { canLeaveNone } from '@shared/entry-conditions';
 import { diagnosticHandoff } from '@shared/seoHandoff';
 
 const { managed } = FOUNDATION_AUTHOR;
@@ -2651,6 +2651,17 @@ describe('collection layouts (#2305)', () => {
     expect(found.find((r) => r.heading.nodeId === 'n_b')!.extraTitle).toBe(true);
   });
 
+  it('stops weighing a removal no quick answer settles, taking it as not safe (#6919)', () => {
+    const is = (key: string, test: 'present' | 'absent') => ({ key, test });
+    // Every way of four fields, under twenty pairs each failing two ways: nothing is left out only once all are tried.
+    const pairs = Array.from({ length: 20 }, (_, i) => [is(`c${i}`, 'present'), is(`d${i}`, 'absent')]);
+    const ways = Array.from({ length: 16 }, (_, w) => ['p', 'q', 'r', 's'].map((k, i) => is(k, (w >> i) & 1 ? 'present' : 'absent')));
+    expect(canLeaveNone([[is('a', 'present')]], ways)).toBe(false);
+    const started = performance.now();
+    expect(canLeaveNone([[is('a', 'present')]], [...pairs, ...ways])).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('names only the Heading 1s shown with another, and offers no change that leaves an entry without one (#6919)', () => {
     const a = heading('n_a', 'h1', 'With a role');
     const b = heading('n_b', 'h1', 'Without one');
@@ -2668,9 +2679,16 @@ describe('collection layouts (#2305)', () => {
     const row = pageOutline(only, template).rows.find((r) => r.heading.nodeId === 'n_b')!;
     expect(row).toMatchObject({ extraTitle: true, onlyForEntries: true });
     expect(row.fix).toBeUndefined();
-    expect(keepHint(row, row.onlyTitleAt!)).toBe(
-      'A lower level could leave some entries without a Heading 1, so keep it Heading 1. Check in Preview which heading titles each entry’s page.'
+    expect(row.onlyTitleAt).toEqual(['phone', 'tablet', 'desktop', 'wide']);
+
+    // Two fields an entry may have either of: each Heading 1 is the only one on some entries' pages.
+    const either = conditional(
+      { on: { when: ROLE }, headings: [heading('n_a', 'h1', 'With a role')] },
+      { on: { when: { $entry: 'field.team' } }, headings: [heading('n_b', 'h1', 'With a team')] }
     );
+    const second = pageOutline(either, template).rows.find((r) => r.heading.nodeId === 'n_b')!;
+    expect(second).toMatchObject({ extraTitle: true, onlyForEntries: true });
+    expect(second.fix).toBeUndefined();
   });
 
   it('reads the same in a placed design given the entry’s field, and in its slots (#6919)', () => {
