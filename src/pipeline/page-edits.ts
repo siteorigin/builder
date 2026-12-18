@@ -171,7 +171,8 @@ export function pointDraftLinks(state: ProjectState, op: Op<'page.update'>, revi
   // batch is applied (settleOldUrls), so it is read as the batch will leave it.
   const settled: ProjectState = { ...state, site: { ...state.site } };
   settleOldUrls(settled);
-  const routes = new Set([redirectKey(page.route), ...redirectsToPage(settled, page.id).map((r) => redirectKey(r.from))]);
+  // An old address the export still reads as the page's before they settle counts too: the probes say which are shown.
+  const routes = new Set([page.route, ...[state, settled].flatMap((s) => redirectsToPage(s, page.id).map((r) => r.from))].map(redirectKey));
   for (const p of archivePages(settled)) routes.delete(redirectKey(p.route));
   for (const r of liveRedirects(publishedState(settled))) routes.delete(redirectKey(r.from));
   // The same addresses on the translation review's copy of the project, which holds the pages alone.
