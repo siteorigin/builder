@@ -151,7 +151,7 @@ export function pointDraftLinks(state: ProjectState, op: Op<'page.update'>, revi
   }
   // A locked menu keeps its items: they are pointed elsewhere with the rest, or left for the author when locked.
   const locked = (s: ProjectState, owner: PageLinkUse['owner'], nodeId: string | undefined) => {
-    const tree = owner.kind === 'page' ? own(s.pages, owner.id) : owner.kind === 'shell' ? s.site.shell[owner.id] : undefined;
+    const tree = owner.kind === 'page' ? own(s.pages, owner.id) : owner.kind === 'shell' ? own(s.site.shell, owner.id) : undefined;
     return !!tree && nodeId !== undefined && Object.hasOwn(tree.nodes, nodeId) && !!lockedAt(tree, nodeId);
   };
   const menuLocked = (['header', 'footer'] as const).some((part) =>
