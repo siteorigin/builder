@@ -223,6 +223,10 @@ export function SettingsModal() {
   const [revealModel, setRevealModel] = useState(modal?.kind === 'settings' ? (modal.editorModel ?? null) : null);
   const modelRevealed = useCallback(() => setRevealModel(null), []);
   const [tab, setTab] = useState<string>(modal?.kind === 'settings' && modal.tab ? modal.tab : 'general');
+  // Another section chosen before the row came: the author has moved on, and coming back must not move focus.
+  useEffect(() => {
+    if (tab !== 'ai') setRevealModel(null);
+  }, [tab]);
   const [showKey, setShowKey] = useState(false);
   const [keys, setKeys] = useState<Record<ProviderId, string>>({ siteorigin: '', openai: '', anthropic: '', local: '' });
   // A relay address typed but not yet saved (null: none, the field shows what is saved). Kept here rather than in its

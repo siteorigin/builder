@@ -255,6 +255,11 @@
   .welcome-side .welcome-action:is(:disabled, [aria-disabled='true']) .kbd {
     visibility: hidden;
   }
+  /* Offline editor's is no hint but where its download stands, so it stays. */
+  .welcome-side .welcome-action.welcome-offline:is(:disabled, [aria-disabled='true']) .kbd {
+    visibility: visible;
+    color: var(--disabled-ink);
+  }
   /* The command that started an open is the one thing on its way: raised, ringed, and saying so. */
   .welcome-side .welcome-action[aria-busy='true'] {
     background: var(--raised);

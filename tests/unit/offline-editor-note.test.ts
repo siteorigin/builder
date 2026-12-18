@@ -11,7 +11,11 @@ const SMALL = 'local-0.8b';
 function note(
   big: Row,
   small: Row,
-  { selected = null, canDownload = true }: { selected?: LocalStudent | null; canDownload?: boolean } = {}
+  {
+    selected = null,
+    canDownload = true,
+    recommended = BIG
+  }: { selected?: LocalStudent | null; canDownload?: boolean; recommended?: LocalStudent } = {}
 ) {
   const models = [
     { target: BIG, ...big },
@@ -22,7 +26,7 @@ function note(
     platform: 'darwin-arm64',
     downloads: true,
     memory: { total: 1, available: 1 },
-    recommended: BIG,
+    recommended,
     models,
     active: models.find((m) => m.phase === 'ready')?.target ?? null
   };
@@ -33,17 +37,20 @@ const none: Row = { phase: 'available' };
 describe('the Offline editor row on Welcome', () => {
   it('says nothing before a download', () => {
     expect(note(none, none)).toEqual({ target: null });
+    // A chosen size whose files were removed leaves the other to speak of.
+    expect(note(none, { phase: 'installed' }, { selected: BIG }).target).toBe(SMALL);
   });
 
   it('follows a first download to the step that is left', () => {
     expect(note(none, { phase: 'downloading', received: 429 })).toMatchObject({ target: SMALL, badge: '42%' });
+    expect(note(none, { phase: 'downloading', received: 429, bytes: 2000 }).badge).toBe('21%');
     expect(note(none, { phase: 'verifying', received: 1000 })).toMatchObject({ target: SMALL, badge: 'Checking' });
     expect(note(none, { phase: 'installed' })).toEqual({
       target: SMALL,
       badge: 'Downloaded',
       detail: 'To edit offline with Studio One 0.8B, choose Use for new chats in Settings.'
     });
-    expect(note(none, { phase: 'loading' }, { selected: SMALL }).badge).toBe('Starting');
+    expect(note(none, { phase: 'loading' }, { selected: SMALL })).toMatchObject({ target: SMALL, badge: 'Starting' });
     expect(note(none, { phase: 'ready' }, { selected: SMALL })).toEqual({
       target: null,
       badge: 'Ready',
@@ -53,7 +60,11 @@ describe('the Offline editor row on Welcome', () => {
 
   it('names the button Settings shows for a size already chosen', () => {
     expect(note({ phase: 'installed' }, none, { selected: BIG }).detail).toContain('choose Start');
-    expect(note({ phase: 'error', canReload: true }, none, { selected: BIG }).detail).toContain('Choose Reload');
+    expect(note({ phase: 'error', canReload: true }, none, { selected: BIG })).toEqual({
+      target: BIG,
+      badge: 'Not started',
+      detail: 'Studio One 2B could not start. Choose Reload in Settings.'
+    });
     expect(note({ phase: 'error', canReload: true }, none).detail).toContain('Choose Use for new chats');
   });
 
@@ -64,8 +75,12 @@ describe('the Offline editor row on Welcome', () => {
   });
 
   it('offers no download step that cannot be taken now', () => {
-    for (const phase of ['paused', 'error', 'update'] as const) {
-      expect(note(none, { phase }).detail).toContain('in Settings');
+    for (const [phase, verb] of [
+      ['paused', 'Resume'],
+      ['error', 'Repair'],
+      ['update', 'Update']
+    ] as const) {
+      expect(note(none, { phase }).detail).toContain(`Choose ${verb} in Settings.`);
       expect(note(none, { phase }, { canDownload: false }).detail).not.toContain('Choose');
     }
     expect(note(none, { phase: 'installed' }, { canDownload: false }).detail).toContain('Use for new chats');
@@ -78,6 +93,7 @@ describe('the Offline editor row on Welcome', () => {
       expect(said.target).toBe(SMALL);
       expect(said.detail).toMatch(/ Studio One 2B is ready\.$/);
     }
+    expect(note({ phase: 'paused' }, ready, { selected: SMALL }).detail).toMatch(/2B download .* Studio One 0\.8B is ready\.$/);
     // A finished second size is a choice, never a step left undone.
     expect(note(ready, { phase: 'installed' }, { selected: BIG })).toEqual({
       target: SMALL,
@@ -89,6 +105,11 @@ describe('the Offline editor row on Welcome', () => {
 
   it('puts the chosen size first when nothing can edit, and mentions another that is downloaded', () => {
     expect(note({ phase: 'paused' }, { phase: 'error' }, { selected: BIG })).toMatchObject({ target: BIG, badge: 'Paused' });
+    expect(note({ phase: 'paused' }, { phase: 'downloading' }, { selected: BIG }).target).toBe(SMALL);
+    // A chosen size that only waits for Start doesn't hide the other's stopped download.
+    expect(note({ phase: 'installed' }, { phase: 'paused' }, { selected: BIG })).toMatchObject({ target: SMALL, badge: 'Paused' });
+    expect(note({ phase: 'paused' }, { phase: 'error' }).target).toBe(SMALL);
+    expect(note({ phase: 'installed' }, { phase: 'installed' }, { recommended: SMALL }).target).toBe(SMALL);
     expect(note({ phase: 'installed' }, { phase: 'paused' })).toMatchObject({ target: SMALL, badge: 'Paused' });
     expect(note({ phase: 'installed' }, { phase: 'paused' }).detail).toMatch(/Studio One 2B is downloaded\.$/);
   });

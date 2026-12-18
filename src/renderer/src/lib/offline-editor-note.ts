@@ -16,7 +16,8 @@ function subject({ models, active, recommended }: EditorModelStatus, selected: L
   const rank = (m: EditorModelInfo) => (m.target === selected ? 0 : m.target === recommended ? 1 : 2);
   const ordered = [...models].sort((a, b) => rank(a) - rank(b));
   const at = (...phases: string[]) => ordered.find((m) => phases.includes(m.phase));
-  const stopped = active ? undefined : ordered.find((m) => m.target === selected && m.phase !== 'available');
+  // The chosen size comes before the other when neither can edit. One that only waits to be started hides no problem.
+  const stopped = active ? undefined : ordered.find((m) => m.target === selected && ['error', 'paused', 'update'].includes(m.phase));
   return (
     at(...WORKING) ??
     stopped ??
