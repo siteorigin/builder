@@ -2,6 +2,7 @@
 import type { CanvasConversation } from '../lib/canvas-branch';
 import type { OpenRetry } from '../lib/damaged-project';
 import type { ContentPicked, ContentScope } from '../lib/content-scope';
+import type { HostingProviderId } from '@shared/hosting';
 import type { PostSort } from '../lib/posts';
 import type {
   AppSettings,
@@ -786,6 +787,11 @@ export interface State {
   keptSamples: string[];
   /** A Public URL the author keeps though the site is published at another address (LocalWorkspaceState.keptPublicUrl). */
   keptPublicUrl: { url: string; live: string } | null;
+  /**
+   * The destination chosen in Publish while the project `workspaceKey` has nowhere to publish yet (#6835), so going to
+   * change something (the Public URL, say) and back shows the same one.
+   */
+  publishChoice: { workspaceKey: string; destination: HostingProviderId | 'git' } | null;
   /** Sample content Project health named that the author chose to keep as it is (LocalWorkspaceState.keptSampleContent). */
   keptSampleContent: string[];
   /** The image replacements whose alt text checks are unfinished, oldest first (LocalWorkspaceState.altReviews, lib/alt-review). */

@@ -7763,6 +7763,167 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await destinationSelect(page).innerText()).toBe('Web server');
     });
 
+    it('says the host’s address is enough to start with, while there is no Public URL to keep (#6835)', async () => {
+      const said = (p: Page) => p.getByTestId('publish-host-address');
+      await open({ state: blank(''), setup: FIRST });
+      await expect
+        .poll(() => said(page).innerText())
+        .toBe(
+          'No web address yet? Your website can start at one Cloudflare gives it, and use a domain you own later. SiteOrigin Studio can fill in the Public URL when you publish.'
+        );
+      await chooseDestination(page, 'Netlify');
+      await expect.poll(() => said(page).innerText()).toContain('start at one Netlify gives it');
+      await chooseDestination(page, 'Git repository');
+      expect(await said(page).count()).toBe(0);
+      // Neither gives an address: the web host's is the author's own, and Git says nothing of where its host serves.
+      await card(OWN).click();
+      expect(await said(page).count()).toBe(0);
+      await chooseDestination(page, 'Git repository');
+      expect(await said(page).count()).toBe(0);
+      await page.context().close();
+      // Content mode changes no settings, so nothing is promised of the Public URL.
+      const content = blank('');
+      content.manifest.editingMode = 'content';
+      await open({ state: content, setup: FIRST });
+      await expect.poll(() => said(page).innerText()).toContain('use a domain you own later.');
+      expect(await said(page).innerText()).not.toContain('Public URL');
+      await page.context().close();
+      // A stand-in address counts as none: a publish replaces it.
+      await open({ state: blank('https://example.com'), setup: FIRST });
+      await expect.poll(() => said(page).count()).toBe(1);
+      await page.context().close();
+      // An address or a folder of their own, a project that publishes somewhere already (either way, or handed over), and
+      // one whose hosts or repository can't be read.
+      const handed = blank('');
+      handed.handover = {
+        schemaVersion: SCHEMA_VERSION,
+        note: '',
+        published: { provider: 'cloudflare', kind: 'pages', siteName: 'harbour' }
+      } as ProjectState['handover'];
+      const unread = (key: string) =>
+        HOSTING_BRIDGE.replace(
+          `key === '${key}' ? async () =>`,
+          `key === '${key}' ? async () => window.__fails ? { ok: false, code: 'failed', message: 'Out of reach.' } :`
+        );
+      const fails = `${FIRST} window.__fails = true;`;
+      for (const opts of [
+        { setup: FIRST },
+        { state: blank('/handbook'), setup: FIRST },
+        { state: blank('') },
+        { state: blank(''), setup: `window.__other = { ...window.__binding, id: 'other', mode: 'full' }; ${FIRST}` },
+        { state: handed, setup: FIRST },
+        { state: blank(''), setup: fails, bridge: unread('hostingStatus') },
+        { state: blank(''), setup: fails, bridge: unread('gitRemoteStatus') }
+      ]) {
+        await open(opts);
+        await page.getByTestId('publish-host').waitFor({ state: 'attached' });
+        // Long enough for every read to answer: the hosts that can't be read have no other sign once they have.
+        await page.waitForTimeout(300);
+        expect(await said(page).count()).toBe(0);
+        await page.context().close();
+      }
+      await open({ setup: FIRST });
+    });
+
+    it('opens again on the destination chosen before anything is published, and forgets it once there is a target (#6835)', async () => {
+      await open({ state: blank(''), setup: FIRST });
+      await choice().waitFor();
+      await chooseDestination(page, 'Netlify');
+      await page.evaluate('window.__reopen()');
+      await choice().waitFor();
+      expect(await destinationSelect(page).innerText()).toBe('Netlify');
+      await chooseDestination(page, 'Git repository');
+      await page.evaluate('window.__reopen()');
+      await choice().waitFor();
+      expect(await destinationSelect(page).innerText()).toBe('Git repository');
+      // Another project opens on its own, with Publish still open or opened again, and remembers its own choice.
+      await page.evaluate("window.__setOpening('w2')");
+      await expect.poll(() => destinationSelect(page).innerText()).toBe('Cloudflare');
+      await chooseDestination(page, 'Vercel');
+      const kept = () => page.evaluate('window.__store.getState().publishChoice');
+      await expect.poll(kept).toEqual({ workspaceKey: 'w2', destination: 'vercel' });
+      await page.evaluate('window.__reopen()');
+      await choice().waitFor();
+      expect(await destinationSelect(page).innerText()).toBe('Vercel');
+      await page.context().close();
+      // A project that turns out to publish somewhere opens there, whatever was chosen before.
+      for (const destination of ['vercel', 'git']) {
+        await open({ state: blank('') });
+        await page.evaluate(
+          `window.__store.setState({ publishChoice: { workspaceKey: 'w1', destination: '${destination}' } }); window.__reopen()`
+        );
+        await expect.poll(kept).toBeNull();
+        await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
+        if (destination === 'vercel') await page.context().close();
+      }
+    });
+
+    it('opens on the Git repository the project publishes to, not on a host only looked at (#6835)', async () => {
+      const bridge = HOSTING_BRIDGE.replace(
+        "key === 'gitRemoteStatus' ? async () => ({ ok: true, remote: null })",
+        "key === 'gitRemoteStatus' ? async () => ({ ok: true, remote: { bindingId: 'rb_0123456789abcdef01234567', url: 'https://git.example/team/site.git', branch: 'main', acknowledged: null } })"
+      );
+      expect(bridge).not.toBe(HOSTING_BRIDGE);
+      await open({ bridge, setup: FIRST });
+      await expect.poll(() => destinationSelect(page).innerText()).toBe('Git repository');
+      await page.evaluate("window.__store.setState({ publishChoice: { workspaceKey: 'w1', destination: 'netlify' } }); window.__reopen()");
+      await expect.poll(() => destinationSelect(page).innerText()).toBe('Git repository');
+      await chooseDestination(page, 'Netlify');
+      await expect.poll(() => destinationSelect(page).innerText()).toBe('Netlify');
+      expect(await page.evaluate('window.__store.getState().publishChoice')).toBeNull();
+      await page.evaluate('window.__reopen()');
+      await expect.poll(() => destinationSelect(page).innerText()).toBe('Git repository');
+    });
+
+    it('settles on where the project publishes whichever is read first, but never under the author’s hand (#6835)', async () => {
+      // Each read answers when the test lets it.
+      const bridge = HOSTING_BRIDGE.replace(
+        "key === 'gitRemoteStatus' ? async () => ({ ok: true, remote: null })",
+        "key === 'gitRemoteStatus' ? async () => (window.__holdGit && (await new Promise((r) => (window.__releaseGit = r))), { ok: true, remote: window.__git ?? null })"
+      ).replace(
+        "key === 'hostingStatus' ? async () =>",
+        "key === 'hostingStatus' ? async () => (window.__holdHosts && (await new Promise((r) => (window.__releaseHosts = r))), 0) ||"
+      );
+      const GIT =
+        "window.__git = { bindingId: 'rb_0123456789abcdef01234567', url: 'https://git.example/team/site.git', branch: 'main', acknowledged: null };";
+      const HELD = 'window.__holdGit = window.__holdHosts = true;';
+      const OTHER = `window.__other = { ...window.__binding, id: 'other', mode: 'full' }; ${FIRST}`;
+      const kept = () => page.evaluate('window.__store.getState().publishChoice');
+      const remembered = () =>
+        page.evaluate(
+          "window.__store.setState({ publishChoice: { workspaceKey: 'w1', destination: 'vercel' } }); window.__releaseGit = window.__releaseHosts = null; window.__reopen()"
+        );
+      const release = async (which: string) => {
+        await expect.poll(() => page.evaluate(`!!window.__release${which}`)).toBe(true);
+        await page.evaluate(`window.__release${which}()`);
+        await page.waitForTimeout(150);
+      };
+      for (const order of [
+        ['Git', 'Hosts'],
+        ['Hosts', 'Git']
+      ]) {
+        await open({ bridge, setup: `${OTHER} ${GIT} ${HELD}` });
+        await remembered();
+        for (const which of order) await release(which);
+        await expect.poll(() => destinationSelect(page).innerText()).toBe('Git repository');
+        await page.context().close();
+      }
+      // The author at the destination's controls as the repository is read: what they are using stays.
+      await open({ bridge, setup: `${FIRST} ${GIT} ${HELD}` });
+      await remembered();
+      await destinationSelect(page).focus();
+      await release('Hosts');
+      await release('Git');
+      expect(await destinationSelect(page).innerText()).toBe('Vercel');
+      await page.context().close();
+      // Chosen before the target is read: shown as chosen, and not remembered once there is a target.
+      await open({ bridge, setup: HELD });
+      await chooseDestination(page, 'Vercel');
+      await expect.poll(kept).toEqual({ workspaceKey: 'w1', destination: 'vercel' });
+      await release('Hosts');
+      await expect.poll(kept).toBeNull();
+    });
+
     it('says where a static site’s built-in forms run', async () => {
       const state = withForm({ provider: 'builtin' });
       await open({ state: { ...state, site: { ...state.site, deployTarget: 'static' } }, setup: FIRST });

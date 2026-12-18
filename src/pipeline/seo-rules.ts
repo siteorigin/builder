@@ -20,6 +20,7 @@ import { archiveDatesOf } from '@shared/archive-sort';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { isDraftEntry, isSyncedCollection, siteEntries } from '@shared/collections';
 import { checkSiteUrl, placeholderHost, publicUrl } from '@shared/public-url';
+import { contentModeOn } from '@shared/content-mode';
 import { agentDiscovery } from '@shared/llms';
 import {
   blocksAiReaders,
@@ -135,6 +136,13 @@ function fieldFix(
   };
 }
 
+/**
+ * Where a first address comes from (#6835): a host gives one, saved as the website is published there (#2641). Not said
+ * in Content mode, which keeps the site's settings as they are, so neither a publish nor the reader can set it.
+ */
+const NO_ADDRESS_YET =
+  'No address yet? Leave it empty: when you publish with a supported host, such as Cloudflare, SiteOrigin Studio can use the address the host gives you, and you can use a domain you own later. If you export files or publish with Git, enter the address once you know where the website will be served.';
+
 const baseUrl: SeoAuditRule = {
   id: 'base-url',
   check({ state }) {
@@ -164,7 +172,7 @@ const baseUrl: SeoAuditRule = {
           code: 'SEO_BASE_URL_MISSING',
           message: 'No public site URL is set.',
           site: 'baseUrl',
-          explanation: why,
+          explanation: contentModeOn(state) ? why : `${why} ${NO_ADDRESS_YET}`,
           aiFixable: false,
           destination
         })

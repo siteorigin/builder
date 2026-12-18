@@ -58,7 +58,14 @@ const revealSiteDetails = () => void openSiteSettings(null, { group: 'details' }
 
 /** What the Public URL field is for, and how a site served from a folder (#2916) or on a private network is set. */
 const PUBLIC_URL_INFO =
-  'Where the site is published, for links search engines follow and the sitemap. A folder after the address, as in https://example.com/handbook, builds the site to be served from that folder; enter only the folder, such as /handbook, when the address is not public. A site on a private network can use http://.';
+  'Where the site is published, for links search engines follow and the sitemap. Typing an address here doesn’t register it or connect it to a host. If you export files or publish with Git, enter the address once you know where the website will be served. A folder after the address, as in https://example.com/handbook, builds the site to be served from that folder; enter only the folder, such as /handbook, when the address is not public. A site on a private network can use http://.';
+
+/** What an empty Public URL means for someone with no address yet (#6835): a host gives one as the website is published. */
+const NO_ADDRESS_YET =
+  'No address yet? Leave this empty. When you publish with a supported host, such as Cloudflare, SiteOrigin Studio can use the address it gives you.';
+/** The same for someone who can't publish the website: a live session's guest. */
+const NO_ADDRESS_YET_GUEST =
+  'No address yet? Leave this empty. It can be filled in when the website is published with a supported host, such as Cloudflare.';
 
 /** Why the Public URL field can't save this text, with the address most likely meant. */
 function publicUrlProblem(text: string): DraftProblem | null {
@@ -947,6 +954,8 @@ function MultipleLanguages({ state, onPatch }: { state: ProjectState; onPatch: (
 export function SiteDetailsFields() {
   const snap = useStore((s) => s.snapshot);
   const shownPageId = useStore((s) => s.pageId);
+  // Publishing is the author's, on the project's own computer. (No role the author can view as has Site details.)
+  const publishes = useStore((s) => !isRemoteShell(s));
   const socialCrop = useCropWarning(snap?.state, snap?.state.site.socialImage);
   const faviconNote = useFaviconWarning(snap?.state, snap?.state.site.favicon);
   if (!snap) return null;
@@ -990,7 +999,25 @@ export function SiteDetailsFields() {
           key={`url-${snap?.workspaceKey}`}
           id="site-public-url"
           label="Public URL"
-          hint={urlSinceExport ? 'Export again to include it' : siteMount(site) ? `Served from the ${siteMount(site)} folder` : undefined}
+          hint={
+            !site.baseUrl
+              ? publishes
+                ? NO_ADDRESS_YET
+                : NO_ADDRESS_YET_GUEST
+              : urlSinceExport
+                ? 'Export again to include it'
+                : siteMount(site)
+                  ? `Served from the ${siteMount(site)} folder`
+                  : undefined
+          }
+          // Always there, so saving a typed address as the press leaves the field never takes the button away first.
+          action={
+            publishes && (
+              <button type="button" className="link-btn" onClick={() => setState({ modal: { kind: 'export', tab: 'publish' } })}>
+                Go to Publish
+              </button>
+            )
+          }
           info={`${PUBLIC_URL_INFO}${urlSinceExport ? ' The website you last exported was built without it.' : ''}`}
           value={site.baseUrl}
           placeholder="https://example.com"

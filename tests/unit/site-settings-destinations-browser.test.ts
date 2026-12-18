@@ -485,6 +485,49 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await landed('site-public-url');
   });
 
+  it('says an empty Public URL can wait for the host’s address, with the way to Publish (#6835)', async () => {
+    const url = (baseUrl: string) =>
+      page.evaluate(
+        `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, baseUrl: ${JSON.stringify(baseUrl)} } } } }))`
+      );
+    const note = () =>
+      page.evaluate<string | null>(
+        "document.getElementById('site-public-url-note')?.textContent ?? document.querySelector('.field:has(#site-public-url) .field-hint')?.textContent ?? null"
+      );
+    const go = page.locator('.field:has(#site-public-url)').getByRole('button', { name: 'Go to Publish' });
+    await page.evaluate("window.open('baseUrl')");
+    await landed('site-public-url');
+    await expect
+      .poll(note)
+      .toBe(
+        'No address yet? Leave this empty. When you publish with a supported host, such as Cloudflare, SiteOrigin Studio can use the address it gives you.'
+      );
+    // The field is described by its explanation too, which says what typing an address doesn't do.
+    expect(
+      await page.evaluate(
+        "document.getElementById('site-public-url').getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id)?.textContent).join(' ')"
+      )
+    ).toContain('Typing an address here doesn’t register it or connect it to a host.');
+    // Typed and left by pressing the button: the address is saved, and the press still goes to Publish.
+    await page.keyboard.type('https://harbourlane.studio');
+    await go.click();
+    expect((await now()).modal).toEqual({ kind: 'export', tab: 'publish' });
+    await expect
+      .poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)'))
+      .toEqual([{ type: 'site.update', baseUrl: 'https://harbourlane.studio' }]);
+    // A folder or an address of their own is nothing to leave empty.
+    await url('/handbook');
+    await expect.poll(note).toBe('Served from the /handbook folder');
+    await url('https://harbourlane.studio');
+    await expect.poll(note).toBeNull();
+    expect(await go.count()).toBe(1);
+    // A live session's guest publishes nothing.
+    await url('');
+    await page.evaluate("window.guest('collaborator')");
+    await expect.poll(note).toContain('It can be filled in when the website is published');
+    expect(await go.count()).toBe(0);
+  });
+
   it('names the visitor-facing description Default search description, and saves what is typed there as the site’s', async () => {
     await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'description' })})`);
     await landed('site-description');
@@ -737,7 +780,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     expect(await group.locator('.ssv-group-description').textContent()).toMatch(/Private to this project and never part of the website/);
     expect(await group.getByLabel('Project summary').count()).toBe(1);
     expect(await group.getByLabel('AI working notes').count()).toBe(1);
-    expect(await group.getByRole('switch', { name: /Lock design \(Content mode\)/ }).count()).toBe(1);
+    expect(await group.getByRole('switch', { name: 'Lock design' }).count()).toBe(1);
     // Off by default, saying what it publishes (#3069).
     const live = group.getByRole('switch', { name: /Publish the site with each post/ });
     expect(await live.getAttribute('aria-checked')).toBe('false');
