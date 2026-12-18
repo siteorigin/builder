@@ -11,7 +11,7 @@ import { contentJumpsOffered } from '../../lib/collection-jumps';
 import { Tooltip } from '../../components/Tooltip';
 import type { PreviewPlace } from '../../lib/preview-place';
 import { selectCollectionPage, showIndexSettings } from '../collection-preview';
-import { entryContext, layoutParts, partReach, partShown, ruleWords } from '../../lib/layout-parts';
+import { entryContext, layoutParts, partCount, partVaries, partVisibility, ruleWords } from '../../lib/layout-parts';
 import { richTextToPlain } from '@shared/richtext';
 import { Header, LEVEL, Section } from './chrome';
 import { CollectionIndexLayout } from '../CollectionIndexLayout';
@@ -267,10 +267,11 @@ export function LayoutOverview({
           <>
             <ul className="insp-layout-parts">
               {parts.map((part) => {
-                const shown = sample ? partShown(state, c, sample, part.rules) : null;
+                // Shown and counted as the website decides it, as the part's own Inspector says (#6854).
+                const shown = sample ? partVisibility(state, collectionId, part.nodeId, sample) : null;
                 const hidden = !!shown && !shown.shown;
-                const reach = part.rules.length ? partReach(state, collectionId, part.rules) : undefined;
-                const count = reach === null ? 'Some' : reach && reach.shown < reach.of ? `${reach.shown} of ${reach.of}` : '';
+                const reach = partVaries(state, collectionId, part.nodeId) ? partCount(state, collectionId, part.nodeId) : null;
+                const count = reach && reach.shown < reach.of ? `${reach.shown} of ${reach.of}` : '';
                 const found = sample && part.fields.length ? sampleText(state, c, sample, part.fields[0].key) : null;
                 // A value that only repeats the part's own name tells nothing.
                 const value = found && found.text.toLowerCase() !== part.label.toLowerCase() ? found : null;
@@ -281,7 +282,7 @@ export function LayoutOverview({
                   hidden ? `hidden on this ${noun}` : '',
                   from.length ? `each ${noun}’s ${from.join(' and ')}` : '',
                   value ? (value.none || value.plain ? value.text : `here “${value.text}”`) : '',
-                  count ? `on ${count === 'Some' ? 'some' : count} ${pluralNoun(noun)}` : ''
+                  count ? `on ${count} ${pluralNoun(noun)}` : ''
                 ]
                   .filter(Boolean)
                   .join(', ');

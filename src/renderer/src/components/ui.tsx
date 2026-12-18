@@ -1194,7 +1194,8 @@ export function Section({
   level,
   remember = true,
   keepMounted,
-  headId
+  headId,
+  closedScope
 }: {
   title: ReactNode;
   children: ReactNode;
@@ -1203,6 +1204,8 @@ export function Section({
   id?: string;
   /** An id for the head's button, for a link that lands on the section by it. */ headId?: string;
   scope?: ReactNode;
+  /** What the section's head says while it is closed (in place of `scope`): the one fact its body would show. */
+  closedScope?: ReactNode;
   level?: number;
   remember?: boolean;
   /** Keep the fields inside while closed, so text kept in one (refused, unsaved) is still there when it opens. */ keepMounted?: boolean;
@@ -1272,7 +1275,7 @@ export function Section({
         >
           <ChevronDown className="chev" />
           {title}
-          {scope && <span className="scope">{scope}</span>}
+          {!open && closedScope ? <span className="scope">{closedScope}</span> : scope && <span className="scope">{scope}</span>}
         </button>
         {actions}
       </div>

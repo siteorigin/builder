@@ -1100,6 +1100,144 @@
     flex: 1 1 0;
     min-width: 0;
   }
+  /* Which entries show a part of a collection's layout (#6854): the rule reads down as one sentence (Show when, the
+     field, its test and the value, with what counts as a match under the value at full width), and what it means for
+     the entry on the page follows it in a quiet box. */
+  .insp-rule {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .insp-rule > .field-hint,
+  .insp-rule > .field-error {
+    margin: 0;
+  }
+  .insp-rule-test {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  /* The test is as wide as its words; the value takes the rest of the line, or a line of its own when that is narrow. */
+  .insp-rule-test > .select:first-child {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+  .insp-rule-test > :not(:first-child) {
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+  /* A value read whole (a grouping's terms in order, a long saved value) takes a line of its own under the test. */
+  .insp-rule-test.wide > :not(:first-child) {
+    flex-basis: 100%;
+  }
+  .insp-rule-result {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 9px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .insp-rule-status {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .insp-rule-state {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  /* Hidden is what brings the author here: its icon is as present as the shown one's green. */
+  .insp-rule-state > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--text);
+  }
+  .insp-rule-result.shown .insp-rule-state > svg {
+    color: var(--green);
+  }
+  /* Why and how many line up under the state's words, past its icon. */
+  .insp-rule-why,
+  .insp-rule-count,
+  .insp-rule-rows {
+    padding-inline-start: 19px;
+    text-wrap: pretty;
+  }
+  .insp-rule-why {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  /* A comparison's reason is a line longer hidden than shown: the words keep the height of four lines (the state, two
+     of reason, the count), the count at the foot, so the button stays put as the author switches between a post with it
+     and one without, and a shorter reason reads as a paragraph's space before the count. */
+  .insp-rule-result.steady .insp-rule-status {
+    min-height: calc(4 * 1.45em + 4px);
+  }
+  .insp-rule-result.steady .insp-rule-count {
+    margin-top: auto;
+  }
+  /* A part in a list's rows: each of this post's rows, whether it shows the part, and its value in the tested cell. */
+  .insp-rule-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 3px 0;
+    list-style: none;
+  }
+  .insp-rule-rows > li {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .insp-rule-rows > li > svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  .insp-rule-rows > li.shown > svg {
+    color: var(--green);
+  }
+  /* A row: its title, and under it its value in the cell the rule tests. */
+  .insp-rule-row {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .insp-rule-row-title {
+    color: var(--text);
+  }
+  /* The rest of a long list, folded under the rows shown: its mark in the rows' icon column, its rows in line with them. */
+  .insp-rule-more {
+    padding-inline-start: 19px;
+  }
+  .insp-rule-more > .insp-rule-rows {
+    padding-inline-start: 0;
+  }
+  .insp-rule-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-inline-start: 19px;
+  }
+  /* A part with a long name shortens its button to the box rather than pushing past it (the whole name is its title). */
+  .insp-rule-actions > .btn {
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .insp-list-map {
     display: flex;
     flex-direction: column;
