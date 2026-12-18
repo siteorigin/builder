@@ -13,7 +13,7 @@ import { entryFieldLabel, entryFieldSchema } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { rendersAsShipped, shippedAsIs } from '@engine/shipped-copy';
-import { canLeaveNone, canShowTogether, type EntryCondition } from '@shared/entry-conditions';
+import { TRIES, canLeaveNone, canShowTogether, type EntryCondition } from '@shared/entry-conditions';
 import { isMenuSection, menuSection } from './menu-section';
 import { isScheduleSection, scheduleSection } from './schedule-section';
 import { bundledOutline, headingInMarkdownOnly, itemHeadingTag, shownWhenChosen } from './shipped-outlines';
@@ -818,21 +818,27 @@ export function reviewHeadings(
   const titleGaps = opts.titled ? [] : SIZES.filter((z) => !titles.some((i) => at(i, z)));
   const skips: HeadingReview['skips'] = [];
   // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
+  // Whether an entry showing both headings of a step may show none of the breaks between, asked once for each such
+  // question, all of them sharing a few questions' tries: one not settled within them is taken as covered, as a step
+  // across breaks always was before entries' conditions were weighed.
+  const leftNone = new Map<string, boolean>();
+  const budget = { left: 4 * TRIES };
   own.forEach(({ h, index }, k) => {
     // The nearest heading before it that a page showing it can show, one only some of those pages have taken as shown.
     let j = k - 1;
     while (j >= 0 && !showTogether(own[j].h, h)) j--;
     const before = j >= 0 ? own[j] : undefined;
     const after = before?.h.level ?? (opts.titled ? 1 : 0);
+    if (!after || h.level <= after + 1) return;
     // Unknown for the entries that show a break between: judged where an entry showing both may show none of them.
-    const between = (opts.breaks ?? []).filter((b) => b.at > (before?.index ?? -1) && b.at <= index);
-    const unknown =
-      between.length > 0 &&
-      !canLeaveNone(
-        [[...(before?.h.conditions ?? []), ...(h.conditions ?? [])]],
-        between.map((b) => b.conditions ?? [])
-      );
-    if (after && !unknown && h.level > after + 1) skips.push({ index, after, suggest: after + 1 });
+    const between = (opts.breaks ?? []).filter((b) => b.at > (before?.index ?? -1) && b.at <= index).map((b) => b.conditions ?? []);
+    if (between.length) {
+      const both = [...(before?.h.conditions ?? []), ...(h.conditions ?? [])];
+      const key = JSON.stringify([both, between]);
+      if (!leftNone.has(key)) leftNone.set(key, canLeaveNone([both], between, { unsure: false, budget }));
+      if (!leftNone.get(key)) return;
+    }
+    skips.push({ index, after, suggest: after + 1 });
   });
   // Code whose headings cannot be read may hold the title, at the sizes it shows at (every size, when not said).
   const unread = opts.uninspectedAt ?? (uninspected ? SIZES : []);
