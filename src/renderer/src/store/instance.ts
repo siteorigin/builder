@@ -313,6 +313,7 @@ const live = create<State>((set) => ({
   serpView: savedSerpView(),
   styleCopy: null,
   renameOffer: null,
+  detailDepartures: [],
   copyNote: null,
   setState: (p) => set(slotFollows(oneSelection(p)))
 }));

@@ -1,11 +1,11 @@
 /** How an edit reaches the main process, in order, and which revisions are this window's own. */
 import type { BuilderApi } from '@shared/api';
-import type { EditOperation } from '@shared/ops';
+import type { ApplyResult, DetailDeparture, EditOperation } from '@shared/ops';
 import { registerUnsent, sendTyped, type UnsentText } from '../lib/pending';
 import { perfMark, perfOn } from '../lib/perf';
 import type { HeldSave } from './types';
 import { api } from './api';
-import { getState } from './instance';
+import { getState, setState } from './instance';
 import { sendPicksAhead } from './drafts';
 import { switchingIn, SWITCHING } from './switching';
 
@@ -31,8 +31,31 @@ export function sendEdit(
   if (perfOn) perfMark('edit.requested', { operations: batch.operations.length, revision: getState().snapshot?.revision ?? null });
   return sendTyped(typed, () => api.project.apply(batch, opts)).then((r) => {
     if (!r.ok && saveKind(r.error) === 'unfinished') unfinishedSaves.push([opts?.opening ?? snap?.workspaceKey ?? '', batch.operations]);
+    noteDepartures(opts?.opening ?? snap?.workspaceKey, r);
     return r;
   });
+}
+
+/**
+ * Keeps the contact details a save of the author's stopped a place from showing (#6839), for DetailOffers. One already
+ * waiting takes the new places in, those of the latest save first: it is their value that is offered. Saves can be
+ * answered out of order, so which is the latest is their revision's to say.
+ */
+export function noteDepartures(opening: string | undefined, saved: ApplyResult): void {
+  const { snapshot, detailDepartures } = getState();
+  if (!saved.ok || !saved.departed?.length || !opening || snapshot?.workspaceKey !== opening) return;
+  let next = detailDepartures;
+  for (const d of saved.departed) {
+    const fresh = { ...d, opening, revision: saved.revision };
+    const open = next.find((x) => x.detail === d.detail && x.opening === opening);
+    const [latest, earlier] = open && open.revision > saved.revision ? [open, fresh] : [fresh, open];
+    const at = (s: DetailDeparture['spots'][number]) => JSON.stringify([s.owner.kind, s.owner.id, s.nodeId, s.key]);
+    const named = new Set(latest.spots.map(at));
+    // Places that followed another value (the site's has changed since) have nothing to do with the latest's.
+    const older = earlier?.from === latest.from ? earlier.spots.filter((s) => !named.has(at(s))) : [];
+    next = [...next.filter((x) => x.detail !== d.detail), { ...latest, spots: [...latest.spots, ...older] }];
+  }
+  setState({ detailDepartures: next });
 }
 
 /** Saves that did not finish, by opening: a Retry that finishes them saves their fields (see retryNow). */

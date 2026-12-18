@@ -242,7 +242,8 @@ export function offeredOperations(
                             : t === 'site.update'
                               ? // A recovery link's label alone is the editor's field-by-field save; the model sends the list whole.
                                 // The site's password is the author's alone, set in Site visibility (#2618).
-                                OPERATION_SCHEMAS[t].omit({ notFoundLinkText: true, password: true })
+                                // A detail changed on a page is taken to the rest of the site by the author's answer alone (#6839).
+                                OPERATION_SCHEMAS[t].omit({ notFoundLinkText: true, password: true, adoptDetail: true })
                               : t === 'page.update'
                                 ? // A run limited to a page changes its own settings: a new route or translation reaches other pages.
                                   // Marking a translation up to date is the author's word that it was checked (#2127).

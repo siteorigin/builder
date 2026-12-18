@@ -280,6 +280,7 @@ export function App() {
           inspectorFocus: null,
           styleCopy: null,
           renameOffer: null,
+          detailDepartures: [],
           shareOpen: false,
           columnGridOpen: false,
           ...openingModalsClosed()
@@ -530,7 +531,14 @@ export function App() {
       <UnpackingModal />
       <DownloadingModal />
       <DamagedProjectModal />
-      <Toasts>{editor && <editor.RenameOffer />}</Toasts>
+      <Toasts>
+        {editor && (
+          <>
+            <editor.RenameOffer />
+            <editor.DetailOffers />
+          </>
+        )}
+      </Toasts>
       <ConfirmHost />
       {/* The app's question before an AI change to where a form sends, in its own dialog wherever the chat is (#1130). */}
       <FormRoutingHost />
@@ -713,6 +721,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     inspectorFocus: null,
     styleCopy: null,
     renameOffer: null,
+    detailDepartures: [],
     ...openingModalsClosed()
   });
   // Checks let go as the project opened stay let go, whatever later brings back what ended them.

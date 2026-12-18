@@ -29,6 +29,7 @@ import {
   type FontDisplay,
   type LinkUnderline,
   type MotionSpeed,
+  type OwnerRef,
   type PageTransition
 } from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
@@ -2992,6 +2993,15 @@ export const OPERATION_SCHEMAS = operationSchemas({
         .optional()
         .describe(
           'Clearing one of these identity details leaves it on the pages, and a later value does not replace it there. Naming the detail gives the places still showing the cleared one the value identity has now (or is given in this operation), and they follow it again. Text and links of their own stay.'
+        ),
+      adoptDetail: z
+        .object({
+          detail: z.enum(['email', 'telephone']),
+          places: z.array(z.object({ owner, nodeId: z.string().max(200), key: z.string().max(400) })).max(1000)
+        })
+        .optional()
+        .describe(
+          'Internal: the places that already show the new email address or number and follow Site details from now on, rather than being kept as the author’s own. Editor-only, not offered to the model.'
         )
     }),
   'redirect.add': () =>
@@ -4052,6 +4062,19 @@ export interface ToolError {
   author?: string;
 }
 
+/**
+ * A contact detail of the site's that an author's edit of a placement's own text or link stopped showing (#6839): the
+ * places the edit changed, which followed Site details until then. Read with the project as it is by detailOffer
+ * (engine/business-details.ts).
+ */
+export interface DetailDeparture {
+  detail: 'email' | 'telephone';
+  /** The site's own value, which those places showed. */
+  from: string;
+  /** Each place, texts before links: its placement, and the field's name there. */
+  spots: Array<{ owner: OwnerRef; nodeId: string; key: string }>;
+}
+
 export interface ApplyResult {
   ok: boolean;
   revision: number;
@@ -4083,6 +4106,8 @@ export interface ApplyResult {
    * library. The content was placed, its pictures empty.
    */
   samplePicturesProblem?: string;
+  /** The site's contact details the author's edit stopped a place from showing, to offer the new value to the rest (#6839). */
+  departed?: DetailDeparture[];
   error?: ToolError;
 }
 

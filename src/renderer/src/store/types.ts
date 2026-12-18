@@ -13,7 +13,7 @@ import type {
   SourceSettingsDraft
 } from '@shared/api';
 import type { LiveAiContext } from '@shared/live/ai';
-import type { EditOperation } from '@shared/ops';
+import type { DetailDeparture, EditOperation } from '@shared/ops';
 import type { ElementRef, OwnerRef } from '@shared/types';
 import type { ScreenshotRect } from '@shared/chat-screenshots';
 import type { ImportPlatformId, RouteWay } from '@shared/import-routes';
@@ -334,6 +334,13 @@ export interface RenameOffer {
   /** A title the rename replaced that was not `from`: one changed elsewhere while the author typed. Its labels are old too. */
   also?: string;
 }
+
+/**
+ * A contact detail an edit of the author's stopped a place from showing (#6839), to offer its new value to the rest of
+ * the site: in the opening it was made in, and at the revision that saved it (a snapshot older than that does not show
+ * it yet). Edits of the same detail made while it is open join it.
+ */
+export type DetailDepartureOffer = DetailDeparture & { opening: string; revision: number };
 
 /** A rename on its way, for the edit to carry if it is held (see renamePage): its offer, before it is saved. */
 export type PendingRename = Omit<RenameOffer, 'revision'> & {

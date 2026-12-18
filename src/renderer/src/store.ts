@@ -19,6 +19,7 @@ export type {
   UnsentCard,
   AiOutcome,
   RenameOffer,
+  DetailDepartureOffer,
   Toast,
   CopiedText,
   UndoTarget,

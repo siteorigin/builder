@@ -1,11 +1,12 @@
 // Design capture for the notices at the bottom of the window: status, success and error toasts with their action and
-// Dismiss, edits held while the AI works (or changed elsewhere), and the offer to update labels after a page rename, alone
+// Dismiss, edits held while the AI works (or changed elsewhere), and the offers to update labels after a page rename and
+// to use a contact detail changed in one place across the site, alone
 // and stacked, with a dialog open, above the Preview pill, and in the narrowest window. Opt-in only, never part of
 // `npm run test:e2e`, and it needs no build:
 //
 //   DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/notices.mjs
 //
-// The notices are the real components (Toasts, HeldEditRow and RenameOffer) and the app's real stylesheet, bundled
+// The notices are the real components (Toasts, HeldEditRow, RenameOffer and DetailOffers) and the app's real stylesheet, bundled
 // with Vite and rendered in Chromium. Every state goes through the real store: toasts through toast(), held edits and
 // the rename offer through its state, with a project built from the business starter and renamed by the engine, so
 // the offer lists exactly the labels it would in the app. The editor behind them is a stand-in (panels, the canvas
@@ -36,6 +37,8 @@ import ${src('src/renderer/src/styles/index.css')};
 import ${src('src/renderer/src/panels/Canvas.css')};
 import { getState, setState, toast } from ${src('src/renderer/src/store')};
 import { Toasts, Modal } from ${src('src/renderer/src/components/ui')};
+import { RenameOffer } from ${src('src/renderer/src/components/RenameOffer')};
+import { DetailOffers } from ${src('src/renderer/src/components/DetailOffers')};
 import { canvasFoot } from ${src('src/renderer/src/lib/canvas-foot')};
 
 // The renderer's bridge, answered by nothing: no notice here calls the main process.
@@ -50,18 +53,19 @@ const app = createRoot(document.getElementById('app'));
 const notices = createRoot(document.getElementById('notices'));
 // A fresh stack for every scene, so no notice the last one kept (an Undo it held back) takes a place in this one.
 let scenes = 0;
-window.scene = ({ toasts = [], held = [], rename = null, many = false, aiBusy = false, dialog = false, preview = false, darkSite = false }) => {
-  const { s, pageId } = window.projects[many ? 'many' : 'one'];
+window.scene = ({ toasts = [], held = [], rename = null, many = false, detail = false, aiBusy = false, dialog = false, preview = false, darkSite = false }) => {
+  const { s, pageId, departed = [] } = window.projects[detail ? 'detail' : many ? 'many' : 'one'];
   flushSync(() => app.render(h(Backdrop, { preview, dialog, darkSite })));
-  flushSync(() => notices.render(h(Toasts, { key: ++scenes })));
+  flushSync(() => notices.render(h(Toasts, { key: ++scenes }, h(RenameOffer), h(DetailOffers))));
   flushSync(() => {
-    setState({ toasts: [], heldEdits: [], renameOffer: null, snapshot: snap(s, { aiBusy, aiRunId: aiBusy ? 'run-1' : null }) });
+    setState({ toasts: [], heldEdits: [], renameOffer: null, detailDepartures: [], snapshot: snap(s, { aiBusy, aiRunId: aiBusy ? 'run-1' : null }) });
   });
   flushSync(() => {
     for (const t of toasts) toast(t.text, t.kind, t.undo ? { label: t.undo, run: () => {}, undoes } : undefined);
     setState({
       heldEdits: held.map((x, i) => ({ ...heldBase, id: i + 1, key: 'k' + i, ...x })),
-      renameOffer: rename ? { opening: 'w1', pageId, from: 'Lookbook', to: 'Portfolio', route: '/lookbook/', revision: 5 } : null
+      renameOffer: rename ? { opening: 'w1', pageId, from: 'Lookbook', to: 'Portfolio', route: '/lookbook/', revision: 5 } : null,
+      detailDepartures: departed.map((d) => ({ ...d, opening: 'w1', revision: 5 }))
     });
   });
 };
@@ -106,6 +110,7 @@ const server = await createServer({
 const { loadBundledPacks } = await server.ssrLoadModule(resolve('src/main/packs/installed.ts'));
 const { createStarterState } = await server.ssrLoadModule(resolve('src/catalogue/starters.ts'));
 const { applyOperations } = await server.ssrLoadModule(resolve('src/pipeline/apply.ts'));
+const { departedDetails } = await server.ssrLoadModule(resolve('src/engine/business-details.ts'));
 const { shellMenu } = await server.ssrLoadModule(resolve('src/engine/tree.ts'));
 await loadBundledPacks(resolve('.'));
 function renamed(many) {
@@ -119,7 +124,20 @@ function renamed(many) {
   }
   return { s: applyOperations(s, [{ type: 'page.update', pageId, title: 'Portfolio' }]).state, pageId };
 }
-const projects = { one: renamed(false), many: renamed(true) };
+/** The site's email address corrected in the Contact page's row alone (#6839). */
+function corrected() {
+  const before = applyOperations(createStarterState('business', 'Harbour Lane Studio', false), [
+    { type: 'site.update', identity: { email: 'bookings@spoke.example' } }
+  ]).state;
+  const contact = Object.values(before.pages).find((p) => p.route === '/contact/');
+  const node = Object.values(contact.nodes).find((n) => n.kind === 'instance' && Array.isArray(n.props.items));
+  const owner = { kind: 'page', id: contact.id };
+  const row = { prop: 'items', itemId: node.props.items[0].id, field: 'value', value: 'repairs@spoke.example' };
+  const ops = [{ type: 'instance.setProp', owner, nodeId: node.id, ...row }];
+  const s = applyOperations(before, ops).state;
+  return { s, pageId: contact.id, departed: departedDetails(before, s, ops) };
+}
+const projects = { one: renamed(false), many: renamed(true), detail: corrected() };
 await server.close();
 
 const out = await build({
@@ -255,6 +273,7 @@ await shot('held-working', '.toast.held', { held: [working, notes], aiBusy: true
 await shot('held-elsewhere', '.toast.held', { held: [elsewhere] }, { count: 1 });
 await shot('rename-offer', '.toast.rename-offer', { rename: true }, { count: 1 });
 await shot('rename-offer-many', '.toast.rename-offer', { rename: true, many: true }, { count: 1, area: 'window' });
+await shot('detail-offer', '.toast.detail-offer', { detail: true }, { count: 1 });
 await shot(
   'full-stack',
   '.toast.rename-offer',

@@ -87,7 +87,8 @@ import type {
   HeldEdit,
   UnsentCard,
   AiOutcome,
-  RenameOffer
+  RenameOffer,
+  DetailDepartureOffer
 } from './types';
 
 export interface State {
@@ -860,6 +861,8 @@ export interface State {
   styleCopy: (StyleCopy & { opening: string }) | null;
   /** The labels a rename left behind, offered until the author updates or keeps them. Never saved. */
   renameOffer: RenameOffer | null;
+  /** The contact details changed in one place only, at most one of each, until the author answers (DetailOffers). Never saved. */
+  detailDepartures: DetailDepartureOffer[];
   /**
    * What Copy last took, for the menus that offer Paste (kept by lib/clipboard). Never saved. Content copied from a page
    * (`element`) pastes in the opening it was copied in (`opening`); a component (#3467) in the project it was copied in

@@ -48,6 +48,7 @@ import { adoptedRelease, keptReleases, listThemes, packsGeneration, themePinProb
 import { lockPin, lockPins, type ReleasePin } from '../packs/kept-releases';
 import { writeAdoptedThemeLock, type ThemeAdoption } from '../packs/missing-theme';
 import { EngineError, instancesOf } from '@engine/tree';
+import { departedDetails } from '@engine/business-details';
 import { madeRequiredBy } from '@engine/required';
 import { type SourceSyncGrant, sourceSyncRefusal } from '@engine/sources';
 import { type EditorialSyncGrant, editorialSyncRefusal } from '@engine/editorial-sync';
@@ -3730,6 +3731,8 @@ export class ProjectSession extends EventEmitter {
           // so undoing the tick opens the note again. An AI run's ticks resolve theirs as its turn is kept (commitRun).
           const resolving = opts.history === false || opts.runId ? [] : this.tickResolutions(base(), next);
           const notesPending = resolving.length ? [{ id: pendingId(), changes: resolving, direction: 'forward' as const }] : [];
+          // Contact details this edit of the author's stopped a place from showing (#6839), read before it is saved.
+          const departed = ai || opts.sourceSync ? [] : departedDetails(base(), next, ops);
           let ev: SessionEvent;
           const persisting = perf.span('session.persist');
           try {
@@ -3779,7 +3782,8 @@ export class ProjectSession extends EventEmitter {
             results,
             changed: ev.changedDocs,
             entryId: ev.entryId,
-            ...(codeWarnings.length ? { codeWarnings } : {})
+            ...(codeWarnings.length ? { codeWarnings } : {}),
+            ...(departed.length ? { departed } : {})
           };
           if (opts.idempotencyKey) this.idempotency.set(opts.idempotencyKey, { fingerprint, result });
           return result;

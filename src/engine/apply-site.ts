@@ -1143,7 +1143,7 @@ export function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult
   // The sections, links and footer that showed a detail (or its sample) show its new value (#1368); their own stay.
   // An edit of a detail also replaces a sample still shown of it when it leaves its value as it was (a section pasted in).
   const named = namedDetails(op.identity);
-  const problem = carryBusinessDetails(state, details, named);
+  const problem = carryBusinessDetails(state, details, named, op.adoptDetail);
   if (problem) fail(problem);
   // Those left behind when a detail was cleared take its new value only when asked to (#6841).
   if (op.reconnectDetails?.length) {
