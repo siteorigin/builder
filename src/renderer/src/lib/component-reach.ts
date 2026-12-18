@@ -17,7 +17,7 @@ import type { SlotOverview } from './slot-overview';
 import { eachStateDay } from '@generator/collection-query';
 
 /** Names in a list: "Home", "Home and About", "Home, About and Contact", "Home, About, Contact and 2 more". */
-function listed(names: string[]): string {
+export function listed(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
   const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
   return `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
@@ -234,6 +234,9 @@ function layoutRoutes(st: ProjectState, owner: OwnerRef): string[] {
   }
   return byCollection.get(owner.id) ?? [];
 }
+
+/** Whether a collection's entry or archive layout shows on any page of the site. */
+export const layoutShows = (st: ProjectState, owner: OwnerRef): boolean => layoutRoutes(st, owner).length > 0;
 
 /** What a list of places says of a collection's layout it reaches: "the Blog entries", "the Blog archive". */
 function layoutTitle(st: ProjectState, owner: OwnerRef): string {

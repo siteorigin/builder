@@ -857,7 +857,7 @@ export function StyleRow({
 }
 
 /** No use known yet. */
-const NONE: TokenUsage = { places: new Map(), counts: {}, props: {}, written: {}, darkBlocked: [] };
+const NONE: TokenUsage = { places: new Map(), counts: {}, props: {}, written: {}, darkBlocked: [], textReach: {} };
 
 /** `onEditText` opens a text style in the Text styles list, where all of its metrics are edited. */
 /** `whereUsed` names the pages, shared parts, components and styles that use a style, for the remove step. */

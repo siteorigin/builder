@@ -232,7 +232,7 @@ export function importSpecifiers(source: string): string[] {
 }
 
 /** The project files a code component's source imports. */
-function importedFiles(source: string, fromFile: string): string[] {
+export function importedFiles(source: string, fromFile: string): string[] {
   const out: string[] = [];
   for (const m of source.matchAll(IMPORT_SPEC)) {
     const at = resolveImport(m[4], fromFile);

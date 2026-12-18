@@ -69,6 +69,7 @@ import {
 import type { TokenUsePlaces } from '@engine/tokens';
 import { PresetLibrary } from './StylePresets';
 import { useProjectAnswer } from '../lib/project-worker/use-project-answer';
+import { textStyleReachText } from '../lib/project-worker/queries/text-style-reach';
 import { tokenUsage, tokenUsageQuery } from '../lib/project-worker/queries/token-uses';
 import {
   api,
@@ -201,20 +202,6 @@ const columnsText = (v: unknown) => `${String(v ?? '')} ${String(v) === '1' ? 'c
 const INHERITED_FONT = "the surrounding text's font";
 /** The same, as a choice in its font list. */
 const INHERITED_FONT_OPTION = "Surrounding text's font";
-
-/** Where Foundation's components use each text style, checked against its component definitions. */
-const FOUNDATION_TEXT_USES: Record<string, string> = {
-  'text.display': 'The centered hero heading',
-  'text.h1': 'Page headings in the split hero and page introduction',
-  'text.h2': 'Section headings',
-  'text.h3': 'Card titles, plan names, questions and team names',
-  'text.h4': 'Heading 4 in posts and text blocks',
-  'text.lead': 'Supporting text under headings',
-  'text.body': 'Page text and text blocks',
-  'text.small': 'Captions, labels and plan details',
-  'text.eyebrow': 'Small labels above headings, footer headings',
-  'text.stat': 'Statistics and prices'
-};
 
 const NO_PAIRS: readonly ContrastPair[] = [];
 
@@ -3057,6 +3044,29 @@ function ThemedSiteStyles() {
     );
   };
 
+  /** Which sections of the site can read a text style, and where they show (#6934). */
+  const reachBlock = (id: string) => {
+    // Not worked out yet: the block under it says so.
+    if (!usage.value) return null;
+    const direct = usesOf(id).lines.some(([k]) => k === 'Pages' || k === 'Shared' || k === 'Style presets' || k === 'Elements');
+    const { lead, list, base } = textStyleReachText(usage.value.textReach[id], direct);
+    if (!lead && !base) return null;
+    return (
+      <div className="ss-uses-block ss-reach">
+        <div className="ss-detail-label">On this site</div>
+        {lead && <p className="ss-theme-use">{lead}</p>}
+        {list.length > 0 && (
+          <ul className="ss-reach-list">
+            {list.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        )}
+        {base && <p className="ss-theme-use">{base}</p>}
+      </div>
+    );
+  };
+
   /** A changed style's name in the review list; layout steps share names ("Medium"), so they carry their group. */
   const reviewName = (id: string) => {
     if (buttonIds.includes(id))
@@ -3614,7 +3624,6 @@ function ThemedSiteStyles() {
     const open = openText === t.id;
     const bodyId = `${uid}-text-${t.id}`;
     const nameId = `${bodyId}-name`;
-    const textUse = theme.id.startsWith('foundation') ? FOUNDATION_TEXT_USES[t.id] : t.description;
     return (
       <div className={`ss-text${open ? ' open' : ''}${changed(t.id) ? ' set' : ''}`} key={t.id} data-ss-row data-token-id={t.id}>
         {/* The whole head opens the row (the toggle's hit area covers it); the reset sits beside the name, as on every Site styles row. */}
@@ -3651,12 +3660,13 @@ function ThemedSiteStyles() {
           {open && (
             <>
               {textFields(t, bodyId)}
-              {textUse && (
+              {t.description && (
                 <div className="ss-uses-block">
                   <div className="ss-detail-label">In the theme</div>
-                  <p className="ss-theme-use">{textUse}</p>
+                  <p className="ss-theme-use">{t.description}</p>
                 </div>
               )}
+              {reachBlock(t.id)}
               {usesBlock(t.id)}
             </>
           )}

@@ -319,7 +319,7 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
 // One CSS comment, as a pattern with one way to match it: its opener, then anything up to the first closer. Bounded,
 // so each `var(` the search starts from costs the same however long the text runs: a comment of a few words, as one
 // beside a variable's name is, and never thousands of characters.
-const CSS_COMMENT = String.raw`\/\*[^*]{0,400}\*{1,40}(?:[^/*][^*]{0,400}\*{1,40}){0,8}\/`;
+export const CSS_COMMENT = String.raw`\/\*[^*]{0,400}\*{1,40}(?:[^/*][^*]{0,400}\*{1,40}){0,8}\/`;
 
 /** Places CSS text names a token's variable. Pass `texts` from `cssVarTexts` when looking for several styles at once. */
 export function literalTokenUses(state: ProjectState, tokenId: string, texts: readonly CssVarText[] = cssVarTexts(state)): string[] {
