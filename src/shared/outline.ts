@@ -23,7 +23,7 @@ import {
   type HeadingReview,
   type OutlineHeading
 } from '@generator/checks';
-import { canLeaveNone } from '@shared/entry-conditions';
+import { canLeaveNone, type EntryCondition } from '@shared/entry-conditions';
 import { bundledOutline } from '@generator/shipped-outlines';
 import { scopeForWidth, type ScreenSize } from '@shared/responsive-scopes';
 import { VIEWPORT_PRESETS, type ViewportPreset } from '@shared/styles';
@@ -325,11 +325,15 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
     const h = outline[s.index];
     const sizes = headingSizes(h);
     const at = sizes.filter((z) => {
+      // What the headings passed at this size ask of an entry: one showing any of them steps from that one.
+      const between: Array<readonly EntryCondition[]> = [];
       for (let j = s.index - 1; j >= 0; j--) {
         const o = outline[j];
-        if (o.owner.kind === 'shell' || !headingSizes(o).includes(z) || !showTogether(o, h)) continue;
-        if (h.level > o.level + 1) return true;
+        if (o.owner.kind === 'shell' || !headingSizes(o).includes(z)) continue;
+        if (showTogether(o, h) && h.level > o.level + 1 && canLeaveNone([[...(o.conditions ?? []), ...(h.conditions ?? [])]], between))
+          return true;
         if (!o.conditions?.length) return false;
+        between.push(o.conditions);
       }
       return false;
     });

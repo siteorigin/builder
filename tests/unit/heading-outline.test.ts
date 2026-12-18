@@ -2933,6 +2933,13 @@ describe('collection layouts (#2305)', () => {
     // A lead's page leaves the text out, and goes from the Heading 1 to the Heading 3.
     design({ unless: { $prop: 'lead' } });
     expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
+    // Shown only to leads: the others step from the Heading 1 to the Heading 3.
+    design({ when: { $prop: 'lead' } });
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
+    (layout.nodes.n_after as TextNode).when = { $entry: 'field.lead' };
+    expect(headingWarnings(s)).toEqual([]);
+    delete (layout.nodes.n_after as TextNode).when;
+    design({ unless: { $prop: 'lead' } });
     // The Heading 3 shown only to leads, read from the field the design is given: still the step on a lead's page.
     const after = layout.nodes.n_after as TextNode;
     after.when = { $entry: 'field.lead' };
@@ -2998,8 +3005,19 @@ describe('collection layouts (#2305)', () => {
     // An entry without a role goes from the Heading 1 to the Heading 3: the level suggested settles every entry.
     expect(pageOutline(s, template).review.skips).toEqual([{ index: 2, after: 1, suggest: 2 }]);
     // At every size, also where the Heading 2 shows only on phones.
-    layout.nodes.n_sub.styles = { base: { hidden: true }, phone: { hidden: false } } as never;
-    expect(pageOutline(s, template).rows.find((r) => r.heading.nodeId === 'n_after')!.skip).toEqual({ after: 1, suggest: 2 });
+    const phoneOnly = { base: { hidden: true }, phone: { hidden: false } } as never;
+    layout.nodes.n_sub.styles = phoneOnly;
+    const skipOf = () => pageOutline(s, template).rows.find((r) => r.heading.nodeId === 'n_after')!.skip;
+    expect(skipOf()).toEqual({ after: 1, suggest: 2 });
+    // Phones show a Heading 2 to every entry, one with a role and one without, below a title of their own.
+    layout.nodes.n_ptop = { ...heading('n_ptop', 'h1', 'On phones'), styles: phoneOnly };
+    layout.nodes.n_other = { ...heading('n_other', 'h2', 'Without one'), unless: { $entry: 'field.role' }, styles: phoneOnly };
+    (layout.nodes.n_top as TextNode).styles = { phone: { hidden: true } } as never;
+    layout.rootIds = ['n_ptop', 'n_sub', 'n_other', 'n_top', 'n_after'];
+    expect(skipOf()).toEqual({ after: 1, suggest: 2, at: ['tablet', 'desktop', 'wide'] });
+    layout.rootIds = ['n_top', 'n_sub', 'n_after'];
+    delete layout.nodes.n_sub.styles;
+    delete (layout.nodes.n_top as TextNode).styles;
     // Every entry shows a Heading 2 before it.
     layout.nodes.n_other = { ...heading('n_other', 'h2', 'Without one'), unless: { $entry: 'field.role' } };
     layout.rootIds.splice(2, 0, 'n_other');
