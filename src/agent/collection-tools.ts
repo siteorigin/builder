@@ -1763,9 +1763,9 @@ const MAX_OLD_ADDRESSES = 5;
 
 /**
  * The old addresses that send visitors to an entry whose address a call has just changed from `left` (#6922), as the
- * website has them, the one it left first. Read from the redirects themselves, since the address it
- * left is kept only when visitors could have reached it there, and may lead somewhere else now (an imported one that
- * waited for it). None for a draft, which the website has no page for.
+ * website has them, the one it left first. Read from the redirects themselves, since the address it left is kept only
+ * when visitors could have reached it there, and may lead somewhere else now (an imported one that waited for it). None
+ * for a draft, which the website has no page for.
  */
 function oldAddressesOf(state: ProjectState, collectionId: string, entryId: string, left: string): string[] {
   const entry = state.collections[collectionId]?.entries[entryId];
