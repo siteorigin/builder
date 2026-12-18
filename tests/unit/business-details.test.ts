@@ -1363,6 +1363,10 @@ describe('what Telephone and Email say of links with their own number or address
     expect(ownNote(s, 'telephone')).toBeUndefined();
     (s.pages[s.site.homePageId].nodes.n_hero as InstanceNode).props.primaryLabel = 'Call to book';
     expect(ownNote(s, 'telephone')).toBe('“Call to book” on “Home” dials +27215550146. Changing Telephone here won’t change that link.');
+    // Two labels for one destination: which of them shows is the design's choice, so neither names it.
+    def.tree.nodes.n_other = { ...def.tree.nodes.n_call, id: 'n_other', label: { $prop: 'secondaryLabel' } } as GraphNode;
+    (s.pages[s.site.homePageId].nodes.n_hero as InstanceNode).props.secondaryLabel = 'Ring us';
+    expect(ownNote(s, 'telephone')).toBe('A call link on “Home” dials +27215550146. Changing Telephone here won’t change that link.');
   });
 
   it('names a link in a section’s rich text, before the site has a number', () => {

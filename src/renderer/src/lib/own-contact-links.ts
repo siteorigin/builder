@@ -135,7 +135,7 @@ export function ownContactLinks(state: ProjectState): OwnContactLink[] {
 
 /**
  * The words a placement's design shows on one of its links, of the texts it shows (`texts`, by textKey): undefined when
- * the design names none for it, '' when every one it names is empty.
+ * the design names none for it, or different ones (which of them shows may be its own choice), '' when all are empty.
  */
 function wordsOn(state: ProjectState, node: InstanceNode, link: Spot, texts: ReadonlyMap<string, unknown>): string | undefined {
   const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
@@ -149,7 +149,8 @@ function wordsOn(state: ProjectState, node: InstanceNode, link: Spot, texts: Rea
     .filter((p) => p.link === (field ?? prop))
     .map((p) => texts.get(field === undefined ? textKey({ prop: p.text }) : textKey({ prop, itemId, field: p.text })))
     .filter((t): t is string => typeof t === 'string');
-  return words.length ? (words.find((t) => !blankText(t)) ?? '') : undefined;
+  const said = new Set(words.filter((t) => !blankText(t)));
+  return said.size === 1 ? [...said][0] : words.length && !said.size ? '' : undefined;
 }
 const textKey = ({ prop, itemId, field }: Pick<Spot, 'prop' | 'itemId' | 'field'>) => JSON.stringify([prop, itemId ?? null, field ?? null]);
 
