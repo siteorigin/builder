@@ -1700,6 +1700,8 @@ export function StyleControls({
               underText={underText}
               under={under}
               underFrom={underFrom}
+              // Its Reset shows the layers beneath again only where it takes this size's own away (no starting layers).
+              resets={changed && startValue === undefined}
               // At any screen size with no layers beneath, the last one removed removes the rule: an empty stack there
               // would also turn off a gradient the Background row paints for all sizes. A container width's rule can sit
               // over another size's own layers whichever size is previewed, so it keeps an empty stack.
@@ -1829,6 +1831,10 @@ export function StyleControls({
               value={value}
               under={under}
               underText={underText}
+              underFrom={underFrom}
+              scope={scope}
+              // Its Reset shows the stack beneath again only where it takes this size's own away (no starting stack).
+              resets={changed && startValue === undefined}
               clears={scope === 'base' && !state && under === undefined}
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v, rev, o) => onSet(p.id, v, rev, state ?? undefined, o)}

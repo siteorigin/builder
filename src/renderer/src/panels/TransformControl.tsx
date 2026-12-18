@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Eye, EyeOff, Link2, Link2Off, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { ArrowDown, ArrowUp, ChevronRight, Eye, EyeOff, Link2, Link2Off, X } from 'lucide-react';
 import type { StyleValue, TransformLayer, TransformValue } from '@shared/types';
 import {
   MAX_TRANSFORM_LAYERS,
@@ -13,6 +13,7 @@ import {
   startingTransformLayer,
   transformError,
   transformLayerError,
+  transformLayerSummary,
   type Axis,
   type AxisGrammar,
   type TransformKind
@@ -20,7 +21,7 @@ import {
 import { DraftInput } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { useStore } from '../store';
-import { AXIS_WANTS, NEUTRAL, SLIDER, readAxis, sliderReading, sliderText, written } from '../lib/transform-fields';
+import { AXIS_WANTS, NEUTRAL, SKEW_SLIDER, SLIDER, readAxis, sliderReading, sliderText } from '../lib/transform-fields';
 import { axisScrub } from '../lib/scrub';
 import { useScrub } from '../lib/use-scrub';
 
@@ -35,12 +36,20 @@ const AXIS_NAMES: Record<Axis, string> = { x: 'X', y: 'Y', z: 'Z' };
  * and its self perspective, always written first. Every axis is a slider beside its text: the slider keeps the text's
  * unit, and is off while the text is an expression the slider cannot read, which can still be typed. A size or state
  * with no stack of its own shows the one showing through, and its first change saves a stack of its own.
+ *
+ * Read as the sequence it is (#6844), as background layers are (#5952): the row's whole width under its name, the
+ * order it applies in said once, then one numbered line a layer, its name over what it does, with its actions. One layer
+ * is open at a time, its axes under the stack, so every line stays where it is while one is adjusted; a hidden layer
+ * says so on its line.
  */
 export function TransformControl({
   label,
   value,
   under,
   underText,
+  underFrom,
+  scope,
+  resets,
   clears,
   describedBy,
   onSet,
@@ -51,6 +60,12 @@ export function TransformControl({
   /** What shows through where nothing is set here. */
   under: StyleValue | undefined;
   underText: string;
+  /** Where what shows through comes from ("From All sizes"), for the line that says a change makes a copy. */
+  underFrom?: string;
+  /** The size being edited: a change to a stack showing through makes a copy for it. */
+  scope?: string;
+  /** Whether the row's Reset takes this size's own stack away, so the one beneath shows again. */
+  resets?: boolean;
   /**
    * Removing the last layer (with no perspective) removes the rule: only for the resting rule of all sizes with nothing
    * beneath it. Any other size or state keeps an empty stack, so no transform from elsewhere comes back.
@@ -133,6 +148,11 @@ export function TransformControl({
 
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
+  // The layer open for editing, by key: the one opened here, else none (a stack reads as its lines first), unless the
+  // stack is one layer, which is open. Null: closed here, and kept closed.
+  const [opened, setOpened] = useState<number | null | undefined>(undefined);
+  // What a move up or down did, for a screen reader: the layer's new place.
+  const [said, setSaid] = useState('');
   const focus = (selector: string) => requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(selector)?.focus());
 
   // `restructured`: layers were added, moved or removed, so a refusal leaves no layer's key known to be its own.
@@ -192,6 +212,8 @@ export function TransformControl({
     [next[at], next[to]] = [next[to], next[at]];
     [keys.current[at], keys.current[to]] = [keys.current[to], keys.current[at]];
     save(withLayers(next), true);
+    const kind = next[to]?.kind;
+    setSaid(`${kind && Object.hasOwn(TRANSFORM_NAMES, kind) ? TRANSFORM_NAMES[kind] : 'Transform'} moved to ${to + 1} of ${next.length}.`);
     focus(`[data-layer="${key}"] [data-move="${by < 0 ? 'up' : 'down'}"]`);
   };
   const remove = (key: number) => {
@@ -255,91 +277,170 @@ export function TransformControl({
   const patchFor = (key: number, layer: TransformLayer, axis: Axis, text: string): Patch =>
     layer.kind === 'scale' && axis !== 'z' && isLinked(key, layer) ? { x: text, y: text } : { [axis]: text };
 
+  /** A layer's kind, and its name for assistive technology: two of a kind are told apart by their place. */
+  const named = (layer: TransformLayer, i: number) => {
+    const kind =
+      typeof layer?.kind === 'string' && Object.hasOwn(TRANSFORM_NAMES, layer.kind) ? TRANSFORM_NAMES[layer.kind] : 'Unknown transform';
+    return { kind, name: layers.filter((l) => l?.kind === layer?.kind).length > 1 ? `${kind} ${i + 1}` : kind };
+  };
+  // The layer open: the one opened here while it is still in the stack, else the only layer.
+  const openKey =
+    opened === null ? null : opened !== undefined && keys.current.includes(opened) ? opened : layers.length === 1 ? keys.current[0] : null;
+  const openAt = openKey === null ? -1 : keys.current.indexOf(openKey);
+
+  /** A layer as it shows: with the drag under way on it, so its line and its fields say the same while it moves. */
+  const asShown = (layer: TransformLayer, key: number) =>
+    drag && drag.key === key ? ({ ...layer, ...drag.patch } as TransformLayer) : layer;
+  /**
+   * After a layer opens, its axes are scrolled into view by as little as it takes, with its line kept in view where
+   * both fit: nothing moves when they already show (#5952's reveal).
+   */
+  const reveal = (key: number) =>
+    requestAnimationFrame(() => {
+      const body = root.current?.querySelector(`[data-layer-body="${key}"]`);
+      const line = root.current?.querySelector(`[data-layer="${key}"]`);
+      body?.scrollIntoView({ block: 'nearest' });
+      line?.scrollIntoView({ block: 'nearest' });
+      body?.scrollIntoView({ block: 'nearest' });
+    });
+
   const axisFields = (layer: TransformLayer, key: number, name: string) => {
-    const shownLayer = drag && drag.key === key ? ({ ...layer, ...drag.patch } as TransformLayer) : layer;
-    const scale = layer.kind === 'scale';
-    const together = scale && isLinked(key, layer);
-    return (
-      <div className="style-transform-axes">
-        {axesOf(layer.kind).map((axis) => {
-          const grammar = axisGrammar(layer.kind, axis);
-          const text = (shownLayer as Record<Axis, string>)[axis];
-          return (
-            <AxisField
-              key={axis}
-              name={AXIS_NAMES[axis]}
-              label={`${name} ${AXIS_NAMES[axis]}`}
-              value={text}
-              grammar={grammar}
-              draft={draft}
-              describedBy={describedBy}
-              onDrag={(next) => dragTo({ key, patch: patchFor(key, layer, axis, next) })}
-              onDragEnd={endDrag}
-              busy={saving}
-              onCommit={(next) => change(key, patchFor(key, layer, axis, next))}
-            />
-          );
-        })}
-        {scale && (
-          <Tooltip label={together ? 'Scale X and Y apart' : 'Scale X and Y together'}>
-            <button
-              type="button"
-              className="icon-btn sm style-transform-link"
-              aria-label={`Link ${name} X and Y`}
-              aria-pressed={together}
-              data-link
-              onClick={() => setLinked((m) => new Map(m).set(key, !together))}
-            >
-              {together ? <Link2 aria-hidden="true" /> : <Link2Off aria-hidden="true" />}
-            </button>
-          </Tooltip>
-        )}
-      </div>
-    );
+    const shownLayer = asShown(layer, key);
+    return axesOf(layer.kind).map((axis) => {
+      const grammar = axisGrammar(layer.kind, axis);
+      const text = (shownLayer as Record<Axis, string>)[axis];
+      return (
+        <AxisField
+          key={axis}
+          name={AXIS_NAMES[axis]}
+          label={`${name} ${AXIS_NAMES[axis]}`}
+          value={text}
+          grammar={grammar}
+          ranges={layer.kind === 'skew' ? SKEW_SLIDER : undefined}
+          draft={draft}
+          describedBy={describedBy}
+          onDrag={(next) => dragTo({ key, patch: patchFor(key, layer, axis, next) })}
+          onDragEnd={endDrag}
+          busy={saving}
+          onCommit={(next) => change(key, patchFor(key, layer, axis, next))}
+        />
+      );
+    });
   };
 
   const perspectiveText = drag?.key === 'perspective' ? drag.perspective : (stack.perspective ?? '');
+  const detail = openAt < 0 ? null : { key: openKey!, i: openAt, layer: layers[openAt], ...named(layers[openAt], openAt) };
+  const detailProblem = detail ? transformLayerError(detail.layer) : null;
+  const together = !!detail && !detailProblem && detail.layer.kind === 'scale' && isLinked(detail.key, detail.layer);
   return (
-    <div className="style-filter style-transform" ref={root} role="group" aria-label={`${label} layers`} aria-describedby={describedBy}>
+    <div
+      className={`style-layers style-transform${draft ? ' is-inherited' : ''}`}
+      ref={root}
+      role="group"
+      aria-label={`${label} layers`}
+      aria-describedby={describedBy}
+    >
+      <span className="sr-only" aria-live="polite">
+        {said}
+      </span>
       {value !== undefined && !layers.length && stack.perspective === undefined && (
         <p className="style-custom-hint">No transform here, whatever shows through.</p>
       )}
       {draft && underText && (layers.length > 0 || stack.perspective !== undefined) && (
-        <p className="style-custom-hint">Showing the stack from elsewhere. A change here saves a stack of its own.</p>
+        <p className="style-custom-hint">
+          Uses the transforms {underFrom ? underFrom.replace(/^From /, 'from ') : 'from elsewhere'}. A change here makes a copy for{' '}
+          {scope === undefined || scope === 'base' ? 'this one' : 'this size'}.
+        </p>
       )}
-      <div className="style-transform-perspective">
-        <span className="style-filter-name">Perspective</span>
-        <AxisField
-          name="Distance"
-          label={`${label} perspective`}
-          value={perspectiveText}
-          blank="None"
-          grammar="perspective"
-          draft={draft}
-          describedBy={describedBy}
-          onDrag={(next) => dragTo({ key: 'perspective', perspective: next })}
-          onDragEnd={endDrag}
-          busy={saving}
-          onCommit={(next) => setPerspective(next)}
-        />
-      </div>
+      {!draft &&
+        isTransformValue(under) &&
+        (under.transforms.length > 0 || under.perspective !== undefined) &&
+        (layers.length > 0 || stack.perspective !== undefined) && (
+          // Where the note above was: a first change here (hiding one to compare) leaves every line where it was. Reset
+          // is named only where it brings back what shows through (not a stack it started with).
+          <p className="style-custom-hint">
+            Set here, in place of the transforms {underFrom ? underFrom.replace(/^From /, 'from ') : 'from elsewhere'}.
+            {resets && ' Reset to use those again.'}
+          </p>
+        )}
+      {layers.length > 0 && (
+        // How the stack and the fields above it combine: CSS applies translate, rotate and scale, then the list in order,
+        // all about the transform origin (CSS Transforms 2, the current transformation matrix).
+        <p className="style-custom-hint style-transform-order">
+          Shift, Rotate and Scale above apply first, then these from the top down. Turns, scales and skews pivot on the transform origin
+          below.
+        </p>
+      )}
+      {(layers.length > 0 || stack.perspective !== undefined) && (
+        <div className="style-transform-perspective">
+          <AxisField
+            name="Perspective"
+            label={`${label} perspective`}
+            value={perspectiveText}
+            blank="None"
+            grammar="perspective"
+            draft={draft}
+            describedBy={[`${id}-depth`, describedBy].filter(Boolean).join(' ')}
+            onDrag={(next) => dragTo({ key: 'perspective', perspective: next })}
+            onDragEnd={endDrag}
+            busy={saving}
+            onCommit={(next) => setPerspective(next)}
+          />
+          <p className="style-custom-hint" id={`${id}-depth`}>
+            Smaller distances deepen X and Y turns. 0 is none.
+          </p>
+        </div>
+      )}
       {layers.length > 0 && (
         <ol>
           {layers.map((layer, i) => {
             const key = keys.current[i];
             const problem = transformLayerError(layer);
-            const kind =
-              typeof layer?.kind === 'string' && Object.hasOwn(TRANSFORM_NAMES, layer.kind)
-                ? TRANSFORM_NAMES[layer.kind]
-                : 'Unknown transform';
-            // Two of a kind are told apart by their place.
-            const name = layers.filter((l) => l?.kind === layer?.kind).length > 1 ? `${kind} ${i + 1}` : kind;
+            const { kind, name } = named(layer, i);
+            const isOpen = key === openKey;
+            const hidden = !problem && !!layer.hidden;
+            const summary = problem ? 'Can’t be shown' : transformLayerSummary(asShown(layer, key));
             return (
-              <li className={`style-filter-layer${layer?.hidden ? ' is-hidden' : ''}`} key={key} data-layer={key}>
-                <div className="style-filter-head">
-                  <span className="style-filter-name" id={`${id}-${key}`}>
-                    {kind}
-                  </span>
+              <li className={`style-layer${isOpen ? ' is-open' : ''}${hidden ? ' is-hidden' : ''}`} key={key} data-layer={key}>
+                <div className="style-layer-head">
+                  <button
+                    type="button"
+                    className="style-layer-toggle"
+                    aria-expanded={isOpen}
+                    aria-controls={isOpen ? `${id}-body` : undefined}
+                    // Named in so many words: its place, kind, state and summary are separate lines. Its place tells two
+                    // of a kind apart, so its kind is said once.
+                    aria-label={`${kind}, ${i + 1} of ${layers.length}${hidden ? ', hidden' : ''}, ${summary}`}
+                    data-layer-open
+                    onClick={() => {
+                      setOpened(isOpen ? null : key);
+                      if (!isOpen) reveal(key);
+                    }}
+                  >
+                    <ChevronRight className="style-layer-chevron" aria-hidden="true" />
+                    <span className="style-transform-step" aria-hidden="true">
+                      {i + 1}
+                    </span>
+                    <span className="style-layer-text" aria-hidden="true">
+                      <span className="style-layer-kind">
+                        {kind}
+                        {hidden && <span className="badge style-transform-hidden">Hidden</span>}
+                      </span>
+                      <span className="style-layer-summary">{summary}</span>
+                    </span>
+                  </button>
+                  {isOpen && !problem && (
+                    // The way from an open line to its axes by keyboard, past the lines and the menu between them:
+                    // seen only while it has focus.
+                    <button
+                      type="button"
+                      className="style-layer-skip"
+                      data-layer-skip
+                      onClick={() => focus(`[data-layer-body="${key}"] input`)}
+                    >
+                      Edit {name}
+                    </button>
+                  )}
                   {!problem && (
                     <Tooltip label={layer.hidden ? 'Show' : 'Hide'}>
                       <button
@@ -347,6 +448,7 @@ export function TransformControl({
                         className="icon-btn sm"
                         aria-label={`Hide ${name}`}
                         aria-pressed={!!layer.hidden}
+                        data-hide
                         onClick={() => change(key, { hidden: !layer.hidden })}
                       >
                         {layer.hidden ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
@@ -383,14 +485,13 @@ export function TransformControl({
                     </button>
                   </Tooltip>
                 </div>
-                {problem ? <p className="style-custom-hint">{problem} Remove it to go on.</p> : axisFields(layer, key, name)}
               </li>
             );
           })}
         </ol>
       )}
       <select
-        className={`select sm style-select${value === undefined ? ' is-inherited' : ' is-set'}`}
+        className="select sm style-select style-transform-add"
         aria-label={`Add to ${label.toLowerCase()}`}
         data-transform-add
         value=""
@@ -398,9 +499,13 @@ export function TransformControl({
         onChange={(e) => {
           if (!e.target.value) return;
           const next = [...latest.current.transforms, startingTransformLayer(e.target.value as TransformKind)];
+          // The layer added opens: it takes the next key when the stack it is in is shown.
+          const added = nextKey.current;
+          setOpened(added);
           save(withLayers(next), true);
-          // The full stack's menu is disabled, so focus goes to the layer just added.
-          if (next.length >= MAX_TRANSFORM_LAYERS) focus('li:last-child [data-remove]');
+          reveal(added);
+          // The full stack's menu is disabled, so focus goes to the layer just added, open, to its first axis.
+          if (next.length >= MAX_TRANSFORM_LAYERS) focus(`[data-layer-body="${added}"] input`);
         }}
       >
         <option value="">
@@ -412,14 +517,60 @@ export function TransformControl({
           </option>
         ))}
       </select>
+      {detail && (
+        // The open layer's axes, under the whole stack rather than inside it, so every line stays put and one click away
+        // while one is adjusted (#5952).
+        <div
+          // Its own fields for each layer: what one was given (a refused value, a drag) never shows on another.
+          key={detail.key}
+          className={`style-layer-detail style-transform-detail${detail.layer?.hidden ? ' is-hidden' : ''}`}
+          id={`${id}-body`}
+          data-layer-body={detail.key}
+          role="group"
+          aria-label={detail.name}
+        >
+          {(layers.length > 1 || detail.layer?.hidden || together || detail.layer?.kind === 'scale') && (
+            <div className="style-transform-detail-head">
+              <p className="style-layer-detail-title" aria-hidden="true">
+                {detail.kind}
+                {layers.length > 1 && (
+                  <span className="style-transform-place">
+                    , {detail.i + 1} of {layers.length}
+                  </span>
+                )}
+              </p>
+              {detail.layer?.hidden && <span className="badge style-transform-hidden">Hidden</span>}
+              {!detailProblem && detail.layer.kind === 'scale' && (
+                <Tooltip label={together ? 'Scale X and Y apart' : 'Scale X and Y together'}>
+                  <button
+                    type="button"
+                    className="icon-btn sm style-transform-link"
+                    aria-label={`Link ${detail.name} X and Y`}
+                    aria-pressed={together}
+                    data-link
+                    onClick={() => setLinked((m) => new Map(m).set(detail.key, !together))}
+                  >
+                    {together ? <Link2 aria-hidden="true" /> : <Link2Off aria-hidden="true" />}
+                  </button>
+                </Tooltip>
+              )}
+            </div>
+          )}
+          {detailProblem ? (
+            <p className="style-custom-hint">{detailProblem} Remove it to go on.</p>
+          ) : (
+            axisFields(detail.layer, detail.key, detail.name)
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
 /**
- * One axis: a slider over the range its unit suits, beside the text it writes. The slider moves the number and keeps
- * the unit; it is off while the text is something it cannot read (calc(), var()), which can still be typed. Text it
- * cannot take stays, with the reason.
+ * One axis, on one line (#6844): its name, which drags it sideways, the text it holds, then a slider over the range its
+ * unit suits. The slider moves the number and keeps the unit; it is off while the text is something it cannot read
+ * (calc(), var()), which can still be typed and takes the line's room. Text it cannot take stays, with the reason.
  */
 function AxisField({
   name,
@@ -427,6 +578,7 @@ function AxisField({
   value,
   blank,
   grammar,
+  ranges,
   draft,
   describedBy,
   onDrag,
@@ -440,6 +592,8 @@ function AxisField({
   /** What an empty field means, shown in it (a perspective of none): the slider reads it as zero. */
   blank?: string;
   grammar: AxisGrammar;
+  /** The slider's reach by unit, where the layer's kind wants other than its grammar's (a skew). */
+  ranges?: Record<string, { min: number; max: number; step: number }>;
   draft: boolean;
   describedBy?: string;
   onDrag: (text: string) => void;
@@ -455,9 +609,12 @@ function AxisField({
   // The pointer holding the slider: its release is heard wherever it is let go, and the window losing focus calls the
   // drag off (a release in another app never comes back here).
   const held = useRef<(() => void) | null>(null);
+  // A drag called off with Escape while the pointer still holds the slider: moving on does not start it again, until
+  // that pointer lets go.
+  const dropped = useRef(false);
   const read = value === '' && blank !== undefined ? NEUTRAL[grammar] : value;
   const reading = sliderReading(read, grammar);
-  const range = reading ? (SLIDER[grammar][reading.unit] ?? null) : null;
+  const range = reading ? ((ranges ?? SLIDER[grammar])[reading.unit] ?? null) : null;
   // The text, or the axis's name, dragged sideways (#5204): the same drag as the slider's, reaching past its ends. A
   // stack arriving from elsewhere ends it as it ends the slider's (TransformControl), or a press not yet moved.
   const scrub = useScrub({
@@ -489,13 +646,16 @@ function AxisField({
   const hold = (down: React.PointerEvent) => {
     held.current?.();
     // Only the pointer that took hold lets go: another tapping elsewhere does not.
+    dropped.current = false;
     const up = (e: PointerEvent) => {
       if (e.pointerId !== down.pointerId) return;
       held.current?.();
+      dropped.current = false;
       ending.current(e.type === 'pointerup');
     };
     const lost = () => {
       held.current?.();
+      dropped.current = false;
       ending.current(false);
     };
     const go = () => {
@@ -509,8 +669,13 @@ function AxisField({
     window.addEventListener('blur', lost);
     held.current = go;
   };
+  const at = reading && range ? Math.min(range.max, Math.max(range.min, reading.n)) : 0;
+  // The rail fills between where the axis does nothing (0, or 1 for a scale) and its value, so an axis at rest shows
+  // no fill and a turn either way shows which way and how far.
+  const place = (n: number) => (range ? (Math.min(range.max, Math.max(range.min, n)) - range.min) / (range.max - range.min) : 0);
+  const rest = place(Number(NEUTRAL[grammar].replace(/[a-z]+$/, '')));
   return (
-    <div className="style-transform-axis">
+    <div className={`style-transform-axis${reading && range ? '' : ' is-expression'}`}>
       <label className="style-piece" {...scrub}>
         <span className="style-piece-name" data-scrub-name="">
           {name}
@@ -535,16 +700,22 @@ function AxisField({
         <span className="style-transform-range-tip">
           <input
             type="range"
-            className="style-transform-range"
             aria-label={`${label} slider`}
+            aria-describedby={describedBy}
             // Off, not hidden, for an expression: the text beside it says what it is, and stays editable.
             disabled={!reading || !range}
             min={range?.min ?? 0}
             max={range?.max ?? 1}
             step={range?.step ?? 1}
-            value={reading && range ? Math.min(range.max, Math.max(range.min, reading.n)) : 0}
-            aria-valuetext={reading ? `${written(reading.n, range?.step ?? 1)}${reading.unit}` : value}
+            value={at}
+            // Where the drawn rail's fill starts and ends, from 0 to 1 along it, and where it rests (StyleControls.css):
+            // marked when it is inside the rail, so a turn either way reads as one even while the thumb hides the fill.
+            className={`style-transform-range${rest > 0 && rest < 1 ? ' has-rest' : ''}`}
+            style={{ '--lo': Math.min(rest, place(at)), '--hi': Math.max(rest, place(at)), '--rest': rest } as CSSProperties}
+            // The value as the text holds it, to its last decimal: not rounded to the slider's step.
+            aria-valuetext={reading ? `${reading.n}${reading.unit}` : value}
             onChange={(e) => {
+              if (dropped.current) return;
               const next = sliderText(read, grammar, Number(e.target.value));
               if (next === null) return;
               sliding.current = true;
@@ -557,6 +728,7 @@ function AxisField({
               if (e.key !== 'Escape' || !sliding.current) return;
               // Escape calls the drag off, and goes no further (not closing the panel around it).
               e.stopPropagation();
+              if (held.current) dropped.current = true;
               end(false);
             }}
             // Leaving the slider saves where it is, unless the window is what lost focus.

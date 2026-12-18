@@ -242,21 +242,45 @@ export function transformCss(v: TransformValue): string {
   return parts.filter(Boolean).join(' ') || 'none';
 }
 
-/** A layer in words, for the panel: "Move 12px -4px", "Scale 1.1", "Rotate Y 30deg". */
+/** A layer in words, as its line says it (#6844): "Move Y −8px", "Scale X and Y 1.1", "Rotate Y 30° Z −4°". */
 export function describeTransformLayer(l: TransformLayer): string {
-  const name = TRANSFORM_NAMES[l.kind];
-  if (l.kind === 'skew') return `${name} ${l.x} ${l.y}`;
-  if (l.kind === 'scale') {
-    const flat = parseLiteral(l.z, 'factor')?.n === 1;
-    return flat && l.x.trim() === l.y.trim() ? `${name} ${l.x}` : `${name} ${l.x} ${l.y}${flat ? '' : ` ${l.z}`}`;
-  }
-  if (l.kind === 'move') return `${name} ${l.x} ${l.y}${isZero(l.z, 'depth') ? '' : ` ${l.z}`}`;
-  const turns = (['x', 'y', 'z'] as const).filter((a) => !isZero(l[a], 'angle'));
-  if (turns.length === 1 && turns[0] === 'z') return `${name} ${l.z}`;
-  return turns.length ? `${name} ${turns.map((a) => `${AXIS_NAMES[a]} ${l[a]}`).join(' ')}` : `${name} ${l.z}`;
+  const parts = layerChanges(l);
+  return `${TRANSFORM_NAMES[l.kind]} ${parts.length ? parts.join(' ') : '(no change)'}`;
 }
 
-/** A stack in words, for the panel: "Perspective 800px, Rotate Y 30deg, Move 0px -8px (hidden)". */
+/** An axis as a person reads it: degrees as °, a minus as a minus sign; an expression as written. */
+function shownAxis(text: string, grammar: AxisGrammar): string {
+  const literal = parseLiteral(text, grammar);
+  if (!literal) return text.trim();
+  const sign = literal.n < 0 ? '\u2212' : '';
+  const n = String(Math.abs(literal.n));
+  return literal.unit === 'deg' ? `${sign}${n}°` : `${sign}${n}${literal.unit}`;
+}
+
+/** The axes of a layer that change anything, each named: "Y 6°", "Z −4°"; a scale's X and Y alike as one. */
+function layerChanges(l: TransformLayer): string[] {
+  if (l.kind === 'scale') {
+    const flat = parseLiteral(l.z, 'factor')?.n === 1;
+    if (flat && l.x.trim() === l.y.trim()) return parseLiteral(l.x, 'factor')?.n === 1 ? [] : [`X and Y ${shownAxis(l.x, 'factor')}`];
+    return axesOf(l.kind)
+      .filter((a) => parseLiteral(l[a], 'factor')?.n !== 1)
+      .map((a) => `${AXIS_NAMES[a]} ${shownAxis(l[a], 'factor')}`);
+  }
+  return axesOf(l.kind)
+    .filter((a) => !isZero(l[a as 'x'], axisGrammar(l.kind, a)))
+    .map((a) => `${AXIS_NAMES[a]} ${shownAxis(l[a as 'x'], axisGrammar(l.kind, a))}`);
+}
+
+/**
+ * What a layer does, in one line under its name (#6844): only the axes that change anything, each named, so the
+ * values that belong together read as one: "Y 6°, Z −4°", "Y −8px", "X and Y 1.05". "No change" where every axis is
+ * at rest.
+ */
+export function transformLayerSummary(l: TransformLayer): string {
+  return layerChanges(l).join(', ') || 'No change';
+}
+
+/** A stack in words, for the panel: "Perspective 800px, Rotate Y 30°, Move Y −8px (hidden)". */
 export function describeTransform(v: unknown): string {
   if (!isTransformValue(v)) return 'No transform';
   const perspective = typeof v.perspective === 'string' && !isZero(v.perspective, 'perspective') ? [`Perspective ${v.perspective}`] : [];

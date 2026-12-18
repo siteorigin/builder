@@ -16,6 +16,7 @@ import {
   isTransformValue,
   transformCss,
   transformError,
+  transformLayerSummary,
   transformTexts
 } from '@shared/transforms';
 import { createStarterState } from '@catalogue/starters';
@@ -29,7 +30,15 @@ import { SELECTION_ARGS } from '../../src/agent/selection';
 import { DEFINITION_ARGS } from '../../src/agent/definition';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
 import { refinementShown } from '../../src/renderer/src/lib/style-source';
-import { originToSave, readAxis, readPercent, sliderReading, sliderText } from '../../src/renderer/src/lib/transform-fields';
+import {
+  SKEW_SLIDER,
+  SLIDER,
+  originToSave,
+  readAxis,
+  readPercent,
+  sliderReading,
+  sliderText
+} from '../../src/renderer/src/lib/transform-fields';
 
 const owner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
@@ -100,10 +109,32 @@ describe('transform, origin, perspective and backface styles', () => {
     expect(styleToCss('transform', hidden)).toEqual(['transform: skew(5deg, 0deg)']);
     expect(styleToCss('transform', { transforms: [{ kind: 'skew', x: '5deg', y: '0deg', hidden: true }] })).toEqual(['transform: none']);
     expect(styleToCss('transform', { transforms: [] })).toEqual(['transform: none']);
-    expect(describeTransform(hidden)).toBe('Rotate Y 180deg (hidden), Skew 5deg 0deg');
+    // In the stack's own words (#6844): only the axes that change anything, each named, degrees as ° and a true minus.
+    expect(describeTransform(hidden)).toBe('Rotate Y 180° (hidden), Skew X 5°');
     expect(describeTransform(every)).toBe(
-      'Perspective 800px, Move 12px -10%, Move 0 0 2rem, Scale 1.1 0.9, Scale 1 1 2, Rotate Y 30deg, Rotate X 10deg Z -0.25turn, Rotate 0deg, Skew 10deg -5deg'
+      'Perspective 800px, Move X 12px Y \u221210%, Move Z 2rem, Scale X 1.1 Y 0.9, Scale Z 2, Rotate Y 30°, Rotate X 10° Z \u22120.25turn, Rotate (no change), Skew X 10° Y \u22125°'
     );
+  });
+
+  it('say what each layer does on its line: only the axes that change anything, each named (#6844)', () => {
+    expect(transformLayerSummary({ kind: 'rotate', x: '0deg', y: '6deg', z: '-4deg' })).toBe('Y 6°, Z \u22124°');
+    expect(transformLayerSummary({ kind: 'move', x: '0px', y: '-8px', z: '0px' })).toBe('Y \u22128px');
+    expect(transformLayerSummary({ kind: 'skew', x: '-7deg', y: '0deg' })).toBe('X \u22127°');
+    // A scale's X and Y alike read as one, and one at rest says so.
+    expect(transformLayerSummary({ kind: 'scale', x: '1.05', y: '1.05', z: '1' })).toBe('X and Y 1.05');
+    expect(transformLayerSummary({ kind: 'scale', x: '1', y: '0.9', z: '1' })).toBe('Y 0.9');
+    expect(transformLayerSummary({ kind: 'scale', x: '1', y: '1', z: '1' })).toBe('No change');
+    expect(transformLayerSummary({ kind: 'rotate', x: '0deg', y: '0deg', z: '0deg' })).toBe('No change');
+    // An expression stays as written; another unit keeps its name.
+    expect(transformLayerSummary({ kind: 'move', x: 'calc(2rem + 4px)', y: '0px', z: '0px' })).toBe('X calc(2rem + 4px)');
+    expect(transformLayerSummary({ kind: 'rotate', x: '0deg', y: '0deg', z: '-0.25turn' })).toBe('Z \u22120.25turn');
+  });
+
+  it('give a skew a slider over the slants people set, and a turn the whole circle (#6844)', () => {
+    expect(SKEW_SLIDER.deg).toEqual({ min: -60, max: 60, step: 1 });
+    expect(SLIDER.angle.deg).toEqual({ min: -180, max: 180, step: 1 });
+    // Every unit a skew can be typed in has a reach of its own.
+    for (const unit of Object.keys(SLIDER.angle)) expect(SKEW_SLIDER[unit]).toBeDefined();
   });
 
   it('keep units and expressions as written', () => {

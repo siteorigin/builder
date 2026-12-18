@@ -42,6 +42,17 @@ export const SLIDER: Record<AxisGrammar, Record<string, { min: number; max: numb
   factor: { '': { min: 0, max: 3, step: 0.01 } }
 };
 
+/**
+ * A skew's slider (#6844): a slant past 60° either way is nearly flat, and a slant of 90° is none at all, so its rail
+ * spends its length on the slants people set. Its text still takes any angle, and the thumb pins at an end past one.
+ */
+export const SKEW_SLIDER: Record<string, { min: number; max: number; step: number }> = {
+  deg: { min: -60, max: 60, step: 1 },
+  turn: { min: -0.17, max: 0.17, step: 0.01 },
+  rad: { min: -1.05, max: 1.05, step: 0.01 },
+  grad: { min: -67, max: 67, step: 1 }
+};
+
 /** Where an axis left empty goes back to: nothing moved, turned or scaled. */
 export const NEUTRAL: Record<AxisGrammar, string> = { length: '0px', depth: '0px', perspective: '0px', angle: '0deg', factor: '1' };
 

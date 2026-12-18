@@ -215,6 +215,7 @@ export function BackgroundImageControl({
   value: raw,
   under,
   underFrom,
+  resets,
   clears,
   describedBy,
   scope,
@@ -231,6 +232,8 @@ export function BackgroundImageControl({
   /** What shows when nothing is set here (from All sizes, Default or the design), and where it comes from. */
   under?: StyleValue;
   underFrom?: string;
+  /** Whether the row's Reset takes this size's own layers away, so the ones beneath show again. */
+  resets?: boolean;
   /** Removing the last layer removes the rule: for a resting rule with nothing beneath it. */
   clears: boolean;
   describedBy?: string;
@@ -261,6 +264,15 @@ export function BackgroundImageControl({
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const focus = (selector: string) => requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(selector)?.focus());
+  /** The first control of a layer's settings that Tab would reach: a group of choices by its chosen one. */
+  const focusSettings = (key: number) =>
+    requestAnimationFrame(() => {
+      const body = root.current?.querySelector(`[data-layer-body="${key}"]`);
+      const all = body?.querySelectorAll<HTMLElement>('input, select, textarea, button, [tabindex]') ?? [];
+      [...all]
+        .find((el) => el.tabIndex >= 0 && el.getClientRects().length > 0 && !el.matches(':disabled, [aria-disabled="true"]'))
+        ?.focus();
+    });
 
   // What was sent and has not come back as the saved value yet, oldest first ('' for the rule removed): the next
   // change is made to the newest, so two made before the first save lands both hold (as FilterControl does).
@@ -960,6 +972,14 @@ export function BackgroundImageControl({
           {scope === 'base' ? 'this one' : 'this size'}.
         </p>
       )}
+      {!draft && layers.length > 0 && isBackgroundImageValue(under) && under.layers.length > 0 && (
+        // Where the note above was: a first change here (hiding one to compare) leaves every line where it was (#6844).
+        // Reset is named only where it brings back what shows through (not layers it started with).
+        <p className="style-custom-hint">
+          Set here, in place of the layers {underFrom ? underFrom.replace(/^From /, 'from ') : 'from elsewhere'}.
+          {resets && ' Reset to use those again.'}
+        </p>
+      )}
       {(layers.length > 0 || choosing === 'new') && (
         <ol>
           {layers.map((l, i) => {
@@ -994,6 +1014,13 @@ export function BackgroundImageControl({
                       <span className="style-layer-summary">{lineSummary}</span>
                     </span>
                   </button>
+                  {isOpen && !problem && (
+                    // The way from an open line to its settings by keyboard, past the lines and the menu between them:
+                    // seen only while it has focus (#6844).
+                    <button type="button" className="style-layer-skip" data-layer-skip onClick={() => focusSettings(key)}>
+                      Edit {choosing === key ? 'Picture' : which}
+                    </button>
+                  )}
                   {layers.length > 1 && (
                     <>
                       <Tooltip label={i === 0 ? 'Already on top' : 'Move up'}>
