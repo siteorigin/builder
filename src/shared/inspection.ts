@@ -91,6 +91,8 @@ export interface InspectionSizing {
   maxWidth?: string;
   maxHeight?: string;
   aspectRatio?: string;
+  /** The gaps a flex or grid container keeps between what it holds. */
+  gap?: { row?: string; column?: string };
   position?: string;
   stretches?: Array<'width' | 'height'>;
   grows?: 'width' | 'height';
@@ -107,13 +109,13 @@ export interface InspectionPlace {
  * Why some of a space is there. `by` is `this` (the element asked for), `neighbor` (the box the space is to) or
  * another element in a few words, an ancestor as `within` names it. `cause` is the property that makes it
  * (`margin-top`, `padding-bottom`, `row-gap`, `min-height`…), or `page-fills-window` (a short page stretched to the
- * window), `flex-grow`, `stretch`, `taller-sibling`, `alignment`, `grid-tracks`, `overflow`, or `other` when it cannot be told.
+ * window), `flex-grow`, `stretch`, `taller-sibling`, `alignment`, `grid-tracks` (a grid's gaps and unfilled rows or columns together), `overflow`, or `other` when it cannot be told.
  */
 export interface InspectionSpaceReason {
   px: number;
   cause: string;
   by: string;
-  /** A collapsed margin: the next largest it hides, which holds the boxes that far apart without it. */
+  /** A collapsed margin: the space the margins it hides would still hold without it. */
   over?: number;
   desc?: InspectionDesc;
   ref?: InspectionRef;

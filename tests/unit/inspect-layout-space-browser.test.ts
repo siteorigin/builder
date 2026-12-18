@@ -356,10 +356,8 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
       ['row-gap', 'div', 16],
       ['alignment', 'div', 284]
     ]);
-    expect(reasons(g1.below)).toEqual([
-      ['row-gap', 'div', 30],
-      ['grid-tracks', 'div', 100]
-    ]);
+    expect(reasons(g1.below)).toEqual([['grid-tracks', 'div', 130]]);
+    expect(g1.within![0]).toMatchObject({ gap: { row: '30px', column: '30px' } });
     expect(g3.stretches).toEqual(['width', 'height']);
     expect(g3.above).toMatchObject({ desc: at('g1'), space: 130 });
   });
@@ -376,7 +374,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
     );
     const [a, r1, r2, c1, c2, g1, own] = r.targets.map((_, i) => layoutOf(r, i));
     expect(a.below!.from).toMatchObject([
-      { px: 60, cause: 'margin-bottom', over: 30, by: 'this' },
+      { px: 60, cause: 'margin-bottom', over: 10, by: 'this' },
       { px: -20, cause: 'margin-bottom', by: 'div' }
     ]);
     expect(a.below!.space).toBe(40);
@@ -391,12 +389,30 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
     expect(c1.right).toMatchObject({ desc: at('c2'), space: 24 });
     expect(c2.left).toMatchObject({ desc: at('c1'), space: 24 });
     expect(c2).toMatchObject({ border: { top: 2, right: 2, bottom: 2, left: 2 }, maxWidth: '300px' });
-    // An empty row between them.
-    expect(reasons(g1.below)).toEqual([
-      ['row-gap', 'div', 20],
-      ['grid-tracks', 'div', 20]
-    ]);
+    // Two gaps, with an empty row between them.
+    expect(reasons(g1.below)).toEqual([['grid-tracks', 'div', 40]]);
     expect(own.stretches).toBeUndefined();
+  });
+
+  it('leaves a space unexplained rather than blame a height, gap or neighbour that does not make it', async () => {
+    const r = await inspect(
+      shell(`
+      <div style="display:flex;flex-direction:column;height:800px"><div style="height:calc(50% + 100px);flex:1 0 auto"><p ${so('calc')} style="margin:0;height:100px">A</p></div><div ${so('rest')} style="height:300px">B</div></div>
+      <div style="height:400px"><div style="min-height:50%"><p ${so('half')} style="margin:0;height:80px">A</p></div></div>
+      <div style="line-height:0"><span style="display:inline-block;height:100px;width:1px"></span><span ${so('i1')} style="display:inline-block;width:100px;height:20px;vertical-align:top"></span><span style="display:inline-block;width:100px;height:20px;vertical-align:bottom"></span></div><section ${so('after')}>After</section>
+      <div style="display:grid;height:200px;row-gap:20px"><div ${so('g1')} style="grid-area:1/1;align-self:start;height:40px">1</div><div style="grid-area:1/1;align-self:end;height:40px">2</div></div>
+      <div style="display:flex;flex-direction:column;gap:20px;height:200px;overflow:auto"><div ${so('s1')} style="height:40px;flex:none">1</div><div style="height:40px;flex:none;position:sticky;top:100px">2</div><div style="height:600px;flex:none">3</div></div>
+      <div style="display:flex"><div ${so('o1')} style="width:100px">1</div><div ${so('o2')} style="width:100px;margin-left:-30px">2</div></div>`),
+      ['calc', 'half', 'i1', 'g1', 's1', 'o1'].map((n) => at(n))
+    );
+    const [calc, half, i1, g1, s1, o1] = r.targets.map((_, i) => layoutOf(r, i));
+    expect(reasons(calc.below)).toEqual([['other', 'div', 400]]);
+    expect(half.below!.from![0]).toMatchObject({ px: 120, cause: 'min-height' });
+    // Not the box beside it on its line.
+    expect(i1.below).toMatchObject({ desc: at('after') });
+    expect(reasons(g1.below)).toEqual([['grid-tracks', 'div', 120]]);
+    expect(reasons(s1.below)).toEqual([['other', 'div', 60]]);
+    expect(o1.right).toMatchObject({ desc: at('o2'), space: -30, from: [{ px: -30, cause: 'margin-left', by: 'neighbor' }] });
   });
 
   it('makes no guess at margins it cannot follow, and says when it did not look', async () => {
@@ -405,9 +421,12 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
     const many = layoutOf(await inspect(shell(run(210, 'div') + pair), [at('a')]), 0);
     expect(reasons(many.below)).toEqual([['other', 'main#main', 60]]);
     expect(many.incomplete).toBeUndefined();
-    const more = layoutOf(await inspect(shell(run(510, 'div') + pair), [at('a')]), 0);
-    expect(more.below).toBeUndefined();
-    expect(more.incomplete).toBe(true);
+    // Both of them: the second is not taken for one with nothing beside it.
+    const more = await inspect(shell(run(510, 'div') + pair), [at('a'), at('b')]);
+    for (const i of [0, 1]) {
+      expect(layoutOf(more, i).below ?? layoutOf(more, i).above).toBeUndefined();
+      expect(layoutOf(more, i).incomplete).toBe(true);
+    }
   });
 
   it('measures a code component by the box inside its wrapper, and leaves out what is out of the flow', async () => {

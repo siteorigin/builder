@@ -156,17 +156,9 @@ function targetLayouts(r: Record<string, unknown>) {
       delete e.layout;
       t.omittedLayouts = (t.omittedLayouts ?? 0) + 1;
     },
-    /** The ancestors go, but for the address of each one a reason names, which the reason then carries. */
     dropWithin: ({ t, e }: At) => {
       if (!e.layout?.within) return;
-      const { within, ...layout } = e.layout;
-      const address = new Map(within.map((a) => [a.element, a.ref]));
-      for (const side of ['above', 'below', 'left', 'right'] as const) {
-        const next = layout[side];
-        if (!next?.from) continue;
-        const from = next.from.map((f) => (!f.ref && address.get(f.by) ? { ...f, ref: address.get(f.by) } : f));
-        layout[side] = { ...next, from };
-      }
+      const { within: _within, ...layout } = e.layout;
       e.layout = layout;
       t.omittedWithin = true;
     }

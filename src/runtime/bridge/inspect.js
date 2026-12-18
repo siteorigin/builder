@@ -286,7 +286,9 @@ function targetReport(els, markup, spacing) {
     }
     try {
       const layout = spaceAround(el, spacing);
-      return layout ? { layout } : {};
+      if (layout) return { layout };
+      omittedLayouts++;
+      return {};
     } catch {
       // Markup whose own properties are hidden (a form's named controls): its box is still measured.
       omittedLayouts++;

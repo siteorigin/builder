@@ -235,7 +235,7 @@ describe('inspect_layout with refs', () => {
     const ref = { owner: page, nodeId: grid.id, partId: 'heading' };
     const layout = () => ({
       padding: { top: 64, bottom: 64 },
-      below: { element: 'footer', ref, space: 312, from: [{ px: 312, cause: 'padding-bottom', by: 'div.so-wrap (7)' }] },
+      below: { element: 'footer', ref, space: 312, from: [{ px: 312, cause: 'padding-bottom', by: 'div.so-wrap (7)', ref }] },
       within: Array.from({ length: 8 }, (_, i) => ({ element: `div.so-wrap (${i})`, ref, padding: { top: 24, bottom: 24 } }))
     });
     const run = async (asked: number, places: number, findings = 0, hidden = false) => {
@@ -303,8 +303,8 @@ describe('inspect_layout with refs', () => {
     }
     expect(most.targets[0].elements[0].layout?.below).toEqual(layout().below);
     expect(most.targets[9].omittedWithin).toBe(true);
-    // A reason that named an ancestor left out keeps the address to change.
-    expect(most.targets[9].elements[0].layout?.below).toEqual({ ...layout().below, from: [{ ...layout().below.from[0], ref }] });
+    // A reason that names an ancestor left out still has the address to change.
+    expect(most.targets[9].elements[0].layout).toEqual({ padding: layout().padding, below: layout().below });
     // Where the first place does not show, the first that does keeps what spaces it.
     const later = await run(10, 10, 0, true);
     expect(later.targets.every((t) => !!t.elements[1].layout?.below)).toBe(true);
