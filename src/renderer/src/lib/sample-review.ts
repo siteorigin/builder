@@ -77,12 +77,12 @@ const groupsByState = eachStateDay<SampleContactGroup[]>();
 const scan = sampleScan();
 
 /**
- * The sample contact details still to replace, by value, as an export's result lists them: none kept on purpose, and
+ * The sample contact details still to replace, as an export's result lists them: none kept on purpose, and
  * none at all once the project turned the check off in Project health (#4553), as the export dialog leaves them out.
  */
-export function unkeptSampleValues(state: ProjectState, kept: readonly string[]): string[] {
+export function unkeptSamples(state: ProjectState, kept: readonly string[]): SampleContactGroup[] {
   if (isRuleOff(state.manifest, 'SAMPLE_CONTACT')) return [];
-  return sampleGroups(state).flatMap((g) => (kept.includes(g.value) ? [] : [g.value]));
+  return sampleGroups(state).filter((g) => !kept.includes(g.value));
 }
 
 /**

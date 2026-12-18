@@ -1225,8 +1225,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await open(1480, 920, { quiet: true, state });
     // The folded line leads with what keeps visitors away (the starter's contact details) and counts the rest inside,
     // not on the line (#2866): the notice is behind the fold.
-    expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toMatch(
-      /^\d+ sample contact details? reach(es)? no one\.$/
+    expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toBe(
+      'Your website still includes sample contact details.'
     );
     // Counted under Optional in the order the fold lists them: the Public URL Export files names first, then the notice.
     expect(await page.getByTestId('publish-checks-optional').innerText()).toBe(
@@ -1837,8 +1837,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // The sample details are one line with one action, Before you publish folded (#2736); their own choices wait
     // behind it.
     const checks = page.getByTestId('publish-checks');
-    expect(await checks.locator('#publish-checks-line .publish-checks-lead').innerText()).toMatch(
-      /^\d+ sample contact details? reach(es)? no one\.$/
+    expect(await checks.locator('#publish-checks-line .publish-checks-lead').innerText()).toBe(
+      'Your website still includes sample contact details.'
     );
     const review = checks.getByRole('button', { name: /^Before you publish/ });
     expect(await review.getAttribute('aria-expanded')).toBe('false');
@@ -1852,6 +1852,12 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await samples.getByRole('button', { name: 'Replace everywhere…' }).count()).toBe(
       await samples.getByRole('button', { name: 'Keep it' }).count()
     );
+    // The lead names only what is still under review (#6858).
+    await samples.getByTestId('export-sample-email').getByRole('button', { name: 'Keep it' }).click();
+    await samples.getByTestId('export-sample-phone').getByRole('button', { name: 'Keep it' }).click();
+    await expect
+      .poll(() => checks.locator('#publish-checks-line .publish-checks-lead').innerText())
+      .toBe('Your website still includes a sample street address.');
     // Search and sharing are counted, and fixed in Project health.
     const health = page.getByTestId('export-health-summary');
     expect(await health.innerText()).toMatch(/^\d+ search and sharing suggestions?( and \d+ more notes?)?\.\s*Review in Project health$/);
