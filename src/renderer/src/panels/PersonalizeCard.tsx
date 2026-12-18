@@ -23,6 +23,7 @@ import { setMode } from '../lib/actions';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { untouchedSite } from '../lib/chatTarget';
 import { isRemoteShell } from '../lib/remote-session';
+import { samplesLeft } from '../lib/sample-review';
 import { openingLeft, personalizeWritable as writable, siteDraftable as marked, starterWordsLeft } from '../lib/personalize-reopen';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { Spinner } from '../components/ui';
@@ -271,6 +272,10 @@ export function PersonalizeCard() {
   const redone = retrying && entry?.applied === true;
   // History no longer lists it: the draft stays, and only History's own controls are left to change it.
   const undoGone = phase.kind === 'done' && caughtUp && !entry;
+  // What Project health still lists of the starter's samples once the draft is in (#6982): the way to them from the
+  // result, whether or not Get started shows its own.
+  const samples = useStore((s) => (phase.kind === 'done' ? samplesLeft(s.snapshot, s.keptSamples) : 0));
+  const reviewable = caughtUp && samples > 0;
   useEffect(() => {
     if (!undone || phase.kind !== 'done') return;
     undoneDraft.current = { undo: phase.undo, ...(phase.summary ? { summary: phase.summary } : {}) };
@@ -288,18 +293,19 @@ export function PersonalizeCard() {
     setPhase({ kind: 'done', undo: back.undo, ...(back.summary ? { summary: back.summary } : {}) });
     if (!getState().personalize?.closed) keep({ ...answers(), drafted: true });
   }, [redone]);
-  // Focus moves only for the author's own action, or when the control it was on has gone with the phase it was in,
-  // and only while it is still in the card or nowhere: never away from what they are editing elsewhere.
+  // Focus moves only for the author's own action, or when the control it was on has gone (with the phase it was in, or
+  // as the last sample left to review did), and only while it is still in the card or nowhere: never away from what they are editing elsewhere.
   const focusWasHere = !!cardRef.current?.contains(document.activeElement);
   useLayoutEffect(() => {
     const explicit = focusBrief.current && phase.kind === 'brief';
-    focusBrief.current = false;
+    // Kept until the brief is there: an Undo asked for is still on its way while what else moves focus here changes.
+    if (phase.kind === 'brief') focusBrief.current = false;
     const free = document.activeElement === document.body || document.activeElement === null;
     const inCard = !!cardRef.current?.contains(document.activeElement);
     // Read now as well as at render: a control elsewhere that took focus in between keeps it.
     if (!(explicit && (free || inCard)) && !(focusWasHere && free)) return;
     cardRef.current?.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true });
-  }, [phase.kind, reopened]);
+  }, [phase.kind, reopened, reviewable]);
 
   if (!shown || !state || !opening) return null;
 
@@ -511,6 +517,11 @@ export function PersonalizeCard() {
           {!undoGone && (
             <button type="button" className="btn btn-sm btn-ghost" aria-disabled={phase.undoing || undefined} onClick={undo}>
               Undo
+            </button>
+          )}
+          {reviewable && (
+            <button type="button" className="btn btn-sm" onClick={() => setState({ modal: { kind: 'health', section: 'samples' } })}>
+              Review sample content
             </button>
           )}
           <button
