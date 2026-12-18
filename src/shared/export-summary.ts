@@ -10,6 +10,7 @@ import { isSampleFinding } from '@pipeline/sample-content';
 import { hasStorefront } from '@engine/storefront-templates';
 import { runsOnNode } from '@shared/deploy-target';
 import { STOREFRONT_PAGES } from '@shared/storefront/routes';
+import type { SampleContactKind } from '@shared/sample-contact';
 import type { SiteDoc } from '@shared/types';
 
 /** More pages than this are counted, with the full lists one click away, so they never push the export choices out of view. */
@@ -343,16 +344,45 @@ export function pagesSummaryText(
 /** Sample details named longer than this in all are counted instead, so their line stays one line. */
 const MAX_SAMPLE_CHARS = 72;
 
+/** A sample contact detail still on the website, as the export dialog and its result name it. */
+export interface SampleDetail {
+  kind: SampleContactKind;
+  value: string;
+}
+
+const SAMPLE_NOUNS: Record<SampleContactKind, [one: string, many: string]> = {
+  email: ['email address', 'email addresses'],
+  phone: ['phone number', 'phone numbers'],
+  address: ['street address', 'street addresses']
+};
+
 /**
- * The line the Export dialog's "Visitors can't reach you yet" box gives the starter's sample contact details still on
- * the website: named while they are few and short ("hello@example.com and +1 555 0134 are sample details from the
- * starter."), counted otherwise.
+ * What of the starter's the website still includes, by kind ("Your website still includes a sample street address."):
+ * never that visitors can't reach the business, as other ways to get in touch may well work.
  */
-export function sampleContactsLine(values: string[]): string {
-  if (values.length === 1) return `${values[0]} is a sample detail from the starter.`;
-  if (values.length <= 3 && values.reduce((n, v) => n + v.length, 0) <= MAX_SAMPLE_CHARS)
-    return `${joinAnd(values)} are sample details from the starter.`;
-  return `${values.length} sample contact details from the starter are on the website.`;
+export function sampleContactsLead(samples: readonly Pick<SampleDetail, 'kind'>[]): string {
+  const kinds = (['email', 'phone', 'address'] as const)
+    .map((kind) => ({ kind, n: samples.filter((s) => s.kind === kind).length }))
+    .filter((k) => k.n > 0);
+  const what = kinds.every((k) => k.n === 1)
+    ? `a sample ${joinAnd(kinds.map((k) => SAMPLE_NOUNS[k.kind][0]))}`
+    : joinAnd(kinds.map(({ kind, n }) => (n === 1 ? `a sample ${SAMPLE_NOUNS[kind][0]}` : `${n} sample ${SAMPLE_NOUNS[kind][1]}`)));
+  return `Your website still includes ${what}.`;
+}
+
+/**
+ * What follows that lead in an export's result: the details named while they are few and short, and, for a street
+ * address, that a business customers don't visit can do without one.
+ */
+export function sampleContactsLine(samples: readonly SampleDetail[]): string {
+  const values = samples.map((s) => s.value);
+  // A single detail is always named, however long it is.
+  const short = values.length === 1 || (values.length <= 3 && values.reduce((n, v) => n + v.length, 0) <= MAX_SAMPLE_CHARS);
+  const named = `${short ? joinAnd(values) : 'They'} came with the starter.`;
+  if (!samples.some((s) => s.kind === 'address')) return named;
+  return samples.length === 1
+    ? `${named} Replace it with your own, or remove it if customers don’t visit you.`
+    : `${named} If customers don’t visit you, you can remove the street address.`;
 }
 
 /** The same problem of a form or shop section, however its message names the page it is on. */
@@ -486,7 +516,7 @@ export function healthNotesText({ seo, other, problems, warnings }: Pick<HealthN
  * over them, and only when this is empty.
  */
 export function dialogFixes(listed: {
-  samples: string[];
+  samples: SampleDetail[];
   seo: number;
   problems?: number;
   warnings?: number;
@@ -498,13 +528,12 @@ export function dialogFixes(listed: {
 
 /**
  * One of the lines an export's result lists of what is still to check (dialogFixLines): the starter's sample contact
- * details (a warning: visitors who use them reach no one), the search and sharing findings, the project's own problems
+ * details (a warning), the search and sharing findings, the project's own problems
  * and warnings, or the sample content still on the website, each leading to where it is dealt with.
  */
-export interface FixLine {
-  kind: 'contacts' | 'seo' | 'warnings' | 'samples';
-  text: string;
-}
+export type FixLine =
+  /** `lead` is the line's bold first sentence. */
+  { kind: 'contacts'; lead: string; text: string } | { kind: 'seo' | 'warnings' | 'samples'; text: string };
 
 /** dialogFixes, each line with what it is about. */
 export function dialogFixLines({
@@ -515,7 +544,7 @@ export function dialogFixLines({
   content = 0,
   seoUnchecked = false
 }: {
-  samples: string[];
+  samples: SampleDetail[];
   seo: number;
   problems?: number;
   warnings?: number;
@@ -527,7 +556,7 @@ export function dialogFixLines({
   // The project's own, called what the status bar and Project health call them (#4050).
   const due = dueText({ problems, warnings });
   return [
-    ...(samples.length ? [{ kind: 'contacts' as const, text: sampleContactsLine(samples) }] : []),
+    ...(samples.length ? [{ kind: 'contacts' as const, lead: sampleContactsLead(samples), text: sampleContactsLine(samples) }] : []),
     ...(seo ? [{ kind: 'seo' as const, text: `${count(seo, 'search and sharing suggestion')} ${inHealth(seo)}` }] : []),
     ...(seoUnchecked ? [{ kind: 'seo' as const, text: SEO_UNCHECKED }] : []),
     ...(due ? [{ kind: 'warnings' as const, text: `${due} to check ${inHealth(problems + warnings)}` }] : []),
@@ -738,7 +767,7 @@ export interface PublishChecks {
   /** The same forms by kind ("signup form"), when the summary may name them (#5946). */
   formKinds?: Array<{ subject: string; count: number }>;
   /** The starter's sample contact details still on the website, not kept on purpose. */
-  sampleContacts: number;
+  sampleContacts: readonly Pick<SampleDetail, 'kind'>[];
   /** A Site search visitors can't use. */
   search: boolean;
   /** The website has shop sections and no Shopify store to read, so they show visitors no products (#5881). */
@@ -796,9 +825,8 @@ export function publishChecksText(c: PublishChecks): {
   const due = [c.problems ? count(c.problems, 'problem') : '', c.warnings ? count(c.warnings, 'warning') : ''].filter(Boolean);
   const reach = [
     c.forms ? `visitors can’t send ${formsSaid(c.forms, c.formKinds)}` : '',
-    c.sampleContacts
-      ? `${c.sampleContacts === 1 ? '1 sample contact detail reaches' : `${c.sampleContacts} sample contact details reach`} no one`
-      : '',
+    // Said as the export's result says it, its full stop left to `sentence` below.
+    c.sampleContacts.length ? sampleContactsLead(c.sampleContacts).slice(0, -1) : '',
     c.search ? 'site search doesn’t work yet' : '',
     c.shop ? 'the shop has no store connected' : '',
     c.localUrls

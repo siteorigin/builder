@@ -1226,7 +1226,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // The folded line leads with what keeps visitors away (the starter's contact details) and counts the rest inside,
     // not on the line (#2866): the notice is behind the fold.
     expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toMatch(
-      /^\d+ sample contact details? reach(es)? no one\.$/
+      /^Your website still includes (a|\d+) sample .+\.$/
     );
     // Counted under Optional in the order the fold lists them: the Public URL Export files names first, then the notice.
     expect(await page.getByTestId('publish-checks-optional').innerText()).toBe(
@@ -1838,7 +1838,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // behind it.
     const checks = page.getByTestId('publish-checks');
     expect(await checks.locator('#publish-checks-line .publish-checks-lead').innerText()).toMatch(
-      /^\d+ sample contact details? reach(es)? no one\.$/
+      /^Your website still includes (a|\d+) sample .+\.$/
     );
     const review = checks.getByRole('button', { name: /^Before you publish/ });
     expect(await review.getAttribute('aria-expanded')).toBe('false');

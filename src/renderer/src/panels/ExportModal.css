@@ -958,7 +958,7 @@
     margin-top: 4px;
   }
   /* The result's lines, bulleted as an export's own notes are; the starter's sample contact details keep their warning
-     glyph in the bullet's place and full ink, as the dialog's Visitors can't reach you yet does before the export. */
+     glyph in the bullet's place and full ink, as the dialog's review of them does before the export. */
   .export-result .export-note-line {
     position: relative;
     padding-inline-start: 14px;

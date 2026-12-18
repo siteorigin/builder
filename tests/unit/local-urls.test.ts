@@ -278,7 +278,7 @@ describe('code component properties with a local address', () => {
     expect(
       publishChecksText({
         forms: 0,
-        sampleContacts: 0,
+        sampleContacts: [],
         search: false,
         localUrls: 1,
         notices: 0,
@@ -294,7 +294,7 @@ describe('code component properties with a local address', () => {
     expect(
       publishChecksText({
         forms: 0,
-        sampleContacts: 0,
+        sampleContacts: [],
         search: false,
         localUrls: 2,
         notices: 0,

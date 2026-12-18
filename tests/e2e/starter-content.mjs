@@ -95,7 +95,7 @@ try {
   );
   assert.match(
     await exportDialog.locator('.export-result').innerText(),
-    /hello@example\.com, \+1 555 0134 and 12 Harbor Lane, Millbrook are sample details from the starter\./,
+    /Your website still includes a sample email address, phone number and street address\. hello@example\.com, \+1 555 0134 and 12 Harbor Lane, Millbrook came with the starter\./,
     'the result repeats the details the dialog listed'
   );
   await closeDialog(exportDialog);

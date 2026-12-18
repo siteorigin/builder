@@ -79,7 +79,7 @@ import { treeFor } from '@shared/model';
 import { goToRefused, settleEdits } from '../lib/leave';
 import { afterEditsSettle, refusedTarget, type Refocusable } from '../lib/pending';
 import type { SampleContactGroup, SampleIdentityField } from '@shared/find-content';
-import { neverPublished, reviewBeforePublishing, sampleWhere, unkeptSampleValues } from '../lib/sample-review';
+import { neverPublished, reviewBeforePublishing, sampleWhere, unkeptSamples } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
 import {
   API_ACTION_STATIC_CODE,
@@ -1337,7 +1337,7 @@ function listedFixes(
   // A header notice past its end date (#2136) is worked out here, on this computer's today, not in the project's findings.
   const notes = healthNotesOf(state, [...diagnostics, ...expiredHeaderNotices(state, todayDate())], unpublished, seo);
   return dialogFixLines({
-    samples: unkeptSampleValues(state, kept),
+    samples: unkeptSamples(state, kept),
     seo: notes.seo,
     problems: notes.problems,
     warnings: notes.warnings,
@@ -2292,7 +2292,7 @@ export function ExportModal() {
   const checks = publishChecksText({
     forms: new Set(visitorForms.map(formKeyOf)).size,
     formKinds: formKindsOf(visitorForms),
-    sampleContacts: samplesToReview.length,
+    sampleContacts: samplesToReview,
     search: !!searchNote,
     shop: shopNotes.length > 0,
     localUrls: localUrlNotes.length,
@@ -3191,7 +3191,7 @@ export function ExportModal() {
                     {line.kind === 'contacts' && (
                       <>
                         <TriangleAlert aria-hidden />
-                        <strong>Visitors can’t reach you yet.</strong>{' '}
+                        <strong>{line.lead}</strong>{' '}
                       </>
                     )}
                     {line.text}{' '}

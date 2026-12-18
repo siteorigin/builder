@@ -267,7 +267,7 @@ describe('the one note before a publish and after an export (#5881)', () => {
     expect(
       publishChecksText({
         forms: 2,
-        sampleContacts: 0,
+        sampleContacts: [],
         search: false,
         shop: true,
         notices: 0,

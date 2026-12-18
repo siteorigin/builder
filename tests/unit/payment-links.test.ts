@@ -759,7 +759,7 @@ describe('payment links before publishing', () => {
     expect(
       publishChecksText({
         forms: 0,
-        sampleContacts: 0,
+        sampleContacts: [],
         search: false,
         paymentLinks: 2,
         notices: 0,

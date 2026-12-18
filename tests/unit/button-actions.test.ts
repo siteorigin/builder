@@ -294,7 +294,7 @@ describe('a static site’s API buttons', () => {
     expect(
       publishChecksText({
         forms: 0,
-        sampleContacts: 0,
+        sampleContacts: [],
         search: false,
         apiActions: 1,
         notices: 0,
