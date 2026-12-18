@@ -186,7 +186,7 @@ import { openProjectSettings, openSiteSettings, SITE_TYPE_CONTROL } from '../lib
 import type { SiteDetailsField, SiteSettingsSection } from '@shared/api';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { useEditorSetupIssue } from '../lib/editor-models';
-import { useBundledModel } from '../lib/bundled-model';
+import { usePersonalizeModel, type PersonalizeSetup } from '../lib/personalize-model';
 import { personalizeReopenable, personalizeWritable, reopenPersonalize } from '../lib/personalize-reopen';
 import { confirmLeaveLive, guestCommand, guestInsertsOn, remoteAiOffered, shellRole, viewRole } from '../lib/remote-session';
 import { backToAuthor, viewAsRole } from '../lib/view-as';
@@ -220,6 +220,21 @@ const SELECTION_COMMANDS: ReadonlyArray<{ command: SelectionCommand; label: stri
   // Found by its name alone: another word would let a search near it ("move" in "remove", "crash" for "trash") delete.
   { command: 'delete', label: 'Delete', keywords: '', icon: <Trash2 /> }
 ];
+/** Personalize with AI while the offline editor that drafts it is still to be set up (#6993). */
+const PERSONALIZE_SETUP: Record<PersonalizeSetup, { label: string; action: string }> = {
+  download: {
+    label: 'Personalize with AI (download Studio One first)…',
+    action: 'Open Downloads to get the offline editor, which rewrites the starter’s words on this computer'
+  },
+  start: {
+    label: 'Personalize with AI (start Studio One first)…',
+    action: 'Open Downloads to start the offline editor, which rewrites the starter’s words on this computer'
+  },
+  progress: {
+    label: 'Personalize with AI (Studio One is getting ready)…',
+    action: 'Open Downloads to see how far the offline editor has got'
+  }
+};
 /** The AI's own commands, which AI features off take away (#3385). The working notes stay saved in Site settings. */
 const AI_COMMANDS: ReadonlySet<string> = new Set([
   'ai',
@@ -731,11 +746,12 @@ export function CommandMenu() {
   );
   // AI features off (#3385): no AI commands, and AI assistant settings is the way back to them.
   const aiOn = useStore(aiFeaturesOn);
-  // Personalize with AI's brief, opened again on a starter (#6816): only where the card could write, and only on a
-  // computer with the model bundled with the app, which alone drafts it.
+  // Personalize with AI's brief, opened again on a starter (#6816): only where the card could write. While the
+  // offline editor that drafts it is still to be set up (#6993), the same search leads to its setup instead.
   const personalizeHere = useStore(personalizeWritable);
-  const [bundled] = useBundledModel(personalizeHere);
-  const bundledModel = bundled.state !== 'unavailable';
+  const personalizeModel = usePersonalizeModel(personalizeHere);
+  const personalizeReady = personalizeModel.ready || personalizeModel.warming;
+  const personalizeSetup = personalizeModel.setup;
   // A guest's AI is the host's, so its own providers say nothing.
   const setupIssue = useEditorSetupIssue();
   const noAi = setupIssue === 'editor' ? ' (start Studio One in Downloads)' : setupIssue ? ' (no AI provider connected yet)' : '';
@@ -969,16 +985,24 @@ export function CommandMenu() {
             }
           ]),
       // The brief, after the card has given way to an edit or been closed (#6816): while the starter's words are left.
-      ...(personalizeHere && bundledModel && personalizeReopenable(st)
+      // Before its model is ready, the row says what is needed and opens Downloads, where the author does it (#6993).
+      ...(personalizeHere && (personalizeReady || personalizeSetup) && personalizeReopenable(st)
         ? [
             {
               id: 'ai:personalize',
-              label: 'Personalize with AI…',
               keywords: 'rewrite starter sample words business brief draft local model',
-              action: 'Answer a few questions and have the AI model on this computer rewrite the starter’s words',
               group: 'AI',
               icon: <Sparkles />,
-              run: () => (claimDialogFocus(), reopenPersonalize())
+              ...(personalizeReady || !personalizeSetup
+                ? {
+                    label: 'Personalize with AI…',
+                    action: 'Answer a few questions and have the AI model on this computer rewrite the starter’s words',
+                    run: () => (claimDialogFocus(), reopenPersonalize())
+                  }
+                : {
+                    ...PERSONALIZE_SETUP[personalizeSetup],
+                    run: () => setState({ modal: { kind: 'settings', tab: 'downloads' } })
+                  })
             }
           ]
         : []),
@@ -1798,7 +1822,8 @@ export function CommandMenu() {
     aiOn,
     noAi,
     personalizeHere,
-    bundledModel,
+    personalizeReady,
+    personalizeSetup,
     gridShown,
     studio,
     compareSizes,

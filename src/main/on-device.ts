@@ -76,7 +76,26 @@ export class DeviceModels implements BundledModelRuntime {
 /** SiteOrigin Studio's loader calls attach once the weights are ready and the returned cleanup on release. */
 export const onDeviceModels = new DeviceModels();
 
-/** The downloaded models support editor tools only. They cannot
- * replace a bundled design finder, personalization model or image describer. */
+/** The downloaded models support editor tools and Personalize with AI's requests, which need no tools (#6993). They
+ * cannot replace a bundled design finder or image describer. */
 export const editorDevice = new DeviceModels();
 export const chatDevice = () => (editorDevice.target ? editorDevice : onDeviceModels);
+
+/** The model Personalize with AI drafts with: the offline editor while it is started, else the bundled model. */
+export const personalizeDevice: BundledModelRuntime = {
+  state: () => chatDevice().state(),
+  model: () => chatDevice().model(),
+  open: () => chatDevice().open(),
+  onChange(cb) {
+    let chosen = chatDevice();
+    const offs = [editorDevice, onDeviceModels].map((device) =>
+      device.onChange(() => {
+        const was = chosen;
+        chosen = chatDevice();
+        // The one standing by coming or going changes nothing for a draft under way on the other.
+        if (device === was || device === chosen) cb();
+      })
+    );
+    return () => offs.forEach((off) => off());
+  }
+};

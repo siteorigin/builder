@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { findContent } from '@shared/find-content';
-import { DeviceModels } from '../../src/main/on-device';
+import { DeviceModels, editorDevice, onDeviceModels, personalizeDevice } from '../../src/main/on-device';
 import { deviceCapabilities, type DeviceInput, type LoadedStudent } from '@agent/on-device';
 import { Orchestrator } from '@agent/orchestrator';
 import { briefDevicePrompt } from '@agent/device-prompt';
@@ -203,6 +203,55 @@ describe('SiteOrigin Studio’s own model loader', () => {
     expect(bodies).toHaveLength(1);
     expect(deps.open).not.toHaveBeenCalled();
     expect(deps.localServer).not.toHaveBeenCalled();
+  });
+
+  it('drafts Personalize with the started offline editor, which Welcome’s bundled model never becomes (#6993)', async () => {
+    const bundled = createBundledModel();
+    bundled.attach(onDeviceModels);
+    const personalize = createBundledModel();
+    personalize.attach(personalizeDevice);
+    const heard: string[] = [];
+    onTestFinished(personalize.subscribe((status) => heard.push(status.state)));
+    const p = createPersonalizer({ model: personalize, aiOn: () => true });
+    const session = { state: createStarterState('business', 'Coffee', false), revision: 3, readOnly: null };
+    const req = { requestId: 'r1', opening: 'w', revision: 3, doing: 'We roast coffee for cafés', next: 'Order beans' };
+    expect(await p.draft(session, req, () => true)).toMatchObject({ ok: false, reason: 'unavailable' });
+
+    const draft = { eyebrow: 'Daily roast', heading: 'Fresh coffee', lead: 'We roast coffee for cafés.', primaryLabel: 'Order beans' };
+    const bodies: DeviceInput[] = [];
+    let hold: Promise<void> | undefined;
+    const release = editorDevice.attach({
+      ...loaded(async function* generate(body) {
+        bodies.push(body);
+        await hold;
+        yield { ...reply, text: JSON.stringify(draft) };
+      }),
+      // As the downloaded editor runs: its brief profile leaves Personalize's own instructions whole.
+      editorPrompt: 'brief',
+      outputTokens: 1024,
+      thinkingTokens: 512
+    });
+    onTestFinished(release);
+    expect(personalize.status().state).toBe('ready');
+    expect(bundled.status().state).toBe('unavailable');
+    expect(await p.draft(session, req, () => true)).toMatchObject({ ok: true, draft, revision: 3 });
+    expect(bodies[0].tools).toEqual([]);
+    expect(bodies[0].thinking).toBeUndefined();
+    expect(bodies[0].messages[0].content).toContain('You write the opening words of a small business website’s home page');
+
+    // Bundled weights coming and going behind the started editor change nothing for Personalize.
+    onDeviceModels.attach(loaded(async function* () {}))();
+    expect(heard).toEqual(['ready']);
+
+    // Stopped or switched while it writes: the draft ends, and nothing it wrote is used.
+    let go!: () => void;
+    hold = new Promise((resolve) => (go = resolve));
+    const stopped = p.draft(session, { ...req, requestId: 'r2' }, () => true);
+    await vi.waitFor(() => expect(bodies).toHaveLength(2));
+    release();
+    go();
+    expect(await stopped).toMatchObject({ ok: false, reason: 'unavailable' });
+    expect(heard).toEqual(['ready', 'unavailable']);
   });
 
   it('offers the loaded weights only, respects their window and sends native messages', async () => {

@@ -4,10 +4,10 @@ import type { GraphNode, LinkValue, ProjectState } from './types';
 import { isUntouchedStarterPart, starterPartKey, type StarterPart } from './starter-parts';
 
 /**
- * Personalize with AI (#4996): a quick brief on a new starter, answered by the model bundled with the app on this
- * computer (#128) and no other, that writes the home page's lead section in the author's own business's words. What it
- * reads and writes, and how a reply is checked, are here; main asks the model (src/main/personalize.ts) and the editor
- * shows the card and makes the edit (panels/PersonalizeCard.tsx).
+ * Personalize with AI (#4996): a quick brief on a new starter, answered on this computer by the offline editor
+ * (#6993) or the model bundled with the app (#128), and no other, that writes the home page's lead section
+ * in the author's own business's words. What it reads and writes, and how a reply is checked, are here; main asks the
+ * model (src/main/personalize.ts) and the editor shows the card and makes the edit (panels/PersonalizeCard.tsx).
  */
 
 /**

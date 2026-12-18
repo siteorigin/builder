@@ -27,13 +27,13 @@ import { samplesLeft } from '../lib/sample-review';
 import { openingLeft, personalizeWritable as writable, siteDraftable as marked, starterWordsLeft } from '../lib/personalize-reopen';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { Spinner } from '../components/ui';
-import { useBundledModel } from '../lib/bundled-model';
+import { usePersonalizeModel } from '../lib/personalize-model';
 
 /**
- * Personalize with AI (#4996): on a new starter's home page, while the AI model bundled with the app is ready on this
- * computer, a quiet card at the canvas's foot offers to write the site in the author's own business's words from a few
- * plain questions: the whole site (#5507), every section, page's search settings and shared header and footer still
- * holding only the starter's words, with the contact details given set in Site details; or just the home page's opening
+ * Personalize with AI (#4996): on a new starter's home page, while an AI model of the app's own (the offline editor, or
+ * one bundled with the app) is ready on this computer, a quiet card at the canvas's foot offers to write the site in the
+ * author's own business's words from a few plain questions: the whole site (#5507), every section, page's
+ * search settings and shared header and footer still holding only the starter's words, with the contact details given set in Site details; or just the home page's opening
  * (its headline, supporting text and main button, and the short label above them where there is one). The draft comes
  * from that model alone (main's ai.personalize), never from a provider set up in Settings, and is written as one edit,
  * checked against the project as it is then, so one Undo takes it back. Manual editing is never held up: a model that is
@@ -56,6 +56,7 @@ const OPENING_YOURS = 'Your home page’s opening has your own words now, so it 
 const NOTHING_NEW = 'The AI had nothing new to write for your site, so nothing was changed. Try again, or say more about your business.';
 const AI_TURNED_OFF = 'AI features were turned off as the draft arrived, so nothing was changed.';
 const CANT_WRITE = 'Your site can’t be changed from here right now, so nothing was changed. Try again.';
+const AI_EDITING = 'The AI is editing your site. Draft once it has finished: your answers are kept.';
 const STILL_SAVING = 'A change of yours was still saving, so nothing was changed. Try again.';
 /** How long a draft that has arrived waits for an edit of the author's still on its way, or the project to catch up. */
 const SAVE_WAIT_MS = 5000;
@@ -159,8 +160,7 @@ export function PersonalizeCard() {
   const opening = snapshot?.workspaceKey;
   const record = useStore((s) => s.personalize);
   const onHome = useStore(onHomeOf);
-  const [model, latestModel] = useBundledModel(local);
-  const ready = model.state === 'ready';
+  const { ready, readyNow } = usePersonalizeModel(local);
   const [phase, setPhase] = useState<Phase>({ kind: 'offer' });
   // The answers the startup brief gives, while the author has written none of their own: read as the card is made for
   // this opening, so a brief the first request to the assistant takes meanwhile leaves them as they were.
@@ -324,6 +324,8 @@ export function PersonalizeCard() {
     const invalid = scope === 'site' ? contactProblem(email, phone) : null;
     if (invalid) return setPhase({ kind: 'brief', problem: invalid });
     if (!ready) return setPhase({ kind: 'brief', waiting: true });
+    // The project takes no other edit until the AI is done with it: a draft written meanwhile could not be put in.
+    if (snap.aiBusy) return setPhase({ kind: 'brief', problem: AI_EDITING });
     // Opened again on an edited site (#6816): only what is still the starter's is drafted.
     if (scope === 'site' && !starterWordsLeft(snap.state)) return setPhase({ kind: 'brief', problem: ALL_YOURS });
     const before = scope === 'hero' ? personalizeTarget(snap.state) : undefined;
@@ -343,7 +345,7 @@ export function PersonalizeCard() {
       setPhase({
         kind: 'brief',
         problem: r.reason === 'cancelled' ? undefined : r.message,
-        waiting: r.reason === 'unavailable' && latestModel.current.state !== 'ready'
+        waiting: r.reason === 'unavailable' && !readyNow()
       });
       return;
     }

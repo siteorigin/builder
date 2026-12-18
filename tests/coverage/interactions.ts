@@ -5714,10 +5714,10 @@ export const INTERACTIONS: Interaction[] = [
     id: 'assistant.personalize-reopen',
     area: 'assistant',
     intent: 'Open Personalize with AI again after editing the starter or closing its card',
-    start: 'A starter whose home page heading was rewritten, with the model bundled with the app ready',
+    start: 'A starter whose home page heading was rewritten, with the offline editor ready or still to be set up',
     routes: ['command:ai:personalize'],
     outcome:
-      'The brief opens on the home page with its first question focused and nothing sent; Personalize my site drafts only the parts still as the kit made it, and the rewritten opening is never offered on its own',
+      'Before the offline editor is ready, the row says what it needs and opens Downloads, starting nothing. Once it is ready, the brief opens on the home page with its first question focused and nothing sent; Personalize my site drafts only the parts still as the kit made it, and the rewritten opening is never offered on its own',
     scenario: 'Business starter with a scripted bundled model',
     proof: [
       {
@@ -5729,9 +5729,13 @@ export const INTERACTIONS: Interaction[] = [
         test: 'tests/unit/personalize.test.ts',
         kind: 'unit',
         step: 'never drafts over a home page opening the author has rewritten (#6816)'
+      },
+      {
+        test: 'tests/unit/command-menu-ai-browser.test.ts',
+        kind: 'unit',
+        step: 'opens the brief from the same search once the model is ready, also when that happens with the menu open'
       }
-    ],
-    gaps: [{ missing: 'Personalize with AI… is never chosen from the command menu itself by a test', owner: 'assistant' }]
+    ]
   },
   {
     id: 'assistant.edit-page',

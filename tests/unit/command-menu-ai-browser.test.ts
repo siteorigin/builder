@@ -10,6 +10,10 @@ import { bundledWorkers, workerUrlBase } from './helpers/bundled-workers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import type { EditorModelInfo, EditorModelStatus } from '@shared/editor-models';
+import { personalizeTarget } from '@shared/personalize';
+import { remoteOpening } from '@shared/remote-snapshot';
+import type { InstanceNode } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://command-menu-ai.test';
@@ -34,6 +38,9 @@ const ENTRY = [
   "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, shareOpen: false, rightTab: 'inspect', dockOpen: false, aiOpen: false, chatMode: 'edit', chatCommand: null, chatDrafts: {} }));",
   // The project open again under another key, which mounts Export's Client review afresh.
   "window.__rekey = () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey: 'w2' } })));",
+  // A business starter whose main heading the author rewrote, on a computer with the offline editor in `status` (#6993).
+  "window.__personalize = (status, patch) => { window.__editor.status = status; window.__editor.calls.length = 0; flushSync(() => useStore.setState({ modal: null })); flushSync(() => useStore.setState((s) => ({ settings: { ai: { enabled: true } }, personalizeAsked: null, modal: { kind: 'cmdk' }, ...patch, snapshot: { ...s.snapshot, state: window.__business, ...(patch && patch.snapshot) } }))); };",
+  'window.__asked = () => { const s = useStore.getState(); return { modal: s.modal, asked: s.personalizeAsked, page: s.pageId }; };',
   // The sections asked to open (Site styles' own sections take the request; it is not drawn here).
   'window.__sections = [];',
   "window.addEventListener('inspector-open-section', (e) => void window.__sections.push(e.detail));",
@@ -48,7 +55,19 @@ const BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: () => any('')
   });
-  window.builder = any('');
+  // The offline editor's status, its changes, and every call that could start, choose or ask anything.
+  window.__editor = { status: null, calls: [], listeners: new Set() };
+  window.__editorMoves = (status) => { window.__editor.status = status; for (const cb of [...window.__editor.listeners]) cb(status); };
+  const noted = (ns, over) => new Proxy({}, { get: (_, key) => over[key] ?? ((...args) => { window.__editor.calls.push(ns + '.' + String(key)); return any('')(...args); }) });
+  const app = noted('app', { editorModels: () => Promise.resolve(window.__editor.status) });
+  const ai = noted('ai', { bundledModel: () => Promise.resolve({ state: 'unavailable' }) });
+  const on = (channel, cb) => {
+    if (channel !== 'app:editorModels') return () => {};
+    window.__editor.listeners.add(cb);
+    return () => window.__editor.listeners.delete(cb);
+  };
+  const root = any('');
+  window.builder = new Proxy(root, { get: (_, key) => (key === 'app' ? app : key === 'ai' ? ai : key === 'on' ? on : root[key]) });
 `;
 
 async function bundle(): Promise<{ script: string; styles: string; workers: Record<string, string> }> {
@@ -100,6 +119,12 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
   let page: Page;
   const errors: string[] = [];
   const project = JSON.stringify(createStarterState('blank', 'Test Studio', false)).replace(/</g, '\\u003c');
+  const business = (() => {
+    const state = createStarterState('business', 'Harbour Plumbing', false);
+    const hero = personalizeTarget(state)!;
+    (state.pages[hero.pageId].nodes[hero.nodeId] as InstanceNode).props.heading = 'We repair taps in Sydenham';
+    return state;
+  })();
   const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
@@ -114,7 +139,7 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__business = ${JSON.stringify(business).replace(/</g, '\\u003c')}; window.__packs = ${packs};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -186,6 +211,82 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
     await expect.poll(async () => (await seen()).draft).toBe('Where do I edit the favicon?');
     expect((await seen()).chatMode).toBe('ask');
     expect(errors).toEqual([]);
+  });
+
+  describe('Personalize before the offline editor is ready (#6993)', () => {
+    let sequence = 0;
+    const status = (models: Partial<EditorModelInfo>[], over: Partial<EditorModelStatus> = {}): EditorModelStatus => ({
+      sequence: ++sequence,
+      platform: 'darwin-arm64',
+      downloads: true,
+      memory: { total: 16 * 1024 ** 3, available: 8 * 1024 ** 3 },
+      recommended: 'local-2b',
+      active: null,
+      models: models.map((m) => ({ target: 'local-2b', version: '1', bytes: 100, received: 0, phase: 'available', ...m })),
+      ...over
+    });
+    const readyNow = () => status([{ phase: 'ready', inMemory: false }], { active: 'local-2b' });
+    const option = () => page.getByRole('option', { name: /Personalize with AI/ });
+    const open = async (s: EditorModelStatus, patch: Record<string, unknown> = {}) => {
+      await page.evaluate(([s, p]) => (globalThis as unknown as { __personalize(s: unknown, p: unknown): void }).__personalize(s, p), [
+        s,
+        patch
+      ] as const);
+      await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('Personalize');
+      await settle();
+    };
+    const asked = () => page.evaluate('window.__asked()') as Promise<{ modal: unknown; asked: string | null; page: string }>;
+    const calls = () => page.evaluate('window.__editor.calls') as Promise<string[]>;
+    const DOWNLOADS = { modal: { kind: 'settings', tab: 'downloads' }, asked: null };
+
+    it.each([
+      ['a first installation', [{ phase: 'available' }], 'Personalize with AI (download Studio One first)…'],
+      ['a downloaded model awaiting activation', [{ phase: 'installed' }], 'Personalize with AI (start Studio One first)…'],
+      ['a download under way', [{ phase: 'downloading' }], 'Personalize with AI (Studio One is getting ready)…']
+    ] as const)('says what %s needs and opens its setup, starting nothing', async (_, models, label) => {
+      await open(status(models as unknown as Partial<EditorModelInfo>[]));
+      await expect.poll(() => option().count()).toBe(1);
+      expect(await option().innerText()).toContain(label);
+      await option().click();
+      await expect.poll(asked).toMatchObject(DOWNLOADS);
+      expect(await calls()).toEqual([]);
+    });
+
+    it('opens the brief from the same search once the model is ready, also when that happens with the menu open', async () => {
+      await open(status([{ phase: 'installed' }]));
+      await expect.poll(() => option().innerText()).toContain('start Studio One first');
+      await page.evaluate((s) => (globalThis as unknown as { __editorMoves(s: unknown): void }).__editorMoves(s), readyNow());
+      await expect.poll(() => option().innerText()).not.toContain('Studio One');
+      await page.keyboard.press('Enter');
+      await expect.poll(asked).toMatchObject({ modal: null, asked: 'w1', page: business.site.homePageId });
+      expect(await calls()).toEqual([]);
+    });
+
+    it('is left out where nothing can be set up or drafted', async () => {
+      const first = () => status([{ phase: 'available' }]);
+      const done = structuredClone(business);
+      done.manifest.starterParts = Object.fromEntries(Object.keys(business.manifest.starterParts!).map((k) => [k, 'sha256:changed']));
+      for (const [why, s, patch] of [
+        ['unsupported', status([], { platform: null, unavailable: 'No.' }), {}],
+        ['no download access', status([{ phase: 'available' }], { downloads: false }), {}],
+        ['read-only', first(), { snapshot: { readOnly: { reason: 'locked' } } }],
+        ['AI off', first(), { settings: { ai: { enabled: false } } }],
+        ['nothing left to draft', readyNow(), { snapshot: { state: done } }]
+      ] as const) {
+        await open(s, patch);
+        expect(await option().count(), why).toBe(0);
+        await page.evaluate('window.__personalize(null, { snapshot: { readOnly: undefined } })');
+      }
+      // A guest's window shows the host's project: it offers no setup of this computer's.
+      await open(first(), {
+        remote: { phase: 'admitted', role: 'collaborator', joinId: 'j1' },
+        snapshot: { workspaceKey: remoteOpening('j1') }
+      });
+      expect(await option().count(), 'guest').toBe(0);
+      await open(first(), { remote: { phase: 'idle', ended: null }, snapshot: { workspaceKey: 'w1' } });
+      await expect.poll(() => option().count()).toBe(1);
+      expect(errors).toEqual([]);
+    });
   });
 
   it('hides chat navigation with AI features off and leaves the way back through Settings', async () => {
