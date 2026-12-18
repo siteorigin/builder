@@ -77,3 +77,34 @@ export const setInsertDragging = (on: boolean) => {
   active = on;
 };
 export const insertDragging = (): boolean => active;
+
+/** How far, in pixels, a pressed tile or card moves before it is dragged rather than clicked. */
+export const DRAG_START = 5;
+
+/**
+ * Watch a press for a drag: once the pointer that pressed moves DRAG_START pixels, `start` is asked to begin one from
+ * where it is now (beginInsertDrag, say), and the watch ends. Releasing first, cancelling, or the window losing focus
+ * ends it too: the press stays a click. Only the primary button of a mouse or pen starts one.
+ */
+export function watchPress(
+  e: { button: number; isPrimary: boolean; pointerType: string; clientX: number; clientY: number; pointerId: number },
+  start: (at: At) => void
+): void {
+  if (e.button !== 0 || !e.isPrimary || e.pointerType === 'touch') return;
+  const from = { x: e.clientX, y: e.clientY, pointer: e.pointerId };
+  const stop = () => {
+    window.removeEventListener('pointermove', move, true);
+    window.removeEventListener('pointerup', stop, true);
+    window.removeEventListener('pointercancel', stop, true);
+    window.removeEventListener('blur', stop);
+  };
+  const move = (ev: PointerEvent) => {
+    if (ev.pointerId !== from.pointer || Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < DRAG_START) return;
+    stop();
+    start({ x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId });
+  };
+  window.addEventListener('pointermove', move, true);
+  window.addEventListener('pointerup', stop, true);
+  window.addEventListener('pointercancel', stop, true);
+  window.addEventListener('blur', stop);
+}

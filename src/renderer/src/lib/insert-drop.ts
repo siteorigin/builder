@@ -17,7 +17,6 @@ import { closedSection, whereFor, type InsertAt, type InsertRole, type Where } f
 import { treeFor } from '@shared/model';
 import { shownSlots } from '@shared/slot-target';
 import { themeCatalogueComponent } from '@engine/insert-role';
-import type { TreeDrop } from '../store/overlay';
 
 /** A list a drop can go into, before it is measured: the page's top level (`parentId` null), an element's children,
  *  or one slot of a placed component. `refused` says why nothing goes here (a component that shows several slots,
@@ -126,7 +125,10 @@ export function treeListSpec(state: ProjectState, owner: OwnerRef, parentId: str
  * The place a click in Insert would put something (`at`, see insertPlan), as the page marks a place (#6828): its list,
  * and the layer it goes before (null: the list's end), drawn by its line alone. Null when its list can't be read.
  */
-export function insertSpot(state: ProjectState, at: InsertAt | null): TreeDrop | null {
+export function insertSpot(
+  state: ProjectState,
+  at: InsertAt | null
+): { owner: OwnerRef; parentId: string | null; slot?: string; before: string | null; lineOnly: true } | null {
   if (!at) return null;
   const list = treeListSpec(state, at.owner, at.parentId, at.slot);
   if (!list) return null;

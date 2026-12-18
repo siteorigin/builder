@@ -1,8 +1,8 @@
 /**
- * The personal component library (#372) and component files, from any menu that offers them: Insert's Your components,
+ * The personal component library (#372) and component files, from any menu that offers them: the Components panel,
  * the Inspector's component menu, and the canvas's and Layers' context menus all save, export and insert the same way.
  */
-import type { ComponentExportResult, SavedComponent, SavedInsertResult, SaveToLibraryResult } from '@shared/api';
+import type { ComponentExportResult, ComponentImportResult, SavedComponent, SavedInsertResult, SaveToLibraryResult } from '@shared/api';
 import type { ComponentDefinition, ElementRef, ProjectState } from '@shared/types';
 import { api, getState, setState, shownAt, toast, undoAction } from '../store';
 import { placedPanel } from './right-rail';
@@ -78,6 +78,29 @@ export async function exportSavedFile(entry: Pick<SavedComponent, 'id' | 'digest
   if (r.changed) libraryChanged();
   if (r.ok) toast(`Exported ${entry.name}.`, 'info');
   else if (r.message) toast(r.message, r.changed ? 'info' : 'error');
+}
+
+/**
+ * Import a component from a package file into this project (the chooser and the reading happen in the app), said with
+ * an Undo. One this project has already, the same as the file's, adds nothing to take back (#3468).
+ */
+export async function importComponentFile(): Promise<void> {
+  const workspaceKey = getState().snapshot?.workspaceKey;
+  const r: ComponentImportResult = await api.project
+    .importComponent()
+    .catch((e: Error) => ({ ok: false, message: `The component couldn’t be imported: ${e.message}` }));
+  if (!r.ok) {
+    if (r.message) toast(r.message, 'error');
+    return;
+  }
+  const said = r.reused
+    ? `${r.name ?? 'The component'} is already in this project.`
+    : `${r.updated ? 'Updated' : 'Imported'} ${r.name ?? 'the component'}.`;
+  toast(
+    [said, ...(r.notes ?? [])].join(' '),
+    'info',
+    workspaceKey && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey }) : undefined
+  );
 }
 
 /** A package file another project can import: the chooser and the writing happen in the app. */

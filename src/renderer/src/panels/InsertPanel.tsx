@@ -1,15 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  Ban,
-  Search,
-  CornerDownRight,
-  Check,
-  Plus,
-  SearchX,
-  X,
-  Copy
-} from 'lucide-react';
+import { Ban, Search, CornerDownRight, Check, Plus, SearchX, X, Copy } from 'lucide-react';
 import { LucideIcon } from '../components/InsertIcon';
 import type { ComponentDefinition, GraphNode, ProjectState } from '@shared/types';
 import { focusInserted } from '../lib/insert-focus';
@@ -57,15 +48,11 @@ import {
   type InsertRole
 } from '@shared/insert-at';
 import { BASICS, COLUMN_LAYOUTS, basicHay, basicSpec, searchedAs, searchItems } from '@shared/insert-search';
-import {
-  foreignRootRefusal,
-  insertThemes,
-  themeComponentItems
-} from '../lib/insert-themes';
+import { foreignRootRefusal, insertThemes, themeComponentItems } from '../lib/insert-themes';
 
 import { SLOT_NO_PLACE, unplacedSlots } from '../lib/slot-contract';
 
-import { beginInsertDrag } from '../lib/insert-drag';
+import { beginInsertDrag, watchPress } from '../lib/insert-drag';
 import { forgetInsert } from '../lib/clip-keys';
 import { placementMap } from '../lib/placement-map';
 
@@ -75,8 +62,6 @@ import { gridKeys, openMenus, useGridTabStops, useMenu, type MenuItem } from '..
 import { Tooltip } from '../components/Tooltip';
 
 import { SectionPicture, type SectionPart } from '../components/SectionPicture';
-
-
 
 import './InsertPanel.css';
 
@@ -452,7 +437,6 @@ interface Item {
   /** A theme's section or block: the theme it comes from (#3797), `own` for the site's. */
   theme?: { id: string; name: string; own: boolean };
 }
-
 
 /**
  * A saved component's design as a small wireframe, drawn from the design itself: its headings, text, pictures and
@@ -927,9 +911,6 @@ const ALL_SECTIONS = '';
 /** What Insert's two tabs browse; search reaches both. */
 type InsertTab = 'sections' | 'elements';
 
-/** How far, in pixels, a pressed tile moves before it is dragged rather than clicked. */
-const DRAG_START = 5;
-
 /** How long a tile keeps its tick after an insert, unless the selection moves on first. */
 const ADDED_MS = 6000;
 
@@ -1270,10 +1251,7 @@ export function InsertPanel() {
     () => (snap ? insertThemes(snap.state, guest) : []),
     [snap?.state.site.themeId, snap?.state.themeLock?.theme, packs, guest]
   ); // eslint-disable-line react-hooks/exhaustive-deps
-  const themeItems = useMemo(
-    () => (snap ? themeComponentItems(snap.state, offered, false) : []),
-    [snap?.state, offered]
-  );
+  const themeItems = useMemo(() => (snap ? themeComponentItems(snap.state, offered, false) : []), [snap?.state, offered]);
   // Opening the panel puts the cursor in search, so typing a name finds it straight away.
   useEffect(() => {
     if (open) searchRef.current?.focus({ preventScroll: true });
@@ -1903,37 +1881,18 @@ export function InsertPanel() {
   const dragFrom = (it: Item) => ({
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       dragged.current = false;
-      if (e.button !== 0 || !e.isPrimary || e.pointerType === 'touch') return;
-      const from = { x: e.clientX, y: e.clientY, pointer: e.pointerId };
       const tile = e.currentTarget;
-      const stop = () => {
-        window.removeEventListener('pointermove', move, true);
-        window.removeEventListener('pointerup', stop, true);
-        window.removeEventListener('pointercancel', stop, true);
-        window.removeEventListener('blur', stop);
-      };
-      const move = (ev: PointerEvent) => {
-        if (ev.pointerId !== from.pointer || Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < DRAG_START) return;
-        stop();
-        // One insert at a time, as for a click.
-        // A pattern goes in where a click puts it: dragging places one section at a time.
-        if (
-          it.pattern ||
-          adding.current ||
-          !beginInsertDrag({ spec: it.spec, name: fullName(it), tile }, { x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId })
-        )
-          return;
+      watchPress(e, (at) => {
+        // One insert at a time, as for a click. A pattern goes in where a click puts it: dragging places one section at
+        // a time.
+        if (it.pattern || adding.current || !beginInsertDrag({ spec: it.spec, name: fullName(it), tile }, at)) return;
         dragged.current = true;
         window.getSelection()?.removeAllRanges();
         clearTimeout(peekTimer.current);
         setPeek(null);
         // The drag marks its own place: the click's line goes.
         setPointed(null);
-      };
-      window.addEventListener('pointermove', move, true);
-      window.addEventListener('pointerup', stop, true);
-      window.addEventListener('pointercancel', stop, true);
-      window.addEventListener('blur', stop);
+      });
     },
     onDragStart: (e: React.DragEvent<HTMLElement>) => e.preventDefault()
   });
@@ -2187,7 +2146,7 @@ export function InsertPanel() {
               key={t.value}
               id={`${id}-tab-${t.value}`}
               role="tab"
-              className="insert-tab"
+              className="tab"
               aria-selected={tab === t.value}
               aria-controls={`${id}-panel`}
               tabIndex={tab === t.value ? 0 : -1}
