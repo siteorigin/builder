@@ -1962,6 +1962,96 @@ export interface ContentChange {
   knockOn?: boolean;
 }
 
+/** A contact detail a section lists (Contact details' methods, the footer's details) that a sample's removal takes whole. */
+export interface ContactEntry {
+  owner: OwnerRef;
+  nodeId: string;
+  prop: string;
+  itemId: string;
+  /** The IDs of the chosen matches in it. */
+  matches: string[];
+  /** Its label, the one text besides the sample ("Studio"). */
+  label?: string;
+  icon?: true;
+  link?: true;
+  /** It holds something of the business's own too, so it stays, and is never left without the words that were the sample. */
+  keeps?: true;
+}
+
+/** Whether a field is in a contact detail. */
+export const entryHolds = (e: ContactEntry, f: ContentField): boolean => itemKeyOf(f) === itemKey(e);
+
+/** The longest label that only names its detail. */
+const ENTRY_LABEL_MAX = 40;
+/** Whether a label only names the detail ("Studio"): short, and no number or address to reach the business by. */
+const onlyNames = (label: string): boolean => label.length <= ENTRY_LABEL_MAX && !label.includes('@') && !numbersInText(label).length;
+
+/** Whether a text says nothing: no letter or digit in it. */
+const saysNothing = (text: string): boolean => !/[\p{L}\p{N}]/u.test(text);
+
+/**
+ * The contact details that go whole when the chosen matches of a sample detail are removed (#6832): clearing only the
+ * words would leave a card with a label and an icon and nothing to reach. One is a list item the chosen matches leave
+ * without its words, in a list whose design starts with that sample in the same field. One holding something else of
+ * the business's is listed as one that stays (`keeps`): a text beside a short label, a picture, or a link to anywhere
+ * but the sample. Any other match only loses its words.
+ */
+export function contactEntries(state: ProjectState, chosen: ContentMatch[], kind: SampleContactKind): ContactEntry[] {
+  const byField = new Map<string, ContentMatch[]>();
+  for (const m of chosen) if (!m.blocked && m.kind === 'text') byField.set(m.field.key, [...(byField.get(m.field.key) ?? []), m]);
+  const out = new Map<string, ContactEntry>();
+  for (const ms of byField.values()) {
+    const { source: s, owner, nodeId, value: text, rich } = ms[0].field;
+    if (owner.kind === 'site' || owner.kind === 'entry' || s?.kind !== 'prop' || !s.itemId || !s.field) continue;
+    if (rich || typeof text !== 'string' || !saysNothing(spliceText(text, ms, ''))) continue;
+    const inst = own(treeOf(state, owner)?.nodes ?? {}, nodeId);
+    const schema = inst?.kind === 'instance' ? own(own(state.components, inst.definitionId)?.properties ?? {}, s.prop) : undefined;
+    if (inst?.kind !== 'instance' || schema?.type !== 'list' || !Array.isArray(schema.default)) continue;
+    const starts = (v: unknown) => typeof v === 'string' && !saysNothing(v) && saysNothing(v.replace(SAMPLE_PATTERNS[kind], ''));
+    if (!schema.default.some((i) => starts(i[s.field!]))) continue;
+    const item = listItems(inst, s.prop, schema.default).find((i) => i?.id === s.itemId);
+    if (!item) continue;
+    const entry: ContactEntry = { owner, nodeId, prop: s.prop, itemId: s.itemId, matches: [] };
+    let whole = true;
+    for (const [name, field] of Object.entries(schema.fields)) {
+      if (name === s.field) continue;
+      const value = Object.hasOwn(item, name) ? item[name] : (field as { default?: unknown }).default;
+      if (field.type === 'icon') {
+        if (value) entry.icon = true;
+      } else if (field.type === 'link') {
+        if (!isLink(value) || value.type === 'none' || !value.target) continue;
+        entry.link = true;
+        whole &&= sampleAlone(kind, value);
+      } else if (field.type === 'string') {
+        if (typeof value !== 'string' || !value.trim()) continue;
+        whole &&= entry.label === undefined;
+        entry.label = oneLine(value).trim();
+        whole &&= onlyNames(entry.label);
+      } else if (field.type !== 'boolean' && field.type !== 'enum' && field.type !== 'number' && field.type !== 'token')
+        whole &&= value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
+    }
+    if (!whole) entry.keeps = true;
+    out.set(itemKey(entry), entry);
+  }
+  for (const m of chosen) if (!m.blocked) out.get(itemKeyOf(m.field) ?? '')?.matches.push(m.id);
+  return [...out.values()];
+}
+
+/** Whether a link goes to the sample and nowhere else: the owner's own page, map or mailbox is theirs to keep. */
+const sampleAlone = (kind: SampleContactKind, { type, target }: LinkValue): boolean =>
+  (type === 'tel' && kind === 'phone' && dialsSample(dialString(target))) ||
+  (type === 'email' &&
+    kind === 'email' &&
+    [...linkRecipients(target).map((r) => r.address.toLowerCase()), ...copiedRecipients(target)].every((a) => a === SAMPLE_CONTACT.email));
+
+const itemKey = (e: Pick<ContactEntry, 'owner' | 'nodeId' | 'prop' | 'itemId'>): string =>
+  JSON.stringify([e.owner.kind, e.owner.id, e.nodeId, e.prop, e.itemId]);
+/** The list item a field is in, as itemKey names it. */
+const itemKeyOf = ({ owner, nodeId, source: s }: ContentField): string | undefined =>
+  s?.kind === 'prop' && s.itemId && owner.kind !== 'site' && owner.kind !== 'entry'
+    ? itemKey({ owner, nodeId, prop: s.prop, itemId: s.itemId })
+    : undefined;
+
 export interface ReplacePlan {
   /** The edits, as one batch: one step to undo. Empty when nothing would change. */
   operations: EditOperation[];
@@ -2245,8 +2335,10 @@ const plainError = (e: unknown) => (e instanceof Error ? e.message : String(e)).
  * link of a list item whose text changes is kept as it is unless its own match was chosen too. A link's label is
  * never touched by a change to its destination. The batch is tried on a copy of the project first: its error is
  * returned instead of being found on Replace, and anything else it would change is listed with the changes.
+ * `entries`: the contact details the chosen matches leave without words (contactEntries), removed whole rather than
+ * left empty. One that holds something else is refused instead.
  */
-export function planReplace(state: ProjectState, chosen: ContentMatch[], replacement: string): ReplacePlan {
+export function planReplace(state: ProjectState, chosen: ContentMatch[], replacement: string, entries: ContactEntry[] = []): ReplacePlan {
   const usable = chosen.filter((m) => !m.blocked);
   const skipped = chosen.length - usable.length;
   const groups = new Map<string, ContentMatch[]>();
@@ -2263,6 +2355,18 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   const replacedBy = new Map<string, string[]>();
   // One patch per list item, so its fields (and a kept link) are set together.
   const patches = new Map<string, { owner: OwnerRef; nodeId: string; prop: string; itemId: string; value: Record<string, unknown> }>();
+  /** The list items removed whole: no field of theirs is patched. */
+  const gone = new Set(entries.map(itemKey));
+  const mixed = entries.find((e) => e.keeps);
+  if (mixed) {
+    const f = usable.find((m) => m.kind === 'text' && entryHolds(mixed, m.field))!.field;
+    return {
+      operations: [],
+      changes: [],
+      error: `${f.label} on ${f.where} would be left empty beside details of your own. Type new words, or leave that match out and change it in the inspector.`,
+      skipped
+    };
+  }
   const entryEdits = new Map<
     string,
     {
@@ -2380,7 +2484,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
         value
       });
     else {
-      const k = JSON.stringify([owner.kind, owner.id, f.nodeId, s.prop, s.itemId]);
+      const k = itemKey({ owner, nodeId: f.nodeId, prop: s.prop, itemId: s.itemId });
+      if (gone.has(k)) continue;
       const patch = patches.get(k) ?? { owner, nodeId: f.nodeId, prop: s.prop, itemId: s.itemId, value: {} };
       patch.value[s.field] = value;
       patches.set(k, patch);
@@ -2495,6 +2600,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     }
     operations.push({ type: 'instance.setProp', owner: p.owner, nodeId: p.nodeId, prop: p.prop, itemId: p.itemId, value: p.value });
   }
+  for (const { owner, nodeId, prop, itemId } of entries) operations.push({ type: 'instance.listRemove', owner, nodeId, prop, itemId });
   for (const [pageId, edit] of pageEdits) {
     const name = `“${clipped(state.pages[pageId]?.title ?? 'the page')}”`;
     if ((edit.seoTitle?.length ?? 0) > TEXT_LIMITS.seoTitle)

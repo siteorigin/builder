@@ -75,7 +75,7 @@ const HARNESS = [
   '  async find(query) {',
   '    const found = await ask(findSiteContent, { query, matchCase: false, wholeWord: false, sample: null, role: null, grant: null });',
   '    const chosen = found.matches.filter((m) => !m.blocked);',
-  "    const review = await ask(reviewReplace, { chosen, replacement: 'Brookside', role: null, grant: null });",
+  "    const review = await ask(reviewReplace, { chosen, replacement: 'Brookside', sample: null, role: null, grant: null });",
   '    return { found: found.matches.length, chosen: chosen.length, operations: review.plan.operations.length, error: review.plan.error ?? null };',
   '  },',
   '  seo: (day) => ask(seoReport, { day }).then((value) => ({ value }), (e) => ({ error: e.name, reason: e.reason ?? null, message: e.message })),',

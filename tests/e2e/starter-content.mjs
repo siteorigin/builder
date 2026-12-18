@@ -232,6 +232,46 @@ try {
   await openSamples();
   await email.waitFor();
   assert.equal(await phone.count(), 0, 'the number is no longer reviewed');
+
+  step('Removing the sample street address takes its contact details whole, and one Undo puts them back (#6832)');
+  /** Contact's methods and the footer's contact details, as the project stores them. */
+  const contactDetails = async () => {
+    const { site, pages, components } = (await snapshot()).state;
+    const listOf = (nodes, componentId, prop) => {
+      const node = Object.values(nodes).find((n) => components[n.definitionId]?.componentId === componentId);
+      return node.props[prop] ?? components[node.definitionId].properties[prop].default;
+    };
+    const page = Object.values(pages).find((p) => p.route === '/contact/');
+    return [listOf(page.nodes, 'contact.details', 'items'), listOf(site.shell.footer.nodes, 'shell.footer', 'contact')];
+  };
+  const before = await contactDetails();
+  assert.deepEqual(
+    before[0].map((i) => i.label),
+    ['Email', 'Phone', 'Studio', 'Hours']
+  );
+  await address.getByRole('button', { name: 'Replace everywhere…' }).click();
+  await find.getByRole('button', { name: 'remove this street address' }).click();
+  await find.getByText('Removes the whole contact detail, with its label “Studio” and icon.').waitFor();
+  await win.screenshot({ path: join(SHOTS, 'remove-sample-address.png') });
+  const removeDetails = find.getByRole('button', { name: 'Remove 2 contact details' });
+  await removeDetails.click();
+  const removed = find.getByRole('status').filter({ hasText: 'Removed 2 contact details on the Contact page and the shared footer' });
+  await removed.waitFor({ timeout: 10000 });
+  const without = [before[0].filter((i) => i.label !== 'Studio'), before[1].slice(0, 2)];
+  assert.deepEqual(await contactDetails(), without);
+  await find.getByRole('button', { name: 'Undo' }).click();
+  await find.getByRole('status').filter({ hasText: 'Undone' }).waitFor({ timeout: 10000 });
+  assert.deepEqual(await contactDetails(), before);
+  await removeDetails.click();
+  await removed.waitFor({ timeout: 10000 });
+  await closeDialog(find);
+  await openExport();
+  await openSamples();
+  await email.waitFor();
+  assert.equal(await address.count(), 0, 'the address is no longer reviewed');
+  const withoutAddress = readFileSync(join(await exportWebsite('business-no-address'), 'contact', 'index.html'), 'utf8');
+  assert.ok(!withoutAddress.includes('Harbor Lane'), 'the exported Contact page has no sample address');
+  assert.equal((withoutAddress.match(/class="[^"]*contact__method/g) ?? []).length, 3, 'nor an empty card in its place');
   await closeDialog(exportDialog);
 
   step('Blank: Home starts empty, and only the editor says how to begin');

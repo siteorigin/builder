@@ -160,12 +160,13 @@ describe('Find and replace’s review in the project worker (#4299)', () => {
       listedWords: [],
       calls: [],
       labelsOff: [],
+      sample: null,
       role: null,
       grant: null
     });
     const local = planReplace(s, chosen, 'Birch');
     expect(local.error).toBeUndefined();
-    expect(review).toEqual({ plan: local, calls: [], labels: [], refused: [], remainderOk: false, guestRefusal: null });
+    expect(review).toEqual({ plan: local, calls: [], labels: [], entries: [], refused: [], remainderOk: false, guestRefusal: null });
     // A copy editor's batch the host would refuse (it changes the site's name, the host's) is said, as the editor said it.
     const grant = { props: copyEditableProps(s), paused: false };
     const asCopyEditor = w.ask(reviewReplace, {
@@ -175,6 +176,7 @@ describe('Find and replace’s review in the project worker (#4299)', () => {
       listedWords: [],
       calls: [],
       labelsOff: [],
+      sample: null,
       role: 'copy-editor',
       grant
     });
@@ -202,6 +204,7 @@ describe('Find and replace’s review in the project worker (#4299)', () => {
       listedWords: [],
       calls: [],
       labelsOff: [],
+      sample: null,
       role: null,
       grant: null
     });
@@ -256,6 +259,7 @@ describe('an answer of a project since changed (#4299)', () => {
       listedWords: [],
       calls: [],
       labelsOff: [],
+      sample: null,
       role: null,
       grant: null
     });
@@ -281,6 +285,7 @@ describe('an answer of a project since changed (#4299)', () => {
       listedWords: [],
       calls: [],
       labelsOff: [],
+      sample: null,
       role: null,
       grant: null
     });

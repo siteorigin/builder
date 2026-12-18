@@ -34,17 +34,20 @@ import type { GuestRole } from '@shared/live/limits';
 import type { ProjectState } from '@shared/types';
 import {
   contentTarget,
+  entryHolds,
   entryTarget,
   entryTextAt,
   literalResult,
   partKey,
   placeKey,
   placeQualifiers,
+  type ContactEntry,
   type ContentChange,
   type ContentField,
   type ContentMatch
 } from '@shared/find-content';
 import { pageShowing, pagesShowing, shellCollections, shellReachWords } from '@shared/page-shell';
+import { SAMPLE_CONTACT_VALUES, type SampleContactKind } from '@shared/sample-contact';
 import { refKey, type ElementRef } from '@shared/types';
 import { Tooltip } from '../components/Tooltip';
 import { findSiteContent, type SiteFind } from '../lib/project-worker/queries/find-content';
@@ -706,6 +709,16 @@ function sampleNote(key: string): string {
   }.`;
 }
 
+/** The catalogue's sample a search is for, by its group's key, or null: a kit's own detail is found in links alone. */
+const sampleKind = (key: string | null): SampleContactKind | null => SAMPLE_CONTACT_VALUES.find((v) => v.kind === key)?.kind ?? null;
+const SAMPLE_NAMES: Record<SampleContactKind, string> = { email: 'email address', phone: 'phone number', address: 'street address' };
+
+/** What goes with a contact detail removed whole: "Removes the whole contact detail, with its label “Studio” and icon." */
+function entryNote(e: ContactEntry): string {
+  const parts = [e.label ? `label “${e.label}”` : '', e.icon ? 'icon' : '', e.link ? 'link' : ''].filter(Boolean);
+  return `Removes the whole contact detail${parts.length ? `, with its ${listed(parts)}` : ''}.`;
+}
+
 /** A search as the dialog keys it: what it finds, and how. */
 const searchKey = (f: SiteFind) => JSON.stringify([f.sample, f.query, f.matchCase, f.wholeWord]);
 
@@ -794,6 +807,8 @@ export function FindReplaceModal({
   const showing = blank || !answered ? asked : answered.input;
   const searched = showing.query;
   const sampleShown = !blank && !!showing.sample;
+  // Removing one of the catalogue's samples takes the contact details that show only it whole (#6832).
+  const removes = sampleShown ? sampleKind(showing.sample) : null;
   const matches = useMemo(() => (blank ? [] : (answered?.value?.matches ?? [])), [blank, answered]);
   const search = searchKey(showing);
   // The match opened last is marked only in the search it was opened from, and only until a replace changes the site.
@@ -863,6 +878,7 @@ export function FindReplaceModal({
           listedWords: matches.filter((m) => m.kind === 'text').map((m): [string, number, number] => [partKey(m), m.start, m.end]),
           calls: wantedCalls,
           labelsOff,
+          sample: removes,
           role: role ?? null,
           grant
         }
@@ -1006,16 +1022,26 @@ export function FindReplaceModal({
   // The count is what will change: matches that already read this way, and links the project refuses to empty, are
   // never in it, whether or not leaving those links out would help.
   const hasRefused = removing && !!plan?.error && refused.size > 0;
+  // The contact details a sample's removal takes whole, by each chosen match in them.
+  const entries = removing ? (onShow?.value?.entries ?? []) : [];
+  const entryOf = new Map(entries.flatMap((e) => e.matches.map((id) => [id, e] as const)));
+  const entryWith = (f: ContentField) => entries.find((e) => entryHolds(e, f));
   const effective = plan && !plan.error ? chosen.filter((m) => !unchanged(m)).length : chosen.length - (hasRefused ? refused.size : 0);
   // What the action changes, as its button and the receipt say it: the matches, and the call links and labels chosen with them.
+  const loose = effective - entryOf.size;
+  const matchesGoing = listed(
+    [entries.length ? plural(entries.length, 'contact detail') : '', loose > 0 || !entries.length ? matchCount(loose) : ''].filter(Boolean)
+  );
   const actionCount = listed(
     [
-      matchCount(effective),
+      matchesGoing,
       callsOn.length ? plural(callsOn.length, 'call link') : '',
       labelsOn.length ? plural(labelsOn.length, 'label') : ''
     ].filter(Boolean)
   );
-  const alsoChanges = plan && !plan.error ? plan.changes.filter((c) => c.knockOn) : [];
+  const knockOns = plan && !plan.error ? plan.changes.filter((c) => c.knockOn) : [];
+  // What goes with a contact detail removed whole is said on its own row.
+  const alsoChanges = knockOns.filter((c) => !entryWith(c.field));
   // Places listed under one title say their addresses: in their heading, its checkbox and the jump strip alike.
   const addresses = state
     ? placeQualifiers(state, [
@@ -1031,7 +1057,7 @@ export function FindReplaceModal({
     const at = addresses.get(placeKey(field));
     return field.where === field.section && !at ? field.label : `${field.where}${at ? `, ${at}` : ''} › ${pathOf(field)}`;
   };
-  const knockOnFor = (m: ContentMatch) => alsoChanges.find((c) => c.field.key === m.field.key && c.kind === m.kind);
+  const knockOnFor = (m: ContentMatch) => knockOns.find((c) => c.field.key === m.field.key && c.kind === m.kind);
   const noteFor = (m: ContentMatch) => {
     const c = plan?.changes.find((x) => !x.knockOn && x.field.key === m.field.key && x.kind === m.kind);
     if (!c) return undefined;
@@ -1221,7 +1247,7 @@ export function FindReplaceModal({
       more: Math.max(0, spellings.length - 3),
       to: replacement,
       also: alsoChanges.length,
-      leftOut: matches.filter((m) => !changed.includes(m) && !knockOnFor(m)).length,
+      leftOut: matches.filter((m) => !changed.includes(m) && !knockOnFor(m) && !entryWith(m.field)).length,
       leftDialling: [...new Set(uncalled.map((m) => m.match))],
       result: done,
       phase: 'done',
@@ -1327,7 +1353,7 @@ export function FindReplaceModal({
   const caseless = caselessFound?.count ?? 0;
   const differIn = caselessFound?.capitalsOnly !== false ? 'capitals' : 'capitals or accents';
   // Left out means left as it is: an unticked match that changes anyway (it follows a chosen one) is not among them.
-  const leftOut = matches.filter((m) => !m.blocked && !ticked.has(keyOf(m)) && !knockOnFor(m)).length;
+  const leftOut = matches.filter((m) => !m.blocked && !ticked.has(keyOf(m)) && !knockOnFor(m) && !entryWith(m.field)).length;
   const already = plan && !plan.error ? chosen.filter((m) => unchanged(m)).length : 0;
   const refusedCount = hasRefused ? refused.size : 0;
   // While reviewing, one account of the batch: everything found, then what happens to it.
@@ -1450,7 +1476,7 @@ export function FindReplaceModal({
   ) : canLeaveOutLinks ? (
     // The way past the refusal is the button beside the one it unblocks; this says what that one will then do.
     <span className="find-foot-note">
-      {matchCount(effective)} can be {removing ? 'removed' : 'replaced'} without {refused.size === 1 ? 'the link' : 'the links'}.
+      {matchesGoing} can be {removing ? 'removed' : 'replaced'} without {refused.size === 1 ? 'the link' : 'the links'}.
     </span>
   ) : plan && !plan.error && chosen.length && !effective ? (
     <span className="find-foot-note">
@@ -1586,7 +1612,11 @@ export function FindReplaceModal({
                 data-autofocus={openedToReplace ? '' : undefined}
                 value={replacement}
                 readOnly={busy}
-                placeholder={touched ? 'Empty: the words will be removed' : 'The new words'}
+                placeholder={
+                  touched
+                    ? `Empty: the ${removes ? SAMPLE_NAMES[removes] : 'words'} will be removed`
+                    : `The new ${removes ? SAMPLE_NAMES[removes] : 'words'}`
+                }
                 aria-invalid={!!plan?.error}
                 aria-describedby={plan?.error ? errorId : undefined}
                 onKeyDown={onReplaceKey}
@@ -1602,7 +1632,7 @@ export function FindReplaceModal({
           )}
           {replacing && !preview && replaceable > 0 && (
             <p className="find-hint">
-              Type the new words, or{' '}
+              Type the new {removes ? SAMPLE_NAMES[removes] : 'words'}, or{' '}
               <button
                 className="link-btn"
                 onClick={() => {
@@ -1611,7 +1641,7 @@ export function FindReplaceModal({
                   replaceRef.current?.focus();
                 }}
               >
-                remove these words
+                {removes ? `remove this ${SAMPLE_NAMES[removes]}` : 'remove these words'}
               </button>{' '}
               instead.
             </p>
@@ -1629,7 +1659,7 @@ export function FindReplaceModal({
                 <CircleAlert aria-hidden />
                 <span className="grow">
                   {canLeaveOutLinks
-                    ? `${refused.size === 1 ? 'A link' : `${refused.size} links`} can’t be left empty. Type a new address, or leave ${refused.size === 1 ? 'it' : 'them'} out to remove only the words.`
+                    ? `${refused.size === 1 ? 'A link' : `${refused.size} links`} can’t be left empty. Type a new address, or leave ${refused.size === 1 ? 'it' : 'them'} out to remove ${entries.length ? 'the rest' : 'only the words'}.`
                     : plan.error}
                 </span>
               </>
@@ -2047,7 +2077,14 @@ export function FindReplaceModal({
                       // A refused edit is not shown as if it will happen: only what the project accepts is previewed.
                       const refusedLink = isOn && refused.has(m.id);
                       const showDiff = preview && !!plan && isOn && !same && !refusedLink && (!plan.error || canLeaveOutLinks);
-                      const note = isOn && !same && !plan?.error ? noteFor(m) : undefined;
+                      const entry = showDiff ? entryOf.get(m.id) : undefined;
+                      const note = entry
+                        ? m.kind === 'link'
+                          ? 'Goes with its contact detail.'
+                          : entryNote(entry)
+                        : isOn && !same && !plan?.error
+                          ? noteFor(m)
+                          : undefined;
                       const which = nth.get(m.id);
                       const alike = twin.get(m.id);
                       // A removal says what the field is left with, worked out for every chosen match in it together.
@@ -2075,7 +2112,9 @@ export function FindReplaceModal({
                             ? null
                             : undefined;
                       // An unticked match that changes anyway, because it follows one that was chosen.
-                      const follows = replacing && !isOn && !m.blocked ? knockOnFor(m) : undefined;
+                      // Or because it is in a contact detail that goes whole, held or not.
+                      const goesToo = replacing && !isOn && (!plan?.error || canLeaveOutLinks) && !!entryWith(m.field);
+                      const follows = replacing && !isOn && !m.blocked && !goesToo ? knockOnFor(m) : undefined;
                       return (
                         <li
                           key={m.id}
@@ -2113,7 +2152,7 @@ export function FindReplaceModal({
                                   <Link2 aria-hidden /> Link address
                                 </span>
                               )}
-                              {replacing && !m.blocked && !isOn && !follows && chosen.length > 0 && (
+                              {replacing && !m.blocked && !isOn && !follows && !goesToo && chosen.length > 0 && (
                                 <span className="find-kind">
                                   <span className="sr-only">, </span>
                                   Left as it is
@@ -2128,6 +2167,7 @@ export function FindReplaceModal({
                             </span>
                             <Excerpt m={m} preview={showDiff} replacement={replacement} leaves={leaves} />
                             {same && <span className="find-note">Already reads this way.</span>}
+                            {goesToo && <span className="find-note find-follows">Goes anyway, with its contact detail.</span>}
                             {follows && (
                               <span className="find-note find-follows">
                                 Changes anyway, with a match you chose:{' '}

@@ -1,7 +1,8 @@
 import type { CopyOnlyGrant } from '@shared/api';
-import type { ContentMatch, ReplacePlan } from '@shared/find-content';
+import type { ContactEntry, ContentMatch, ReplacePlan } from '@shared/find-content';
 import type { GuestRole } from '@shared/live/limits';
 import { pagesShowing, type ShellPart } from '@shared/page-shell';
+import type { SampleContactKind } from '@shared/sample-contact';
 import type { ProjectState } from '@shared/types';
 import { projectQuery } from '../protocol';
 
@@ -18,6 +19,8 @@ export interface ReplaceAsk {
   calls: string[];
   /** The labels left behind (#6815) the author chose to leave as they are, as `callKey` names them: every other one changes too. */
   labelsOff: string[];
+  /** The catalogue's sample the search is for: removing it takes the contact details that show only it whole (#6832). Null in any other search. */
+  sample: SampleContactKind | null;
   role: GuestRole | null;
   grant: CopyOnlyGrant | null;
 }
@@ -29,6 +32,8 @@ export interface ReplaceReview {
   calls: ContentMatch[];
   /** The labels the chosen call links leave showing the number they dialled (#6815), chosen or not. */
   labels: ContentMatch[];
+  /** The contact details the removal of a sample takes whole, each with its chosen matches. */
+  entries: ContactEntry[];
   /**
    * When the plan is refused for a removal: the chosen links the project refuses to leave empty, each tried alone, and
    * whether the rest would go through without them. Empty and false otherwise.
