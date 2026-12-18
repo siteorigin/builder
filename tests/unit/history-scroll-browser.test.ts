@@ -481,6 +481,7 @@ describe.skipIf(!browserInstalled)('Back and Forward on a smoothly scrolling sit
     expect(await page.evaluate('window.links')).toEqual([{ to: '/other/#hours', at: hours, behavior: 'auto' }]);
     expect(await frames()).toEqual([hours, hours, hours, hours]);
     expect(await inlineStyle()).toBe('');
+    expect(await page.evaluate<boolean>('window.scrollTo.toString().includes("[native code]")')).toBe(true);
   });
 
   it('shows another page at its top at once when a link is followed while a jump is still scrolling', async () => {
@@ -538,18 +539,20 @@ describe.skipIf(!browserInstalled)('Back and Forward on a smoothly scrolling sit
   });
 
   it.each([
-    ['a goto to the page’s own address with another query (a filter)', "'/?q=rooms', { shallow: false }"],
-    ['a shallow goto, which keeps the page', "'/other/', { shallow: true }"],
-    ['a link that leaves the site', "'https://elsewhere.test/', { willUnload: true }"]
-  ])('never holds the page’s scrolling for %s', async (_what, args) => {
+    ['a goto to the page’s own address with another query (a filter)', "'/?q=rooms', {}", ''],
+    ['a goto to a section of the page', "'/#hours', {}", ''],
+    ['a shallow goto, which keeps the page', "'/other/', { shallow: true }", ''],
+    ['a link that leaves the site', "'https://elsewhere.test/', { type: 'link', willUnload: true }", ''],
+    ['a goto to another page, which it holds', "'/other/', {}", 'scroll-behavior: auto !important;']
+  ])('holds the page’s scrolling only for a move to another page: %s', async (_what, args, held) => {
     // Heard, never settled: a hold would still stand.
     const style = await page.evaluate<string>(`((href, extra) => {
       const url = new URL(location.href);
       const to = new URL(href, location.href);
-      for (const fn of window.onNavigates) fn({ type: 'goto', from: { url }, to: { url: to }, willUnload: false, ...extra, complete: new Promise(() => {}) });
+      for (const fn of window.onNavigates) fn({ type: 'goto', from: { url }, to: { url: to }, willUnload: false, shallow: false, ...extra, complete: new Promise(() => {}) });
       return document.documentElement.style.cssText;
     })(${args})`);
-    expect(style).toBe('');
+    expect(style).toBe(held);
   });
 
   it('puts a page back from the back/forward cache at once', async () => {
@@ -626,12 +629,10 @@ window.navigate = async (href, { type = 'link', shallow = false, hold } = {}) =>
   await Promise.all(window.onNavigates.map((fn) => fn({ type, from: { url: from }, to: { url: to }, willUnload: false, shallow, complete })));
   const move = { to: to.pathname, held: Math.round(performance.now() - began) };
   window.moves.push(move);
-  if (!shallow) {
-    draw(to.pathname);
-    // As SvelteKit's restore_scroll, with the page's own scroll-behavior.
-    scrollTo(0, 0);
-  }
+  if (!shallow) draw(to.pathname);
   if (latest !== mine) return reject(new Error('navigation aborted'));
+  // As SvelteKit's restore_scroll, once this is still the latest move, with the page's own scroll-behavior.
+  if (!shallow) scrollTo(0, 0);
   if (hold) await hold;
   fulfil();
 };

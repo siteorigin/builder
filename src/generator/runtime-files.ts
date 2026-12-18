@@ -1843,12 +1843,15 @@ function hold() {
 		style.setProperty('scroll-behavior', 'auto', 'important');
 		// Only in place of the window's own: a stand-in some other code has put there is left as it is.
 		if (window.scrollTo === native) window.scrollTo = restore;
-		// A newer navigation owns the page: the frame an earlier one left to put its position back would undo where
-		// this one puts it (a section's scrollIntoView never passes through restore). The stopped jump's last step may
-		// still be to come.
-		stopped = moving || correction !== 0;
-		cancelCorrection();
+		stopped = moving;
 		if (stopped) native.call(window, { left: scrollX, top: scrollY, behavior: 'instant' });
+	}
+	// A newer hold owns the page: the frame an earlier one left to put its position back would undo where this one
+	// puts it (a section's scrollIntoView never passes through restore). The stopped jump's last step may still be
+	// to come.
+	if (correction) {
+		stopped = true;
+		cancelCorrection();
 	}
 	const key = {};
 	holds.add(key);
