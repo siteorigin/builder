@@ -305,6 +305,56 @@ describe('inspection references', () => {
     ]);
   });
 
+  it('names what spaces an element asked for as findings are named: its neighbours, the reasons and what is around it (#6938)', () => {
+    const s = fresh();
+    const grid = placementOf(s, GRID);
+    const page = { kind: 'page', id: s.site.homePageId };
+    const foot = s.site.shell.footer.rootIds[0];
+    const heading = { ctx: ctxOf(s, grid.id), node: 'heading', items: '' };
+    const report = {
+      issues: [],
+      targets: [
+        {
+          visible: true,
+          elements: [
+            { box: null, visible: false },
+            {
+              visible: true,
+              layout: {
+                padding: { bottom: 64 },
+                above: { element: 'h2', desc: heading, space: 12, from: [{ px: 12, cause: 'margin-bottom', by: 'h2', desc: heading }] },
+                below: {
+                  element: 'footer',
+                  desc: { ctx: 'shell:footer', node: foot, items: '' },
+                  space: 300,
+                  from: [{ px: 300, cause: 'page-fills-window', by: 'main#main' }]
+                },
+                within: [
+                  { element: 'section', desc: { ctx: ctxOf(s), node: 'gone', items: '' } },
+                  { element: 'main#main', grows: 'height' }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    };
+    attributeFindings(s, report);
+    const ref = { owner: page, nodeId: grid.id, partId: 'heading' };
+    expect(report.targets[0].elements[1].layout).toEqual({
+      padding: { bottom: 64 },
+      above: { element: 'h2', ref, space: 12, from: [{ px: 12, cause: 'margin-bottom', by: 'h2', ref }] },
+      below: {
+        element: 'footer',
+        ref: expect.objectContaining({ owner: { kind: 'shell', id: 'footer' }, nodeId: foot }),
+        space: 300,
+        from: [{ px: 300, cause: 'page-fills-window', by: 'main#main' }]
+      },
+      within: [{ element: 'section' }, { element: 'main#main', grows: 'height' }]
+    });
+    expect(JSON.stringify(report)).not.toContain('"desc"');
+  });
+
   it("names the sections and headings of the page's rhythm notes as findings are named, with or without findings (#366)", () => {
     const s = fresh();
     const grid = placementOf(s, GRID);

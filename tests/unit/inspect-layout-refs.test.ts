@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { executeTool, type ToolHost } from '@agent/tools';
+import { executeTool, serializeResult, type ToolHost } from '@agent/tools';
 import { InspectionLog } from '@agent/report';
 import { narrowedInspection, resolveLayoutTargets } from '@agent/layout-targets';
 import { descOf, inspectionRef } from '@shared/model';
@@ -227,6 +227,72 @@ describe('inspect_layout with refs', () => {
         content: { error: { code: 'VALIDATION_FAILED' } }
       });
     }
+  });
+
+  it('keeps the box of every element asked for within the result limit, and what spaces the first place each shows (#6938)', async () => {
+    const { s, grid } = withCards();
+    const page = { kind: 'page' as const, id: s.site.homePageId };
+    const ref = { owner: page, nodeId: grid.id, partId: 'heading' };
+    const layout = () => ({
+      padding: { top: 64, bottom: 64 },
+      below: { element: 'footer', ref, space: 312, from: [{ px: 312, cause: 'page-fills-window', by: 'main#main' }] },
+      within: Array.from({ length: 8 }, (_, i) => ({ element: `div.so-wrap (${i})`, ref, padding: { top: 24, bottom: 24 } }))
+    });
+    const run = async (asked: number, places: number, findings = 0) => {
+      const { host } = hostFor(s, (targets) => ({
+        viewportWidth: 390,
+        viewportHeight: 900,
+        issues: Array.from({ length: findings }, () => ({ kind: 'low-contrast', ref, message: 'm'.repeat(300) })),
+        targets: targets!.map(() => ({
+          // Never taken for the element asked for, whatever the page says.
+          ref: { owner: page, nodeId: 'other' },
+          visible: true,
+          elements: Array.from({ length: places }, (_, i) => ({ ...measuredBox, ...(i < 3 ? { layout: layout() } : {}) })),
+          ...(places > 3 ? { omittedLayouts: places - 3 } : {})
+        }))
+      }));
+      const refs = Array.from({ length: asked }, () => ({ owner: page, nodeId: grid.id }));
+      const r = await executeTool('inspect_layout', JSON.stringify({ pageId: '/', viewport: 'phone', refs }), host, 'c1');
+      const text = serializeResult(r.content);
+      expect(text.length).toBeLessThanOrEqual(24000);
+      const content = JSON.parse(text);
+      expect(content.truncated).toBeUndefined();
+      expect(content.scope).toBe('elements');
+      expect(content.report.viewportHeight).toBe(900);
+      expect(content.report.targets).toHaveLength(asked);
+      return content.report as {
+        issues: unknown[];
+        omittedIssues?: number;
+        targets: Array<{
+          ref: unknown;
+          elements: Array<{ box: unknown; layout?: { below?: unknown; within?: unknown } }>;
+          omittedLayouts?: number;
+          omittedWithin?: boolean;
+        }>;
+      };
+    };
+    // One element's places all fit whole.
+    const one = await run(1, 3);
+    expect(one.targets[0].ref).toEqual({ owner: page, nodeId: grid.id });
+    expect(one.targets[0].elements.map((e) => e.layout)).toEqual([layout(), layout(), layout()]);
+    // A few elements: their repeats give way before any finding does, and say so.
+    const few = await run(5, 3, 12);
+    expect(few.issues).toHaveLength(12);
+    expect(few.omittedIssues).toBeUndefined();
+    for (const t of few.targets) {
+      expect(t.elements[0].layout).toEqual(layout());
+      expect(t.elements.filter((e) => !e.layout)).toHaveLength(t.omittedLayouts ?? 0);
+    }
+    expect(few.targets.some((t) => t.omittedLayouts)).toBe(true);
+    // As many as can be asked for, everywhere each shows: every box, and what is next to the first place of each.
+    const most = await run(10, 10);
+    for (const t of most.targets) {
+      expect(t.elements).toHaveLength(10);
+      expect(t.elements.every((e) => e.box)).toBe(true);
+      expect(t.elements.filter((e) => !e.layout)).toHaveLength(t.omittedLayouts ?? 0);
+    }
+    expect(most.targets[0].elements[0].layout?.below).toEqual(layout().below);
+    expect(most.targets[9].omittedWithin).toBe(true);
   });
 
   it('turns every ref a finding names back into the element the preview measured', () => {

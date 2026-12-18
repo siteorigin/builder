@@ -73,6 +73,72 @@ export interface InspectionIssue {
   [measurement: string]: unknown;
 }
 
+/** Lengths on a box's four sides in CSS pixels; a side without one is left out. */
+export type InspectionSides = Partial<Record<'top' | 'right' | 'bottom' | 'left', number>>;
+
+/**
+ * A box's own spacing and sizes as the browser computed them (a size only where the styles set one), and what its
+ * container does to it: the directions it stretches it in, and the one flex growth may widen or heighten it in.
+ */
+export interface InspectionSizing {
+  margin?: InspectionSides;
+  padding?: InspectionSides;
+  border?: InspectionSides;
+  width?: string;
+  height?: string;
+  minWidth?: string;
+  minHeight?: string;
+  maxWidth?: string;
+  maxHeight?: string;
+  aspectRatio?: string;
+  position?: string;
+  stretches?: Array<'width' | 'height'>;
+  grows?: 'width' | 'height';
+}
+
+/** An element a layout names: in a few words (`main#main`), and by the editor's address where it has one. */
+export interface InspectionPlace {
+  element: string;
+  desc?: InspectionDesc;
+  ref?: InspectionRef;
+}
+
+/**
+ * Why some of a space is there. `by` is `this` (the element asked for), `neighbor` (the box the space is to) or
+ * another element in a few words, an ancestor as `within` names it. `cause` is the property that makes it
+ * (`margin-top`, `padding-bottom`, `row-gap`, `min-height`…), or `page-fills-window` (a short page stretched to the
+ * window), `flex-grow`, `stretch`, `taller-sibling`, `alignment`, `overflow`, or `other` when it cannot be told.
+ */
+export interface InspectionSpaceReason {
+  px: number;
+  cause: string;
+  by: string;
+  /** A collapsed margin: the next largest it hides, which holds the boxes that far apart without it. */
+  over?: number;
+  desc?: InspectionDesc;
+  ref?: InspectionRef;
+}
+
+/** The nearest box on one side, the space to it (negative when they overlap), the padding on its near side and the reasons. */
+export interface InspectionNeighbour extends InspectionPlace {
+  space: number;
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  from?: InspectionSpaceReason[];
+}
+
+/** What sizes an element asked for and what makes the space around it (the bridge's spaceAround, #6938). */
+export interface InspectionLayout extends InspectionSizing {
+  above?: InspectionNeighbour;
+  below?: InspectionNeighbour;
+  left?: InspectionNeighbour;
+  right?: InspectionNeighbour;
+  /** The ancestors that add space around it, the nearest first, up to the page's body. */
+  within?: Array<InspectionPlace & InspectionSizing>;
+}
+
 /** The notes on a page's rhythm: advice on composition, never a defect (see `InspectionRhythmNote`). */
 export type RhythmKind = 'repeated-layout' | 'crowded-actions' | 'heading-scale';
 

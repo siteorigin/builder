@@ -9,6 +9,7 @@ import { imagePath, imageReport, previewState } from './layout.js';
 import { childrenOf, drawn, findingDesc, MAX_ISSUES, pickIssues, readability, stackGaps } from './readability.js';
 import { MAX_REPORT_CHARS, rhythm } from './rhythm.js';
 import { errors } from './reporting.js';
+import { spaceAround } from './space-around.js';
 import { visibleGridColumns } from './spacing.js';
 
 /**
@@ -148,6 +149,8 @@ export async function inspect(deadline, readableBy = deadline + 1500, opts = {})
     archive: !!document.querySelector('section.so-archive > .so-archive__inner > header.so-archive__header > h1.so-archive__heading'),
     sections: [...sections].slice(0, 500),
     viewportWidth: vw,
+    // The window the page was measured in: a short page with a footer is stretched to it.
+    viewportHeight: window.innerHeight,
     documentWidth: docWidth,
     documentHeight: document.documentElement.scrollHeight,
     images: images.summary,
@@ -158,7 +161,7 @@ export async function inspect(deadline, readableBy = deadline + 1500, opts = {})
     ...(notes ? { rhythm: notes } : {}),
     runtimeErrors: errors.slice(-10),
     runtimeErrorCount: errors.length,
-    ...(found ? { targets: found.map((els) => targetReport(els, opts.markup === true)) } : {}),
+    ...(found ? { targets: found.map((els) => targetReport(els, opts.markup === true, readableBy + 500)) } : {}),
     ...(preview ? { preview } : {}),
     ...(opts.gaps ? stackReport(readableBy + 500) : {})
   };
@@ -172,9 +175,11 @@ export async function inspect(deadline, readableBy = deadline + 1500, opts = {})
   try {
     if (report.gridColumns && JSON.stringify(report).length > MAX_REPORT_CHARS) delete report.gridColumns;
     if (report.rhythm && JSON.stringify(report).length > MAX_REPORT_CHARS) delete report.rhythm;
+    if (found && JSON.stringify(report).length > MAX_REPORT_CHARS) withoutLayouts(report.targets);
   } catch {
     delete report.gridColumns;
     delete report.rhythm;
+    if (found) withoutLayouts(report.targets);
   }
   return report;
 }
@@ -248,22 +253,52 @@ function safeFindAll(desc) {
 
 /** How many of one element's occurrences (repeated items, a part shown twice) a narrowed report measures. */
 const MAX_TARGET_ELEMENTS = 10;
+/** How many of them are also given what sizes and spaces them: the items of a list are mostly laid out alike. */
+const MAX_TARGET_LAYOUTS = 3;
+
+/** Take what sizes and spaces each element out of a report too long for the editor to accept, saying how many. */
+function withoutLayouts(targets) {
+  for (const t of targets) {
+    for (const e of t.elements) {
+      if (!e.layout) continue;
+      delete e.layout;
+      t.omittedLayouts = (t.omittedLayouts || 0) + 1;
+    }
+  }
+}
 
 /**
  * What a narrowed inspection says about one element asked for: each place it rendered, with the box it fills (in
  * CSS pixels from the top left of the page, null when it lays out no box), the size of its content (scrollWidth and
- * scrollHeight) and whether it shows at this width. One that rendered nowhere has no elements and does not show.
+ * scrollHeight) and whether it shows at this width. One that rendered nowhere has no elements and does not show. The
+ * first few places also say what sizes the element and what makes the space around it (`layout`, see spaceAround),
+ * until `deadline`; `omittedLayouts` counts the ones with a box that do not.
  */
 const SCROLL_WIDTH = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth').get;
 const SCROLL_HEIGHT = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight').get;
-function targetReport(els, markup) {
+function targetReport(els, markup, deadline) {
+  let omittedLayouts = 0;
+  const layoutOf = (el, i) => {
+    if (i >= MAX_TARGET_LAYOUTS || Date.now() > deadline) {
+      omittedLayouts++;
+      return {};
+    }
+    try {
+      const layout = spaceAround(el);
+      return layout ? { layout } : {};
+    } catch {
+      // Markup whose own properties are hidden (a form's named controls): its box is still measured.
+      omittedLayouts++;
+      return {};
+    }
+  };
   // Whether it shows: a box with area, drawn (a wrapper that makes no box of its own, a code component's, through what it holds).
   const shows = (el, r) =>
     !!r &&
     r.width > 0 &&
     r.height > 0 &&
     (getComputedStyle(el).display === 'contents' ? [...childrenOf(el)].some((c) => drawn(c)) : drawn(el));
-  const elements = els.slice(0, MAX_TARGET_ELEMENTS).map((el) => {
+  const elements = els.slice(0, MAX_TARGET_ELEMENTS).map((el, i) => {
     try {
       const r = rectOf(el);
       const box = r
@@ -281,7 +316,8 @@ function targetReport(els, markup) {
         box,
         scrollWidth: contents ? (box ? box.width : 0) : SCROLL_WIDTH.call(el),
         scrollHeight: contents ? (box ? box.height : 0) : SCROLL_HEIGHT.call(el),
-        ...(markup ? { markup: tagCounts(el) } : {}),
+        // A question about the page's content takes no spacing.
+        ...(markup ? { markup: tagCounts(el) } : box ? layoutOf(el, i) : {}),
         visible
       };
     } catch {
@@ -298,7 +334,12 @@ function targetReport(els, markup) {
     }
   };
   const visible = elements.some((e) => e.visible) || els.slice(MAX_TARGET_ELEMENTS).some(showsAt);
-  return { visible, elements, ...(els.length > MAX_TARGET_ELEMENTS ? { omittedElements: els.length - MAX_TARGET_ELEMENTS } : {}) };
+  return {
+    visible,
+    elements,
+    ...(omittedLayouts ? { omittedLayouts } : {}),
+    ...(els.length > MAX_TARGET_ELEMENTS ? { omittedElements: els.length - MAX_TARGET_ELEMENTS } : {})
+  };
 }
 
 /** Only a requested element's HTML. Count the root too, including when the heading itself is a link.

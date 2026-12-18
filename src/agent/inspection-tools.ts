@@ -67,8 +67,9 @@ export async function measurePage(
 
 /**
  * A layout report cut, when it must be, to fit a tool result with the rest of `envelope`: first the text previews
- * and runtime error details, then findings from the longest lists, one at a time. One finding of every kind stays,
- * and the counts (report.checks, report.images) are never cut, so a short list never reads as a clean page.
+ * and runtime error details, then what sizes and spaces the repeats of an element asked for, then findings from the
+ * longest lists, one at a time. One finding of every kind stays, and the counts (report.checks, report.images) are never
+ * cut, so a short list never reads as a clean page; nor is the box of an element asked for, or whether it shows.
  */
 export function fitInspection<R>(envelope: Record<string, unknown>, report: R): R {
   const room = MAX_RESULT_CHARS - 200;
@@ -100,6 +101,9 @@ export function fitInspection<R>(envelope: Record<string, unknown>, report: R): 
   r.issues = issues;
   // Advice gives way before findings do: the notes keep only what they say before any finding goes.
   if (notes && size(r) > room) r.rhythm = notes.map((n) => ({ kind: n.kind, message: n.message }));
+  const spacing = targetLayouts(r);
+  // The first place an element shows keeps what spaces it: its repeats, the last first, are mostly laid out alike.
+  for (const at of spacing.repeats) if (size(r) > room) spacing.drop(at);
   let omitted = 0;
   while (size(r) > room) {
     const byKind = new Map<string, number>();
@@ -110,6 +114,10 @@ export function fitInspection<R>(envelope: Record<string, unknown>, report: R): 
     omitted++;
   }
   if (omitted) r.omittedIssues = omitted;
+  // Many elements asked for at once: the ancestors around the last ones go, then all that spaces them, before the
+  // result would be cut short.
+  for (const at of spacing.firsts) if (size(r) > room) spacing.dropWithin(at);
+  for (const at of spacing.firsts) if (size(r) > room) spacing.drop(at);
   // Still too long with one finding of each kind: the notes go, before the whole result would be cut short, saying
   // so when that fits.
   if (notes && size(r) > room) {
@@ -118,6 +126,38 @@ export function fitInspection<R>(envelope: Record<string, unknown>, report: R): 
     if (size(r) > room) delete r.omittedRhythm;
   }
   return r as R;
+}
+
+type MeasuredTarget = { elements?: Array<Record<string, unknown> & { layout?: object }>; omittedLayouts?: number; omittedWithin?: boolean };
+
+/**
+ * The layouts in a narrowed report's `targets` (copied into `r`, so the report given stays as it was), in the order they
+ * give way: `repeats`, the places after the first an element shows, and `firsts`, the last element asked for first.
+ */
+function targetLayouts(r: Record<string, unknown>) {
+  const targets: MeasuredTarget[] = Array.isArray(r.targets)
+    ? (r.targets as MeasuredTarget[]).map((t) => ({
+        ...t,
+        ...(Array.isArray(t.elements) ? { elements: t.elements.map((e) => ({ ...e })) } : {})
+      }))
+    : [];
+  if (targets.length) r.targets = targets;
+  const held = targets.flatMap((t) => (t.elements ?? []).flatMap((e, i) => (e.layout ? [{ t, e, i }] : []))).reverse();
+  type At = (typeof held)[number];
+  return {
+    repeats: held.filter((h) => h.i > 0).sort((a, b) => b.i - a.i),
+    firsts: held.filter((h) => h.i === 0),
+    drop: ({ t, e }: At) => {
+      delete e.layout;
+      t.omittedLayouts = (t.omittedLayouts ?? 0) + 1;
+    },
+    dropWithin: ({ t, e }: At) => {
+      if (!e.layout || !('within' in e.layout)) return;
+      const { within: _within, ...layout } = e.layout;
+      e.layout = layout;
+      t.omittedWithin = true;
+    }
+  };
 }
 
 /**
@@ -223,7 +263,7 @@ export async function inspectLayout(
       ...measuredIn.scheme,
       scope: 'elements' as const
     };
-    const shaped = { ...measuredIn.rest, targets: measured.map((t, i) => ({ ref: targetRef(a.refs![i]), ...t })) };
+    const shaped = { ...measuredIn.rest, targets: measured.map((t, i) => ({ ...t, ref: targetRef(a.refs![i]) })) };
     return { ok: true, content: { ...envelope, report: fitInspection(envelope, shaped) } };
   } catch (e) {
     return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${(e as Error).message}`, {
