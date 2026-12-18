@@ -86,7 +86,6 @@ import {
   type ShownVariation
 } from './KitCoverPreview';
 import { StarterPicture } from './StarterPicture';
-import { Tooltip } from './Tooltip';
 import { findTheme } from '@catalogue/index';
 import { openingSections } from '@catalogue/opening-sections';
 import { Tooltip } from './Tooltip';
