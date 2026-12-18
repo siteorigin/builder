@@ -230,7 +230,7 @@ describe('in an AI turn', () => {
       stores: () => ({ secrets, approvals }),
       sync: async (_project, sourceId, _runId, signal) => ((called[sourceId] = signal), { ok: false, message: 'Not synced here.' })
     } as Parameters<typeof createAgentSources>[0])(new AbortController().signal, 'r1', AbortSignal.abort());
-    expect(await host.inspect('crew', fp(s))).toMatchObject({ ok: false, message: expect.stringMatching(/cancel/i) });
+    expect(await host.inspect('crew', fp(s))).toMatchObject({ ok: false, code: 'stopped' });
     expect(await host.sync!('crew')).toMatchObject({ ok: false, message: 'Not synced here.' });
     expect(called.crew.aborted).toBe(false);
   });
