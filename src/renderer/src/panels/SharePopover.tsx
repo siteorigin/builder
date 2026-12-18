@@ -23,11 +23,11 @@ import {
   WifiOff,
   X
 } from 'lucide-react';
-import type { LiveHostState, LiveRun } from '@shared/api';
+import type { LiveHostState, LiveRun, PublishStatus } from '@shared/api';
 import type { GuestRole } from '@shared/live/limits';
 import { SESSION_DURATIONS, type SessionDuration } from '@shared/live/expiry';
 import { LIVE_AI_TURN_LIMITS } from '@shared/live/ai';
-import { api, confirmDialog, getState, setState, useStore } from '../store';
+import { api, confirmDialog, getState, setState, useStore, type State } from '../store';
 import { quietFocus, Tooltip } from '../components/Tooltip';
 import { InfoTip, openMenus, Segmented, Spinner, SwitchRow, useDialogOpen, useMenu } from '../components/ui';
 import { cancelStart, copiedAtStart, copyInvite, liveCommand, onStartCopied, shownLive, startLive } from '../lib/live-host';
@@ -36,7 +36,9 @@ import { openNotes } from '../lib/notes';
 import { refreshNotes } from '../lib/notes-feed';
 import { showProjectNotes } from '../lib/project-tasks';
 import { shareMode, type ShareMode } from '../lib/share-mode';
+import { openPublishDialog } from '../lib/publish-changes';
 import { openContributors } from './ContributorsDialog';
+import { CopiedAddress, useCopyAddress } from './CopyAddress';
 import { livePeers, peerColor } from '../lib/live-marks';
 import { initialsOf } from '../lib/initials';
 import { presenceWhere } from '../lib/remote-view';
@@ -265,6 +267,9 @@ function SharePopover({
   });
   // A row that goes while focus is in it (a guest let in, declined, or gone) hands focus to the next thing in the popover.
   const hadFocus = useRef(false);
+  // Published website's button goes as a publish starts or finishes: drawn again with it, so its focus is handed on too.
+  useStore((s) => s.snapshot?.publishStatus);
+  useStore(publishingSite);
   useLayoutEffect(() => {
     const active = document.activeElement;
     if (!hadFocus.current || (active && active !== document.body)) return;
@@ -476,7 +481,92 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
           {value === mode && panel(value)}
         </div>
       ))}
+      <PublishedWebsite
+        publish={() => {
+          handOff();
+          openPublishDialog();
+        }}
+      />
     </div>
+  );
+}
+
+/**
+ * The other link someone comes to Share for (#6848): the website's own address, under the ways to share the project.
+ * Only the address the host gave for a publish that reached it, never the Public URL typed in Site details. With none,
+ * a way to Publish; a Git repository published to has an address only its host knows, which is said instead.
+ */
+function PublishedWebsite({ publish }: { publish: () => void }) {
+  const status = useStore((s) => s.snapshot?.publishStatus ?? null);
+  // Opened read-only, where the project publishes to isn't read: nothing is known to say, and nothing can be published.
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const publishing = useStore(publishingSite);
+  const titleId = useId();
+  const site = status?.hostTarget;
+  const url = site?.publishedAt ? site.url : undefined;
+  if (!url && readOnly) return null;
+  return (
+    <section className="share-published" aria-labelledby={titleId} data-testid="share-published">
+      <h3 id={titleId}>Published website</h3>
+      {site && url ? (
+        <PublishedAddress key={`${site.bindingId} ${url}`} url={url} said={visitorsSee(site, publishing)} />
+      ) : publishing ? (
+        <p className="share-hint">Your website is being published. Its address shows here once it is live.</p>
+      ) : status?.by === 'git' && status.state !== 'never' ? (
+        <p className="share-hint">
+          This project publishes to a Git repository. If a host builds your website from it, copy the address there.
+        </p>
+      ) : (
+        <div className="share-publish-row">
+          <p className="share-hint">For a link that keeps working after you close SiteOrigin Studio, publish your website.</p>
+          <button type="button" className="btn btn-sm" onClick={publish}>
+            Publish…
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Whether the open project's website is being published now. A preview puts nothing live, so it is none. */
+const publishingSite = (s: Pick<State, 'hostingRun' | 'snapshot'>): boolean =>
+  !!s.hostingRun?.busy && !s.hostingRun.preview && s.hostingRun.opening === s.snapshot?.workspaceKey;
+
+/** What someone sent the published address finds there, as far as the last publish says. */
+function visitorsSee(site: NonNullable<PublishStatus['hostTarget']>, publishing: boolean): string {
+  if (publishing) return 'Your website is being published. Open it once that finishes, before you send the link.';
+  const waiting = site.changes ? ' Your edits since the last publish aren’t live yet.' : '';
+  // What visitors get is in doubt (a sign-in page, an error), so no version is said to be what they see.
+  if (site.checkFailed)
+    return `The check after the last publish found a problem. Open the website in a private window before you send the link.${waiting}`;
+  // Changed with nothing known to wait: a publish never heard to finish, or an earlier version put back at the host.
+  if (site.state !== 'live' && !site.changes)
+    return 'SiteOrigin Studio can’t tell which version visitors see. Open the website to check before you send the link.';
+  // The address is the one typed for the server, which an upload doesn't open.
+  const typed =
+    site.provider === 'web-server' ? ' It is the address you gave for your web server, so open it to check before you send it.' : '';
+  return site.changes
+    ? `Visitors see the last published version.${waiting}${typed}`
+    : `This link keeps working after you close SiteOrigin Studio.${typed}`;
+}
+
+function PublishedAddress({ url, said }: { url: string; said: string }) {
+  const addressId = useId();
+  const saidId = useId();
+  const [copied, copy] = useCopyAddress();
+  return (
+    <>
+      <span className="share-address" id={addressId}>
+        <bdi dir="ltr">{url}</bdi>
+      </span>
+      <p className="share-hint" id={saidId}>
+        {said}
+      </p>
+      <button type="button" className="btn btn-sm" aria-describedby={`${addressId} ${saidId}`} onClick={() => copy(url)}>
+        <Copy aria-hidden="true" /> {copied === 'yes' ? 'Copied' : 'Copy published address'}
+      </button>
+      <CopiedAddress copied={copied} quietSuccess />
+    </>
   );
 }
 

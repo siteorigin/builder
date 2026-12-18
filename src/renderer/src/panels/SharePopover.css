@@ -356,6 +356,33 @@
   .share-popover .share-start {
     align-self: stretch;
   }
+  /* The published website's own address (#6848), set apart from the ways to share the project above it. */
+  .share-popover .share-published {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .share-popover .share-published .share-hint {
+    margin: 0;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+  .share-popover .share-address {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .share-popover .share-publish-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .share-popover .share-publish-row .btn {
+    flex: none;
+  }
   .share-popover .share-quiet {
     color: var(--text-2);
     font-weight: 400;
