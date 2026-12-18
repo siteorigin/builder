@@ -3208,7 +3208,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const reveal = (el: HTMLElement) => revealHeld(el, still);
     if (structured) {
       setLiveDetail(null);
-      void chooseSurface('write').then((shown) => {
+      void chooseSurface('write', still).then((shown) => {
         // Still in Live (the page has not handed back what was typed there): nothing is shown later.
         if (!shown) return;
         let frames = 0;
@@ -3229,14 +3229,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   /**
    * Write or Live. Into Live, the text typed in Write is saved first (the page shows what is saved), or stays in Write
    * with its note; out of it, the text typed on the page is handed back first. Nothing typed is left behind either way.
+   * `still`: whether a switch to Write is still wanted once the page has handed back (a press on the page that asked for
+   * it, not followed by another). True once the chosen one shows.
    */
-  const chooseSurface = async (to: 'write' | 'live'): Promise<boolean> => {
+  const chooseSurface = async (to: 'write' | 'live', still: () => boolean = () => true): Promise<boolean> => {
     if (to === surface) return true;
     if (to === 'write') {
       if (!(await handBackLive())) {
         toast('The page hasn’t handed back what you typed there yet. Try again in a moment.', 'error');
         return false;
       }
+      // Asked for by a press on the page that another has followed while the page handed back: Live stays.
+      if (!still()) return false;
       releaseLive();
       setSurface('write');
       return true;

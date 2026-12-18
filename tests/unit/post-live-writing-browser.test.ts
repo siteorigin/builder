@@ -743,6 +743,9 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
       await fake('press', ctx, 'own-scope');
       await expect.poll(focusedField).toBe('scope textarea');
       expect(await detailsHead().getAttribute('aria-expanded')).toBe('true');
+      // Pressed elsewhere on the page, the strip no longer names it.
+      await fake('press', ctx, 'not-a-field');
+      await expect.poll(() => strip().textContent()).not.toContain('Scope is in');
       // Nothing is typed on the page for them, and a field Live writes is still typed in there, the strip saying so.
       expect(await frameGot()).not.toContain('beginTextEdit');
       await pressText();
@@ -793,6 +796,22 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
       expect((await so<{ title: string }>('entry')).title).toBe('Renamed on the page');
       expect(await toggle().getAttribute('aria-checked')).toBe('false');
       expect(await page.locator('#writer .post-scroll').isVisible()).toBe(true);
+      // Pressed again while the page was still handing back what was typed there: Live stays.
+      await toggle().click();
+      await expect.poll(async () => (await frameGot()).includes('mode')).toBe(true);
+      await fake('show', nodeOf('title'), 'Renamed on the page');
+      await fake('press', ctx, nodeOf('title'));
+      await expect.poll(opened).not.toBeNull();
+      await fake('checkpoint', 'Renamed again');
+      await live().evaluate(() => ((globalThis as unknown as { deaf: boolean }).deaf = true));
+      await fake('press', ctx, 'own-scope');
+      await expect.poll(async () => (await frameGot()).includes('commitTextEdit')).toBe(true);
+      await fake('press', ctx, 'not-a-field');
+      await fake('end');
+      await expect.poll(async () => (await so<{ title: string }>('entry')).title).toBe('Renamed again');
+      await page.waitForTimeout(300);
+      expect(await toggle().getAttribute('aria-checked')).toBe('true');
+      expect(await focusedField()).toBeNull();
     });
 
     it('waits for a page behind the project, and drops that press once the page is pressed again', async () => {
