@@ -83,6 +83,7 @@ import { dismissTooltip, Tooltip } from '../components/Tooltip';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
 import { openAddPage, selectPage, setMode } from '../lib/actions';
 import { runCanvasCommand, toggleSizeCompare } from '../lib/canvas-commands';
+import { designVariationsShown } from '../lib/design-variations';
 import { sizeCompareAllowed } from '../lib/size-compare';
 import { pageMenuItems } from '../lib/page-switch';
 import { collectionPageMenuItems, collectionPages, indexRowId } from '../lib/collection-pages';
@@ -189,6 +190,7 @@ export function Toolbar() {
   const viewAsHeld = useStore(viewAsUnavailable);
   const pageId = useStore((s) => s.pageId);
   const viewport = useStore((s) => s.viewport);
+  const variations = useStore(designVariationsShown);
   const zoom = useStore((s) => s.zoom);
   // Component Studio's board on screen (a theme component shown over it unmounts it): it zooms its own frames.
   const boardOpen = useStore((s) => !!s.definitionMode?.studio?.board && !componentPreviewShown(s));
@@ -523,8 +525,9 @@ export function Toolbar() {
   const state = snap.state;
   const page = pageId ? state.pages[pageId] : null;
   const preset = presetForWidth(viewport);
-  const narrower = neighbourPreset(viewport, 'narrower');
-  const wider = neighbourPreset(viewport, 'wider');
+  // The sizes one key press away (#6985). Design Variations over the canvas takes neither key.
+  const narrower = variations ? null : neighbourPreset(viewport, 'narrower');
+  const wider = variations ? null : neighbourPreset(viewport, 'wider');
   // Choosing a preview size also chooses what the Style section styles (previewSize), in Preview as in Edit: Phone and
   // Tablet and Wide desktop that size alone, Desktop all sizes unless Desktop alone is being styled. A container width
   // being edited stays.

@@ -441,9 +441,14 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     expect(store.getState().zoom).toBe(1);
     expect(viewMenu.runViewMenuAction('zoom-fit', target)).toBe(true);
     expect(store.getState().zoom).toBe('fit');
+    store.setState({ viewport: 1280 });
+    expect(viewMenu.runViewMenuAction('size-narrower', target)).toBe(true);
+    expect(store.getState().viewport).toBe(834);
+    expect(viewMenu.runViewMenuAction('size-wider', target)).toBe(true);
+    expect(store.getState().viewport).toBe(1280);
     // The SEO view in the canvas's place: as Edit and Preview, nothing.
     store.setState({ leftTab: 'seo' });
-    for (const action of ['zoom-in', 'zoom-out', 'zoom-fit', 'zoom-100'] as const)
+    for (const action of ['zoom-in', 'zoom-out', 'zoom-fit', 'zoom-100', 'size-narrower', 'size-wider'] as const)
       expect(viewMenu.runViewMenuAction(action, target), action).toBe(false);
     expect(store.getState().zoom).toBe('fit');
     // Nor for another opening than the one shown.

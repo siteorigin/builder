@@ -601,6 +601,18 @@ describe('the application menu (#810)', () => {
       a.viewClick.mockClear();
       for (const id of zoomIds) click(byId(items, id));
       expect(a.viewClick.mock.calls, p).toEqual([['zoom-in'], ['zoom-out'], ['zoom-fit'], ['zoom-100']]);
+      // The preview size's two (#6985), shown with their keys the same way.
+      const sizeItems = ['view-size-narrower', 'view-size-wider'].map((id) => byId(items, id));
+      expect(
+        sizeItems.map((i) => [i.label, i.accelerator, i.registerAccelerator, i.enabled]),
+        p
+      ).toEqual([
+        ['Narrower Preview Size', 'CmdOrCtrl+Shift+H', false, true],
+        ['Wider Preview Size', 'CmdOrCtrl+Shift+O', false, true]
+      ]);
+      a.viewClick.mockClear();
+      for (const item of sizeItems) click(item);
+      expect(a.viewClick.mock.calls, p).toEqual([['size-narrower'], ['size-wider']]);
       // Between Open in Browser and app zoom, which keeps Electron’s roles and keys apart from them.
       const order = items.map((i) => i.id ?? i.role ?? i.type);
       expect(order.indexOf('view-zoom-in'), p).toBeGreaterThan(order.indexOf('view-open-in-browser'));
@@ -758,6 +770,8 @@ describe('the menu while a dialog is open (#4119)', () => {
     'view-zoom-out',
     'view-zoom-fit',
     'view-zoom-100',
+    'view-size-narrower',
+    'view-size-wider',
     'edit-find-replace'
   ];
   const shown = { sidebar: true, rightPanel: false, ai: true, mode: 'edit' as const };
