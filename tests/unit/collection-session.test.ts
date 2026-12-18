@@ -514,7 +514,18 @@ describe('collections on disk', () => {
 
   it('waits for an entry added outside the app before a change that depends on every entry', async () => {
     const { dir, s } = await make();
-    await ok(s.apply({ operations: [...blog, { type: 'collection.create', collectionId: 'projects' }] }, { label: 'Start' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            ...blog,
+            { type: 'collection.create', collectionId: 'projects' },
+            { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', slug: 'spring' }
+          ]
+        },
+        { label: 'Start' }
+      )
+    );
     // Added on disk, not yet loaded: it links to a post.
     const late = {
       schemaVersion: SCHEMA_VERSION,
@@ -545,6 +556,15 @@ describe('collections on disk', () => {
     const page = await s.apply({ operations: [{ type: 'page.create', title: 'Launch', route: '/blog/launch/' }] }, { label: 'Add page' });
     expect(page.error?.code).toBe('CONFLICT');
     expect(Object.values(s.state.pages).some((p) => p.route === '/blog/launch/')).toBe(false);
+    // So does a new title that moves a post no export delivered to another address (#6936).
+    const rename = (entryId: string) =>
+      s.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId, title: 'Launch' }] }, { label: 'Rename' });
+    const renamed = await rename('en_winter');
+    expect(renamed.error?.code).toBe('CONFLICT');
+    expect(s.state.collections.posts.entries.en_winter.title).not.toBe('Launch');
+    // One whose address was chosen stays where it is, so its new title reads no other entry.
+    await ok(rename('en_spring'));
+    expect(s.state.collections.posts.entries.en_spring).toMatchObject({ title: 'Launch', slug: 'spring' });
   });
 
   // An entry copied in once the journal of a change that removes its collection is on disk, before any file goes: the

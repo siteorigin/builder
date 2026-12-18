@@ -247,7 +247,7 @@ import { repairFolders } from './repair';
 import type { CommandsHost } from './session-commands';
 import type { HistoryHost } from './session-history';
 import type { Keeper } from '@engine/validation-cache';
-import { scheduleClock } from '@shared/collections';
+import { entrySlugFollowsTitle, scheduleClock } from '@shared/collections';
 
 export { statTrusted };
 
@@ -481,6 +481,13 @@ const isCollectionOperation = (o: EditOperation) => o.type.startsWith('collectio
  * hold, a new address must be free of every page's and entry's, and a component rebuild must suit every placement. One
  * changed outside the app since it was read makes that check stale, so the change waits for it (see `wholeProject`).
  */
+/** Whether a new title would move the entry's address (entrySlugFollowsTitle), as the project is now. */
+function titleMovesEntry(state: ProjectState, collectionId: string, entryId: string): boolean {
+  const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
+  const e = c && Object.hasOwn(c.entries, entryId) ? c.entries[entryId] : undefined;
+  return !!c && !!e && entrySlugFollowsTitle(state, c, e);
+}
+
 function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
   switch (o.type) {
     // A page's new address must be free of every entry's too, once the project has any.
@@ -562,10 +569,12 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
     // So is a container turned into a slot: what it held moves into placements in other files, and must nest there.
     case 'component.containerToSlot':
       return true;
-    // A reference names entries of another collection, in their own files; a credit, an author of the directory (#4327).
+    // A new address must be free of every page's and entry's, given or one a new title moves it to (#6936). A reference
+    // names entries of another collection, in their own files; a credit, an author of the directory (#4327).
     case 'entry.update':
       return (
         o.slug !== undefined ||
+        (o.title !== undefined && titleMovesEntry(state, o.collectionId, o.entryId)) ||
         (o.values !== undefined &&
           Object.keys(o.values).some((k) => state.collections[o.collectionId]?.settings.fields?.[k]?.type === 'reference')) ||
         !!o.authors?.some(isProfileCredit)

@@ -1490,20 +1490,18 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           entryLink(op.collectionId, res.entryId ?? op.entryId)
         );
       case 'entry.update': {
-        // A new address is said, as the run left it: a rename moves one no export delivered with its title (#6936).
-        const at = (s: ProjectState) => {
+        // A new slug is said, with the address the run left it at: a rename moves one no export delivered with its
+        // title (#6936). Only its own slug: a collection that moved takes every entry along, and says so itself.
+        const own = (s: ProjectState) => {
           const c = Object.hasOwn(s.collections, op.collectionId) ? s.collections[op.collectionId] : undefined;
           const e = c && Object.hasOwn(c.entries, op.entryId) ? c.entries[op.entryId] : undefined;
-          return c && e ? entryRoute(c, e) : undefined;
+          return c && e ? { c, e } : undefined;
         };
-        const from = at(before);
-        const to = at(after);
+        const was = own(before)?.e.slug;
+        const now = own(after);
+        const to = now && was !== undefined && now.e.slug !== was ? entryRoute(now.c, now.e) : undefined;
         const label = `Changed the entry ${quoted(entryTitle(op.collectionId, op.entryId))}`;
-        return plain(
-          op,
-          from !== undefined && to !== undefined && from !== to ? `${label} and moved it to ${to}` : label,
-          entryLink(op.collectionId, op.entryId)
-        );
+        return plain(op, to !== undefined ? `${label} and moved it to ${to}` : label, entryLink(op.collectionId, op.entryId));
       }
       case 'entry.reorder':
         return plain(op, `Reordered the entries of ${quoted(collectionName(op.collectionId))}`, collectionLink(op.collectionId));

@@ -3467,6 +3467,11 @@ export interface EntryDoc {
   id: string;
   /** The last segment of its address: one lowercase segment, unique among the site's addresses. */
   slug: string;
+  /**
+   * Its slug was given by an operation (the author, the assistant, a theme's sample or an import chose it), not made
+   * from its title: a new title never moves it (#6936). Absent, the slug is the one its title gave it.
+   */
+  slugSet?: true;
   title: string;
   /** Publication date, a calendar day written YYYY-MM-DD. It may be in the past (a backdated piece). */
   publishedAt: string;

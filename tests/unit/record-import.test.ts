@@ -371,6 +371,14 @@ describe('planning an import into a structured collection', () => {
       draft: false,
       values: { tuition: 1500, room: '' }
     });
+    // Named by its slug, it stays at it when renamed here too, and the file updates it again rather than adding one.
+    const renamed = applyOperations(after, [
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', title: 'Summer term' }
+    ] as EditOperation[]).state;
+    expect(renamed.collections.courses.entries.en_summer01.slug).toBe('summer');
+    const again = plan(renamed, rows, 'update');
+    expect([again.creates, again.updates]).toEqual([0, 1]);
+    expect(again.records.find((r) => r.op.type === 'entry.update')?.op).toMatchObject({ entryId: 'en_summer01', slug: 'summer' });
   });
 
   it('clears what a blank cell maps to, and changes nothing a cell already holds', () => {

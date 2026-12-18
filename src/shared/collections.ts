@@ -7,7 +7,7 @@
 import { isFrozenThrough } from './frozen';
 import type { Collection, CollectionKind, EntryDoc, ProjectState, SiteRedirect } from './types';
 import { addressKey, addressSlug, isDeviceName, numberedSlug, validateRoute, validateSegment } from './routes';
-import { addressesLeft, entryWasDelivered } from './published';
+import { addressesLeft, entryWasDelivered, publishedArchiveAt, publishedOwnerAt } from './published';
 import { atScheduleMoment, isScheduledEntry, scheduleClock, scheduleNow } from './generation-day';
 
 export { isScheduledEntry, scheduleClock, schedulesEntries } from './generation-day';
@@ -189,18 +189,21 @@ export const titleSlugStem = (title: string): string => addressSlug(title) || 'e
 export function slugFromTitle(slug: string, title: string): boolean {
   const stem = titleSlugStem(title);
   if (slug === stem) return true;
-  const n = /-(\d{1,4})$/.exec(slug);
+  const n = /-(\d{1,5})$/.exec(slug);
   return !!n && Number(n[1]) >= 2 && numberedSlug(stem, Number(n[1])) === slug;
 }
 
 /**
- * Whether renaming `entry` moves its address with its title (#6936): its slug is still the one its title gave it, no
- * export has delivered it at any address, and it came from no other site or source, so no visitor has ever had its
- * address. Its source keeps a synced entry's slug, and an import the one the old site gave it.
+ * Whether renaming `entry` moves its address with its title (#6936): its slug is still the one its title gave it (no
+ * operation set it), no export has delivered the entry at any address nor anything at the address it has now, and it
+ * came from no other site or source, so no visitor has ever had the address it would leave. Its source keeps a synced
+ * entry's slug, and an import the one the old site gave it.
  */
 export function entrySlugFollowsTitle(state: Pick<ProjectState, 'published'>, collection: Collection, entry: EntryDoc): boolean {
-  if (isSyncedCollection(collection.settings) || entry.imported !== undefined) return false;
+  if (isSyncedCollection(collection.settings) || entry.imported !== undefined || entry.slugSet === true) return false;
   if (entryWasDelivered(state, entry.id)) return false;
+  const route = entryRoute(collection, entry);
+  if (route !== undefined && (publishedOwnerAt(state, route) !== undefined || publishedArchiveAt(state, route) !== undefined)) return false;
   return typeof entry.slug === 'string' && typeof entry.title === 'string' && slugFromTitle(entry.slug, entry.title);
 }
 

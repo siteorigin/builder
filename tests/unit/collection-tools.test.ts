@@ -459,8 +459,8 @@ describe('collection tools for every model', () => {
     // A new title moves an address no export delivered, and says where it was (#6936).
     const renamed = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', title: 'Open studio' });
     expect(renamed.content).toMatchObject({ slug: 'open-studio', route: '/blog/open-studio/', movedFrom: '/blog/spring-open-studio/' });
-    await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' });
-    expect(entry(now(), 'en_spring').slug).toBe('spring-open-studio');
+    const back = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' });
+    expect(back.content).toMatchObject({ slug: 'spring-open-studio', movedFrom: '/blog/open-studio/' });
     // Categories replace its categories alone: its tags stay. An emptied excerpt is removed.
     await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', categories: [], excerpt: '' });
     expect(entry(now(), 'en_spring').terms).toEqual({ tags: ['glaze'] });

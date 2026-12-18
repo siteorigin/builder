@@ -126,13 +126,59 @@ describe('an unpublished entry’s address follows its title (#6936)', () => {
   });
 
   it('keeps a slug its title’s stem gives whatever else changes in the title', () => {
-    // "Brand strategy!" gives the same slug: nothing to move, so its number stays too.
+    // "Brand Strategy!" gives the same slug: nothing to move, so its number stays, even once the unnumbered one is free.
     const s = run(
       blog(),
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_brand2', title: 'Brand strategy', publishedAt: '2026-01-13' },
+      retitle('en_brand', 'Tune-ups'),
       retitle('en_brand2', 'Brand Strategy!')
     );
-    expect(slugOf(s, 'en_brand2')).toBe('brand-strategy-2');
+    expect(slugOf(s, 'en_brand')).toBe('tune-ups');
+    expect(s.collections.posts.entries.en_brand2).toMatchObject({ title: 'Brand Strategy!', slug: 'brand-strategy-2' });
+  });
+
+  it('keeps a slug an operation gave, even one its title would give, as an import’s', () => {
+    const s = run(blog(), {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_row',
+      title: 'Summer school',
+      slug: 'summer-school',
+      publishedAt: '2026-05-01'
+    });
+    expect(slugOf(run(s, retitle('en_row', 'Summer term')), 'en_row')).toBe('summer-school');
+    // Set to the slug its title gives, it is chosen all the same.
+    const chosen = run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_brand', slug: 'brand-strategy' });
+    expect(slugOf(run(chosen, retitle('en_brand', 'Tune-ups')), 'en_brand')).toBe('brand-strategy');
+  });
+
+  it('moves an entry never exported once others have been, and keeps one at an address an export delivered for another', () => {
+    const live = run(exported(blog()), {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_new',
+      title: 'Untitled',
+      publishedAt: '2026-05-01'
+    });
+    expect(slugOf(run(live, retitle('en_new', 'Wheel truing')), 'en_new')).toBe('wheel-truing');
+    // An export last delivered /blog/brand-strategy/ for another entry since deleted, and a version restored from before
+    // brought this one back there: visitors know the address, so a new title leaves it.
+    const entries = { ...live.published!.entries, '/blog/brand-strategy/': 'en_gone' };
+    const restored: ProjectState = { ...live, published: { ...live.published!, entries } };
+    expect(Object.values(entries)).not.toContain('en_brand');
+    expect(slugOf(run(restored, retitle('en_brand', 'Tune-ups')), 'en_brand')).toBe('brand-strategy');
+  });
+
+  it('moves a record a spreadsheet made with its sheet’s slug never, so the sheet finds it again', () => {
+    const s = run(blog(), {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_sheet',
+      title: 'Summer',
+      slug: 'summer',
+      publishedAt: '2026-05-01'
+    });
+    expect(slugOf(run(s, retitle('en_sheet', 'Summer school')), 'en_sheet')).toBe('summer');
   });
 });
 
@@ -163,9 +209,21 @@ describe('whether an entry’s slug follows its title (#6936)', () => {
     expect(entrySlugFollowsTitle(s, posts, posts.entries.en_brand)).toBe(true);
     const live = exported(s);
     expect(entrySlugFollowsTitle(live, live.collections.posts, live.collections.posts.entries.en_brand)).toBe(false);
-    // Delivered at an address it has since left, it was still published.
-    const moved = run(live, { type: 'entry.update', collectionId: 'posts', entryId: 'en_brand', slug: 'brand-strategy-2' });
-    expect(entrySlugFollowsTitle(moved, moved.collections.posts, moved.collections.posts.entries.en_brand)).toBe(false);
+    // Delivered at an address it has since left (its document put back from before, say), it was still published.
+    const moved = { ...live.collections.posts.entries.en_brand, slug: 'brand-strategy-2' };
+    expect(moved.slugSet).toBeUndefined();
+    expect(entrySlugFollowsTitle(live, live.collections.posts, moved)).toBe(false);
+    // Another entry exported leaves one never exported following its title.
+    const other = run(s, {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_other',
+      title: 'Other',
+      publishedAt: '2026-01-01',
+      draft: false
+    });
+    const otherLive = exported(run(other, { type: 'entry.update', collectionId: 'posts', entryId: 'en_brand', draft: true }));
+    expect(entrySlugFollowsTitle(otherLive, otherLive.collections.posts, otherLive.collections.posts.entries.en_brand)).toBe(true);
     const imported = { ...posts.entries.en_brand, imported: { kind: 'source' as const, url: 'https://cms.example.com/a' } };
     expect(entrySlugFollowsTitle(s, posts, imported)).toBe(false);
     const synced = { ...posts, settings: { ...posts.settings, sourceId: 'src_cms' } };

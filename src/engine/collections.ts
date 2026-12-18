@@ -2381,6 +2381,8 @@ function applyEntryFields(
   // The new address first, so the text and the fields can link to it.
   if (op.slug !== undefined) {
     const slug = explicitSlug(op.slug);
+    // Given, it is the one chosen: a new title leaves it from now on (#6936).
+    entry.slugSet = true;
     if (slug !== entry.slug) {
       const from = entryRoute(c, entry);
       refuseSlugTaken(state, c, slug, entry.id);
@@ -2581,6 +2583,7 @@ export function entryCreate(
     const slug = explicitSlug(op.slug);
     refuseSlugTaken(state, c, slug, id);
     entry.slug = slug;
+    entry.slugSet = true;
   } else entry.slug = autoSlug(state, c, title, id);
   // An old address kept for this ID (a document edited by hand) is the entry's own again.
   const route = entryRoute(c, entry);

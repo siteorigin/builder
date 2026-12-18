@@ -554,6 +554,8 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
   });
 
   it('ends an edit as the site’s own code leaves the post’s page, keeping what its page reported and nothing after', async () => {
+    // Its address chosen, so the title saved does not move the post to another (#6936).
+    await so('land', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', slug: 'post-1' }]);
     await goLive();
     await fake('press', ctx, nodeOf('title'));
     await expect.poll(opened).not.toBeNull();
@@ -569,6 +571,8 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
   });
 
   it('ends an edit as the History API takes the page elsewhere, keeping what its page reported', async () => {
+    // Its address chosen, so the title saved does not move the post to another (#6936).
+    await so('land', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', slug: 'post-1' }]);
     await goLive();
     await fake('press', ctx, nodeOf('title'));
     await expect.poll(opened).not.toBeNull();
@@ -775,6 +779,19 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     await fake('end');
     await expect.poll(async () => (await so<{ title: string }>('entry')).title).toBe('Post 1, retitled in full');
     await expect.poll(at).toBe(renamedTo('renamed'));
+  });
+
+  it('shows the post at the address a new title moved it to only once the edit open on the page is handed back (#6936)', async () => {
+    await goLive();
+    await pressText();
+    await fake('type', para('The first post, typed on.'));
+    // Renamed somewhere else before any export: its address follows the title, and the text being typed is asked back
+    // while the page is still where it was.
+    await so('retitle', 'Spring hours');
+    await expect.poll(frameGot).toContain('commitTextEdit');
+    await expect.poll(() => so('body')).toBe('The first post, typed on.');
+    // Then the page is shown at the new address.
+    await expect.poll(() => new URL(live().url()).pathname).toBe(route.replace(/post-1\/$/, 'spring-hours/'));
   });
 
   it('ends only the edits a hand-back asked for when the page never answers, not one begun after', async () => {

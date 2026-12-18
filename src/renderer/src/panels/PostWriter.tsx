@@ -3714,7 +3714,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                   // A new title moves an address no export has delivered (#6936), as Add page's follows the title. Not a
                   // guest's: their rename leaves the address to the host.
                   !guest && entrySlugFollowsTitle(state, collection, entry)
-                    ? `The last part of ${route}. It follows the title until the site is published.`
+                    ? `The last part of ${route}. It follows the title until the ${nounLower} is first published.`
                     : `The last part of ${route}`
                 }
               >

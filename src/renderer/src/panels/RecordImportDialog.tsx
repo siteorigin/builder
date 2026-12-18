@@ -509,7 +509,10 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
     };
     const e = o.entryId && Object.hasOwn(collection.entries, o.entryId) ? collection.entries[o.entryId] : undefined;
     const details = [
-      ...(['title', 'slug', 'excerpt', 'publishedAt', 'updatedAt'] as const).filter((k) => o[k] !== undefined),
+      // A slug sent as it is keeps the entry there under a new title (#6936): no change to it.
+      ...(['title', 'slug', 'excerpt', 'publishedAt', 'updatedAt'] as const).filter(
+        (k) => o[k] !== undefined && !(k === 'slug' && o.slug === e?.slug)
+      ),
       ...(o.authors !== undefined ? (['author'] as const) : []),
       ...Object.keys(o.terms ?? {}).map((t) => `terms:${t}` as const),
       ...[...Object.keys(o.values ?? {}), ...(r.pictures ?? []).map((p) => p.field)].map((f) => `field:${f}` as const)
