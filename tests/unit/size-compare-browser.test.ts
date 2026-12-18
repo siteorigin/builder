@@ -16,6 +16,8 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { PROTOCOL } from '@shared/bridge';
+import { MEDIA_QUERIES } from '@shared/styles';
+import { createStarterState } from '@catalogue/starters';
 
 /** Frames load after the pane's settle: polls wait longer than Vitest's 1 s default, for a loaded machine. */
 const poll = <T>(fn: () => T | Promise<T>) => expect.poll(fn, { timeout: 10_000 });
@@ -33,6 +35,11 @@ const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
+  `import { endStep, showStep } from ${renderer('lib/style-preview')};`,
+  // A picture's focus stepped in the Inspector, as the canvas at Desktop judges it; null ends the drag.
+  'let pictured;',
+  'window.picture = (state) => { pictured = state; flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state } }))); };',
+  "window.focusStep = (value) => value === null ? endStep('focus') : showStep('focus', { state: pictured, owner: { kind: 'page', id: Object.keys(pictured.pages)[0] }, nodeId: 'pic', scope: 'base', property: 'objectPosition', value, size: 'desktop' });",
   `import { SizeCompare } from ${renderer('panels/SizeCompare')};`,
   `import { sizeCompareShown } from ${renderer('lib/size-compare')};`,
   `import { toggleSizeCompare } from ${renderer('lib/canvas-commands')};`,
@@ -84,6 +91,7 @@ const PREVIEW_PAGE = (path: string) => `<!doctype html><meta charset="utf-8"><ti
   addEventListener('message', (e) => {
     const m = e.data;
     if (!m || m.sessionId !== window.name) return;
+    if (m.type === 'stylePreview') (window.__styles ??= []).push(m.payload);
     window.__got.push(m.type === 'mode' ? 'mode:' + m.payload.mode : m.type === 'scrollBy' ? 'scrollBy:' + Math.round(m.payload.y) : m.type === 'scrollTo' ? 'scrollTo:' + JSON.stringify(m.payload) : m.type);
     // A measuring frame says where its page is after a scroll, as the bridge does (window.__atBottom: at its end).
     if (m.type === 'scrollBy') say('scrollEdges', { top: false, bottom: window.__atBottom === true });
@@ -235,6 +243,30 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
   /** The listeners left: window message listeners, and the preview's load failures listened to. */
   const listening = () =>
     page.evaluate<[number, number]>(`[window.__messageListeners.size, (window.__listeners['preview:load-failed'] ?? []).length]`);
+
+  it('shows a picture’s focus on every size’s page before its save, and takes it off (#6935)', async () => {
+    await open();
+    const state = createStarterState('business', 'Compare', false);
+    const home = Object.values(state.pages)[0];
+    home.nodes.pic = { id: 'pic', kind: 'image', image: { assetId: null, alt: '' } } as unknown as (typeof home.nodes)[string];
+    home.rootIds.push('pic');
+    await page.evaluate(`window.picture(${JSON.stringify(state)})`);
+    await page.evaluate("window.focusStep('30% 60%')");
+    const told = () =>
+      Promise.all(
+        page
+          .frames()
+          .filter((f) => f.name().startsWith('so-measure-'))
+          .map((f) => f.evaluate<Array<Record<string, unknown>>>('window.__styles ?? []'))
+      );
+    await poll(async () => (await told()).map((got) => got.length)).toEqual([1, 1, 1]);
+    const shown = (await told()).map(([p]) => [p.navigationId, p.decls, p.media, (p.desc as { node: string }).node]);
+    expect(shown.map((x) => x[2]).sort()).toEqual([MEDIA_QUERIES.desktop, MEDIA_QUERIES.tablet, MEDIA_QUERIES.phone].sort());
+    for (const [navigationId, decls, , node] of shown)
+      expect([navigationId, decls, node]).toEqual(['n1', [['object-position', '30% 60%']], 'pic']);
+    await page.evaluate('window.focusStep(null)');
+    await poll(async () => (await told()).map((got) => got.at(-1)?.clear)).toEqual([true, true, true]);
+  });
 
   it('shows the canvas’s page at Desktop, Tablet and Phone, each a measuring frame at its own width, as visitors see it', async () => {
     await open();
