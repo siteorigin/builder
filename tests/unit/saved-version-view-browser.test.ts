@@ -239,9 +239,11 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
       page.evaluate(
         '(({ viewport, selection, styleScope, pageId, snapshot }) => ({ viewport, selection, styleScope, pageId, revision: snapshot.revision }))(window.store.getState())'
       );
-    await run("window.store.setState({ selection: { nodeId: 'n_kept' }, styleScope: 'desktop', pageId: 'p_kept' })");
+    // A selection made and one size styled alone, as the editor may be left.
+    const left = { pageId: 'p_kept', selection: { owner: { kind: 'page', pageId: 'p_kept' }, instancePath: [], nodeId: 'n_kept' } };
+    await run(`window.store.setState(${JSON.stringify(left)}); window.store.setState({ styleScope: 'desktop' })`);
     const before = await editor();
-    expect(before).toMatchObject({ viewport: 1280, selection: { nodeId: 'n_kept' }, styleScope: 'desktop', pageId: 'p_kept' });
+    expect(before).toMatchObject({ ...left, viewport: 1280, styleScope: 'desktop' });
     await page.clock.install();
     await page.getByRole('button', { name: 'View “Before launch” as it was saved' }).click();
     await frame().and(page.locator('[data-state="ready"]')).waitFor();
@@ -256,7 +258,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     expect(await chosen()).toBe('Desktop');
     const inside = page.frameLocator('.version-view-frame iframe');
     expect(await inside.getByRole('button', { name: 'Menu' }).isVisible()).toBe(false);
-    await inside.locator('body').evaluate("(body) => void (body.dataset.kept = 'yes')");
+    await inside.locator('body').evaluate("document.body.dataset.kept = 'yes'");
     const iframe = frame().locator('iframe');
     for (const [name, width] of [
       ['Phone', 390],
