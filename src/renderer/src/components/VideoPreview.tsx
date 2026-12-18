@@ -152,8 +152,8 @@ export function AudioPlayer({ src, name, away }: { src: string; name: string; aw
       ref={ref}
       className="doc-audio"
       controls
+      // As the video's: no download and no casting it elsewhere.
       controlsList="nodownload noremoteplayback"
-      disableRemotePlayback
       preload="metadata"
       src={src}
       aria-label={`Play ${name}`}
