@@ -35,6 +35,7 @@ const ENTRY = [
   `flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(1), runtime: { state: 'ready', url: ${JSON.stringify(DEV)} }, viewport: 1280 }));`,
   "const root = createRoot(document.getElementById('root'));",
   "window.show = (active) => flushSync(() => root.render(h('div', { style: { width: 1000, height: 760, display: 'flex', flexDirection: 'column' } }, h(SavedVersionsPanel, { active, foot: document.getElementById('foot'), onBusy: () => {} }))));",
+  'window.store = useStore;',
   'window.bump = (revision) => flushSync(() => useStore.setState({ snapshot: snapshot(revision) }));',
   'window.show(true);'
 ].join('\n');
@@ -75,7 +76,8 @@ const BRIDGE = `
 `;
 
 /** A prepared page on the preview server: it says it is ready as the bridge does, and shows the mode it is put in. */
-const FRAME = `<!doctype html><meta charset="utf-8"><body><h1>Saved page</h1><script>
+const FRAME = `<!doctype html><meta charset="utf-8"><style>nav button { display: none } @media (max-width: 767px) { nav a { display: none } nav button { display: inline } }</style>
+<body><nav><a href="#">About</a><button>Menu</button></nav><h1>Saved page</h1><script>
   addEventListener('message', (e) => { if (e.data && e.data.type === 'mode') document.body.dataset.mode = e.data.payload.mode; });
   parent.postMessage({ protocolVersion: 1, sessionId: window.name, type: 'ready', navigationId: 'doc.0', revision: 0,
     payload: { path: location.pathname, preview: { key: location.pathname.split('/')[3], mounted: true } } }, '*');
@@ -165,6 +167,8 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
   const run = (script: string) => page.evaluate(script);
   const view = () => page.getByTestId('version-view');
   const frame = () => view().locator('.version-view-frame');
+  /** How wide the saved page itself is laid out. */
+  const innerWidth = () => page.frameLocator('.version-view-frame iframe').locator('body').evaluate('innerWidth');
   const foot = () => page.locator('#foot');
   const key = (n: number) => `k${String(n).padStart(23, '0')}`;
   const focused = () => page.evaluate<string | null>('document.activeElement?.textContent ?? null');
@@ -227,6 +231,109 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     expect((await calls()).length).toBe(3);
     expect(await frame().locator('iframe').getAttribute('title')).toBe('“About” as saved in “Before launch”, 1280 px wide');
     await frame().and(page.locator('[data-state="ready"]')).waitFor();
+  });
+
+  it('lays the same page out at another screen size, preparing nothing again and leaving the canvas as it was (#6986)', async () => {
+    await open();
+    const editor = () =>
+      page.evaluate(
+        '(({ viewport, selection, styleScope, pageId, snapshot }) => ({ viewport, selection, styleScope, pageId, revision: snapshot.revision }))(window.store.getState())'
+      );
+    // A selection made and one size styled alone, as the editor may be left.
+    const left = { pageId: 'p_kept', selection: { owner: { kind: 'page', pageId: 'p_kept' }, instancePath: [], nodeId: 'n_kept' } };
+    await run(`window.store.setState(${JSON.stringify(left)}); window.store.setState({ styleScope: 'desktop' })`);
+    const before = await editor();
+    expect(before).toMatchObject({ ...left, viewport: 1280, styleScope: 'desktop' });
+    await page.clock.install();
+    await page.getByRole('button', { name: 'View “Before launch” as it was saved' }).click();
+    await frame().and(page.locator('[data-state="ready"]')).waitFor();
+    await view().getByRole('combobox', { name: 'Page' }).selectOption('p_about');
+    await expect.poll(async () => (await calls()).length).toBe(3);
+    await frame().and(page.locator('[data-state="ready"]')).waitFor();
+    const asked = await calls();
+    const sizes = view().getByRole('radiogroup', { name: 'Page width' });
+    const chosen = () => sizes.locator('[aria-checked="true"]').getAttribute('aria-label');
+    // It starts at the canvas's width.
+    expect(await sizes.getByRole('radio').count()).toBe(4);
+    expect(await chosen()).toBe('Desktop');
+    const inside = page.frameLocator('.version-view-frame iframe');
+    expect(await inside.getByRole('button', { name: 'Menu' }).isVisible()).toBe(false);
+    await inside.locator('body').evaluate("document.body.dataset.kept = 'yes'");
+    const iframe = frame().locator('iframe');
+    for (const [name, width] of [
+      ['Phone', 390],
+      ['Tablet', 834],
+      ['Wide desktop', 1920],
+      ['Desktop', 1280],
+      ['Phone', 390]
+    ] as const) {
+      await sizes.getByRole('radio', { name, exact: true }).click();
+      expect(await chosen()).toBe(name);
+      expect(await iframe.getAttribute('title')).toBe(`“About” as saved in “Before launch”, ${width} px wide`);
+      expect(await view().locator('.version-view-facts').textContent()).toContain(`${name}, ${width} px wide`);
+      // The page itself is that wide, and answers its own breakpoints: its menu takes the links' place on a phone.
+      await expect.poll(innerWidth).toBe(width);
+      expect(await editor()).toEqual(before);
+      expect(await inside.getByRole('button', { name: 'Menu' }).isVisible()).toBe(width === 390);
+    }
+    // The same page, never loaded again.
+    expect(await inside.locator('body').getAttribute('data-kept')).toBe('yes');
+    expect(await calls()).toEqual(asked);
+    // Nor is it taken for one that never loaded, once the time a page gets to load has passed.
+    await page.clock.fastForward(20_000);
+    expect(await frame().getAttribute('data-state')).toBe('ready');
+    // Another page is shown at the width chosen, as are the pages again after a visit to the review.
+    await view().getByRole('combobox', { name: 'Page' }).selectOption('p_home');
+    await expect.poll(() => iframe.getAttribute('title')).toBe('“Home” as saved in “Before launch”, 390 px wide');
+    await foot().getByRole('button', { name: 'Restore…' }).click();
+    await page.getByTestId('version-review').waitFor();
+    await foot().getByRole('button', { name: 'View pages' }).click();
+    await expect.poll(() => iframe.getAttribute('title')).toBe('“Home” as saved in “Before launch”, 390 px wide');
+    expect(await editor()).toEqual(before);
+    // Looking at a version again, from the list, starts at the canvas's width again.
+    await foot().getByRole('button', { name: 'All saved versions' }).click();
+    await page.getByRole('button', { name: 'View “Before launch” as it was saved' }).click();
+    await frame().and(page.locator('[data-state="ready"]')).waitFor();
+    expect(await chosen()).toBe('Desktop');
+  });
+
+  it('goes back to a canvas width no size names, and takes a size chosen while its page is prepared (#6986)', async () => {
+    await open();
+    await run('window.store.setState({ viewport: 1100 }); window.hold = true');
+    await page.getByRole('button', { name: 'View “Before launch” as it was saved' }).click();
+    const sizes = view().getByRole('radiogroup', { name: 'Page width' });
+    const canvas = sizes.getByRole('radio', { name: 'Canvas width' });
+    expect(await canvas.getAttribute('aria-checked')).toBe('true');
+    expect(await view().locator('.version-view-facts').textContent()).toContain('1100 px wide');
+    await sizes.getByRole('radio', { name: 'Phone' }).click();
+    await sizes.getByRole('radio', { name: 'Wide desktop' }).click();
+    await run('window.hold = false; window.release()');
+    await frame().and(page.locator('[data-state="ready"]')).waitFor();
+    expect(await innerWidth()).toBe(1920);
+    await sizes.getByRole('radio', { name: 'Phone' }).click();
+    await expect.poll(innerWidth).toBe(390);
+    await canvas.click();
+    await expect.poll(innerWidth).toBe(1100);
+    expect(await calls()).toEqual([['prepare', 'v1', null, 'w1']]);
+    expect(await page.evaluate('window.store.getState().viewport')).toBe(1100);
+  });
+
+  it('keeps the dialog as the canvas sizes it at every size, and the size chosen through a review that is kept (#6986)', async () => {
+    await open();
+    await run('window.store.setState({ viewport: 390 })');
+    await reviewWithPost();
+    await viewPost().click();
+    await frame().and(page.locator('[data-state="ready"]')).waitFor();
+    const sizes = view().getByRole('radiogroup', { name: 'Page width' });
+    for (const name of ['Wide desktop', 'Phone', 'Tablet']) {
+      await sizes.getByRole('radio', { name, exact: true }).click();
+      expect(await view().getAttribute('data-span')).toBe('narrow');
+    }
+    await foot().getByRole('button', { name: 'Back to review' }).click();
+    await foot().getByRole('button', { name: 'View pages' }).click();
+    await expect
+      .poll(() => frame().locator('iframe').getAttribute('title'))
+      .toBe('“Start with the chair” as saved in “Before launch”, 834 px wide');
   });
 
   it('leads on to Restore’s review, back to the pages from there, and back to the list, letting go of each page', async () => {

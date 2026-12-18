@@ -156,6 +156,22 @@ async function run(mode) {
     const about = pages.find((p) => p !== 'Home (/)');
     await view.getByRole('combobox', { name: 'Page' }).selectOption({ label: about });
     await viewed(about.replace(/ \(.*\)$/, ''));
+    // The same page at a phone's width and a desktop's: the saved header swaps its links for its menu, and the canvas
+    // keeps its own width throughout (#6986).
+    const canvasWidth = () => win.locator('.width-input').inputValue();
+    const canvasAt = await canvasWidth();
+    const savedNav = view.frameLocator('.version-view-frame iframe').locator('header').first();
+    for (const [size, width] of [
+      ['Phone', 390],
+      ['Desktop', 1280]
+    ]) {
+      await view.getByRole('radiogroup', { name: 'Page width' }).getByRole('radio', { name: size, exact: true }).click();
+      await eventually(async () => {
+        assert.equal(await savedNav.evaluate(() => innerWidth), width);
+        assert.equal(await savedNav.locator('summary').first().isVisible(), size === 'Phone', `the menu button at ${size}`);
+      });
+      assert.equal(await canvasWidth(), canvasAt, 'the canvas keeps its own width');
+    }
     await footer.getByRole('button', { name: 'All saved versions' }).click();
     await row.waitFor();
     const looked = await snapshot();
