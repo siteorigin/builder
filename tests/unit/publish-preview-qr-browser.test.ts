@@ -9,6 +9,8 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { qrPath } from '../../src/renderer/src/lib/qr';
+
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://preview-qr.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
@@ -102,7 +104,7 @@ describe.skipIf(!browserInstalled)('Hosted preview QR code (#6990)', { timeout: 
     await browser?.close();
   }, 60_000);
 
-  const show = (p: unknown) => page.evaluate((x) => (window as unknown as { show(p: unknown): void }).show(x), p);
+  const show = (p: unknown) => page.evaluate((x) => (globalThis as unknown as { show(p: unknown): void }).show(x), p);
 
   it('reveals a local code for the exact preview address, and hides it on a replaced or discarded preview', async () => {
     const a = 'https://abc123--site.netlify.app/blog/first/';
@@ -115,6 +117,8 @@ describe.skipIf(!browserInstalled)('Hosted preview QR code (#6990)', { timeout: 
     expect(await code.isVisible()).toBe(true);
     expect(await toggle.getAttribute('aria-expanded')).toBe('true');
     // The address stays readable and its buttons stay.
+    // It encodes the preview's exact address, path included, and nothing else.
+    expect(await page.getByTestId('publish-preview-qr').locator('path').getAttribute('d')).toBe(qrPath(a).d);
     expect(await page.getByTestId('publish-preview-url').innerText()).toBe(a);
     expect(await page.getByRole('button', { name: 'Copy address' }).count()).toBe(1);
     expect(await page.getByRole('button', { name: 'Open preview' }).count()).toBe(1);
@@ -127,6 +131,7 @@ describe.skipIf(!browserInstalled)('Hosted preview QR code (#6990)', { timeout: 
     expect(await toggle.getAttribute('aria-expanded')).toBe('false');
     await toggle.click();
     expect(await page.getByRole('img', { name: `QR code for the preview at ${b}` }).isVisible()).toBe(true);
+    expect(await page.getByTestId('publish-preview-qr').locator('path').getAttribute('d')).toBe(qrPath(b).d);
     await toggle.click();
     expect(await page.getByTestId('publish-preview-qr').count()).toBe(0);
 

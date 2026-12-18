@@ -56,7 +56,8 @@ export function PublishPreview({
   // The code is shown for one preview only (#6990): a replaced or discarded preview starts hidden, so a code never outlives its address.
   const qrId = useId();
   const [qrFor, setQrFor] = useState<string | null>(null);
-  const qr = !!preview && qrFor === preview.deployId;
+  // Hidden as soon as the preview is being discarded, whatever the host answers.
+  const qr = !!preview && qrFor === preview.deployId && !discarding;
   const off = disabled || discarding;
   const newOff = off || protectedSite || protectedPages;
   const discardOff = discardDisabled || discarding;
