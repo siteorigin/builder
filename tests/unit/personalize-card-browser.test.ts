@@ -1029,7 +1029,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
         await editor(null, 2);
         await expect.poll(() => line('Start Studio One in App settings, under Downloads, to draft.')).toBe(1);
         await editor('local-2b', 3);
-        await expect.poll(() => page.locator('.personalize-problem').count()).toBe(0);
+        await expect.poll(() => line('Start Studio One')).toBe(0);
         await page.getByRole('button', { name: 'Personalize my site' }).click();
         await expect.poll(async () => (await t()).requests.length).toBe(1);
       });

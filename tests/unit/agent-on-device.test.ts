@@ -224,7 +224,7 @@ describe('SiteOrigin Studio’s own model loader', () => {
       ...loaded(async function* generate(body) {
         bodies.push(body);
         await hold;
-        yield { ...reply, text: JSON.stringify(draft) };
+        yield { ...reply, toolCalls: [], text: JSON.stringify(draft) };
       }),
       // As the downloaded editor runs: its brief profile leaves Personalize's own instructions whole.
       editorPrompt: 'brief',
@@ -265,6 +265,7 @@ describe('SiteOrigin Studio’s own model loader', () => {
         asked.push(name);
         yield {
           ...reply,
+          toolCalls: [],
           text: JSON.stringify({ eyebrow: 'Daily roast', heading: 'Fresh coffee', lead: 'We roast coffee.', primaryLabel: 'Order beans' })
         };
       });

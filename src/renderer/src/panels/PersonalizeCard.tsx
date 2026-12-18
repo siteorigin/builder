@@ -45,7 +45,8 @@ import { usePersonalizeModel } from '../lib/personalize-model';
 
 const LABEL = 'Personalize with AI';
 const NOT_READY = 'The AI model on this computer is getting ready. Your answers are kept, and you can keep editing meanwhile.';
-const SET_UP = 'Start Studio One in App settings, under Downloads, to draft. Your answers are kept, and you can keep editing meanwhile.';
+const setUp = (verb: 'Start' | 'Download') =>
+  `${verb} Studio One in App settings, under Downloads, to draft. Your answers are kept, and you can keep editing meanwhile.`;
 const CHANGED = 'The home page changed while the draft was written, so nothing was changed.';
 const SAME = 'The draft says what the home page already says, so nothing was changed.';
 const SITE_CHANGED = 'The site changed while the draft was written, so nothing was changed. Try again.';
@@ -165,8 +166,8 @@ export function PersonalizeCard() {
   const record = useStore((s) => s.personalize);
   const onHome = useStore(onHomeOf);
   const { ready, setup, readyNow } = usePersonalizeModel(local);
-  // The offline editor waits for the author to start it; anything else gets ready on its own.
-  const notReady = ready ? null : setup === 'start' || setup === 'download' ? SET_UP : NOT_READY;
+  // The offline editor waits for the author to set it up; anything else gets ready on its own.
+  const notReady = ready ? null : setup === 'start' ? setUp('Start') : setup === 'download' ? setUp('Download') : NOT_READY;
   const [phase, setPhase] = useState<Phase>({ kind: 'offer' });
   // The answers the startup brief gives, while the author has written none of their own: read as the card is made for
   // this opening, so a brief the first request to the assistant takes meanwhile leaves them as they were.

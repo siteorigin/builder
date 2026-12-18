@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EditorModelInfo, EditorModelPhase, EditorModelStatus } from '@shared/editor-models';
-import { personalizeSetup } from '../../src/renderer/src/lib/personalize-model';
+import { personalizeSetup } from '../../src/renderer/src/lib/ai-features';
 
 const status = (models: Array<EditorModelPhase | Partial<EditorModelInfo>>, over: Partial<EditorModelStatus> = {}): EditorModelStatus => ({
   sequence: 1,
