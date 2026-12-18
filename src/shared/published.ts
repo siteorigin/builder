@@ -44,6 +44,12 @@ export const publishedArchiveAt = (state: Pick<ProjectState, 'published'>, addre
 export const publishedArchiveAuthorAt = (state: Pick<ProjectState, 'published'>, address: string): string | undefined =>
   recordedAt(state.published?.archiveAuthors, address);
 
+/** Whether any export has delivered the entry `entryId`'s own page, at whatever address (#6936). */
+export function entryWasDelivered(state: Pick<ProjectState, 'published'>, entryId: string): boolean {
+  const map = state.published?.entries;
+  return !!map && typeof map === 'object' && Object.values(map).includes(entryId);
+}
+
 /** What an export last delivered at `address`, or undefined for an address no export has had. */
 export function publishedOwnerAt(state: Pick<ProjectState, 'published'>, address: string): AddressOwner | undefined {
   const pageId = publishedPageAt(state, address);

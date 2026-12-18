@@ -1687,7 +1687,12 @@ describe('the project lets a run reach a collection only through the post tool',
       { ...ai, collectionWrite: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' } }
     );
     expect(ok.error).toBeUndefined();
-    expect(entry(s.state, 'en_spring')).toMatchObject({ title: 'Spring', terms: { categories: ['news', 'events'], tags: ['glaze'] } });
+    // Its address, never exported, follows the new title under the entry's own grant (#6936).
+    expect(entry(s.state, 'en_spring')).toMatchObject({
+      title: 'Spring',
+      slug: 'spring',
+      terms: { categories: ['news', 'events'], tags: ['glaze'] }
+    });
     // A new address for the published post lands under the same grant, and its old one, which an export delivered,
     // keeps working (#1953, #3093).
     expect(await s.recordPublished(publishedState(s.state))).toBeNull();
@@ -1700,7 +1705,7 @@ describe('the project lets a run reach a collection only through the post tool',
     expect(moved.error).toBeUndefined();
     expect(entry(s.state, 'en_spring').slug).toBe('spring-studio');
     expect(s.state.site.redirects).toContainEqual(
-      expect.objectContaining({ entryId: 'en_spring', from: expect.stringMatching(/^\/blog\/spring-open-studio\/$/) })
+      expect.objectContaining({ entryId: 'en_spring', from: '/blog/spring/' })
     );
     await s.close();
   });

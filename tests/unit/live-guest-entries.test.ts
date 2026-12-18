@@ -61,7 +61,7 @@ const home = (state: ProjectState) => state.site.homePageId;
 
 /** Why a copy editor's batch is refused by the host, applied to the project as it is; null when it is allowed. */
 function copyEdit(state: ProjectState, ops: EditOperation[]) {
-  const r = applyOperations(state, ops);
+  const r = applyOperations(state, ops, { guest: true });
   return guestEditProblem(state, r.state) ?? copyEditorBatchProblem(state, r.state, ops)?.message ?? null;
 }
 
@@ -325,12 +325,21 @@ describe('what the host lets a copy editor save (#2187)', () => {
 describe('what the host lets any guest save of an entry (#2187)', () => {
   it('lets a guest write a draft and add one', () => {
     const state = project();
-    const r = applyOperations(state, [
+    const ops: EditOperation[] = [
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer', featuredImage: 'pic2', seoTitle: 'Summer' },
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_new001', title: 'Autumn' }
-    ]);
+    ];
+    const r = applyOperations(state, ops, { guest: true });
     expect(guestEditProblem(state, r.state)).toBeNull();
-    expect(r.state.collections.posts.entries.en_draft1).toMatchObject({ title: 'Summer', featuredImage: 'pic2', draft: true });
+    // A guest's new title leaves the address where it is: an entry's address is the host's (#6936).
+    expect(r.state.collections.posts.entries.en_draft1).toMatchObject({
+      title: 'Summer',
+      slug: state.collections.posts.entries.en_draft1.slug,
+      featuredImage: 'pic2',
+      draft: true
+    });
+    // The host's own rename moves it, since no export has delivered it.
+    expect(applyOperations(state, ops).state.collections.posts.entries.en_draft1.slug).toBe('summer');
   });
 
   it('refuses a published entry, an entry unpublished, redated, moved or deleted, and a new collection', () => {
@@ -373,7 +382,7 @@ describe('what the host lets any guest save of an entry (#2187)', () => {
 
 describe('a published entry is the host’s alone (#4323)', () => {
   /** Why the host refuses a guest's batch, applied to the project as it is now, for either writing role; null when it is allowed. */
-  const refused = (state: ProjectState, ops: EditOperation[]) => guestEditProblem(state, applyOperations(state, ops).state);
+  const refused = (state: ProjectState, ops: EditOperation[]) => guestEditProblem(state, applyOperations(state, ops, { guest: true }).state);
 
   it('refuses any change to a published entry’s words, pictures, fields or search text', () => {
     const state = project();

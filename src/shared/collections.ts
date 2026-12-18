@@ -7,7 +7,7 @@
 import { isFrozenThrough } from './frozen';
 import type { Collection, CollectionKind, EntryDoc, ProjectState, SiteRedirect } from './types';
 import { addressKey, addressSlug, isDeviceName, numberedSlug, validateRoute, validateSegment } from './routes';
-import { addressesLeft } from './published';
+import { addressesLeft, entryWasDelivered } from './published';
 import { atScheduleMoment, isScheduledEntry, scheduleClock, scheduleNow } from './generation-day';
 
 export { isScheduledEntry, scheduleClock, schedulesEntries } from './generation-day';
@@ -180,6 +180,28 @@ export function entriesWithTerm(collection: Collection, taxonomyId: string, term
 export function entryRoute(collection: Collection, entry: EntryDoc): string | undefined {
   const prefix = pagesPrefix(collection);
   return prefix === undefined ? undefined : `${prefix}${entry.slug}/`;
+}
+
+/** What an entry titled `title` is given as its slug before any numbering: a slug of its title, or "entry". */
+export const titleSlugStem = (title: string): string => addressSlug(title) || 'entry';
+
+/** Whether `slug` is one the title `title` gives an entry: its stem, or its stem numbered ("brand-strategy-2"). */
+export function slugFromTitle(slug: string, title: string): boolean {
+  const stem = titleSlugStem(title);
+  if (slug === stem) return true;
+  const n = /-(\d{1,4})$/.exec(slug);
+  return !!n && Number(n[1]) >= 2 && numberedSlug(stem, Number(n[1])) === slug;
+}
+
+/**
+ * Whether renaming `entry` moves its address with its title (#6936): its slug is still the one its title gave it, no
+ * export has delivered it at any address, and it came from no other site or source, so no visitor has ever had its
+ * address. Its source keeps a synced entry's slug, and an import the one the old site gave it.
+ */
+export function entrySlugFollowsTitle(state: Pick<ProjectState, 'published'>, collection: Collection, entry: EntryDoc): boolean {
+  if (isSyncedCollection(collection.settings) || entry.imported !== undefined) return false;
+  if (entryWasDelivered(state, entry.id)) return false;
+  return typeof entry.slug === 'string' && typeof entry.title === 'string' && slugFromTitle(entry.slug, entry.title);
 }
 
 /** How many entries of a collection carry each title, counted once for a whole picker. */

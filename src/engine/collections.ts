@@ -55,6 +55,7 @@ import {
   collectionHasBody,
   collectionKind,
   entryRoute,
+  entrySlugFollowsTitle,
   findEntry,
   hasArchivePages,
   hasDetailPages,
@@ -69,6 +70,7 @@ import {
   pagesPrefix,
   routeOwners,
   termNameKey,
+  titleSlugStem,
   underArchiveFolder,
   type RouteOwner
 } from '@shared/collections';
@@ -98,7 +100,7 @@ import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredD
 import { checkCollectionComments } from '@shared/comments';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { AUTHOR_ID_RE, entryCreditsProblem, projectAuthors, storedCredits } from '@shared/authors';
-import { addressKey, addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
+import { addressKey, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { articleOnly, isImageBlock, isRichBlock, type RichImageBlock, type RichSpan } from '@shared/richtext';
 import { formerPage } from '@shared/former-pages';
 import { newId } from '@shared/ids';
@@ -210,7 +212,7 @@ function explicitSlug(input: string): string {
  * anything else (a page, an old page address, a collection, another entry), kept within 60 characters.
  */
 function autoSlug(state: ProjectState, collection: Collection, title: string, entryId: string, taken?: ReadonlySet<string>): string {
-  const stem = addressSlug(title) || 'entry';
+  const stem = titleSlugStem(title);
   const prefix = pagesPrefix(collection);
   // An entry without a page holds no address: its slug only needs to be its own among the collection's.
   const holder = prefix === undefined ? undefined : routeIndex(state);
@@ -2296,17 +2298,22 @@ function date(v: string, what: string): string {
 /**
  * Applies the details an operation gives to an entry; anything it leaves out stays as it is. An entry given a new slug
  * keeps its old address working when visitors reached it there as the batch began (see keepsAddress), since a
- * draft's address is one no visitor has.
+ * draft's address is one no visitor has. One renamed without a slug of its own takes its new title's while that address
+ * was never published (#6936, entrySlugFollowsTitle), except in a guest's edit: an entry's address is the host's.
  */
 function applyEntryFields(
   state: ProjectState,
   c: Collection,
   entry: EntryDoc,
-  op: EntryFields,
-  atStart?: ReadonlyMap<string, EntryAddress>
+  op: EntryFields & { imported?: unknown },
+  atStart?: ReadonlyMap<string, EntryAddress>,
+  opts: { guest?: boolean } = {}
 ) {
   const label = `“${op.title ?? entry.title}”`;
   const wasPublished = entry.draft === false;
+  const oldTitle = entry.title;
+  const follows =
+    op.title !== undefined && op.slug === undefined && op.imported === undefined && !opts.guest && entrySlugFollowsTitle(state, c, entry);
   if (op.title !== undefined) entry.title = op.title.trim() || fail('An entry needs a title.');
   if (op.publishedAt !== undefined) entry.publishedAt = date(op.publishedAt, 'The publication date');
   if (op.updatedAt === null) delete entry.updatedAt;
@@ -2385,6 +2392,14 @@ function applyEntryFields(
         if (keepsAddress(state, entry, from, wasPublished, atStart, routeIndex(state)))
           setKeptAddresses(state, [...keptAddresses(state), { from, entryId: entry.id }]);
       }
+    }
+  } else if (follows && titleSlugStem(entry.title) !== titleSlugStem(oldTitle)) {
+    // Numbered past whatever holds the address, as a new entry's is. No visitor had the old one, so nothing keeps it.
+    const slug = autoSlug(state, c, entry.title, entry.id);
+    if (slug !== entry.slug) {
+      entry.slug = slug;
+      const to = entryRoute(c, entry);
+      if (to !== undefined) claimOwnAddresses(state, new Map([[to.toLowerCase(), entry.id]]));
     }
   }
   if (op.values !== undefined) {
@@ -2589,12 +2604,13 @@ export function entryUpdate(
   state: ProjectState,
   op: Op<'entry.update'>,
   atStart?: ReadonlyMap<string, EntryAddress>,
-  sync?: { collectionId: string }
+  sync?: { collectionId: string },
+  opts: { guest?: boolean } = {}
 ): OpResult {
   const c = getCollection(state, op.collectionId);
   const entry = getEntry(c, op.entryId);
   refuseSynced(c, 'changed', sync);
-  applyEntryFields(state, c, entry, op, atStart);
+  applyEntryFields(state, c, entry, op, atStart, opts);
   // A Webflow item's record names the item it is (#6271), so a later export finds it whatever its slug becomes. Only
   // an entry that remembers no origin takes one: where a post or another item came from is never replaced.
   if (op.imported !== undefined) {

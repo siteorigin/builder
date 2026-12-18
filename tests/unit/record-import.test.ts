@@ -324,9 +324,9 @@ describe('planning an import into a structured collection', () => {
     expect(again.problems).toEqual([]);
     expect(again.shortened).toEqual([]);
     expect([again.updates, again.unchanged]).toEqual([0, 2]);
-    // A title changed here is shortened again from the file's, and said.
+    // A title changed here, at the address the file names it by, is shortened again from the file's, and said.
     const renamed = applyOperations(after, [
-      { type: 'entry.update', collectionId: 'courses', entryId: shed.id, title: 'The shed notebook' }
+      { type: 'entry.update', collectionId: 'courses', entryId: shed.id, title: 'The shed notebook', slug: shed.slug! }
     ] as EditOperation[]).state;
     const back = plan(
       renamed,
@@ -363,9 +363,11 @@ describe('planning an import into a structured collection', () => {
     expect(updating.problems).toEqual([]);
     expect([updating.creates, updating.updates, updating.existing]).toEqual([1, 1, 1]);
     const after = apply(s, updating);
-    // Its room cell is left out of the short row: its own blank room stays, and it stays published.
+    // Its room cell is left out of the short row: its own blank room stays, and it stays published. Its new title leaves
+    // it at the slug the record names it by, for the next import to find it there (#6936).
     expect(after.collections.courses.entries.en_summer01).toMatchObject({
       title: 'Summer school',
+      slug: 'summer',
       draft: false,
       values: { tuition: 1500, room: '' }
     });
@@ -935,6 +937,7 @@ describe('a collection as a spreadsheet', () => {
         collectionId: 'courses',
         entryId: 'en_summer01',
         title: 'Studio  A',
+        slug: 'summer',
         excerpt: '=HYPERLINK("x")',
         values: { code: '-5', online: false, tuition: -3 }
       },
