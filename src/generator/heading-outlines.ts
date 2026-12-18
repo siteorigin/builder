@@ -326,8 +326,12 @@ function headingsIn(
   // the text has no headings of its own there, and was never judged across it.
   const brk = (scope: Scope | undefined, own?: string) => {
     const conditions = scope?.conditions?.filter((c) => !own || c.key.slice(c.key.indexOf(':') + 1) !== own);
-    breaks.push({ at: out.length, ...(conditions?.length ? { conditions } : {}) });
+    const b: HeadingBreak = { at: out.length, ...(conditions?.length ? { conditions } : {}) };
+    breaks.push(b);
+    for (const slot of scope?.slots ?? []) breaksBySlot.set(slot, [...(breaksBySlot.get(slot) ?? []), b]);
   };
+  // The breaks shown through each slot, which a slot shown again shows there too.
+  const breaksBySlot = new Map<string, HeadingBreak[]>();
   // The headings shown through each slot: a slot shown again (by a second slot of that name) repeats them.
   const bySlot = new Map<string, OutlineHeading[]>();
   let showing: ScreenSize[][] = [];
@@ -431,11 +435,19 @@ function headingsIn(
         if (hiding.pop()) hidden--;
       },
       again: (slot, scope) => {
+        // Two slots ask the same of an entry in conditions of their own: alike when they test the field alike.
+        const asked = (c: EntryCondition) => !!scope.conditions?.some((x) => x.key === c.key && x.test === c.test && x.value === c.value);
         for (const h of bySlot.get(slot) ?? []) {
           // Two slots an entry's value keeps apart show it once, in one or the other.
           if (canShowTogether(h.conditions, scope.conditions)) h.repeated = true;
           // Either slot may show it: only what both ask of the entry still says when it shows.
-          h.conditions = h.conditions?.filter((c) => scope.conditions?.includes(c));
+          h.conditions = h.conditions?.filter(asked);
+        }
+        // A break, likewise, is there for an entry either slot shows it to.
+        for (const b of breaksBySlot.get(slot) ?? []) {
+          const kept = b.conditions?.filter(asked);
+          if (kept?.length) b.conditions = kept;
+          else delete b.conditions;
         }
       },
       node: (n, scope, reportId, inDef) => {
