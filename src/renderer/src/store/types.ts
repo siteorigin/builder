@@ -15,7 +15,6 @@ import type {
 } from '@shared/api';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { DetailDeparture, EditOperation } from '@shared/ops';
-import type { LocalStudent } from '@shared/ai-students';
 import type { ElementRef, OwnerRef } from '@shared/types';
 import type { ScreenshotRect } from '@shared/chat-screenshots';
 import type { ImportPlatformId, RouteWay } from '@shared/import-routes';
