@@ -73,9 +73,8 @@ export interface LiveWriting {
   /** One of the entry's other fields was pressed (#6932), by its name: the writer brings it forward in the entry's details. */
   detail: (name: string) => void;
   /**
-   * The page was pressed somewhere other than one of the entry's other fields (a field Live writes, its picture, or
-   * anything else): anything the writer was still bringing forward for an earlier press is given up, so it never takes
-   * the keyboard from the page.
+   * The post's page was pressed, anywhere: anything the writer was still bringing forward for an earlier press is given
+   * up, so it never takes the keyboard from the page, nor leaves Live for a press another has followed.
    */
   pressed: () => void;
   /** Enter or Escape ended an edit on the page, which kept the keyboard: the writer takes it back. */
@@ -328,7 +327,8 @@ export const PostLiveFrame = forwardRef<
     const at = liveFieldAt(c, chain);
     // Held, and its element shows another field now (its layout changed meanwhile): not what was pressed, so dropped.
     if (held && (at?.field !== held.at.field || at?.detail !== held.at.detail)) return;
-    if (!held && at?.detail === undefined) w.pressed();
+    // As it lands, even if it waits for the page: what the writer still brings forward for an earlier press is given up.
+    if (!held) w.pressed();
     if (!at) return;
     if (at.field === 'featuredImage') return w.picture();
     if (at.field !== undefined) {

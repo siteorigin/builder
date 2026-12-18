@@ -746,6 +746,8 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
       // Pressed elsewhere on the page, the strip no longer names it.
       await fake('press', ctx, 'not-a-field');
       await expect.poll(() => strip().textContent()).not.toContain('Scope is in');
+      await fake('press', ctx, 'own-scope');
+      await expect.poll(() => strip().textContent()).toContain('Scope is in Post details');
       // Nothing is typed on the page for them, and a field Live writes is still typed in there, the strip saying so.
       expect(await frameGot()).not.toContain('beginTextEdit');
       await pressText();
