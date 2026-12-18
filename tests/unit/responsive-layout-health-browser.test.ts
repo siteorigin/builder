@@ -344,7 +344,11 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
       await section().getByRole('button', { name: 'Check responsive layout' }).click();
       await page.evaluate(`window.__answer(${json(answer)})`);
       await expect.poll(() => rows().count()).toBe(3);
-      await rows().filter({ hasText: text }).getByRole('button', { name: 'Show on page' }).click();
+      // A finding whose element is no longer there offers Open page in its place (#6983); it too only changes the width.
+      await rows()
+        .filter({ hasText: text })
+        .getByRole('button', { name: text === 'Opening hours' ? 'Open page' : 'Show on page' })
+        .click();
       const at = (await page.evaluate('window.__store()')) as { viewport: number; styleScope: string; modal: unknown };
       if (close) await page.context().close();
       return { viewport: at.viewport, styleScope: at.styleScope, modal: at.modal };
