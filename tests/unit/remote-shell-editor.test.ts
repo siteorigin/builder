@@ -1929,6 +1929,7 @@ describe('the host’s AI (#769)', () => {
     const ALL = [
       'page:p_home',
       'find',
+      'studio-help',
       'preview',
       'edit',
       'desktop',
@@ -1982,6 +1983,7 @@ describe('the host’s AI (#769)', () => {
     const EVERY_GUEST = [
       'page:p_home',
       'find',
+      'studio-help',
       'preview',
       'edit',
       'desktop',

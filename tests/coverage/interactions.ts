@@ -7997,7 +7997,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'desktop',
     intent: 'Read how something in Studio works, with no project, account or connection needed',
     start: 'Welcome, a project open, or another computer’s live session',
-    routes: ['menu:Help > Studio Help'],
+    routes: ['menu:Help > Studio Help', 'command:studio-help'],
     outcome:
       'The Studio Help dialog lists every topic with its sections under a search field that is ready for typing; typing searches the installed Help once it pauses and lists up to ten matching sections with their article and opening words, counted, or says nothing matches or the search failed with Try again; a result chosen by keyboard or pointer opens at its heading, and Back returns to the query, the result and the place in the list; clearing brings the topics back; a section opens scrolled to its heading with focus there, a link in an article opens its section in the same reader, and Back returns to the place and link it was left from; a website link asks before it opens; a page that is gone, Help that cannot be read and words still in English each say so; Escape or Close returns focus to where the person was, with the project, chats and view unchanged',
     scenario: 'no theme, then a data-only theme · none',

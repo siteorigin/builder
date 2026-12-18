@@ -16,6 +16,7 @@ import {
   Type,
   ArrowRightLeft,
   BookOpen,
+  CircleHelp,
   Keyboard,
   BadgeCheck,
   Bot,
@@ -1497,6 +1498,17 @@ export function CommandMenu() {
               run: () => void requestAnimationFrame(() => openShareAt('live'))
             }
           ]),
+      // The installed manual, as Help → Studio Help opens it. Opened a frame after the menu has handed focus back, so
+      // closing the reader returns it to where the menu was opened from, not to the menu's field, which has gone.
+      {
+        id: 'studio-help',
+        label: 'Studio Help',
+        keywords: 'manual documentation docs guide instructions how to',
+        action: 'Search the manual on this computer',
+        group: 'App',
+        icon: <CircleHelp />,
+        run: () => void requestAnimationFrame(() => requestAnimationFrame(() => setState({ modal: { kind: 'help' } })))
+      },
       {
         id: 'keyboard-shortcuts',
         shortcut: 'keyboardShortcuts',
