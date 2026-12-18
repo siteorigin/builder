@@ -359,11 +359,12 @@
       background: var(--bg);
     }
   }
-  .select.inherit,
+  /* A held (disabled) select keeps the disabled treatment above, inherited or not. */
+  .select.inherit:not(:disabled),
   .input.inherit::placeholder {
     color: var(--text-3);
   }
-  .select.inherit {
+  .select.inherit:not(:disabled) {
     background-color: transparent;
   }
   input::placeholder,

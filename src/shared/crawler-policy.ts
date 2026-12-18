@@ -40,7 +40,7 @@ export interface KnownCrawler {
 export const KNOWN_CRAWLERS: readonly KnownCrawler[] = [
   { token: 'Googlebot', operator: 'Google', kind: 'search', purpose: 'Google Search' },
   { token: 'Bingbot', operator: 'Microsoft', kind: 'search', purpose: 'Bing, and the search results of assistants built on it' },
-  { token: 'DuckDuckBot', operator: 'DuckDuckGo', kind: 'search', purpose: 'DuckDuckGo' },
+  { token: 'DuckDuckBot', operator: 'DuckDuckGo', kind: 'search', purpose: 'DuckDuckGo search results' },
   { token: 'Applebot', operator: 'Apple', kind: 'search', purpose: 'Spotlight, Siri and Safari suggestions' },
   { token: 'OAI-SearchBot', operator: 'OpenAI', kind: 'ai-search', purpose: 'ChatGPT search results' },
   { token: 'Claude-SearchBot', operator: 'Anthropic', kind: 'ai-search', purpose: 'Claude search results' },
