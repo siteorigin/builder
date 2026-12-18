@@ -361,8 +361,28 @@ function commaParts(text: string): string[] {
  * “Read more”). A section's own heading, and the buttons it makes from the items (its categories, say), show none.
  */
 export function codePartShowsList(source: string, partId: string, list: string, fields: readonly string[]): boolean {
+  return readPartList(source, partId, list, fields).shows;
+}
+
+/**
+ * The fields of an item of list `list` a code component's part reads itself (#6933): each `item.field` (or
+ * `item['field']`) written inside its elements, the parts within them included, for a list followed as
+ * codePartShowsList follows it. Null when the part shows no item, or shows one in a way that names no field (an item
+ * taken apart, handed to a snippet, or a block drawn for one), when which fields it shows can't be told.
+ */
+export function codePartListFields(source: string, partId: string, list: string, fields: readonly string[]): string[] | null {
+  const read = readPartList(source, partId, list, fields);
+  return read.shows ? read.fields : null;
+}
+
+function readPartList(
+  source: string,
+  partId: string,
+  list: string,
+  fields: readonly string[]
+): { shows: boolean; fields: string[] | null } {
   const tags = markupTags(source, true);
-  if (!tags.some((t) => isPartTag(t, partId))) return false;
+  if (!tags.some((t) => isPartTag(t, partId))) return { shows: false, fields: null };
   const blank = (s: string) => ' '.repeat(s.length);
   const markup = source
     .replace(/<!--[\s\S]*?-->/g, blank)
@@ -387,7 +407,7 @@ export function codePartShowsList(source: string, partId: string, list: string, 
   const renders: Array<{ at: number; name: string; args: string[] }> = [];
   const open: SourceBlock[] = [];
   /** Where an item is read: each a field of one, or a snippet that reads one handed it. */
-  const reads: Array<{ at: number; of: SourceName }> = [];
+  const reads: Array<{ at: number; of: SourceName; field?: string }> = [];
   const takesField = (taken: string) => commaParts(taken).some((f) => fields.includes(/^\s*([\w$]*)/.exec(f)![1]));
   for (const m of markup.matchAll(/\{\s*(#each|#snippet|\/each|\/snippet|@const|@render)(?![\w$])/g)) {
     const end = expressionEnd(markup, m.index);
@@ -464,16 +484,31 @@ export function codePartShowsList(source: string, partId: string, list: string, 
       });
   }
   const field = new RegExp(
-    `(?<![\\w$.])([A-Za-z_$][\\w$]*)(?:\\[[^\\]]*\\])?(?:\\??\\.(?:${fields.join('|')})(?![\\w$])|(?:\\?\\.)?\\[\\s*(['"])(?:${fields.join('|')})\\2\\s*\\])`,
+    `(?<![\\w$.])([A-Za-z_$][\\w$]*)(?:\\[[^\\]]*\\])?(?:\\??\\.(${fields.join('|')})(?![\\w$])|(?:\\?\\.)?\\[\\s*(['"])(${fields.join('|')})\\3\\s*\\])`,
     'g'
   );
+  // Where an item (or a value made of one) is named in an expression other than by a field or its ID (`{summary}` of
+  // `{@const summary = item.excerpt}`, `{...item}`): what it shows there can't be told.
+  const bare: number[] = [];
   // Read in an expression alone: the same words in plain text are only words.
   for (let i = fields.length ? markup.indexOf('{') : -1; i >= 0;) {
     const end = expressionEnd(markup, i);
-    for (const m of markup.slice(i, end).matchAll(field)) {
+    const expr = markup.slice(i, end);
+    const fieldAt = new Set<number>();
+    for (const m of expr.matchAll(field)) {
       const of = named(m[1], i + m.index);
-      if (of?.traced) reads.push({ at: i + m.index, of });
+      if (of?.traced) reads.push({ at: i + m.index, of, field: m[2] ?? m[4] });
+      fieldAt.add(m.index);
     }
+    // Quoted words (a marked text's `'items.title'`) name nothing; a template's `${…}` still may.
+    const code = expr.replace(/(['"])(?:\\.|(?!\1)[^\\])*\1/g, (q) => ' '.repeat(q.length));
+    for (const m of code.matchAll(IDENT))
+      if (
+        !fieldAt.has(m.index) &&
+        named(m[0], i + m.index)?.traced &&
+        !/^\s*(?:\??\.\s*id(?![\w$])|(?:\?\.)?\[\s*(['"])id\1\s*\])/.test(expr.slice(m.index + m[0].length))
+      )
+        bare.push(i + m.index);
     i = markup.indexOf('{', end);
   }
   // A block drawn for an item: one that reads the item it is given, or hands it to a snippet that does.
@@ -506,12 +541,18 @@ export function codePartShowsList(source: string, partId: string, list: string, 
         ownAccord.add(r.at);
       }
   }
-  return tags.some(
-    (tag, i) =>
-      isPartTag(tag, partId) &&
-      ([...shown].some((at) => at >= tag.at && at < (closeOf(tags, i) ?? tag.end)) ||
-        blocks.some((b) => b.row && tag.at >= b.from && tag.at < b.to))
-  );
+  const spans = tags.flatMap((tag, i) => (isPartTag(tag, partId) ? [{ from: tag.at, to: closeOf(tags, i) ?? tag.end }] : []));
+  const inPart = (at: number) => spans.some((p) => at >= p.from && at < p.to);
+  const shows = [...shown].some(inPart) || spans.some((p) => blocks.some((b) => b.row && p.from >= b.from && p.from < b.to));
+  // Each place the part shows an item names a field, or the fields it shows can't be told.
+  if (bare.some(inPart)) return { shows, fields: null };
+  const read = new Set<string>();
+  for (const at of [...shown].filter(inPart)) {
+    const named = reads.filter((r) => r.at === at && r.of.traced && r.field);
+    if (!named.length) return { shows, fields: null };
+    for (const r of named) read.add(r.field!);
+  }
+  return { shows, fields: [...read] };
 }
 
 /**

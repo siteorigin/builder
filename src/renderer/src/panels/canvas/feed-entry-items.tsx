@@ -2,8 +2,8 @@ import { Library } from 'lucide-react';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { isReadOnlyCollection } from '@shared/content';
 import type { MenuItem } from '../../components/ui';
-import { entryTitle, openEntryFrom } from '../../lib/collection-jumps';
-import { jumpSection, type EntryAt, type FeedAt } from '../../lib/entry-source';
+import { entryJumpLabel, entryTitle, openEntryFrom } from '../../lib/collection-jumps';
+import { jumpSection, shownFieldOf, type EntryAt, type FeedAt } from '../../lib/entry-source';
 import { rowMeta } from '../prop-editors/computed-list';
 
 /**
@@ -15,18 +15,23 @@ export function feedEntryItems(
   state: ProjectState,
   ref: ElementRef,
   feed: FeedAt,
-  followOn: (items: MenuItem[], label: string) => void
+  followOn: (items: MenuItem[], label: string) => void,
+  /** The entry a collection's layout is shown on. */
+  sample: string | null = null
 ): MenuItem[] {
   const verb = (at: EntryAt) => (isReadOnlyCollection(at.collection) ? 'View' : 'Edit');
   const { one } = feed;
-  if (one)
+  if (one) {
+    // A part that shows one field of it (its picture, its excerpt) opens the writer at that field (#6933).
+    const field = shownFieldOf(state, ref, one, sample);
     return [
       {
-        label: `${verb(one)} ${entryTitle(one)}`,
+        label: entryJumpLabel(one, field),
         icon: <Library />,
-        onSelect: () => void openEntryFrom(one, { section: jumpSection(state, ref), item: ref })
+        onSelect: () => void openEntryFrom(one, { section: jumpSection(state, ref), item: ref }, field)
       }
     ];
+  }
   const [first] = feed.entries;
   const { name } = first.collection.settings;
   const entries: MenuItem[] = [

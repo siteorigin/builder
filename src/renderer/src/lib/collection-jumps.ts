@@ -7,7 +7,9 @@
  * is only ever changed in Content's writer: nothing here edits one.
  */
 import type { ElementRef, ProjectState } from '@shared/types';
-import { hasArchivePages } from '@shared/collections';
+import { hasArchivePages, inSentence } from '@shared/collections';
+import { entryFieldLabel } from '@shared/entry-fields';
+import { possessive } from './sources';
 import { getState, latestOwnRevision, setState, shownAt, toast, type State } from '../store';
 import { OPEN_ENTRY_NOT_SAVED, contentChoiceCount, noteContentChoice, openInContent, revealSection, selectPage } from './actions';
 import { entryNounLower, isReadOnlyCollection } from '@shared/content';
@@ -94,13 +96,31 @@ export function openSourceCollection(
   });
 }
 
-/** Open the entry an item on the page shows in Content's writer, from the section (and the item) it was asked from. */
-export function openEntryFrom(
+/**
+ * Open the entry an item on the page shows in Content's writer, from the section (and the item) it was asked from: at
+ * `field` when the item shows that one field of it (shownEntryField, #6933), its control in view and focused.
+ */
+export async function openEntryFrom(
   at: Pick<EntryAt, 'collection' | 'entry'>,
-  from: { section: ElementRef; item?: ElementRef }
+  from: { section: ElementRef; item?: ElementRef },
+  field?: string
 ): Promise<boolean> {
   const back = jumpOrigin(getState(), from);
-  return openInContent(at.collection.settings.id, at.entry.id, () => ({ contentReturn: back, contentRequest: null }));
+  const collectionId = at.collection.settings.id;
+  const ok = await openInContent(collectionId, at.entry.id, () => ({ contentReturn: back, contentRequest: null }));
+  // Loaded only when asked for: the Inspector's ways there are more than this module needs.
+  if (ok && field) (await import('./open-destination')).revealEntryField(collectionId, at.entry.id, field);
+  return ok;
+}
+
+/**
+ * What a way to an entry says (#6933): Edit ‹entry›, or View for one synced from its source, and the field it opens at
+ * when it opens at one ("Edit Tune-ups’ featured image").
+ */
+export function entryJumpLabel(at: Pick<EntryAt, 'collection' | 'entry'>, field?: string | null): string {
+  const verb = isReadOnlyCollection(at.collection) ? 'View' : 'Edit';
+  const title = entryTitle(at);
+  return field ? `${verb} ${possessive(title)} ${inSentence(entryFieldLabel(at.collection, field))}` : `${verb} ${title}`;
 }
 
 /**

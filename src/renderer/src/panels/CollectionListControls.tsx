@@ -58,8 +58,15 @@ import { ChoiceField, DisclosureMark, DraftInput, Field, RequiredMark, Section, 
 import { CollectionBrowsing } from './CollectionBrowsing';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { collectionDesignOffered } from '../lib/actions';
-import { contentJumpsOffered, entryAddOffered, entryTitle, openEntryFrom, openSourceCollection } from '../lib/collection-jumps';
-import { jumpSection, sectionSources, shownEntryAt } from '../lib/entry-source';
+import {
+  contentJumpsOffered,
+  entryAddOffered,
+  entryJumpLabel,
+  entryTitle,
+  openEntryFrom,
+  openSourceCollection
+} from '../lib/collection-jumps';
+import { jumpSection, sectionSources, shownEntryAt, shownFieldOf } from '../lib/entry-source';
 import { SORT_DIRECTION_WORDS, type SortWordsKind } from '../lib/sort-words';
 import { entryNounLower, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import './PropEditors.css';
@@ -1635,6 +1642,8 @@ export function EntrySourceNote({ state, selection }: { state: ProjectState; sel
   const { name } = at.collection.settings;
   const title = entryTitle(at);
   const synced = isReadOnlyCollection(at.collection);
+  // A part that shows one field of the entry (its picture, its excerpt) opens the writer at it (#6933).
+  const field = shownFieldOf(state, selection, at, sample);
   return (
     <div className="cq-entry" data-entry={at.entry.id}>
       <p className="muted insp-note">
@@ -1647,9 +1656,9 @@ export function EntrySourceNote({ state, selection }: { state: ProjectState; sel
         <button
           type="button"
           className="btn btn-sm insp-inline-btn"
-          onClick={() => void openEntryFrom(at, { section: jumpSection(state, selection), item: selection })}
+          onClick={() => void openEntryFrom(at, { section: jumpSection(state, selection), item: selection }, field)}
         >
-          {synced ? 'View' : 'Edit'} {title}
+          {entryJumpLabel(at, field)}
         </button>
       )}
     </div>

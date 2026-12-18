@@ -29,7 +29,9 @@ import { isBinding } from '@shared/types';
 import { pageShowing, shellCollections } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
 import { collectionKind, siteEntries } from '@shared/collections';
+import { customFieldName } from '@shared/entry-fields';
 import {
+  contentChoiceCount,
   openCollectionFromDialog,
   openComponentStudio,
   openLayout,
@@ -415,6 +417,45 @@ export async function openEntryField(
   return ok;
 }
 
+/** The latest field reveal asked for (revealEntryField): an earlier one still waiting gives way to it. */
+let fieldReveals = 0;
+
+/**
+ * Bring one field of the entry open in Content's writer into view and focus its control once it shows (#6933): its
+ * title, excerpt or featured image (its Change, or Choose image), or a custom field's own control, the closed group
+ * holding it opened first. Nothing once another entry is open, or anything else is chosen in Content meanwhile (Back,
+ * another entry, the same one again from its list).
+ */
+export function revealEntryField(collectionId: string, entryId: string, field: string) {
+  const seq = ++fieldReveals;
+  const choice = contentChoiceCount();
+  const still = () =>
+    seq === fieldReveals &&
+    contentChoiceCount() === choice &&
+    getState().post?.collectionId === collectionId &&
+    getState().post?.entryId === entryId;
+  // A picture's own Change (or Choose image), never a note's button beside it (Fix in Assets).
+  const picture = (held: string) => [
+    `${held} .insp-image-acts button:not([disabled])`,
+    `${held} button[aria-haspopup="dialog"]:not([disabled])`
+  ];
+  const name = customFieldName(field);
+  if (name !== undefined) {
+    const collection = getState().snapshot?.state.collections[collectionId];
+    const held = `[data-entry-value="${CSS.escape(name)}"]`;
+    const typed = `${held} :is(input:not([type="hidden"], [type="checkbox"], [type="radio"]), textarea, [contenteditable="true"])`;
+    // Its own control before any other in it (a description's About); a picture's Change before its alt text.
+    const controls =
+      collection?.settings.fields?.[name]?.type === 'image'
+        ? picture(held)
+        : [typed, `${held} select`, ...picture(held), `${held} :is([role="switch"], input[type="checkbox"], input[type="radio"])`];
+    return revealInWriter(controls, held, still, !!collection && collectionKind(collection.settings) !== 'structured');
+  }
+  if (field === 'featuredImage')
+    return revealInWriter(picture('[data-entry-field="featuredImage"]'), '[data-entry-field="featuredImage"]', still, true);
+  if (Object.hasOwn(POST_FIELDS, field)) revealInWriter(POST_FIELDS[field], undefined, still, field !== 'title');
+}
+
 /**
  * Open a collection's page for the shared header and footer, when no page or published entry shows them: the first
  * collection index the website shows, in its own layout when it has one, else that collection's layout (with no index
@@ -706,7 +747,7 @@ function focusWhenShown(selectors: string | string[], from: Element | null) {
   requestAnimationFrame(step);
 }
 
-function revealInWriter(control: string, field?: string, still: () => boolean = () => true, inInspector = false) {
+function revealInWriter(control: string | string[], field?: string, still: () => boolean = () => true, inInspector = false) {
   let frames = 0;
   // Asked for even when the dock is open: focus writing puts it out of sight, and asking for a panel ends that mode.
   if (inInspector) setState({ rightTab: 'inspect', dockOpen: true });
@@ -715,13 +756,16 @@ function revealInWriter(control: string, field?: string, still: () => boolean = 
   const step = () => {
     // Another post opened meanwhile: its fields are not this one's.
     if (!still()) return;
-    // Its control, else, on the last frame, the field holding it.
-    const el = find(control) ?? (field && frames === REVEAL_FRAMES - 1 ? find(field) : null);
+    // Its control, the first of them in their order that shows, else, on the last frame, the field holding it.
+    const el =
+      (Array.isArray(control) ? control : [control]).map(find).find((e) => !!e) ??
+      (field && frames === REVEAL_FRAMES - 1 ? find(field) : null);
     if (!el) return void (++frames < REVEAL_FRAMES && requestAnimationFrame(step));
     // The writer's settings are closed Sections (kept mounted): the one holding the field opens, then it is shown.
     const body = el.closest<HTMLElement>('.section-body[hidden]');
     if (body?.id) document.querySelector<HTMLButtonElement>(`.section-head[aria-controls="${CSS.escape(body.id)}"]`)?.click();
     requestAnimationFrame(() => {
+      if (!still() || !el.isConnected) return;
       el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       el.focus({ preventScroll: true });
     });
