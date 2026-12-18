@@ -344,4 +344,19 @@ describe('importing records with pictures by their addresses', () => {
     expect(s.state.collections.courses.entries[entry.id].values!.photo).toEqual({ assetId, alt: 'Soil in hand' });
     expect(s.historyInfo().entries.length).toBe(steps);
   });
+
+  it('names an entry made here by its slug when a record changes only its picture, so a new title leaves it (#6936)', async () => {
+    const bytes = await png(60);
+    const { c, s, request } = await opened({ 'https://cdn.example.com/a.png': image(bytes) });
+    expect(
+      (await c.apply({ operations: [{ type: 'entry.create', collectionId: 'courses', entryId: 'en_made00000001', title: 'A' }] })).ok
+    ).toBe(true);
+    expect(s.state.collections.courses.entries.en_made00000001.slug).toBe('a');
+    const r = await c.importRecords(request([HEADER, ['A', 'a', '', '', 'https://cdn.example.com/a.png']], { existing: 'update' }));
+    expect(r).toMatchObject({ ok: true, creates: 0, updates: 1 });
+    expect(
+      (await c.apply({ operations: [{ type: 'entry.update', collectionId: 'courses', entryId: 'en_made00000001', title: 'Another' }] })).ok
+    ).toBe(true);
+    expect(s.state.collections.courses.entries.en_made00000001.slug).toBe('a');
+  });
 });
