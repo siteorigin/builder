@@ -138,7 +138,8 @@ function levelGroups(state: ProjectState, rows: OutlineRow[]): Record<string, Le
       level: settingLevel(value),
       ...(own ? { own: own.key } : {}),
       items: items.map((r) => r.key),
-      noun: label ? label.charAt(0).toLowerCase() + label.slice(1) : 'heading'
+      // A part that names several headings ("Category headings") still counts one of them as one (#6853).
+      noun: label ? (label.charAt(0).toLowerCase() + label.slice(1)).replace(/\b(heading|title)s$/, '$1') : 'heading'
     };
     for (const r of members) r.group = key;
   }

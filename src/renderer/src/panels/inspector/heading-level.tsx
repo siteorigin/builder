@@ -186,7 +186,9 @@ export function LevelReach({
           <span className="level-reach-level">Heading {itemLevelFor(g.level)}</span>
         </div>
       </div>
-      <div>{groupRule(g)} Their look stays the same.</div>
+      <div>
+        {groupRule(g)} {verb(g, 'Its', 'Their')} look stays the same.
+      </div>
       {another && (
         <div className="level-reach-next">
           Keep Heading 1 while {g.name} has no heading. If you add one, choose Heading 2 here too, so the page keeps one main heading, and{' '}
