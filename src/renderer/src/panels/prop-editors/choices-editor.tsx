@@ -10,7 +10,7 @@ import { announcementText } from '../../lib/announce';
 import { MAX_CHOICES as MAX_CHOICE_ROWS } from '@engine/values';
 import { choiceText, type ChoiceAction, staleRename, applyChoiceAction, sameChoice } from '../../lib/choices';
 import { moveAnnouncement, countText } from '../../lib/list-editor';
-import { useProse } from '../../lib/content-language';
+import { useProse } from '../../lib/content-language-context';
 import { type ReadValue } from './shared';
 
 const isChoiceRow = (o: unknown): o is ChoiceOption =>

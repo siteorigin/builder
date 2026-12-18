@@ -24,7 +24,8 @@ import {
   type RefObject,
   type TextareaHTMLAttributes
 } from 'react';
-import { ContentLanguageContext, type ContentLanguage } from '../lib/content-language';
+import type { ContentLanguage } from '../lib/content-language';
+import { ContentLanguageContext } from '../lib/content-language-context';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { createPortal, flushSync } from 'react-dom';
 import { Check, ChevronDown, ChevronRight, ChevronUp, CircleAlert, CircleCheck, Info, Pencil, X } from 'lucide-react';

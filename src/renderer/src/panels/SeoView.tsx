@@ -15,7 +15,8 @@ import {
 import { collectionLanguage, pageDirection, pageLanguage } from '@shared/languages';
 import { headerMenu } from '@engine/tree';
 import { editHeaderMenu } from '../lib/edit-header-menu';
-import { contentLanguage, ContentLanguageContext, pageContentLanguage } from '../lib/content-language';
+import { contentLanguage, pageContentLanguage } from '../lib/content-language';
+import { ContentLanguageContext } from '../lib/content-language-context';
 import {
   ArrowLeft,
   Check,

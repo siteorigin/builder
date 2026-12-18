@@ -1,4 +1,3 @@
-import { createContext, useContext } from 'react';
 import type { ElementRef, PageDoc, ProjectState } from '@shared/types';
 import { directionIn, pageDirection, pageLanguage, siteDirection, siteLanguage, type TextDirection } from '@shared/languages';
 import { isShellPart } from '@shared/page-shell';
@@ -8,18 +7,6 @@ import { shellMarkOf } from '@shared/shell-languages';
 export interface ContentLanguage {
   lang: string;
   dir: TextDirection;
-}
-
-/**
- * The language of the content the Inspector shows: its prose fields (a text's words, a button's label, a page's title)
- * are typed in it, so right-to-left prose keeps its order as it is typed. Technical fields (addresses, anchors, names)
- * never take it.
- */
-export const ContentLanguageContext = createContext<ContentLanguage | null>(null);
-
-/** The lang and dir for a prose field: the content's, or nothing outside a ContentLanguageContext. */
-export function useProse(): Partial<ContentLanguage> {
-  return useContext(ContentLanguageContext) ?? {};
 }
 
 /** A language on this site, and the way it runs there. */

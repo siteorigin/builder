@@ -354,7 +354,8 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
     expect([...Buffer.from(script)].every((b) => b < 0x80)).toBe(true);
     // A module worker that carries its questions and the catalogue, and nothing of the editor's interface.
     expect(script).toMatch(/project-info/);
-    expect(script).not.toMatch(/react/i);
+    // "Reactions" (Giscus's setting, and "Reacties" in Dutch) are words of the site's comments, not the library.
+    expect(script).not.toMatch(/react(?!ions?|ies)/i);
     // Reached from the page relative to it, never as a blob: or data: address.
     const entry = String(files.get('assets/entry.js'));
     expect(entry).toContain('workers/project-state.worker-');
