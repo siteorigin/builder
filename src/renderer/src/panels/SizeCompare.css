@@ -280,9 +280,8 @@
     border-radius: var(--r-sm);
     background: var(--raised);
     box-shadow: 0 0 0 1px var(--border);
-    color: var(--text-1);
+    color: var(--text);
     font: inherit;
-    cursor: pointer;
   }
   .size-compare-retry:hover {
     background: var(--hover);
