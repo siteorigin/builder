@@ -2,7 +2,7 @@
 import type { BackupStatus } from '../backup';
 import type { ChatScreenshot } from '../chat-screenshots';
 import type { CommentPinsState } from '../comment-pins';
-import type { FirstStepsRecord, VisitorPrints } from '../first-steps-record';
+import type { ExportedForms, FirstStepsRecord } from '../first-steps-record';
 import type { KeptPageInfo } from '../kept-page';
 import type { PerformanceStatus } from '../performance';
 import type { PersonalizeRecord } from '../personalize';
@@ -193,7 +193,7 @@ export interface ProjectSnapshot {
    * Where the forms in that last website export send, by goal, of those that can (#6859): Get started asks for another export before a test
    * of one the files don't have as it is now. Absent before the website's first export.
    */
-  exportedForms?: VisitorPrints;
+  exportedForms?: ExportedForms;
   /**
    * Whether the live site is up to date with the project, and when and where it was last published (#2649): of the host
    * and the Git repository the project is bound to. Null with neither; absent while not yet read, or open read-only.

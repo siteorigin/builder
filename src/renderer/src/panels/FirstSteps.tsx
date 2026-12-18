@@ -31,6 +31,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
 import { Tooltip } from '../components/Tooltip';
+import { useScheduleTick } from '../lib/schedule-tick';
 import { noteLiveDestinations, routeFor } from '../lib/visitor-route';
 import { VisitorRoutePanel, visitorStepHint, visitorStepTitle } from './VisitorRoute';
 
@@ -85,12 +86,13 @@ function useVisitorRoute(
   const url = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.url);
   const checkFailed = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.checkFailed);
   const exported = useStore((s) => s.snapshot?.exportedForms);
+  const clock = useScheduleTick();
   return useMemo(
     () =>
       record && !record.hidden && state && !content
         ? routeFor(state, record.visitor, record.outcome, provider ? { provider, url, checkFailed } : null, exported)
         : null,
-    [record, state, content, provider, url, checkFailed, exported]
+    [record, state, content, provider, url, checkFailed, exported, clock]
   );
 }
 
@@ -299,7 +301,8 @@ export function useFirstStepsTracking() {
           !canvasCovered(activeWorkspace(s))
         )
           update({ previewed: true });
-        if (!r.outcome && s.snapshot?.recentExports.some((e) => e.kind === 'site')) update({ online: true, outcome: 'exported' });
+        if (!r.outcome && (s.snapshot?.exportedForms || s.snapshot?.recentExports.some((e) => e.kind === 'site')))
+          update({ online: true, outcome: 'exported' });
         // What the live site's forms send to, whenever the host is up to date with the project (#5878).
         if (s.snapshot?.publishStatus?.hostTarget?.state === 'live') noteLiveDestinations();
       }),

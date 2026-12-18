@@ -15,7 +15,7 @@ import {
   NEWSLETTER_PROVIDERS,
   newsletterDestination
 } from '@shared/form-contract';
-import type { FirstStepsOutcome, VisitorActionRecord, VisitorGoal, VisitorPrints } from '@shared/first-steps';
+import type { ExportedForms, FirstStepsOutcome, VisitorActionRecord, VisitorGoal, VisitorPrints } from '@shared/first-steps';
 import type { HostingFormPage } from '@shared/hosting';
 import { pagesShowing } from '@shared/page-shell';
 import type { OwnerRef, ProjectState } from '@shared/types';
@@ -249,17 +249,24 @@ export function visitorPrints(state: ProjectState, provider: string | null): Vis
 }
 
 /**
- * Each goal's destinations as a website export of `state` has them (#6859): only of a goal whose every place can send
- * from those files, since one fixed since has to be exported again before it can be tested. `provider` is the host the
- * files are made for, when they are.
+ * The goal's places as an export is compared by them: where each sends and, for the shared header's or footer's, the page
+ * a visitor opens to reach it, which an export made before that page showed it doesn't have it on.
  */
-export function exportedPrints(state: ProjectState, provider: string | null): VisitorPrints {
-  return Object.fromEntries(
-    visitorGoals(state).flatMap((g) => {
-      const places = visitorPlaces(state, g, provider);
-      return places.some((p) => p.problem) ? [] : [[g, visitorPrint(g, places)]];
-    })
-  );
+function exportPrint(goal: VisitorGoal, places: readonly VisitorPlace[]): string {
+  const shared = places.filter((p) => p.owner.kind === 'shell').map((p) => `${p.owner.id}:${p.nodeId}:${p.at?.route ?? ''}`);
+  return JSON.stringify([visitorPrint(goal, places), ...[...new Set(shared)].sort()]);
+}
+
+/**
+ * Where the forms in a website export of `state` send (#6859): only of a goal whose every place can send from those
+ * files, since one fixed since has to be exported again before it can be tested. `host` is the host they are made for.
+ */
+export function exportedPrints(state: ProjectState, host?: ExportedForms['host']): ExportedForms {
+  const prints = visitorGoals(state).flatMap((g) => {
+    const places = visitorPlaces(state, g, host ?? null);
+    return places.some((p) => p.problem) ? [] : [[g, exportPrint(g, places)]];
+  });
+  return { ...Object.fromEntries(prints), ...(host ? { host } : {}) };
 }
 
 /** The goal the route follows: the owner's choice while the site still shows that kind, else the only kind it shows. */
@@ -288,13 +295,13 @@ export function visitorStage(
   record: VisitorActionRecord | undefined,
   outcome: FirstStepsOutcome | undefined,
   host: VisitorHost | null,
-  exported: VisitorPrints | undefined
+  exported: ExportedForms | undefined
 ): VisitorStage {
   const { goal, places } = route;
   if (!goal) return 'choose';
   if (!places.length || places.some((p) => p.problem)) return 'setup';
   if (host?.url && record?.live?.[goal] !== route.print) return 'unpublished';
-  if (outcome === 'exported' && !host?.url && exported?.[goal] !== route.print) return 'unexported';
+  if (outcome === 'exported' && !host?.url && exported?.[goal] !== exportPrint(goal, places)) return 'unexported';
   const left = untested(places, record);
   if (!left.length) return 'confirmed';
   const now = new Set(places.map((p) => p.print));
@@ -312,11 +319,13 @@ export function visitorRoute(
   record: VisitorActionRecord | undefined,
   outcome: FirstStepsOutcome | undefined,
   host: VisitorHost | null,
-  exported: VisitorPrints | undefined
+  exported: ExportedForms | undefined
 ): VisitorRoute {
   const goals = visitorGoals(state);
   const goal = chosenGoal(goals, record);
-  const places = goal ? visitorPlaces(state, goal, host?.provider ?? null) : [];
+  // Files exported for a host are put there, until the site is live somewhere.
+  const provider = (outcome === 'exported' && !host?.url ? exported?.host : undefined) ?? host?.provider ?? null;
+  const places = goal ? visitorPlaces(state, goal, provider) : [];
   const print = goal ? visitorPrint(goal, places) : '';
   return { goals, goal, places, print, stage: visitorStage({ goal, places, print }, record, outcome, host, exported) };
 }

@@ -70,7 +70,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { endpointParts, laterWebsiteEdits, unexportedChanges, withEndpoints } = await import('../../src/main/later-edits');
 const { endpointDigests } = await import('../../src/main/project/endpoints');
 const { applyOperations } = await import('@pipeline/apply');
-const { visitorPrints } = await import('@pipeline/visitor-action');
+const { exportedPrints } = await import('@pipeline/visitor-action');
 const { installComponent, makeInstance } = await import('@engine/install');
 const { updateSettings } = await import('../../src/main/settings');
 
@@ -370,7 +370,7 @@ describe('where the exported website’s forms send (#6859)', () => {
     home.rootIds.push(form.id);
     const c = await openProject(state);
     expect('exportedForms' in c.snapshot()!).toBe(false);
-    const quotes = visitorPrints(c.snapshot()!.state, null);
+    const quotes = exportedPrints(c.snapshot()!.state);
     expect(quotes.contact).toContain('https://forms.spoke.example/quotes');
     const owner = { kind: 'page' as const, id: home.id };
     const edit = async (operations: EditOperation[]) => {
@@ -383,7 +383,7 @@ describe('where the exported website’s forms send (#6859)', () => {
     const r = await c.exportStatic('folder');
     expect(r.ok, r.message).toBe(true);
     expect(c.snapshot()!.exportedForms).toEqual(quotes);
-    const book = visitorPrints(c.snapshot()!.state, null);
+    const book = exportedPrints(c.snapshot()!.state);
     expect(book).not.toEqual(quotes);
     const again = await c.exportStatic('folder');
     expect(again.ok, again.message).toBe(true);

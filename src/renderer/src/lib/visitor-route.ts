@@ -1,6 +1,7 @@
-import type { FirstStepsOutcome, VisitorActionRecord, VisitorPrints } from '@shared/first-steps';
+import type { ExportedForms, FirstStepsOutcome, VisitorActionRecord } from '@shared/first-steps';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
+import { scheduleClock } from '@shared/generation-day';
 import {
   practisedGoal,
   visitorConfirmable,
@@ -26,15 +27,26 @@ export function visitorHostOf(snap: Pick<ProjectSnapshot, 'publishStatus'> | nul
 
 let last: { args: unknown[]; route: VisitorRoute } | null = null;
 
-/** The route for these, the last one worked out again when nothing it reads changed (a walk of every form on the site). */
+/** The route for these, the last one worked out again when nothing it reads changed, a scheduled entry's time included (a walk of every form on the site). */
 export function routeFor(
   state: ProjectState,
   record: VisitorActionRecord | undefined,
   outcome: FirstStepsOutcome | undefined,
   host: VisitorHost | null,
-  exported: VisitorPrints | undefined
+  exported: ExportedForms | undefined
 ): VisitorRoute {
-  const args = [state, record, outcome, host?.provider, host?.url, host?.checkFailed, exported?.contact, exported?.signup];
+  const args = [
+    state,
+    record,
+    outcome,
+    host?.provider,
+    host?.url,
+    host?.checkFailed,
+    exported?.contact,
+    exported?.signup,
+    exported?.host,
+    scheduleClock(state)
+  ];
   if (last && last.args.every((a, i) => a === args[i])) return last.route;
   const route = visitorRoute(state, record, outcome, host, exported);
   last = { args, route };

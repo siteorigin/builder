@@ -6,13 +6,14 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectSnapshot } from '@shared/api';
-import type { FirstStepsOutcome, FirstStepsRecord, VisitorActionRecord, VisitorPrints } from '@shared/first-steps';
+import type { ExportedForms, FirstStepsOutcome, FirstStepsRecord, VisitorActionRecord } from '@shared/first-steps';
 import type { PreviewAt, VisitorHost, VisitorRoute } from '@pipeline/visitor-action';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { firstStepsStart } from '@shared/first-steps';
+import { exportedPrints } from '@pipeline/visitor-action';
 
 const saved: unknown[] = [];
 vi.stubGlobal('window', {
@@ -45,7 +46,7 @@ const lib = (await load('../../src/renderer/src/lib/visitor-route')) as {
     record: VisitorActionRecord | undefined,
     outcome: FirstStepsOutcome | undefined,
     host: VisitorHost | null,
-    exported: VisitorPrints | undefined
+    exported: ExportedForms | undefined
   ) => VisitorRoute;
   currentRoute: () => VisitorRoute | null;
   updateVisitor: (patch: Partial<VisitorActionRecord>) => void;
@@ -157,12 +158,12 @@ describe('the editor’s record of the form’s route (#5878)', () => {
     const { state } = site(QUOTES);
     open(state);
     store.setState({ firstSteps: { ...store.getState().firstSteps!, online: true, outcome: 'exported' } });
-    const exported = (exportedForms: VisitorPrints) => store.setState({ snapshot: { ...store.getState().snapshot!, exportedForms } });
-    exported({});
+    const exported = (exportedForms: ExportedForms) => store.setState({ snapshot: { ...store.getState().snapshot!, exportedForms } });
+    exported(exportedPrints(site({ ...QUOTES, endpoint: 'https://forms.example.com/f/old' }).state));
     const [dest] = lib.currentRoute()!.places.map((p) => p.print);
     expect(lib.currentRoute()!.stage).toBe('unexported');
     expect(lib.confirmVisitorAction(OPENING, dest)).toBeNull();
-    exported({ contact: lib.currentRoute()!.print });
+    exported(exportedPrints(state));
     expect(lib.currentRoute()!.stage).toBe('exported');
     expect(lib.confirmVisitorAction(OPENING, dest)).not.toBeNull();
     expect(lib.currentRoute()!.stage).toBe('confirmed');

@@ -275,6 +275,7 @@ describe('exporting a project with a draft', () => {
     await c.close();
     c = await open(dir);
     expect(c.snapshot()!.heldExport).toBe(true);
+    expect(c.snapshot()!.exportedForms).toEqual({});
 
     // Public again, the next export is the whole website.
     expect(

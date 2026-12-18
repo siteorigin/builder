@@ -7,6 +7,15 @@ export type VisitorGoal = 'contact' | 'signup';
 /** Where the website's forms of each goal send, as fingerprints (pipeline/visitor-action visitorPrints). */
 export type VisitorPrints = Partial<Record<VisitorGoal, string>>;
 
+/**
+ * Where the forms in a website export send, by goal (pipeline/visitor-action exportedPrints): only of goals whose every
+ * place can send from those files. `host` is there for files made for Cloudflare Pages, which run the built-in form
+ * handler and can't take Netlify Forms.
+ */
+export interface ExportedForms extends VisitorPrints {
+  host?: 'cloudflare';
+}
+
 /** What a project keeps about making its main visitor action work (#5878). */
 export interface VisitorActionRecord {
   /** The goal the owner chose, for a site that shows both kinds of form. */

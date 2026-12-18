@@ -91,7 +91,7 @@ function stageText(
       return `Practiced in Preview, which sends nothing. Publish or export the site, then send ${one} for real.`;
     case 'unexported':
       if (holding)
-        return `${SITE_VISIBILITY_LABELS[holding]} is on, so an export has the holding page alone. Make the site Public and export the website again, then send ${one} to test it.`;
+        return `${SITE_VISIBILITY_LABELS[holding]} is on, so an export has the holding page alone. Make the site Public, export the website again and put the new files on your host, then send ${one} to test it.`;
       return `The files you last exported don’t have your ${route.goal ? VISITOR_WORDS[route.goal].form : 'form'} as it is now. Export the website again and put the new files on your host, then send ${one} to test it.`;
     case 'exported':
       return `The website’s files are exported. Once a host serves them, send ${one} ${page ? `from the ${page} page` : 'from the site'} and check that it arrives.${more}`;

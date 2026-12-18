@@ -30,13 +30,13 @@ import {
   type VisitorHost
 } from '@pipeline/visitor-action';
 import {
+  type ExportedForms,
   firstStepsDone,
   firstStepsFolded,
   firstStepsStart,
   readFirstSteps,
   type FirstStepsRecord,
-  type VisitorActionRecord,
-  type VisitorPrints
+  type VisitorActionRecord
 } from '@shared/first-steps';
 import { checkIpcArgs } from '@shared/ipc-contract';
 import { shownFirstSteps } from '../../src/renderer/src/lib/first-steps-shown';
@@ -123,7 +123,7 @@ const stageOf = (
   s: ProjectState,
   r: FirstStepsRecord,
   host: VisitorHost | null = null,
-  exported: VisitorPrints | undefined = visitorPrints(s, null)
+  exported: ExportedForms | undefined = exportedPrints(s)
 ) => visitorRoute(s, r.visitor, r.outcome, host, exported).stage;
 
 /** Live at a host, up to date with the project: the live site has each goal's destinations as they are now. */
@@ -242,20 +242,21 @@ describe('the plumber’s quote form (#5878)', () => {
     delete before.pages.pg_quote.nodes[form.id];
     before.pages.pg_quote.rootIds = before.pages.pg_quote.rootIds.filter((id) => id !== form.id);
     // Exported before the form was added: those files have none to test, and no arrival can be recorded.
-    expect(visitorPrints(before, null)).toEqual({});
-    expect(stageOf(s, exported, null, visitorPrints(before, null))).toBe('unexported');
+    expect(exportedPrints(before)).toEqual({});
+    expect(stageOf(s, exported, null, exportedPrints(before))).toBe('unexported');
     expect(visitorSetUp('unexported')).toBe(true);
     expect(visitorConfirmable('unexported')).toBe(false);
 
     // Exported while it couldn't send, to the same place: the fix isn't in those files either.
     const broken = structuredClone(s);
-    broken.pages.pg_quote.nodes[form.id] = { ...form, props: { ...form.props, endpoint: 'not an address' } };
+    broken.pages.pg_quote.nodes[form.id] = { ...form, props: { ...form.props, turnstileSiteKey: 'not a key' } };
     expect(visitorPlaces(broken, 'contact')[0].problem).not.toBeNull();
-    expect(exportedPrints(broken, null)).toEqual({});
-    expect(exportedPrints(s, null)).toEqual(visitorPrints(s, null));
+    expect(visitorPrints(broken, null)).toEqual(visitorPrints(s, null));
+    expect(exportedPrints(broken)).toEqual({});
+    expect(stageOf(s, exported, null, exportedPrints(broken))).toBe('unexported');
 
     // Exported again: to upload and test. An edit to the page's words changes nothing about where the form sends.
-    const files = visitorPrints(s, null);
+    const files = exportedPrints(s);
     expect(stageOf(s, exported, null, files)).toBe('exported');
     s.pages.pg_quote.title = 'Ask for a quote';
     form.props = { ...form.props, heading: 'Tell us about the job' };
@@ -267,11 +268,54 @@ describe('the plumber’s quote form (#5878)', () => {
     expect(stageOf(s, tested, null, files)).toBe('confirmed');
     form.props = { ...form.props, endpoint: 'https://forms.example.com/f/book' };
     expect(stageOf(s, tested, null, files)).toBe('unexported');
-    expect(stageOf(s, tested, null, visitorPrints(s, null))).toBe('changed');
+    expect(stageOf(s, tested, null, exportedPrints(s))).toBe('changed');
     // Put back, the files are right again. A live site is compared with what was published, whatever was exported.
     form.props = { ...form.props, endpoint: QUOTES.endpoint };
     expect(stageOf(s, tested, null, files)).toBe('confirmed');
     expect(stageOf(s, { ...exported, visitor: upToDate(s) }, HOST, {})).toBe('live');
+  });
+
+  it('asks for another export for a form added where a confirmed one sends, and for each goal on its own (#6859)', () => {
+    const { s } = plumbing(QUOTES);
+    const [quotes] = untested(visitorPlaces(s, 'contact'), undefined);
+    const tested = record(s, { online: true, outcome: 'exported', visitor: { goal: 'contact', confirmed: { [quotes]: at } } });
+    const files = exportedPrints(s);
+    place(s, s.pages.pg_services, 'contact.form', QUOTES);
+    expect(untested(visitorPlaces(s, 'contact'), tested.visitor)).toEqual([]);
+    expect(stageOf(s, tested, null, files)).toBe('unexported');
+    const again = exportedPrints(s);
+    expect(stageOf(s, tested, null, again)).toBe('confirmed');
+    // A signup form that isn't in the files leaves the contact form's route as it was.
+    place(s, s.pages.pg_areas, 'block.signup', { provider: 'endpoint', endpoint: 'https://forms.example.com/f/list' });
+    expect(visitorPlaces(s, 'signup').map((p) => p.problem)).toEqual([null]);
+    expect(stageOf(s, tested, null, again)).toBe('confirmed');
+    const signup = { ...tested, visitor: { ...tested.visitor, goal: 'signup' as const } };
+    expect(stageOf(s, signup, null, again)).toBe('unexported');
+    expect(stageOf(s, signup)).toBe('exported');
+  });
+
+  it('asks for another export once the footer’s form is first reached from a page the files don’t show it on (#6859)', () => {
+    const { s } = plumbing();
+    s.pages.pg_quote.nodes = {};
+    s.pages.pg_quote.rootIds = [];
+    place(s, s.site.shell.footer, 'contact.form', QUOTES);
+    const home = s.pages[s.site.homePageId];
+    home.showFooter = false;
+    const exported = record(s, { online: true, outcome: 'exported' });
+    const files = exportedPrints(s);
+    expect(stageOf(s, exported, null, files)).toBe('exported');
+    home.showFooter = true;
+    expect(visitorPlaces(s, 'contact')[0].at?.route).toBe('/');
+    expect(stageOf(s, exported, null, files)).toBe('unexported');
+  });
+
+  it('takes exported files’ forms as the host they were made for can (#6859)', () => {
+    const { s } = plumbing({ provider: 'netlify', formName: 'quotes' });
+    const exported = record(s, { online: true, outcome: 'exported' });
+    expect(exportedPrints(s, 'cloudflare')).toEqual({ host: 'cloudflare' });
+    // Exporting again wouldn't help: the form has no service that works there.
+    expect(stageOf(s, exported, null, exportedPrints(s, 'cloudflare'))).toBe('setup');
+    expect(stageOf(s, exported)).toBe('exported');
   });
 
   it('links to the live page the form is on, and to the live site itself for a form on its home page', () => {

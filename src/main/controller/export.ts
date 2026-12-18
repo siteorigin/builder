@@ -3366,7 +3366,7 @@ export class ExportCoordinator {
       format,
       revision,
       print: exportedPrint,
-      forms: holding ? {} : exportedPrints(state, pagesForms ? 'cloudflare' : null),
+      forms: holding ? {} : exportedPrints(state, forPages ? 'cloudflare' : undefined),
       ...(holding ? { holding: true as const } : {})
     });
     if (!holding) await this.notePublished(s, live, warn, (n) => void notes.push(n), snap.day);
