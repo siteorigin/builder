@@ -3254,6 +3254,20 @@
     color: var(--text-2);
     text-wrap: pretty;
   }
+  /* Dark on white in either theme, as a camera reads it (#6990). */
+  .publish-preview-qr:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .publish-preview-qr svg {
+    display: block;
+    width: 148px;
+    height: 148px;
+    border-radius: 4px;
+  }
   .publish-preview-offer {
     display: flex;
     flex-wrap: wrap;
