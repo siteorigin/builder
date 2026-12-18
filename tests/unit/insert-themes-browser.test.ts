@@ -142,8 +142,9 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     await page.evaluate((state) => (globalThis as unknown as { show: (s: unknown) => void }).show(state), s as unknown);
   };
   const panel = () => page.locator('#dock-panel-insert');
-  const picker = () => panel().getByRole('combobox', { name: 'Sections from' });
+  const category = () => panel().getByRole('combobox', { name: 'Category' });
   const heads = () => panel().locator('.insert-head').allTextContents();
+  const elementsTab = () => panel().getByRole('tab', { name: 'Elements' }).click();
   const state = () => page.evaluate(() => (globalThis as unknown as { view: () => ProjectState }).view());
 
   const tile = (name: string) =>
@@ -162,6 +163,7 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
         return apply(batch);
       };
     })()`);
+    await elementsTab();
     await tile('Stack').click();
     await page.waitForFunction('!!window.finishStack && !!window.store.getState().selection');
     const stack = await page.evaluate<string>('window.store.getState().selection.nodeId');
@@ -289,27 +291,30 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     expect(await requests()).toBe(3);
   });
 
-  it('offers no theme choice while the site’s is the only theme, and leaves development fixtures out', async () => {
+  it('offers only the site’s theme’s categories while it is the only theme, and leaves development fixtures out', async () => {
     await show(false);
     await expect.poll(() => panel().locator('.insert-head').count()).toBeGreaterThan(0);
-    expect(await picker().count()).toBe(0);
+    expect(await category().locator('option').first().textContent()).toBe('All sections');
+    expect((await category().locator('option').allTextContents()).some((h) => / from /.test(h) && !/^Patterns/.test(h))).toBe(false);
     expect((await heads()).some((h) => / from /.test(h) && !/^Patterns/.test(h))).toBe(false);
   });
 
-  it('browses the site’s theme by default, then another theme, or every theme', async () => {
+  it('lists every installed theme’s categories in the one menu, the site’s first, and shows one chosen alone (#6828)', async () => {
     await show();
-    await expect.poll(() => picker().count()).toBe(1);
-    expect(await picker().inputValue()).toBe('');
-    expect(await heads()).toContain('Heroes & intros');
-    expect(await heads()).not.toContain('Heroes & intros from Aurora');
-    await picker().selectOption({ label: 'Aurora' });
-    await expect.poll(heads).toContain('Heroes & intros from Aurora');
-    expect(await heads()).not.toContain('Heroes & intros');
-    await picker().selectOption({ label: 'All themes' });
+    await expect.poll(heads).toEqual(expect.arrayContaining(['Heroes & intros', 'Heroes & intros from Aurora']));
+    const all = await heads();
+    expect(all.indexOf('Heroes & intros')).toBeLessThan(all.indexOf('Heroes & intros from Aurora'));
+    expect(await category().inputValue()).toBe('');
+    await category().selectOption({ label: 'Heroes & intros from Aurora' });
+    // The menu names the category, so its heading is left to screen readers.
+    await expect.poll(() => panel().locator('.insert-body .insert-group').count()).toBe(1);
+    expect(await heads()).toEqual([]);
+    expect(await panel().locator('.insert-body .insert-group h4.sr-only').textContent()).toBe('Heroes & intros from Aurora');
+    await category().selectOption({ label: 'All sections' });
     await expect.poll(heads).toEqual(expect.arrayContaining(['Heroes & intros', 'Heroes & intros from Aurora']));
   });
 
-  it('leads with the ready-made sections, not the leaf blocks, while a page-level position is the target (#4046)', async () => {
+  it('lists the ready-made sections under Sections and the themes’ blocks under Elements (#4046, #6828)', async () => {
     await show();
     await expect.poll(() => panel().locator('.insert-group').count()).toBeGreaterThan(0);
     const order = () =>
@@ -321,18 +326,18 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
             return d.group ?? d.kind;
           })
         );
+    expect((await order()).every((g) => g === 'section')).toBe(true);
+    await elementsTab();
+    await expect.poll(order).toContain('blocks');
     const groups = await order();
-    expect(groups).toContain('blocks');
-    expect(groups.indexOf('blocks')).toBeGreaterThan(groups.indexOf('section'));
-    expect(groups[0]).toBe('section');
+    expect(groups.indexOf('blocks')).toBeGreaterThan(groups.indexOf('basics'));
+    expect(groups).not.toContain('section');
     expect(await heads()).toContain('Blocks');
-    const strip = panel().locator('.insert-where-next');
-    await expect.poll(async () => (await strip.innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^Sections? (go|goes) /i);
   });
 
   it('finds both themes’ designs of one name in search, each named by its theme, and places the other theme’s from it', async () => {
     await show();
-    await panel().getByRole('combobox', { name: 'Search items to add' }).fill(hero);
+    await panel().getByRole('combobox', { name: 'Search sections and elements' }).fill(hero);
     const rows = panel().locator('[role="option"]', { hasText: hero });
     // Each named by its theme: the other's in its group, the site's beside its group.
     await expect
@@ -343,8 +348,9 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
           expect.stringContaining('Heroes & intros from Foundation')
         ])
       );
-    // The theme choice gives way to search, which reaches every theme.
-    expect(await picker().count()).toBe(0);
+    // The tabs and the category menu give way to search, which reaches every theme and both tabs.
+    expect(await category().count()).toBe(0);
+    expect(await panel().getByRole('tab').count()).toBe(0);
     await rows.filter({ hasText: 'from Aurora' }).first().click();
     await expect.poll(async () => Object.keys((await state()).components)).toContain(`${ALT}.hero.split`);
     const sent = await page.evaluate(() => (globalThis as unknown as { sent: Array<Record<string, unknown>> }).sent);
@@ -356,60 +362,9 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     expect(home.rootIds.map((id) => (home.nodes[id] as InstanceNode).definitionId)).toContain(`${ALT}.hero.split`);
   });
 
-  type Store = { store: { getState: () => { modal: unknown }; setState: (p: unknown) => void } };
-  const search = () => panel().getByRole('combobox', { name: 'Search items to add' });
-  const codeRow = () => panel().getByRole('option', { name: /^New code component/ });
-  const modal = () => page.evaluate(() => (globalThis as unknown as Store).store.getState().modal);
-  const developer = () =>
-    page.evaluate(() => (globalThis as unknown as Store).store.setState({ settings: { developerMode: true, ai: { enabled: true } } }));
+  const search = () => panel().getByRole('combobox', { name: 'Search sections and elements' });
 
-  it('offers New code component to a search for code in Developer mode, after what can be inserted (#4120)', async () => {
-    await show();
-    await search().fill('code');
-    await expect.poll(() => panel().locator('[role="option"]').count()).toBeGreaterThan(0);
-    expect(await codeRow().count()).toBe(0);
-
-    await developer();
-    await expect.poll(() => codeRow().count()).toBe(1);
-    const options = panel().locator('[role="option"]');
-    const count = await options.count();
-    expect(count).toBeGreaterThan(1);
-    expect(await options.last().getAttribute('data-key')).toBe('new');
-    // Enter's default stays the first insert.
-    expect(await options.first().getAttribute('aria-selected')).toBe('true');
-    expect(await codeRow().getAttribute('aria-selected')).toBe('false');
-    for (let i = 1; i < count; i++) await search().press('ArrowDown');
-    await expect.poll(() => codeRow().getAttribute('aria-selected')).toBe('true');
-    expect(await search().getAttribute('aria-activedescendant')).toBe(await codeRow().getAttribute('id'));
-    await search().press('Enter');
-    expect(await modal()).toEqual({ kind: 'new-code' });
-    expect(await page.evaluate(() => (globalThis as unknown as { sent: unknown[] }).sent)).toEqual([]);
-  });
-
-  it('opens the code editor from the only result by pointer, and from Enter (#4120)', async () => {
-    await show();
-    await developer();
-    // Only a search for it offers it.
-    await search().fill('hero');
-    await expect.poll(() => panel().locator('[role="option"]').count()).toBeGreaterThan(0);
-    expect(await codeRow().count()).toBe(0);
-    await search().fill('new code component');
-    await expect.poll(() => codeRow().getAttribute('aria-selected')).toBe('true');
-    expect(await search().getAttribute('aria-expanded')).toBe('true');
-    await codeRow().click();
-    expect(await modal()).toEqual({ kind: 'new-code' });
-    await page.evaluate(() => (globalThis as unknown as Store).store.setState({ modal: null }));
-    await search().press('Enter');
-    expect(await modal()).toEqual({ kind: 'new-code' });
-    // A read-only project writes none.
-    await page.evaluate(() => {
-      const { store } = globalThis as unknown as { store: { setState: (f: (s: { snapshot: object }) => object) => void } };
-      store.setState((s) => ({ modal: null, snapshot: { ...s.snapshot, readOnly: { reason: 'Held.' } } }));
-    });
-    await expect.poll(() => codeRow().count()).toBe(0);
-  });
-
-  it('offers a Shop section first for "shop", and adds the highlighted result from a click on the line naming it, as Enter does (#5303)', async () => {
+  it('offers a Shop section first for "shop", and Enter adds the highlighted result, shown first when scrolled out of view (#5303)', async () => {
     await show();
     await search().fill('shop');
     const first = panel().locator('[role="option"]').first();
@@ -418,26 +373,8 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     const key = (await first.getAttribute('data-key'))!;
     const componentId = key.replace(/^s:(?:[^:]+:)?/, '');
     expect(componentId).toMatch(/^shop\./);
-    const name = (await first.getAttribute('aria-label')) ?? (await first.innerText());
-    const strip = panel().locator('.insert-where-next');
-    await expect.poll(() => strip.getAttribute('class')).toContain('go');
-    // A button named for what it adds and where, out of the tab order: Enter in search is the keyboard's way.
-    expect(await strip.evaluate((el) => (el as unknown as { tagName: string }).tagName)).toBe('BUTTON');
-    expect(await strip.getAttribute('tabindex')).toBe('-1');
-    const label = (await strip.getAttribute('aria-label'))!;
-    expect(label).toMatch(/^Add /);
-    expect(name.toLowerCase()).toContain(
-      label
-        .slice(4)
-        .split(/ (?:at|in|after|before|into|on) /)[0]
-        .toLowerCase()
-    );
-    expect(label).not.toContain(' goes ');
-    // The name says what the strip shows: the result, and where it goes ("Add Product grid at the end of Home").
-    const squash = (t: string) => t.replace(/[\s↵]+/g, '').toLowerCase();
-    expect(squash(label)).toBe(squash(`Add ${await strip.innerText()}`));
     const sent = () => page.evaluate(() => (globalThis as unknown as { sent: Array<Record<string, unknown>> }).sent);
-    // Scrolled out of view, the highlighted result is shown first, as Enter shows it, and the next click adds it.
+    // Scrolled out of view, the highlighted result is shown first, and the next Enter adds it.
     await page.evaluate(`(() => {
       const body = document.querySelector('#dock-panel-insert .insert-body');
       body.style.height = '120px';
@@ -451,20 +388,15 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
       return box.top < body.top - 1 || box.bottom > body.bottom + 1;
     })()`;
     expect(await page.evaluate(outOfView)).toBe(true);
-    await strip.click();
+    await search().press('Enter');
     await expect.poll(() => page.evaluate(outOfView)).toBe(false);
     expect(await sent()).toEqual([]);
-    await strip.click();
+    await search().press('Enter');
     await expect.poll(sent).toEqual([expect.objectContaining({ type: 'node.insert', componentId })]);
     // The cursor stays in search, so typing carries on.
     expect(
       await search().evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)
     ).toBe(true);
-    // Nothing to add, nothing to click: a search with no results leaves the line inert.
-    await search().fill('zzzz-nothing');
-    await expect.poll(() => strip.getAttribute('class')).not.toContain('go');
-    await strip.dispatchEvent('click');
-    expect(await sent()).toHaveLength(1);
   });
 
   // A narrow sidebar (#5226): two-up section tiles left a name 66-74px, so "Testimonials" broke to "Testimonial / s" and
@@ -515,41 +447,31 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
       });
     });
 
-    it('lists section tiles one to a row, so no name splits inside a word, and two to a row when wider', async () => {
+    it('lists section pictures one to a row at any width, each name on one line', async () => {
       await width(200);
       await show();
       await expect.poll(() => tiles().count()).toBeGreaterThan(0);
       await expect.poll(narrow).toBe(1);
-      const one = await grids();
-      expect(one.length).toBeGreaterThan(0);
-      for (const g of one) {
-        expect(g.tracks).toBe(1);
-        expect(g.cells.every((n) => n === 1)).toBe(true);
+      for (const w of [200, 320]) {
+        await width(w);
+        const shown = await grids();
+        expect(shown.length).toBeGreaterThan(0);
+        for (const g of shown) {
+          expect(g.tracks).toBe(1);
+          expect(g.cells.every((n) => n === 1)).toBe(true);
+        }
+        expect(await split()).toEqual([]);
       }
-      const names = await tiles().locator('.insert-label strong').allTextContents();
-      expect(names.some((n) => /\S{10,}/.test(n))).toBe(true);
-      expect(await split()).toEqual([]);
-      // Narrow runs up to INSERT_NARROW_MAX (232px) itself.
-      await width(232);
-      await expect.poll(async () => (await grids()).every((g) => g.tracks === 1)).toBe(true);
-      expect(await narrow()).toBe(1);
-
-      await width(240);
-      await expect.poll(narrow).toBe(0);
-      for (const g of await grids()) {
-        expect(g.tracks).toBe(2);
-        // Every row but a group's last holds two tiles, so the arrow keys step the rows the eye sees.
-        expect(g.cells.slice(0, -1).every((n) => n === 2)).toBe(true);
-      }
-      expect((await grids()).some((g) => g.cells[0] === 2)).toBe(true);
     });
 
-    it('keeps focus on the tile it was on, in view, as the sidebar narrows and widens again', async () => {
+    it('keeps focus on the element it was on, in view, as the sidebar narrows and widens again', async () => {
       await width(320);
       await show();
-      await expect.poll(() => tiles().count()).toBeGreaterThan(1);
+      await elementsTab();
+      const basics = '.insert-group[data-group="basics"]';
+      await expect.poll(() => panel().locator(`${basics} .insert-tile.basic`).count()).toBeGreaterThan(1);
       // The last tile in a row's second column: one tile to a row moves it furthest down the list.
-      const second = panel().locator('.insert-group[data-kind="section"] [role="gridcell"]:nth-child(2) > .insert-tile.section').last();
+      const second = panel().locator(`${basics} [role="gridcell"]:nth-child(2) > .insert-tile.basic`).last();
       const key = await second.getAttribute('data-key');
       await second.focus();
       const focusedKey = () => inPage<string | null>(`document.activeElement?.getAttribute('data-key') ?? null`);
@@ -571,21 +493,26 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
       await expect.poll(focusedKey).toBe(key);
     });
 
-    it('keeps every tile inside the panel in Variants', async () => {
+    it.each(['light', 'dark'] as const)('cuts nothing off at 200px, on either tab, in %s (#6828)', async (appearance) => {
       await width(200);
+      await inPage<void>(`document.documentElement.dataset.appearance = '${appearance}'`);
       await show();
-      await panel().getByRole('button', { name: 'Variants' }).click();
-      await expect.poll(() => panel().locator('.insert-grid.banded').count()).toBeGreaterThan(0);
-      await expect.poll(narrow).toBe(1);
-      const over = await inPage<number>(
-        `(() => {
-          const right = document.querySelector('#dock-panel-insert').getBoundingClientRect().right;
-          return [...document.querySelectorAll('#dock-panel-insert .insert-grid.banded .insert-tile, #dock-panel-insert .insert-band')]
-            .filter((el) => el.getBoundingClientRect().right > right + 0.5 || (el.matches('.insert-band') && el.scrollWidth > el.clientWidth)).length;
-        })()`
-      );
-      expect(over).toBe(0);
-      for (const g of await grids()) expect(g.tracks).toBe(1);
+      await expect.poll(() => tiles().count()).toBeGreaterThan(0);
+      // What reaches past the panel's edge, and the words of the title, tabs and menu cut short.
+      const over = () =>
+        inPage<string[]>(
+          `(() => {
+            const right = document.querySelector('#dock-panel-insert').getBoundingClientRect().right;
+            const parts = '.insert-title h3, .insert-search, .insert-tabs .tab, .insert-category, .insert-tile, .insert-head';
+            return [...document.querySelectorAll('#dock-panel-insert :is(' + parts + ')')]
+              .filter((el) => el.getBoundingClientRect().right > right + 0.5 || (!el.matches('.insert-tile, .insert-search') && el.scrollWidth > el.clientWidth + 1))
+              .map((el) => el.className + ': ' + (el.textContent ?? '').trim().slice(0, 30));
+          })()`
+        );
+      expect(await over()).toEqual([]);
+      await elementsTab();
+      await expect.poll(() => panel().locator('.insert-tile.basic').count()).toBeGreaterThan(0);
+      expect(await over()).toEqual([]);
     });
   });
 });

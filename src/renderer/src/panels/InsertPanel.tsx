@@ -13,7 +13,7 @@ import { childLists } from '@engine/tree';
 import { catalogueComponent, CATEGORY_LABELS } from '@catalogue/index';
 import type { PackTree } from '@catalogue/content';
 import type { ComponentPreviews } from '@catalogue/pack';
-import { getOverlay, getState, sameTreeDrop, setOverlay, setState, useStore, type TreeDrop } from '../store';
+import { api, getOverlay, getState, sameTreeDrop, setOverlay, setState, useStore, type TreeDrop } from '../store';
 import { insertSpot } from '../lib/insert-drop';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { useEditorDirection } from '../lib/i18n';
