@@ -226,9 +226,9 @@ export function FormPractice({
   };
   const choiceName = (form: PreviewForm) => (occurrence(form) ? `${formName(form)} (${occurrence(form)})` : formName(form));
   const only = forms.length === 1 ? forms[0] : null;
-  /** The form the author last practised, named so in the chooser: the one whose answers they just saw answered. */
-  const practised = last?.kind === 'practice' ? last.id : null;
-  const optionName = (form: PreviewForm) => (form.id === practised ? `${choiceName(form)} (just practised)` : choiceName(form));
+  /** The form the author last practiced, named so in the chooser: the one whose answers they just saw answered. */
+  const lastPracticed = last?.kind === 'practice' ? last.id : null;
+  const optionName = (form: PreviewForm) => (form.id === lastPracticed ? `${choiceName(form)} (just practiced)` : choiceName(form));
   /** The confirmation names the form when the page has more than one, or it has a name of its own. */
   const named = live.length > 1 || forms.length > 1 || !!target?.label;
   // A form chosen to test is said once, with what it holds and where it goes, when the page first reports on it; typing
