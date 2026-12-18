@@ -462,7 +462,9 @@ describe('query containers', () => {
       'flex: calc(1) 0 auto',
       'flex-grow: calc(1)',
       'width: 240px; flex: none',
-      'width: 240px; flex-basis: auto'
+      'width: 240px; flex-basis: auto',
+      'width: 240px; flex-basis: initial',
+      'width: 240px; flex-basis: unset'
     ])
       expect(custom(css), css).toBe(false);
     for (const css of [
@@ -480,6 +482,7 @@ describe('query containers', () => {
       'min-width: 0',
       'flex-shrink: 1',
       'width: 240px; flex: 0',
+      'width: 240px; flex-basis: 0px',
       'flex: calc(0) 1 auto',
       'flex: -0',
       'flex-grow: calc(0)',
@@ -501,6 +504,10 @@ describe('query containers', () => {
     home(s).nodes.n_main.styles!.base!.width = 'fit';
     for (const css of ['width: 100%', 'min-width: 240px', 'flex: 0 0 240px', 'flex-grow: 1']) expect(custom(css), css).toBe(false);
     expect(custom('width: fit-content')).toBe(true);
+    expect(custom('width: min-content')).toBe(true);
+    home(s).nodes.n_grid.styles = { base: { layout: 'row' }, phone: { customCss: 'flex-direction: column' } };
+    expect(custom('flex: 1')).toBe(true);
+    home(s).nodes.n_grid.styles = { base: { layout: 'row' } };
     delete home(s).nodes.n_main.styles!.base!.width;
     // A width reaches across a grid's column sized by its content.
     home(s).nodes.n_grid.styles = { base: { layout: 'grid', gridTemplate: 'auto 1fr' } };

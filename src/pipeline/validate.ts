@@ -3438,7 +3438,7 @@ function roomOf(r: StyleProps) {
       room.fit = /^(min-content|max-content|fit-content)/i.test(value);
     } else if (prop === 'min-width') room.minWidth = givesRoom(value);
     else if (prop === 'flex-grow') room.grow = grows(value);
-    else if (prop === 'flex-basis') room.basis = value.toLowerCase() === 'auto' ? null : givesRoom(value);
+    else if (prop === 'flex-basis') room.basis = /^(auto|initial|unset|revert|revert-layer)$/i.test(value) ? null : givesRoom(value);
     else if (prop === 'flex') Object.assign(room, flexParts(value));
   }
   return room;
@@ -3462,9 +3462,13 @@ function queryContainerCollapse(n: GraphNode & { kind: 'element' }, parentOf: Ma
   for (let hops = 0; parent?.kind === 'repeat' && hops < 50; hops++) parent = parentOf.get(parent.id);
   const around = parent?.kind === 'element' ? resting(parent.styles) : [];
   const row = around.some((r) => r.layout === 'row');
+  // Custom CSS can turn the parent into a column at some size, where grow and basis size the height.
+  const turned = around.some(
+    (r) => typeof r.customCss === 'string' && parseCustomCss(r.customCss).decls.some((d) => /^flex-(direction|flow): .*column/i.test(d))
+  );
   // A minimum width holds a box that fits its content open anywhere; grow or a basis does in a horizontal stack.
   const minimum = rooms.some((r) => r.minWidth);
-  if (rooms.some((r) => r.fit) && !minimum && !(row && rooms.some((r) => r.grow || r.basis))) return 'that fits its content';
+  if (rooms.some((r) => r.fit) && !minimum && !(row && !turned && rooms.some((r) => r.grow || r.basis))) return 'that fits its content';
   if (parent?.kind !== 'element') return null;
   const width = minimum || rooms.some((r) => r.width);
   // Flex sizes the width in a horizontal stack only (in a vertical one, the height), where a basis replaces the width.
