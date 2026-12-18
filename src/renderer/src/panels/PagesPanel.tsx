@@ -421,6 +421,8 @@ export const PagesPanel = memo(function PagesPanel() {
   const [title, setTitle] = useState('');
   // The page the new page goes inside (its section), or null for the top level.
   const [parentId, setParentId] = useState<string | null>(null);
+  // Start as draft in the Add page form: the page stays out of the website, and out of its menus, until it is ready (#6864).
+  const [startDraft, setStartDraft] = useState(false);
   // The new page's two menu choices: the header menu's, and the footer links' for one at the top level.
   const [addToNav, setAddToNav] = useState(true);
   const [addToFooter, setAddToFooter] = useState(true);
@@ -1229,6 +1231,7 @@ export const PagesPanel = memo(function PagesPanel() {
     setAddToNav(true);
     setAddToFooter(true);
     setChosenGroup(null);
+    setStartDraft(false);
     navChosen.current = false;
   };
   const cancelAdd = () => {
@@ -1316,8 +1319,11 @@ export const PagesPanel = memo(function PagesPanel() {
   // The first checkbox is the header menu's, unless only the footer links can take the page: then it is theirs. Where
   // both can, the footer links have a second checkbox of their own (#4086).
   const footerOnly = !toHeader && (toFooter || !headerMenu);
-  const joinHeader = toHeader && addToNav;
-  const joinFooter = toFooter && addToFooter;
+  // A draft joins neither menu: a link to it would stop the rest of the website from publishing. The menu choices are
+  // kept for when Start as draft is turned off again. Drafting is the host's, as for Duplicate as draft.
+  const asDraft = !guest && startDraft;
+  const joinHeader = toHeader && addToNav && !asDraft;
+  const joinFooter = toFooter && addToFooter && !asDraft;
   // The named groups the footer shows its links in: with several, the form asks which one takes the link (#6435).
   const shownGroups = toFooter && footerOf ? footerGroups(st.components[footerOf.node.definitionId], footerOf.node) : [];
   const columnField = footerOf?.schema.fields.column;
@@ -1358,13 +1364,14 @@ export const PagesPanel = memo(function PagesPanel() {
           ...layoutOp,
           ...(savedAfter ? { afterPageId: savedAfter } : {}),
           ...(newLanguage ? { language: newLanguage } : {}),
+          ...(asDraft ? { draft: true } : {}),
           addToNavigation: joinHeader || undefined,
           // Sent only where the two choices differ: left out, the footer links follow the header menu.
           ...(joinFooter !== joinHeader ? { addToFooter: joinFooter } : {}),
           ...(sentColumn ? { footerColumn: sentColumn } : {})
         }
       ],
-      `Add page ${t}`,
+      `Add page ${t}${asDraft ? ' as a draft' : ''}`,
       undefined,
       snap?.revision
     );
@@ -2302,7 +2309,26 @@ export const PagesPanel = memo(function PagesPanel() {
               </select>
               <StarterSample st={st} starter={starter} />
             </div>
-            {(headerMenu || footerRoom) && (
+            {!guest && (
+              <div className="pages-add-draft">
+                <label className="pages-add-check">
+                  <input
+                    type="checkbox"
+                    checked={startDraft}
+                    disabled={creating || !canEdit}
+                    aria-describedby="pages-add-draft-note"
+                    onChange={(e) => setStartDraft(e.target.checked)}
+                  />
+                  Start as draft
+                </label>
+                <span className="where" id="pages-add-draft-note">
+                  {asDraft
+                    ? 'Left out of the website and its menus. Add menu links once the page is ready and published.'
+                    : 'Keeps the page out of the website until it’s ready'}
+                </span>
+              </div>
+            )}
+            {(headerMenu || footerRoom) && !asDraft && (
               <fieldset className="pages-add-menus">
                 <legend className="label">Links to it</legend>
                 <label className="pages-add-check">
@@ -2400,29 +2426,32 @@ export const PagesPanel = memo(function PagesPanel() {
             <div className="pages-add-actions">
               {/* While the actions stay at the list's edge over the form, the menu choices under them are out of sight:
                   what the click will add to the menus is said here instead (the fieldset says it to a screen reader). */}
-              {(headerMenu || footerRoom) && (
+              {(headerMenu || footerRoom || asDraft) && (
                 <span className="pages-add-sum">
                   <span aria-hidden="true">
-                    {joinHeader && joinFooter
-                      ? 'Adds header menu and footer links.'
-                      : joinHeader
-                        ? 'Adds a header menu link.'
-                        : joinFooter
-                          ? 'Adds a footer link.'
-                          : 'Adds no menu links.'}
+                    {asDraft
+                      ? 'Adds a draft, with no menu links.'
+                      : joinHeader && joinFooter
+                        ? 'Adds header menu and footer links.'
+                        : joinHeader
+                          ? 'Adds a header menu link.'
+                          : joinFooter
+                            ? 'Adds a footer link.'
+                            : 'Adds no menu links.'}
                   </span>
-                  {(toHeader || toFooter) && canEdit && (
+                  {(toHeader || toFooter || asDraft) && canEdit && (
                     <>
                       {' '}
                       <button
                         type="button"
                         className="link-btn"
-                        aria-label="Change the menu links"
+                        disabled={creating}
+                        aria-label={asDraft ? 'Change whether it starts as a draft' : 'Change the menu links'}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
-                          const box = formRef.current?.querySelector<HTMLInputElement>('.pages-add-menus input:not(:disabled)');
-                          box?.focus({ preventScroll: true });
-                          formRef.current?.querySelector('.pages-add-menus')?.scrollIntoView({ block: 'nearest' });
+                          const choices = formRef.current?.querySelector(asDraft ? '.pages-add-draft' : '.pages-add-menus');
+                          choices?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus({ preventScroll: true });
+                          choices?.scrollIntoView({ block: 'nearest' });
                         }}
                       >
                         Change

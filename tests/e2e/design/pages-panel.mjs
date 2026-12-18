@@ -204,9 +204,9 @@ await shot('add-taken', '.side-panel input.inline-edit', LIGHT);
 if (!ONLY || ONLY.test('add-short')) {
   await setHeight(720);
   await shot('add-short', '.pages-add-actions .btn-primary', LIGHT);
-  // From the keyboard: Tab from the title through Inside and Starts with to the header menu's box, which scrolls clear
-  // of the actions held at the bottom.
-  for (let i = 0; i < 3; i++) await win.keyboard.press('Tab');
+  // From the keyboard: Tab from the title through Inside, Starts with and Start as draft to the header menu's box, which
+  // scrolls clear of the actions held at the bottom.
+  for (let i = 0; i < 4; i++) await win.keyboard.press('Tab');
   await pause(300);
   await shot('add-short-focus', '.pages-add-menus input:focus-visible', LIGHT, { keepPointer: true });
   // Back to the title from there with the header's Edit title: the form scrolls to its top so the title shows.
