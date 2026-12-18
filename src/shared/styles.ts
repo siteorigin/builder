@@ -283,22 +283,37 @@ export function withRadiusCorners(list: string[]): string[] {
   return [...list.slice(0, at + 1), ...RADIUS_CORNERS.filter((c) => !list.includes(c)), ...list.slice(at + 1)];
 }
 
+/** Border's four sides, each its own property drawn over Border. Logical like the corners. */
+export const BORDER_SIDES = ['borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd'];
+/** A shorthand whose parts are each their own property, written after it in one rule: Border's sides, Corner radius's corners. */
+export type PartShorthand = 'border' | 'radius';
+export const SHORTHAND_PARTS: Readonly<Record<PartShorthand, readonly string[]>> = { border: BORDER_SIDES, radius: RADIUS_CORNERS };
+/** The shorthand a side or corner is drawn by when it has no value of its own: Border for a side, Corner radius for a corner. */
+export const partShorthand = (id: string): PartShorthand | null =>
+  RADIUS_CORNERS.includes(id) ? 'radius' : BORDER_SIDES.includes(id) ? 'border' : null;
+
 /**
- * Rules with each Corner radius also given to the corners its rule leaves alone, as the one CSS shorthand sets them,
- * so a corner can be looked up through the cascade like any property. A corner `beside` sets in the same rule (a
- * design's original under its changes) keeps it.
+ * Rules with each `short` (Border or Corner radius) also given to the parts its rule leaves alone, as the one CSS
+ * shorthand sets them, so a side or corner can be looked up through the cascade like any property. A part `beside` sets
+ * in the same rule (a design's original under its changes) keeps it.
  */
-export function cornerRules(styles: ResponsiveStyles | undefined, beside?: ResponsiveStyles): ResponsiveStyles | undefined {
+export function partRules(
+  styles: ResponsiveStyles | undefined,
+  beside: ResponsiveStyles | undefined,
+  short: PartShorthand
+): ResponsiveStyles | undefined {
   if (!styles) return styles;
   return Object.fromEntries(
     Object.entries(styles).map(([key, rule]) => {
-      if (rule?.radius === undefined) return [key, rule];
+      if (rule?.[short] === undefined) return [key, rule];
       const kept = (beside as Record<string, StyleProps | undefined> | undefined)?.[key];
-      const given = RADIUS_CORNERS.filter((c) => rule[c] === undefined && kept?.[c] === undefined);
-      return [key, { ...rule, ...Object.fromEntries(given.map((c) => [c, rule.radius!])) }];
+      const given = SHORTHAND_PARTS[short].filter((c) => rule[c] === undefined && kept?.[c] === undefined);
+      return [key, { ...rule, ...Object.fromEntries(given.map((c) => [c, rule[short]!])) }];
     })
   ) as ResponsiveStyles;
 }
+/** Rules with each Corner radius also given to the corners its rule leaves alone (see partRules). */
+export const cornerRules = (styles: ResponsiveStyles | undefined, beside?: ResponsiveStyles) => partRules(styles, beside, 'radius');
 
 export const STYLE_PROPS: StylePropDef[] = [
   {
@@ -949,11 +964,13 @@ export const STYLE_PROPS: StylePropDef[] = [
   edge('borderBlockEnd', 'Border bottom', 'appearance', 'border', 'border', '1px solid #ddd'),
   edge('borderInlineStart', 'Border left', 'appearance', 'border', 'border', '1px solid #ddd'),
   edge('borderInlineEnd', 'Border right', 'appearance', 'border', 'border', '1px solid #ddd'),
-  { id: 'radius', label: 'Corner radius', group: 'appearance', kind: 'length', tokenGroup: 'radius', placeholder: '8px' },
-  edge('radiusStartStart', 'Top left corner', 'appearance', 'length', 'radius', '8px'),
-  edge('radiusStartEnd', 'Top right corner', 'appearance', 'length', 'radius', '8px'),
-  edge('radiusEndStart', 'Bottom left corner', 'appearance', 'length', 'radius', '8px'),
-  edge('radiusEndEnd', 'Bottom right corner', 'appearance', 'length', 'radius', '8px'),
+  // Corner radius and each corner's own are typed straight into their fields, which show the value rather than "Custom"
+  // (#6836); their site styles are on each field's connect button.
+  { id: 'radius', label: 'Corner radius', group: 'appearance', kind: 'length', tokenGroup: 'radius', placeholder: '8px', fieldFirst: true },
+  { ...edge('radiusStartStart', 'Top left corner', 'appearance', 'length', 'radius', '8px'), fieldFirst: true },
+  { ...edge('radiusStartEnd', 'Top right corner', 'appearance', 'length', 'radius', '8px'), fieldFirst: true },
+  { ...edge('radiusEndStart', 'Bottom left corner', 'appearance', 'length', 'radius', '8px'), fieldFirst: true },
+  { ...edge('radiusEndEnd', 'Bottom right corner', 'appearance', 'length', 'radius', '8px'), fieldFirst: true },
   { id: 'shadow', label: 'Shadow', group: 'appearance', kind: 'shadow', tokenGroup: 'shadow', options: [{ value: 'none', label: 'None' }] },
   { id: 'opacity', label: 'Opacity', group: 'appearance', kind: 'number', min: 0, max: 1, step: 0.05 },
   {
@@ -1312,7 +1329,12 @@ export const STYLE_CONTROL_LABELS: Record<string, string> = {
   layout: 'Arrange',
   fontSize: 'Text size',
   customCss: 'Extra CSS',
-  hidden: 'Visibility'
+  hidden: 'Visibility',
+  // A side named as the corners are, its place first: "Top border" beside "Top right corner".
+  borderBlockStart: 'Top border',
+  borderBlockEnd: 'Bottom border',
+  borderInlineStart: 'Left border',
+  borderInlineEnd: 'Right border'
 };
 /** A style control as the Inspector names it: its own name, else the shared label, else its ID. */
 export const styleControlLabel = (id: string): string =>
@@ -1535,9 +1557,10 @@ export function styleSetFor(node: { kind: string; rich?: boolean }): string[] | 
         'aspectRatio',
         'objectFit',
         'objectPosition',
+        // Corner radius and Border together, so the box's shape is read and edited in one place (#6836).
         ...RADII,
-        'shadow',
         ...borders,
+        'shadow',
         ...margins,
         'opacity',
         ...effects,
@@ -3983,10 +4006,10 @@ export function styleWinnerInRange(
 export function cascadeStyles(layers: StyleLayer[]): ResponsiveStyles {
   const { winners, beats } = cascadeOf(layers);
   const values = (list: CascadeDecl[]) => Object.fromEntries(list.map((d) => [d.prop, d.value]));
-  // A corner a Corner radius beats is left out: the shorthand alone sets that corner there.
+  // A side a Border beats, or a corner a Corner radius beats, is left out: the shorthand alone sets it there (#6836).
   const unbeaten = (list: CascadeDecl[]) => {
-    const whole = list.find((d) => d.prop === 'radius');
-    return list.filter((d) => !whole || !RADIUS_CORNERS.includes(d.prop) || !beats(whole, d));
+    const wholes = list.filter((d): d is CascadeDecl & { prop: PartShorthand } => Object.hasOwn(SHORTHAND_PARTS, d.prop));
+    return list.filter((d) => !wholes.some((whole) => SHORTHAND_PARTS[whole.prop].includes(d.prop) && beats(whole, d)));
   };
   const out: ResponsiveStyles = {};
   const shown = new Set<CascadeDecl>();
@@ -4050,7 +4073,7 @@ const SHORTHANDS: Record<string, string[]> = {
   paddingBlock: ['paddingBlockStart', 'paddingBlockEnd'],
   paddingInline: ['paddingInlineStart', 'paddingInlineEnd'],
   marginInline: ['marginInlineStart', 'marginInlineEnd'],
-  border: ['borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd'],
+  border: BORDER_SIDES,
   radius: RADIUS_CORNERS,
   gridArea: ['columnStart', 'columnSpan', 'rowSpan']
 };

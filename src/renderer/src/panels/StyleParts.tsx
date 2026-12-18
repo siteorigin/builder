@@ -125,6 +125,8 @@ export function StyleParts({
 
   const color = () => (
     <PartColor
+      // A border's colour is named as its other parts are; a shadow's swatch stands in its name's place.
+      name={kind === 'border' ? 'Color' : undefined}
       label={label}
       written={parts!.color!}
       colors={colors}
@@ -155,24 +157,27 @@ export function StyleParts({
       {!parts ? (
         <p className="style-custom-hint">The fields can’t show this value. Edit it as CSS below.</p>
       ) : kind === 'border' ? (
-        <div className="style-pieces" role="group" aria-label={`${label} parts`}>
-          {length('width', 'Width', 'width', false, true)}
-          <label className="style-piece">
-            <span className="style-piece-name">Line</span>
-            <select
-              className={`select sm style-select${value ? ' is-set' : ' is-inherited'}`}
-              value={parts.line}
-              aria-label={`${label} line style`}
-              aria-describedby={describedBy}
-              onChange={(e) => edit({ line: e.target.value as BorderParts['line'] })}
-            >
-              {BORDER_LINES.map((l) => (
-                <option key={l} value={l}>
-                  {LINE_WORDS[l]}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="style-pieces is-border" role="group" aria-label={`${label} parts`}>
+          {/* Width and Line share a line: two short values side by side (#6836). */}
+          <div className="style-piece-pair">
+            {length('width', 'Width', 'width', false, true)}
+            <label className="style-piece">
+              <span className="style-piece-name">Line</span>
+              <select
+                className={`select sm style-select${value ? ' is-set' : ' is-inherited'}`}
+                value={parts.line}
+                aria-label={`${label} line style`}
+                aria-describedby={describedBy}
+                onChange={(e) => edit({ line: e.target.value as BorderParts['line'] })}
+              >
+                {BORDER_LINES.map((l) => (
+                  <option key={l} value={l}>
+                    {LINE_WORDS[l]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           {color()}
         </div>
       ) : (
@@ -195,6 +200,7 @@ export function StyleParts({
 
 /** The colour of a border or shadow: picked, the text's own, or a site colour followed by its variable. */
 export function PartColor({
+  name,
   label,
   written,
   colors,
@@ -208,6 +214,8 @@ export function PartColor({
 }: {
   /** Whose grammar the picker checks a typed colour by. */
   propId?: string;
+  /** The part's name, beside the swatch, where the other parts are named too. */
+  name?: string;
   label: string;
   written: string;
   colors: TokenDef[];
@@ -222,7 +230,12 @@ export function PartColor({
   const site = variable ? colors.find((c) => tokenVar(c.id) === variable) : undefined;
   const own = !variable && written.toLowerCase() !== 'currentcolor';
   return (
-    <div className="style-piece style-piece-color">
+    <div className={`style-piece style-piece-color${name ? ' is-named' : ''}`}>
+      {name && (
+        <span className="style-piece-name" aria-hidden="true">
+          {name}
+        </span>
+      )}
       <span>
         <ColorPick
           className="md"

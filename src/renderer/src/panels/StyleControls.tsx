@@ -18,6 +18,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FocusEvent,
   type MutableRefObject,
   type PointerEvent
@@ -78,7 +79,11 @@ import {
   partStrength,
   SPACING_PAIRS,
   RADIUS_CORNERS,
-  cornerRules,
+  BORDER_SIDES,
+  SHORTHAND_PARTS,
+  partRules,
+  partShorthand,
+  type PartShorthand,
   winningRival,
   stylePropBindingError,
   textWeight,
@@ -121,6 +126,8 @@ import { Tooltip } from '../components/Tooltip';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
 import { StyleParts } from './StyleParts';
+import { PartGlyph, hasPartGlyph } from './PartGlyph';
+import { parseBorder, siteColorVar } from '@shared/css-parts';
 import { FilterControl, TextShadowControl } from './FilterControl';
 import { TransformControl } from './TransformControl';
 import { OriginControl } from './OriginControl';
@@ -233,6 +240,75 @@ const SIDES: Record<string, { pair: string; short: string }> = {
   radiusEndEnd: { pair: 'radius', short: 'Bottom right' },
   rowGap: { pair: 'gap', short: 'Rows' },
   columnGap: { pair: 'gap', short: 'Columns' }
+};
+/** The shorthands whose sides or corners are listed behind a summary of those that follow them (#6836). */
+const SHORT_PAIRS: readonly PartShorthand[] = ['border', 'radius'];
+/** The shape map's parts where they sit, row by row; the middle is the drawing. */
+const MAP_GRID: ReadonlyArray<ReadonlyArray<string | null>> = [
+  ['radiusStartStart', 'borderBlockStart', 'radiusStartEnd'],
+  ['borderInlineStart', null, 'borderInlineEnd'],
+  ['radiusEndStart', 'borderBlockEnd', 'radiusEndEnd']
+];
+/** The key in a list's opened set that shows the sides or corners following a shorthand. */
+const partsKey = (short: PartShorthand) => `parts:${short}`;
+/**
+ * A length as the shape map draws it: pixels (a rem or em at the page's usual 16px), or a share of the box for a
+ * percentage. Anything else (a calc(), viewport units) is unknown here.
+ */
+function mapLength(text: string | undefined): { px: number } | { share: number } | undefined {
+  // Nothing, in any unit, is nothing.
+  if (/^-?0*\.?0+([a-z]+)?$/i.test(text?.trim() ?? '')) return { px: 0 };
+  const m = /^(-?\d*\.?\d+)(px|rem|em|%)?$/i.exec(text?.trim() ?? '');
+  if (!m) return undefined;
+  const n = parseFloat(m[1]);
+  const unit = m[2]?.toLowerCase();
+  if (unit === '%') return { share: n / 100 };
+  if (unit && unit !== 'px') return { px: n * 16 };
+  return unit || n === 0 ? { px: n } : undefined;
+}
+const lengthPx = (text: string | undefined) => {
+  const l = mapLength(text);
+  return l && 'px' in l ? l.px : undefined;
+};
+/** Values being dragged on Border's or Corner radius's fields and not yet saved, for the shape map to draw (#6836). */
+interface LiveValues {
+  get: () => Readonly<Record<string, StyleValue>>;
+  set: (prop: string, value: StyleValue | null) => void;
+  clear: () => void;
+  subscribe: (listener: () => void) => () => void;
+}
+function liveValues(): LiveValues {
+  let values: Readonly<Record<string, StyleValue>> = {};
+  const listeners = new Set<() => void>();
+  const tell = () => listeners.forEach((l) => l());
+  return {
+    get: () => values,
+    set: (prop, value) => {
+      const next = { ...values };
+      if (value === null) delete next[prop];
+      else next[prop] = value;
+      values = next;
+      tell();
+    },
+    clear: () => {
+      if (!Object.keys(values).length) return;
+      values = {};
+      tell();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }
+  };
+}
+/** Draws again with each dragged value, without the whole list doing so. */
+function LiveShape({ store, render }: { store: LiveValues; render: (live: Readonly<Record<string, StyleValue>>) => ReactNode }) {
+  return <>{render(useSyncExternalStore(store.subscribe, store.get))}</>;
+}
+/** A corner that shows no bend: 0 in any unit, a percentage included. Its glyph is drawn square. */
+const squareCorner = (text: string | undefined) => {
+  const l = mapLength(text);
+  return !!l && ('share' in l ? l.share : l.px) === 0;
 };
 /** A group's rows with each side moved under its pair, when the pair is listed with it. */
 function withSidesUnderPairs(rows: StylePropDef[]): StylePropDef[] {
@@ -904,6 +980,8 @@ export function StyleControls({
   const boxRatio = useOverlay((s) => (!image ? null : framed ? framedRatio(s, framed) : selectedRatio(s)));
   // The groups opened to show every option they hold.
   const [open, setOpen] = useState<Set<string>>(() => new Set());
+  // The shape map's one tab stop (#6836): the part last moved to with the arrow keys.
+  const [mapAt, setMapAt] = useState('radiusStartStart');
   const groupMenu = useMenu();
   const moreId = useId();
   const resetHintId = useId();
@@ -926,6 +1004,39 @@ export function StyleControls({
   const focusNext = (...selectors: string[]) => {
     if (root.current?.contains(document.activeElement)) pendingFocus.current = selectors;
   };
+  // What must stay where it is on screen through the next update (#6836): a side or corner reset or cleared lists the
+  // others that follow, some above it, and a pair's summary lists or tucks them above itself; the list scrolls by as
+  // much, so the row or the summary stays under the pointer.
+  // A change saved later (the map appearing above Border once it has a value) is waited for a moment; a scroll of the
+  // list meanwhile is the author's, and is never undone.
+  const placeKept = useRef<{ selector: string; top: number; scroll: number; at: number } | null>(null);
+  const scroller = (el: Element) => {
+    let box = el.parentElement;
+    while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    return box;
+  };
+  const keepPlace = (selector: string) => {
+    const el = root.current?.querySelector(selector);
+    placeKept.current = el
+      ? { selector, top: el.getBoundingClientRect().top, scroll: scroller(el)?.scrollTop ?? 0, at: performance.now() }
+      : null;
+  };
+  useLayoutEffect(() => {
+    const kept = placeKept.current;
+    if (!kept || !root.current) return;
+    const el = root.current.querySelector(kept.selector);
+    const box = el && scroller(el);
+    if (!el || (box?.scrollTop ?? 0) !== kept.scroll) {
+      placeKept.current = null;
+      return;
+    }
+    const moved = el.getBoundingClientRect().top - kept.top;
+    if (Math.abs(moved) >= 0.5 && box) {
+      box.scrollTop += moved;
+      placeKept.current = null;
+    } else if (performance.now() - kept.at > 1500) placeKept.current = null;
+  });
+  const [liveShape] = useState(liveValues);
   // Group states are offered inside a group, or where one already holds changes or a rule the element started with
   // (one taken away stays offered, for its reset).
   const groupOffered = !!states && (!!grouped || hasGroupStyles(styles) || hasGroupStyles(start));
@@ -951,6 +1062,8 @@ export function StyleControls({
   const contained = ruleSets.some((sx) => CONTAINER_SCOPES.some((c) => has(sx, c, null, true)));
   // A group state chosen for another element is no state of this one.
   const state = statesOffered && (!isGroupStyleState(chosenState) || groupOffered) ? chosenState : null;
+  // A drag's value is drawn in the shape map until what it saved arrives, or the size or state changes.
+  useEffect(() => liveShape.clear(), [liveShape, styles, scope, state]);
   // A value set outside the offered controls (by the AI, say) still gets a row, so it can be seen and reset.
   const setOutside = listed?.length
     ? [...new Set([...rulesIn(styles, state), ...rulesIn(start, state)].flatMap((sc) => Object.keys(sc ?? {})))].filter(
@@ -994,16 +1107,16 @@ export function StyleControls({
       inherited: from.inherited,
       designSizesWin
     });
-  // The same sources with Corner radius given to each corner (see cornerRules). A set of rules read twice stays one
-  // object, which is how the edited one is told among the layers.
-  const cornerSources = () => {
+  // The same sources with Border given to each side, or Corner radius to each corner (see partRules). A set of rules
+  // read twice stays one object, which is how the edited one is told among the layers.
+  const partSources = (short: PartShorthand) => {
     const made = new Map<ResponsiveStyles, ResponsiveStyles | undefined>();
     const give = (rules: ResponsiveStyles | undefined, beside?: ResponsiveStyles) => {
       if (!rules) return rules;
-      if (!made.has(rules)) made.set(rules, cornerRules(rules, beside));
+      if (!made.has(rules)) made.set(rules, partRules(rules, beside, short));
       return made.get(rules);
     };
-    // Editing a design everywhere, a changed Corner radius sits in one rule with the design's own corners.
+    // Editing a design everywhere, a changed Border or Corner radius sits in one rule with the design's own parts.
     const mine = give(styles, designSizesWin ? inherited : undefined);
     const theirs = give(inherited);
     const layered = <T extends StyleLayer>(list: T[]) =>
@@ -1311,9 +1424,12 @@ export function StyleControls({
       el.focus();
       el.scrollIntoView?.({ block: 'nearest' });
     } else {
-      // The group that lists it here: Column gap moves to Multi-column on a box that flows.
+      // The group that lists it here: Column gap moves to Multi-column on a box that flows. A side or corner that
+      // follows its shorthand is listed once its pair's followers are shown.
       const group = grouping.find((x) => x.id === def?.id)?.group;
-      if (group && !open.has(group)) setOpen((was) => new Set(was).add(group));
+      const short = partShorthand(styleFocus.prop);
+      const opens = [group, short && partsKey(short)].filter((k): k is string => !!k && !open.has(k));
+      if (opens.length) setOpen((was) => new Set([...was, ...opens]));
     }
   });
   // Under All sizes every size counts, so a phone-only preset still offers the duration that would apply to it. A
@@ -1349,6 +1465,16 @@ export function StyleControls({
   // Set at any size: such a row always shows, so "From All sizes" and "Phone uses …" are never hidden.
   const setAnywhere = (id: string) =>
     own[id] !== undefined || [...rulesIn(styles, state), ...rulesIn(start, state)].some((sc) => sc?.[id] !== undefined);
+  // A side or corner with a value of its own, here at any size or in a rule under it, is listed under its shorthand
+  // whatever its summary shows (#6836). One with none follows its shorthand.
+  const partOwn = (id: string) =>
+    setAnywhere(id) ||
+    [inherited, ...cascadeLayers.map((l) => l.styles)].some((rules) => rulesIn(rules, state).some((r) => r?.[id] !== undefined));
+  // A side or corner of a shorthand among `rel`, the rows a group lists, which lists it (see partsBlock).
+  const inListedPair = (id: string, rel: StylePropDef[]) => {
+    const short = partShorthand(id);
+    return !!short && rel.some((p) => p.id === short);
+  };
   const relevant = (id: string) => {
     if (setAnywhere(id)) return true;
     // Order moves only an item of a grid or stack.
@@ -1382,52 +1508,78 @@ export function StyleControls({
   // " on hover", " with keyboard focus", " while pressed": after a property or a size, in the chosen state.
   const inState = state ? ` ${STATE_WORDS[state]}` : '';
 
-  const row = (p: StylePropDef, side = false) => {
-    // One of the Position box's four cells, named by its side alone.
-    const cell = isInsetSide(p.id);
-    const value = own[p.id];
-    const label = labelOf(p);
-    // What shows through when nothing is set here, and where it comes from. In a state, that is this state's value
-    // for All sizes, the design's (or its look's) in this state, or the resting style.
-    // In a container width, it is what the previewed size shows, from this element's own value for that size, for all
-    // sizes, or the design.
-    // A corner is also set by Corner radius, so it is looked up in rules that give each corner its shorthand's value.
-    const corner = RADIUS_CORNERS.includes(p.id);
-    const read = corner ? cornerSources() : { styles, inherited, layers, cascadeLayers };
+  // What shows through when nothing is set here, and where it comes from. In a state, that is this state's value for
+  // All sizes, the design's (or its look's) in this state, or the resting style.
+  // In a container width, it is what the previewed size shows, from this element's own value for that size, for all
+  // sizes, or the design.
+  // A side is also set by Border, and a corner by Corner radius, so each is looked up in rules that give it its
+  // shorthand's value.
+  // Where a value showing through comes from, as its row's note says it and the shape map names it.
+  const fromWords = (shows: { from: string; fromScope?: Size }, shortName: string) =>
+    shows.from === 'shorthand'
+      ? `From ${shortName}`
+      : shows.from === 'all-sizes'
+        ? 'From All sizes'
+        : shows.from === 'size'
+          ? `From ${SCOPE_LABEL[shows.fromScope ?? preview]}`
+          : shows.from === 'design'
+            ? `From ${inheritedFrom}`
+            : shows.from === 'default'
+              ? 'From Default'
+              : undefined;
+  const showingOf = (id: string) => {
+    const short = partShorthand(id);
+    const read = short ? partSources(short) : { styles, inherited, layers, cascadeLayers };
     const showsThrough = (prop: string) =>
       state
         ? stateUnder({ ...read, prop, scope, state, preview, designSizesWin, wideColumns })
         : range
           ? rangeUnder(prop, preview, read)
           : styleUnder({ ...read, prop, scope: scope as ResponsiveScope, designSizesWin, wideColumns });
-    const shownUnder = (prop: string) => showsThrough(prop).value;
-    // An unset corner takes the Corner radius set in the very rule being edited, which is written before it; a design's
-    // own corner in that rule still comes after.
-    const here = corner ? { ...(designSizesWin ? inherited?.[at(scope)] : undefined), ...own, [p.id]: undefined } : {};
-    const kept = designSizesWin ? inherited?.[at(scope)]?.[p.id] : undefined;
-    const overruled = corner && cornerOverruled({ layers: read.cascadeLayers, ownLayer: ownIndex, prop: p.id, scope, state, preview });
+    // An unset side or corner takes the Border or Corner radius set in the very rule being edited, which is written
+    // before it; a design's own side or corner in that rule still comes after.
+    const here: Record<string, StyleValue | undefined> = short
+      ? { ...(designSizesWin ? inherited?.[at(scope)] : undefined), ...own, [id]: undefined }
+      : {};
+    const kept = designSizesWin ? inherited?.[at(scope)]?.[id] : undefined;
+    const overruled = !!short && cornerOverruled({ layers: read.cascadeLayers, ownLayer: ownIndex, prop: id, scope, state, preview });
     const shows =
-      kept !== undefined && corner
+      kept !== undefined && short
         ? ({ value: kept, from: 'design' } as const)
-        : here.radius !== undefined && !overruled
-          ? ({ value: here.radius, from: 'shorthand' } as const)
-          : showsThrough(p.id);
+        : short && here[short] !== undefined && !overruled
+          ? ({ value: here[short]!, from: 'shorthand' } as const)
+          : showsThrough(id);
+    // Whether a side or corner follows its shorthand (#6836): Border or Corner radius set in the very rule being edited
+    // gives it its value, as nothing of its own in that rule, a design's own there, or a later layer stops it. That is
+    // the question the summary answers: which parts a change to the shorthand here moves. One showing a value of its own
+    // from a weaker rule (All sizes under Phone, the resting style under Hover) still follows: a shorthand set here would
+    // replace it, as the canvas would.
+    const follows = !!short && own[id] === undefined && kept === undefined && !overruled;
+    return { short, read, showsThrough, shows, follows };
+  };
+
+  const row = (p: StylePropDef, side = false) => {
+    // One of the Position box's four cells, named by its side alone.
+    const cell = isInsetSide(p.id);
+    const value = own[p.id];
+    const label = labelOf(p);
+    const { short, read, showsThrough, shows } = showingOf(p.id);
+    const shortName = short ? labelOf(STYLE_PROP_MAP[short]) : '';
+    const shownUnder = (prop: string) => showsThrough(prop).value;
+    // Border, Corner radius, or one of their sides or corners: drawn in the shape map.
+    const shapeRow = !!short || Object.hasOwn(SHORTHAND_PARTS, p.id);
+    // A side or corner that comes to follow its shorthand here stays listed, where it was.
+    // Border or Corner radius cleared keeps its place too, as the map above it goes.
+    const keepPart = () => {
+      if (!shapeRow) return;
+      keepPlace(`[data-prop="${CSS.escape(p.id)}"]`);
+      if (short) setOpen((was) => new Set(was).add(partsKey(short)));
+    };
     const under = shows.value;
     const underText = describeStyleValue(p, under, tokens, properties);
     // Where nothing shows through: the theme's value, where the page measures it.
     const rowMeasured = under === undefined ? measuredFor(p) : undefined;
-    const underFrom =
-      shows.from === 'shorthand'
-        ? 'From Corner radius'
-        : shows.from === 'all-sizes'
-          ? 'From All sizes'
-          : shows.from === 'size'
-            ? `From ${SCOPE_LABEL[(shows as { fromScope?: Size }).fromScope ?? preview]}`
-            : shows.from === 'design'
-              ? `From ${inheritedFrom}`
-              : shows.from === 'default'
-                ? 'From Default'
-                : undefined;
+    const underFrom = fromWords(shows, shortName);
     // Under All sizes, a size with its own value here wins over whatever is set for all sizes; so does the
     // design's own value for the previewed size when nothing here overrides it (or, for a component's own
     // design, whenever it has one).
@@ -1549,7 +1701,7 @@ export function StyleControls({
     // A change for one size: what its reset brings back, when that is known and different.
     if (scope !== 'base' && value !== undefined && under !== undefined && JSON.stringify(under) !== JSON.stringify(value))
       lines.push({
-        text: `${shows.from === 'shorthand' ? 'Corner radius has' : underFrom === 'From All sizes' ? 'All sizes has' : underFrom === 'From Default' ? 'Default has' : shows.from === 'size' ? `${SCOPE_LABEL[preview]} has` : `${inheritedFrom.charAt(0).toUpperCase()}${inheritedFrom.slice(1)} has`} ${whole(under)}`
+        text: `${shows.from === 'shorthand' ? `${shortName} has` : underFrom === 'From All sizes' ? 'All sizes has' : underFrom === 'From Default' ? 'Default has' : shows.from === 'size' ? `${SCOPE_LABEL[preview]} has` : `${inheritedFrom.charAt(0).toUpperCase()}${inheritedFrom.slice(1)} has`} ${whole(under)}`
       });
     // An outline draws nothing without a line style. The theme's keyboard focus ring brings its own.
     if (
@@ -1590,7 +1742,11 @@ export function StyleControls({
     // The popover is offered where the row says where its value comes from, or where more takes part than the value here
     // and one design value under it at the same size and state (which the row's placeholder or reset already says).
     // Plain: nothing the row's placeholder or the Text style row does not already say (see quietTrace).
-    const plain = quietTrace(trace, {
+    // Border's sides and Corner radius's corners are listed with it (#6836): one of them set in the very rule this row
+    // edits, or a side's or corner's own shorthand there, is nothing the rows do not already say.
+    const kin: readonly string[] = short ? [short] : Object.hasOwn(SHORTHAND_PARTS, p.id) ? SHORTHAND_PARTS[p.id as PartShorthand] : [];
+    const told = trace.filter((e) => !(kin.includes(e.prop) && e.layer === ownLayer && e.scope === scope && (e.state ?? null) === state));
+    const plain = quietTrace(told, {
       prop: p.id,
       ownLayer,
       scope,
@@ -1600,7 +1756,9 @@ export function StyleControls({
       unset: traced[ownLayer]?.styles?.[at(scope)]?.[p.id] === undefined
     });
     // Hidden is written folded into the display every layout sets, which the trace does not follow: it is never offered.
-    const offersTrace = p.id !== 'hidden' && (!plain || lines.some((l) => !l.quiet));
+    // "From Border" says all there is of a side that takes Border's value in the rule it edits.
+    const offersTrace =
+      p.id !== 'hidden' && (!plain || lines.some((l) => !l.quiet && !(shows.from === 'shorthand' && l.text === underFrom)));
     const showProvenance = (trigger: HTMLElement) => {
       const id = ++asked.current;
       // The CSS this property writes, from the rule in effect: its own when it is this property's (Padding top read as
@@ -1650,7 +1808,7 @@ export function StyleControls({
       startValue !== undefined
         ? ` to ${describeStyleValue(p, startValue, tokens, properties)}`
         : underText
-          ? ` to ${underText} ${shows.from === 'shorthand' ? 'from Corner radius' : underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : `from ${inheritedFrom}`}`
+          ? ` to ${underText} ${shows.from === 'shorthand' ? `from ${shortName}` : underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : `from ${inheritedFrom}`}`
           : p.id === 'hidden'
             ? ' to Visible'
             : ` to ${defaultLabel.charAt(0).toLowerCase()}${defaultLabel.slice(1)}${rowMeasured ? ` (${scope === 'base' ? `${rowMeasured.text} on ${SCOPE_LABEL[preview]}` : rowMeasured.text})` : ''}`;
@@ -1659,7 +1817,7 @@ export function StyleControls({
     const lead = p.id === GRID_CHILD_PROPS[0] && gridChild && gridParent && !state ? placement(shownUnder) : null;
     const rowEl = (
       <div
-        className={`style-row${changed ? ' set' : ''}${side ? ' is-side' : ''}${cell ? ` is-inset inset-${p.id}` : ''}`}
+        className={`style-row${changed ? ' set' : ''}${side ? ' is-side' : ''}${side && hasPartGlyph(p.id) ? ' has-glyph' : ''}${cell ? ` is-inset inset-${p.id}` : ''}`}
         key={p.id}
         data-prop={p.id}
       >
@@ -1667,6 +1825,17 @@ export function StyleControls({
             Each control carries its own accessible name. Pressed and moved sideways, the name drags the row's
             numeric field, if it has one (#5204); clicked, it focuses that field. */}
         <div className="style-label" onPointerDown={scrubFromName}>
+          {side && hasPartGlyph(p.id) && (
+            <PartGlyph
+              part={p.id}
+              // A corner drawn square where it shows none.
+              square={(() => {
+                const v = value ?? under;
+                const end = isToken(v) ? resolved(tokens, v.token) : v;
+                return short === 'radius' && (typeof end === 'string' || typeof end === 'number') && squareCorner(String(end));
+              })()}
+            />
+          )}
           <Tooltip state={p.description}>
             <span>{cell ? INSET_NAMES[p.id as InsetSide] : side ? SIDES[p.id].short : label}</span>
           </Tooltip>
@@ -1677,6 +1846,8 @@ export function StyleControls({
                 className="reset-dot"
                 aria-label={resetName}
                 onClick={() => {
+                  // A side or corner reset here follows its shorthand again, and stays listed to show what it now takes.
+                  keepPart();
                   focusNext(
                     `[data-prop="${p.id}"] .style-control :is(select, input, textarea, button:not(:disabled))`,
                     `[data-group="${p.group}"] .style-group-toggle`,
@@ -1903,7 +2074,13 @@ export function StyleControls({
               // meanwhile at any size the edit reaches (Normal, under which a moving picture's box sets its offsets to auto).
               scrubSource={cell ? JSON.stringify([own.position ?? shownUnder('position') ?? null, reached('position')]) : undefined}
               def={p}
-              label={side ? `${SIDES[p.id].short}, ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label}
+              // A side's full name, led by its short one where the full one does not start with it ("Top, padding top"):
+              // "Top right corner" and "Top border" already do.
+              label={
+                side && !label.toLowerCase().startsWith(SIDES[p.id].short.toLowerCase())
+                  ? `${SIDES[p.id].short}, ${label.charAt(0).toLowerCase()}${label.slice(1)}`
+                  : label
+              }
               value={value}
               under={under}
               underText={underText}
@@ -1917,8 +2094,22 @@ export function StyleControls({
               onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined}
               state={state}
               describedBy={lines.length ? sourceId : undefined}
-              onSet={(v, rev, o) => onSet(p.id, v, rev, state ?? undefined, o)}
-              onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
+              onSet={(v, rev, o) => {
+                // Cleared in its field or menu, a side or corner stays listed, as a reset leaves it. Border, Corner
+                // radius and their parts keep their row in place as the map above them comes, goes or changes height.
+                if (v === null || v === undefined) keepPart();
+                else if (shapeRow) keepPlace(`[data-prop="${CSS.escape(p.id)}"]`);
+                return onSet(p.id, v, rev, state ?? undefined, o);
+              }}
+              // The canvas shows a drag at rest only; the shape map draws it in a state too.
+              onPreview={
+                (onPreview && !state) || shapeRow
+                  ? (v) => {
+                      if (shapeRow) liveShape.set(p.id, v);
+                      if (onPreview && !state) onPreview(p.id, v);
+                    }
+                  : undefined
+              }
               onPoint={onPoint && !state ? (v) => onPoint(p.id, v) : undefined}
               changed={changed}
             />
@@ -1945,7 +2136,8 @@ export function StyleControls({
                 type="button"
                 className="style-provenance"
                 {...provenance.triggerProps(p.id)}
-                aria-label={`Provenance of ${label}${inState}`}
+                // The visible words lead its name, which a voice command says to press it.
+                aria-label={`Where it comes from, ${label}${inState}`}
                 onClick={(e) => showProvenance(e.currentTarget)}
               >
                 <Layers aria-hidden="true" />
@@ -2114,13 +2306,363 @@ export function StyleControls({
       </div>
     );
   };
+  // Border's sides, or Corner radius's corners (#6836): those listed, in the order the box is read, then a line saying
+  // which follow it, which lists the rest. One with a value of its own here, or a rule of its own at another size or
+  // state, is always listed. One reset or cleared here stays where it is (the change lists the followers), so it keeps
+  // focus and its place under the pointer. Where every follower is listed already, the line only says so.
+  const partsBlock = (short: PartShorthand, parts: StylePropDef[]) => {
+    const key = partsKey(short);
+    const followers = parts.filter((p) => showingOf(p.id).follows);
+    const tucked = followers.filter((p) => !partOwn(p.id));
+    const listing = tucked.length > 0 && open.has(key);
+    const id = `${moreId}-${short}-parts`;
+    // The shorthand's name is never left alone on a line of its own.
+    const name = labelOf(STYLE_PROP_MAP[short]).replace(/ /g, '\u00a0');
+    const noun = short === 'border' ? 'sides' : 'corners';
+    // A part's name is never split across lines ("bottom left").
+    const word = (p: StylePropDef) => SIDES[p.id].short.toLowerCase().replace(/ /g, '\u00a0');
+    const all = SHORTHAND_PARTS[short].length;
+    const rest = parts.filter((p) => !followers.includes(p));
+    // With the shorthand set in the rule being edited, the parts that follow it show its value now. Without it, one may
+    // still show a value of its own from a weaker rule (Bottom's 6px for All sizes, read under Phone): the line then
+    // says what setting the shorthand here would do, which is what "follow" means here.
+    const shorthandShows = JSON.stringify(showingOf(short).shows.value ?? null);
+    const prospective =
+      own[short] === undefined && followers.some((p) => JSON.stringify(showingOf(p.id).shows.value ?? null) !== shorthandShows);
+    const where = `${scope !== 'base' ? `for ${scopeLabel(scope)}` : state ? '' : 'here'}${inState}`.trim();
+    const text = prospective
+      ? `Setting ${name} ${where} sets ${
+          followers.length === all
+            ? `all ${noun}`
+            : followers.length === all - 1 && rest.length === 1
+              ? `all ${noun} but ${word(rest[0])}`
+              : listJoin(followers.map(word))
+        }`
+      : followers.length === all
+        ? `All ${noun} follow ${name}`
+        : followers.length === all - 1 && rest.length === 1
+          ? `All ${noun} but ${word(rest[0])} follow ${name}`
+          : `${listJoin(followers.map((p, i) => (i ? word(p) : SIDES[p.id].short.replace(/ /g, '\u00a0'))))} follow${followers.length === 1 ? 's' : ''} ${name}`;
+    return (
+      <Fragment key={key}>
+        <div id={id} className="style-pair-parts">
+          {parts.filter((p) => listing || partOwn(p.id) || !followers.includes(p)).map((p) => row(p, true))}
+        </div>
+        {followers.length > 0 &&
+          (tucked.length ? (
+            <button
+              type="button"
+              className="style-pair-toggle"
+              data-pair={short}
+              aria-expanded={listing}
+              aria-controls={id}
+              onClick={(e) => {
+                // The line stays under the pointer as the rows above it come and go. From the keyboard, the first part
+                // it lists takes focus, so Tab goes on through what was opened.
+                keepPlace(`[data-pair="${short}"]`);
+                if (!listing && e.detail === 0)
+                  focusNext(`[data-prop="${CSS.escape(tucked[0].id)}"] .style-control :is(select, input, textarea, button:not(:disabled))`);
+                toggle(key);
+              }}
+            >
+              <ChevronRight aria-hidden="true" />
+              <span>{text}</span>
+            </button>
+          ) : (
+            <p className="style-pair-toggle is-told" data-pair={short}>
+              <span className="style-pair-mark" aria-hidden="true" />
+              <span>{text}</span>
+            </p>
+          ))}
+      </Fragment>
+    );
+  };
+  // The box's border and corners at a glance (#6836): each side and corner where it sits, with what it takes, around a
+  // drawing of the shape they make. A part with a value of its own is drawn and named full strength, with a firmer edge
+  // (tinted where it is a change here); one following its shorthand reads muted. Choosing one focuses its row, listing
+  // it first if it is tucked away. One tab stop: the arrow keys move between the parts by where they sit. A drag on
+  // Border's or Corner radius's fields is drawn as it goes, before it is saved.
+  const shapeMap = (offered: StylePropDef[]) => <LiveShape key="shape" store={liveShape} render={(live) => shapeMapNow(offered, live)} />;
+  const shapeMapNow = (offered: StylePropDef[], live: Readonly<Record<string, StyleValue>>) => {
+    const ids = [...BORDER_SIDES, ...RADIUS_CORNERS];
+    const text = (v: StyleValue | undefined) => {
+      const end = isToken(v) ? resolved(tokens, v.token) : v;
+      return typeof end === 'string' || typeof end === 'number' ? String(end).trim() : undefined;
+    };
+    const parts = Object.fromEntries(
+      ids.map((id) => {
+        const set = own[id] !== undefined;
+        const short = partShorthand(id)!;
+        const { shows, follows } = showingOf(id);
+        // A value being dragged: the part's own, or its shorthand's where it follows it.
+        const dragged = live[id] ?? (follows ? live[short] : undefined);
+        const value = dragged ?? (set ? own[id] : shows.value);
+        // Tinted as its row's field is: where it is a change here, which its row offers to reset.
+        const changed = start ? styleRuleChanged(styles, start, at(scope), id) : set;
+        const from = set ? 'set here' : fromWords(shows, labelOf(STYLE_PROP_MAP[short]))?.replace(/^From/, 'from');
+        // One that follows but shows a value unlike its shorthand's, from a weaker rule (Bottom's 6px for All sizes,
+        // read under Phone), is drawn full strength like one with its own value, without the edge or tint of one set here.
+        const unlike =
+          follows &&
+          dragged === undefined &&
+          JSON.stringify(value ?? null) !== JSON.stringify(live[short] ?? own[short] ?? showingOf(short).shows.value ?? null);
+        return [id, { set, changed, follows, unlike, value, text: text(value), from }];
+      })
+    );
+    // Nothing to draw where no side or corner takes anything but the theme's.
+    if (ids.every((id) => parts[id].value === undefined)) return null;
+    // A colour as the editor paints it: a site colour followed to its value.
+    const paintOf = (color: string) => {
+      const v = siteColorVar(color);
+      const t = v ? tokens.find((x) => tokenVar(x.id) === v) : undefined;
+      return t ? linkedColor(tokens, { token: t.id }) : v ? undefined : color.toLowerCase() === 'currentcolor' ? undefined : color;
+    };
+    const shared = text(live.border ?? own.border ?? showingOf('border').shows.value);
+    const sharedBorder = shared ? parseBorder(shared) : null;
+    // A width written as a keyword, as the page draws it.
+    const WIDTH_WORDS: Readonly<Record<string, number>> = { thin: 1, medium: 3, thick: 5 };
+    const side = (id: string) => {
+      const t = parts[id].text;
+      const b = t ? parseBorder(t) : null;
+      const words = t?.toLowerCase().split(/\s+/) ?? [];
+      const px = b ? (WIDTH_WORDS[b.width.toLowerCase()] ?? lengthPx(b.width)) : undefined;
+      // No line at all: none or hidden, however the rest is written, or no width.
+      const none = !!t && (words.includes('none') || words.includes('hidden') || px === 0);
+      // A side drawn unlike Border says how, since its width alone would not: its line, its colour. That holds for one
+      // shown from another rule too, though it follows a Border set here.
+      // With no Border to compare with, a side's own colour and a line other than solid are shown as they are.
+      const color = !b ? undefined : sharedBorder ? (b.color !== sharedBorder.color ? paintOf(b.color) : undefined) : paintOf(b.color);
+      const line = !b
+        ? undefined
+        : sharedBorder
+          ? b.line !== sharedBorder.line
+            ? b.line
+            : undefined
+          : b.line !== 'solid'
+            ? b.line
+            : undefined;
+      // A value the fields cannot read is shown as written, and drawn as unknown. A line unlike Border's is drawn in the
+      // part's glyph, so the width keeps the room.
+      const shown = !t ? undefined : none ? 'None' : b ? b.width : t;
+      return { shown, px: none ? 0 : px, line: b?.line, unlike: line, color, known: !!b || none };
+    };
+    // The drawing: a 72 by 28 box inside a 78 by 34 frame, each side drawn inward from its edge at its own width up to
+    // 6px, so a heavier edge reads in proportion. A corner bends at 0.6 of its radius (a share of the box for a
+    // percentage); where bends would leave a side too short to see, all of them shrink together, as the page shrinks
+    // radii that overlap. A bend between two widths tapers from one to the other, as the page draws it.
+    const [x0, y0, x1, y1] = [3, 3, 75, 31];
+    const bend = (id: string) => {
+      const l = mapLength(parts[id].text);
+      if (parts[id].value === undefined) return { r: 0, known: false };
+      if (!l) return { r: 6, known: true };
+      return { r: Math.min(14, 'share' in l ? l.share * 28 : l.px * 0.6), known: true };
+    };
+    const ink = (id: string) => (parts[id].follows && !parts[id].unlike ? 'var(--text-3)' : 'var(--text)');
+    // An edge as the page draws it: its weight, its ink, and its line (a double line as two, the panel between). One
+    // with no value, or no line, is a faint guide; one the fields cannot read is drawn at half strength.
+    const paint = (id: string) => {
+      const { px, line, known } = side(id);
+      if (parts[id].value === undefined)
+        return { stroke: 'var(--border-control)', width: 0, dash: '3 3', double: false, line: undefined, opacity: 1 };
+      if (px === 0) return { stroke: 'var(--border-control)', width: 0, dash: '1 3', double: false, line: undefined, opacity: 1 };
+      const width = px === undefined ? 2 : Math.min(6, Math.max(1, px));
+      // Dashes as long as the line is wide, so a short side still shows them.
+      const dash = line === 'dashed' ? `${width} ${width * 0.75}` : line === 'dotted' ? `0.01 ${width * 1.75}` : undefined;
+      return {
+        stroke: ink(id),
+        width: line === 'double' ? Math.max(3, width) : width,
+        dash,
+        double: line === 'double',
+        line,
+        opacity: known ? 1 : 0.5
+      };
+    };
+    const raw = RADIUS_CORNERS.map(bend);
+    const room = 6;
+    const fit = Math.min(
+      1,
+      ...[
+        [raw[0].r + raw[1].r, x1 - x0],
+        [raw[2].r + raw[3].r, x1 - x0],
+        [raw[0].r + raw[2].r, y1 - y0],
+        [raw[1].r + raw[3].r, y1 - y0]
+      ].map(([sum, length]) => (sum > length - room ? (length - room) / sum : 1))
+    );
+    const radii = Object.fromEntries(RADIUS_CORNERS.map((id, i) => [id, { ...raw[i], r: raw[i].r * fit }]));
+    // Each corner drawn as the top left is, turned into place: its side along the top (Top or Bottom border) and its
+    // side down the left (Left or Right border).
+    const CORNERS: ReadonlyArray<[string, string, string, string]> = [
+      ['radiusStartStart', 'borderBlockStart', 'borderInlineStart', `translate(${x0} ${y0})`],
+      ['radiusStartEnd', 'borderBlockStart', 'borderInlineEnd', `translate(${x1} ${y0}) scale(-1 1)`],
+      ['radiusEndStart', 'borderBlockEnd', 'borderInlineStart', `translate(${x0} ${y1}) scale(1 -1)`],
+      ['radiusEndEnd', 'borderBlockEnd', 'borderInlineEnd', `translate(${x1} ${y1}) scale(-1 -1)`]
+    ];
+    // How far along each side a corner reaches: its bend, and a short arm when it is square, so its ink shows.
+    const reach = Object.fromEntries(
+      CORNERS.map(([id, across, down]) => [id, Math.max(radii[id].r, 5, paint(across).width, paint(down).width)])
+    );
+    const corner = ([id, across, down, place]: (typeof CORNERS)[number]) => {
+      const { r, known } = radii[id];
+      const e = reach[id];
+      const [a, d] = [paint(across), paint(down)];
+      // A following corner beside a side drawn full strength carries that side's ink round the bend, as the page does.
+      const fill = !known
+        ? 'var(--border-control)'
+        : [id, across, down].some((x) => (x === id || paint(x).width > 0) && ink(x) === 'var(--text)')
+          ? 'var(--text)'
+          : 'var(--text-3)';
+      // Neither side drawn: the corner's shape alone, thin.
+      if (!a.width && !d.width) {
+        const k = 0.75;
+        const path = r > k ? `M${k} ${e}V${r}A${r - k} ${r - k} 0 0 1 ${r} ${k}H${e}` : `M${k} ${e}V${k}H${e}`;
+        return <path key={id} d={path} transform={place} stroke={fill} strokeWidth={1.5} strokeDasharray={known ? undefined : '2 2'} />;
+      }
+      // Two sides with the same broken or double line: the line carried round the bend.
+      if (a.line && a.line !== 'solid' && a.line === d.line) {
+        const w = (a.width + d.width) / 2;
+        const k = w / 2;
+        const path = r > k ? `M${k} ${e}V${r}A${r - k} ${r - k} 0 0 1 ${r} ${k}H${e}` : `M${k} ${e}V${k}H${e}`;
+        const dash = a.line === 'dashed' ? `${w} ${w * 0.75}` : a.line === 'dotted' ? `0.01 ${w * 1.75}` : undefined;
+        return (
+          <g key={id} transform={place}>
+            <path d={path} stroke={fill} strokeWidth={w} strokeDasharray={dash} strokeLinecap={a.line === 'dotted' ? 'round' : 'butt'} />
+            {a.double && <path d={path} stroke="var(--panel)" strokeWidth={w / 3} />}
+          </g>
+        );
+      }
+      // Otherwise filled: the outer bend on the box's edge, the inner one short of it by each side's width.
+      const [wh, wv] = [a.width, d.width];
+      const outer = r > 0 ? `M0 ${e}V${r}A${r} ${r} 0 0 1 ${r} 0H${e}` : `M0 ${e}V0H${e}`;
+      const inner = r > wv && r > wh ? `V${wh}H${r}A${r - wv} ${r - wh} 0 0 0 ${wv} ${r}V${e}` : `V${wh}H${wv}V${e}`;
+      return <path key={id} d={`${outer}${inner}Z`} transform={place} fill={fill} opacity={Math.min(a.opacity, d.opacity)} />;
+    };
+    // A side between its corners' reach, drawn inward from the box's edge, or as a guide along it.
+    const SIDE_LINES: ReadonlyArray<[string, (inset: number) => string]> = [
+      ['borderBlockStart', (k) => `M${x0 + reach.radiusStartStart} ${y0 + k}H${x1 - reach.radiusStartEnd}`],
+      ['borderInlineEnd', (k) => `M${x1 - k} ${y0 + reach.radiusStartEnd}V${y1 - reach.radiusEndEnd}`],
+      ['borderBlockEnd', (k) => `M${x0 + reach.radiusEndStart} ${y1 - k}H${x1 - reach.radiusEndEnd}`],
+      ['borderInlineStart', (k) => `M${x0 + k} ${y0 + reach.radiusStartStart}V${y1 - reach.radiusEndStart}`]
+    ];
+    const edge = ([id, at]: (typeof SIDE_LINES)[number]) => {
+      const e = paint(id);
+      if (!e.width) return <path key={id} d={at(0.5)} stroke={e.stroke} strokeWidth={1} strokeDasharray={e.dash} strokeLinecap="round" />;
+      const d = at(e.width / 2);
+      return (
+        <g key={id} opacity={e.opacity}>
+          <path
+            d={d}
+            stroke={e.stroke}
+            strokeWidth={e.width}
+            strokeDasharray={e.dash}
+            strokeLinecap={e.line === 'dotted' ? 'round' : 'butt'}
+          />
+          {e.double && <path d={d} stroke="var(--panel)" strokeWidth={e.width / 3} />}
+        </g>
+      );
+    };
+    const reachable = new Set(offered.map((p) => p.id));
+    const stop = reachable.has(mapAt) ? mapAt : MAP_GRID.flat().find((id) => id && reachable.has(id));
+    // The next part from `id` in a direction, past the drawing in the middle.
+    const step = (id: string, dr: number, dc: number) => {
+      const r0 = MAP_GRID.findIndex((row) => row.includes(id));
+      const c0 = MAP_GRID[r0].indexOf(id);
+      for (let r = r0 + dr, c = c0 + dc; r >= 0 && r < 3 && c >= 0 && c < 3; r += dr, c += dc) {
+        const at = MAP_GRID[r][c];
+        if (at && reachable.has(at)) return at;
+      }
+      return undefined;
+    };
+    // Its row takes focus; only a part tucked under its summary lists the others that follow with it.
+    const go = (id: string) => {
+      setMapAt(id);
+      setState({ styleFocus: { prop: id, at: Date.now(), owner: moreId } });
+    };
+    const cell = (id: string, at: 'start' | 'center' | 'end') => {
+      const p = STYLE_PROP_MAP[id];
+      const short = partShorthand(id)!;
+      const { changed, follows, unlike, value, text: written, from } = parts[id];
+      const s = short === 'border' ? side(id) : undefined;
+      const shown = s ? s.shown : written;
+      const said = value === undefined ? defaultLabel : describeStyleValue(p, value, tokens, properties);
+      // Its value and where it comes from, in the words of its row.
+      const name = [labelOf(p), said, from].filter(Boolean).join(', ');
+      const content = (
+        <>
+          <PartGlyph part={id} square={short === 'radius' && squareCorner(written)} line={s?.unlike} />
+          <span>{shown ?? (value === undefined ? 'Default' : said)}</span>
+          {s?.color && <ColorChip className="shape-part-swatch" color={s.color} />}
+        </>
+      );
+      const className = `shape-part at-${at}${follows ? (unlike ? ' is-unlike' : '') : ' is-own'}${changed ? ' is-set' : ''}`;
+      // A part this list does not offer is drawn, not pressed: there is no row to go to.
+      if (!reachable.has(id))
+        return (
+          <span key={id} className={`${className} is-shown`} role="img" aria-label={name}>
+            {content}
+          </span>
+        );
+      // Its tip opens away from the drawing, above the top row and the middle one and below the bottom row, from the
+      // cell's outer edge.
+      const line = MAP_GRID.findIndex((row) => row.includes(id));
+      return (
+        <Tooltip key={id} label={`Edit ${labelOf(p).toLowerCase()}`} side={line === 2 ? 'bottom' : 'top'} align={at}>
+          <button
+            type="button"
+            className={className}
+            data-part={id}
+            aria-label={name}
+            tabIndex={id === stop ? 0 : -1}
+            onClick={() => go(id)}
+            onKeyDown={(e) => {
+              const moves: Record<string, [number, number]> = {
+                ArrowUp: [-1, 0],
+                ArrowDown: [1, 0],
+                ArrowLeft: [0, -1],
+                ArrowRight: [0, 1]
+              };
+              const order = MAP_GRID.flat().filter((x): x is string => !!x && reachable.has(x));
+              const next =
+                e.key === 'Home' ? order[0] : e.key === 'End' ? order.at(-1) : moves[e.key] ? step(id, ...moves[e.key]) : undefined;
+              if (!moves[e.key] && e.key !== 'Home' && e.key !== 'End') return;
+              e.preventDefault();
+              if (!next) return;
+              setMapAt(next);
+              e.currentTarget.closest('.shape-map')?.querySelector<HTMLElement>(`[data-part="${next}"]`)?.focus();
+            }}
+          >
+            {content}
+          </button>
+        </Tooltip>
+      );
+    };
+    return (
+      // A toolbar: one stop, the arrow keys between its parts, as a screen reader announces it.
+      <div className="shape-map" role="toolbar" aria-label="Sides and corners">
+        {cell('radiusStartStart', 'start')}
+        {cell('borderBlockStart', 'center')}
+        {cell('radiusStartEnd', 'end')}
+        {cell('borderInlineStart', 'start')}
+        <svg className="shape-map-box" width="78" height="34" viewBox="0 0 78 34" fill="none" aria-hidden="true">
+          {SIDE_LINES.map(edge)}
+          {CORNERS.map(corner)}
+        </svg>
+        {cell('borderInlineEnd', 'end')}
+        {cell('radiusEndStart', 'start')}
+        {cell('borderBlockEnd', 'center')}
+        {cell('radiusEndEnd', 'end')}
+      </div>
+    );
+  };
   const toggle = (g: string) =>
     setOpen((was) => {
       const next = new Set(was);
       if (!next.delete(g)) next.add(g);
       return next;
     });
-  const group = ({ g, rel, visible, hidden }: (typeof groupList)[number]) => {
+  const group = ({ g, rel, visible, hidden: tucked }: (typeof groupList)[number]) => {
+    // A side or corner tucked away that follows a shorthand listed here is reached from that shorthand's summary, not
+    // counted among what opening the group shows.
+    const hidden = tucked - rel.filter((p) => !visible.includes(p) && inListedPair(p.id, rel)).length;
     const expanded = hidden > 0 && open.has(g);
     const title = STYLE_GROUP_LABELS[g];
     const bodyId = `${moreId}-${g}`;
@@ -2130,7 +2672,15 @@ export function StyleControls({
     // One rule for every group: while closed, a count of what opening it shows ("4 more" beside rows already showing,
     // "8 options" for a closed band) and a chevron pointing in; while open, the chevron turned down alone.
     const count = expanded ? '' : partial ? `${hidden} more` : `${hidden} option${hidden === 1 ? '' : 's'}`;
-    const rows = withSidesUnderPairs(expanded ? rel : visible);
+    // Border's sides and Corner radius's corners, under a shorthand listed here (#6836), are listed by its summary of
+    // those that follow it (see partsBlock).
+    const shown = expanded ? rel : visible;
+    const pairs = SHORT_PAIRS.filter((short) => shown.some((p) => p.id === short));
+    const inPair = (p: StylePropDef) => {
+      const short = partShorthand(p.id);
+      return !!short && pairs.includes(short);
+    };
+    const rows = withSidesUnderPairs(shown.filter((p) => !inPair(p)));
     const listed = new Set(rows.map((p) => p.id));
     const head =
       hidden > 0 ? (
@@ -2170,7 +2720,25 @@ export function StyleControls({
         )}
         <div id={bodyId} className="style-group-body">
           {rows.map((p) => {
-            if (!isInsetSide(p.id)) return row(p, Object.hasOwn(SIDES, p.id) && listed.has(SIDES[p.id].pair));
+            if (!isInsetSide(p.id)) {
+              const el = row(p, Object.hasOwn(SIDES, p.id) && listed.has(SIDES[p.id].pair));
+              // A shorthand is followed by its sides or corners; the box's shape leads the first of Border and Corner
+              // radius.
+              const short = pairs.find((x) => x === p.id);
+              if (!short) return el;
+              return (
+                <Fragment key={p.id}>
+                  {short === rows.find((r) => pairs.some((x) => x === r.id))?.id &&
+                    pairs.length === SHORT_PAIRS.length &&
+                    shapeMap(rel.filter((r) => partShorthand(r.id) !== null))}
+                  {el}
+                  {partsBlock(
+                    short,
+                    rel.filter((r) => partShorthand(r.id) === short)
+                  )}
+                </Fragment>
+              );
+            }
             // The four draw once, where the first of them is listed.
             const sides = rows.filter((r) => isInsetSide(r.id));
             return sides[0] === p ? insetBox(sides) : null;
@@ -2757,12 +3325,33 @@ function Control({
   // With nothing under it, a property that names what CSS starts it at says so (Back face: Visible).
   // A value measured on the page is what is in effect, so it is named before what CSS would start the property at.
   const measuredHere = !set && !underText && !underTok ? measuredDefault : undefined;
-  const ghostText = underTok
-    ? tokenText(def, tokens, underTok.token)
-    : underText ||
-      measuredHere?.text ||
-      (def.kind === 'enum' && def.options?.find((o) => o.value === def.placeholder)?.label) ||
-      defaultLabel;
+  // A border showing through reads as its width and line, its colour drawn beside them and named for screen readers
+  // (#6836): its CSS is the custom value's own field.
+  const borderShown = def.kind === 'border' && !set && typeof under === 'string' ? parseBorder(under) : null;
+  const borderSite = borderShown && siteColorVar(borderShown.color);
+  const borderToken = borderSite ? tokens.find((t) => tokenVar(t.id) === borderSite) : undefined;
+  const borderSwatch = !borderShown
+    ? undefined
+    : borderToken
+      ? linkedColor(tokens, { token: borderToken.id })
+      : borderSite || borderShown.color.toLowerCase() === 'currentcolor'
+        ? undefined
+        : borderShown.color;
+  const borderColorWords = !borderShown
+    ? undefined
+    : borderToken
+      ? `${borderToken.label} color`
+      : borderShown.color.toLowerCase() === 'currentcolor'
+        ? 'text color'
+        : `color ${borderShown.color}`;
+  const ghostText = borderShown
+    ? `${borderShown.width} ${borderShown.line}`
+    : underTok
+      ? tokenText(def, tokens, underTok.token)
+      : underText ||
+        measuredHere?.text ||
+        (def.kind === 'enum' && def.options?.find((o) => o.value === def.placeholder)?.label) ||
+        defaultLabel;
   const ghostFrom = underFrom ?? (measuredHere ? measuredFrom : undefined);
   // The "not changed here" choice, grouped under its source so it never reads as picking that value.
   const ghost = ghostFrom ? (
@@ -3134,7 +3723,7 @@ function Control({
   return (
     <>
       <Tooltip state={chipped ? undefined : (linkedName ?? (measuredHere ? measuredFrom : undefined))}>
-        <span className={`style-field${chipped ? ' is-linked' : lead || measuredSwatch ? ' has-lead' : ''}`}>
+        <span className={`style-field${chipped ? ' is-linked' : lead || measuredSwatch || borderSwatch ? ' has-lead' : ''}`}>
           {chipped ? (
             // A link set here, as a chip of its style (#4530): a press chooses another, Backspace removes it.
             <Tooltip state={chipTip}>
@@ -3166,7 +3755,12 @@ function Control({
           ) : lead ? (
             <Lead def={def} v={lead} tokens={tokens} />
           ) : (
-            measuredSwatch && <ColorChip className="style-lead" color={measuredSwatch} />
+            (measuredSwatch ?? borderSwatch) && <ColorChip className="style-lead" color={(measuredSwatch ?? borderSwatch)!} />
+          )}
+          {borderColorWords && (
+            <span id={`${linkId}-color`} className="sr-only">
+              {borderColorWords}
+            </span>
           )}
           {lead && !chipped && (
             <span id={linkId} className="sr-only">
@@ -3178,7 +3772,11 @@ function Control({
             className={`select sm grow style-select style-pick${drafting && !literal ? ' is-drafting' : state}${chipped ? ' style-select-more' : ''}`}
             value={selectValue}
             aria-label={label}
-            aria-describedby={[describedBy, lead && !chipped ? linkId : undefined].filter(Boolean).join(' ') || undefined}
+            aria-describedby={
+              [describedBy, lead && !chipped ? linkId : undefined, borderColorWords ? `${linkId}-color` : undefined]
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
             onKeyDown={(e) => {
               // Beside a link's chip, Backspace removes the link here too, as on the chip.
               if (chipped && (e.key === 'Backspace' || e.key === 'Delete') && !e.repeat) {
@@ -3270,7 +3868,8 @@ function Control({
       )}
       {custom && (
         <div
-          className="style-custom"
+          // A border's parts take the row's whole width under its name (#6836).
+          className={`style-custom${def.kind === 'border' ? ' is-wide' : ''}`}
           // A literal length set here is dragged sideways, as its own field is (#5204).
           {...(def.kind === 'length' && literal ? scrub : {})}
           onKeyDown={(e) => {
