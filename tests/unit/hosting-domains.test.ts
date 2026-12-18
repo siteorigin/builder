@@ -41,14 +41,15 @@ describe('the free address the host already gave the website', () => {
       'spoke-mobile-repairs-web.pages.dev/'
     ])
       expect(isOwnHostAddress(typed, address), typed).toBe(true);
-    for (const own of ['https://shop.netlify.app', 'https://shop.vercel.app', 'https://shop.studio.workers.dev'])
-      expect(isOwnHostAddress(own, own), own).toBe(true);
+    for (const name of ['shop.netlify.app', 'shop.vercel.app', 'shop.studio.workers.dev'])
+      expect(isOwnHostAddress(name, `https://${name}/`), name).toBe(true);
   });
 
   it('is never another address, nor a domain of the author’s own the website is served at', () => {
     for (const typed of ['', 'repairs.example.com', 'other.pages.dev', 'www.spoke-mobile-repairs-web.pages.dev', 'https://'])
       expect(isOwnHostAddress(typed, address), typed).toBe(false);
     expect(isOwnHostAddress('repairs.co.za', 'https://repairs.co.za/')).toBe(false);
+    expect(isOwnHostAddress('shop.pages.dev.example.org', 'https://shop.pages.dev.example.org/')).toBe(false);
     expect(isOwnHostAddress('spoke-mobile-repairs-web.pages.dev', null)).toBe(false);
   });
 });

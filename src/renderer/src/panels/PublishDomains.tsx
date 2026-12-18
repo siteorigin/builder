@@ -1595,8 +1595,14 @@ export function PublishDomainsSection({
   onRemovingChange,
   onChecked,
   askedAddress,
-  onRevealable
-}: PublishDomainsProps & { hosting: Pick<HostingState, 'binding' | 'connections' | 'refused' | 'busy'>; disabled: boolean }) {
+  onRevealable,
+  publishedAddress
+}: PublishDomainsProps & {
+  hosting: Pick<HostingState, 'binding' | 'connections' | 'refused' | 'busy'>;
+  disabled: boolean;
+  /** Where the publish whose result is shown went live: said above even when the project couldn't record it. */
+  publishedAddress?: string;
+}) {
   const ids = useId();
   const sectionRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -1975,7 +1981,7 @@ export function PublishDomainsSection({
     return hostingDomainName(`www.${name}`) === `www.${name}` ? `www.${name}` : null;
   };
   // The free address shown above, typed or pasted back (#6869): the website has it, so there is nothing to add.
-  const ownAddress = isOwnHostAddress(typed, binding.receipt?.url);
+  const ownAddress = isOwnHostAddress(typed, publishedAddress) || isOwnHostAddress(typed, binding.receipt?.url);
   const wwwOffered = ownAddress ? null : wwwOf(hostingDomainName(typed));
   const submit = async (e: FormEvent) => {
     e.preventDefault();

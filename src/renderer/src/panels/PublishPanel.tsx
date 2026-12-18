@@ -2555,7 +2555,13 @@ export function PublishPanel({
                 refresh={hosting.refresh}
               />
               <div className="publish-domains-slot" hidden={domainStep && !domainAsked}>
-                <PublishDomainsSection hosting={hosting} {...domains} disabled={locked || hosting.held} onRevealable={onRevealDomain} />
+                <PublishDomainsSection
+                  hosting={hosting}
+                  {...domains}
+                  disabled={locked || hosting.held}
+                  onRevealable={onRevealDomain}
+                  publishedAddress={live?.bindingId === binding.id ? live.receipt.url : undefined}
+                />
               </div>
               {bound?.capabilities.targets[binding.kind]?.rollback && !binding.server && (
                 <PublishRollback
