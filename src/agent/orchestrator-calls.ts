@@ -409,7 +409,9 @@ function refusedByOffer(attempt: RunAttempt, batch: CallBatch, asked: AskedCall,
 /** What the author reads for a step the run did not offer the model: no tool's wording, and not the model's (#6941). */
 function unofferedStep(ask: boolean, mutating: boolean): string {
   if (ask && mutating) return 'This was a read-only question, so the change was not made.';
-  return mutating ? 'This change was not available to the assistant here, so it was not made.' : 'This was not available to the assistant here.';
+  return mutating
+    ? 'This change was not available to the assistant here, so it was not made.'
+    : 'This was not available to the assistant here.';
 }
 
 /** Take in what a call came to: the run's account of its changes, the turn's activity and the model's next request. */

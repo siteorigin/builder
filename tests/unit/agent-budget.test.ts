@@ -169,7 +169,9 @@ describe('run budget, parallel calls and validation', () => {
   });
 
   it('says the connection came back once a provider retry is answered, not the error beside a check (#6941)', async () => {
-    const lost = () => [{ type: 'error', code: 'network', message: 'Could not reach the provider. Check your network connection.', retryAfterMs: 0 }];
+    const lost = () => [
+      { type: 'error', code: 'network', message: 'Could not reach the provider. Check your network connection.', retryAfterMs: 0 }
+    ];
     const { run, events } = await setup([lost, lost, () => finish('Done.')] as Turn[]);
     const { result } = await run('Say hello');
     expect(result?.status).not.toBe('failed');
@@ -197,7 +199,10 @@ describe('run budget, parallel calls and validation', () => {
     const pending = env.run('Do something');
     for (let i = 0; i < 200 && !env.events.some((e) => e.message?.activities?.some((a) => a.tool === 'provider')); i++)
       await new Promise((r) => setTimeout(r, 10));
-    const step = [...env.events].reverse().find((e) => e.message?.activities?.some((a) => a.tool === 'provider'))?.message?.activities?.find((a) => a.tool === 'provider');
+    const step = [...env.events]
+      .reverse()
+      .find((e) => e.message?.activities?.some((a) => a.tool === 'provider'))
+      ?.message?.activities?.find((a) => a.tool === 'provider');
     expect(step).toMatchObject({ status: 'running', label: expect.stringMatching(/rate limiting requests\. Retrying/) });
     env.orch.stop();
     await pending;

@@ -55,24 +55,23 @@ export function Steps({
         const wasStopped = stopped && a.status === 'error' && !a.detail;
         const again = retried(a, failed, stopped);
         const detail = again ? RETRIED : a.detail;
-        const icon =
-          again ? (
-            <RotateCw />
-          ) : a.status === 'running' ? (
-            waiting ? (
-              <CircleHelp className="ask" />
-            ) : (
-              <Spinner decorative />
-            )
-          ) : a.status === 'done' ? (
-            <Check />
-          ) : wasStopped ? (
-            <CircleStop />
-          ) : failed ? (
-            <CircleAlert className="bad" />
+        const icon = again ? (
+          <RotateCw />
+        ) : a.status === 'running' ? (
+          waiting ? (
+            <CircleHelp className="ask" />
           ) : (
-            <TriangleAlert className="bad" />
-          );
+            <Spinner decorative />
+          )
+        ) : a.status === 'done' ? (
+          <Check />
+        ) : wasStopped ? (
+          <CircleStop />
+        ) : failed ? (
+          <CircleAlert className="bad" />
+        ) : (
+          <TriangleAlert className="bad" />
+        );
         return (
           <li key={a.id} className={`activity ${again ? 'retried' : wasStopped ? 'stopped' : a.status}`}>
             <span className="activity-icon" aria-hidden="true">

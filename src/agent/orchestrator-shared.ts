@@ -81,7 +81,8 @@ export function plainFailure(code: ToolErrorCode, change = false): string {
 }
 
 const PLAIN_FAILURES: Record<ToolErrorCode, (change: boolean) => string> = {
-  INVALID_ARGUMENT: (change) => (change ? 'The change was not asked for in a way that could be made.' : 'This was not asked for in a way that could be used.'),
+  INVALID_ARGUMENT: (change) =>
+    change ? 'The change was not asked for in a way that could be made.' : 'This was not asked for in a way that could be used.',
   STALE_REVISION: () => 'The site changed in the meantime, so this was not applied.',
   SCOPE_MISMATCH: (change) => (change ? 'This went beyond what the request may change.' : 'This went beyond what the request may look at.'),
   PATH_DENIED: () => 'This needed a file the request may not use.',

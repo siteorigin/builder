@@ -30,7 +30,10 @@ const restyle = (id: string, session: ProjectSession, revision: number, styles: 
 
 /** The turn's steps as the last message the run sent shows them. */
 const steps = (env: Env): ChatActivity[] =>
-  [...env.events].reverse().find((e) => e.message?.result)?.message?.activities?.filter((a) => a.tool === 'apply_operations') ?? [];
+  [...env.events]
+    .reverse()
+    .find((e) => e.message?.result)
+    ?.message?.activities?.filter((a) => a.tool === 'apply_operations') ?? [];
 
 /** A run whose first style change is refused and whose second is the one given. */
 async function refusedThen(first: (s: ProjectSession) => ReturnType<typeof call>, second: (s: ProjectSession) => ReturnType<typeof call>) {
@@ -43,7 +46,10 @@ async function refusedThen(first: (s: ProjectSession) => ReturnType<typeof call>
 
 describe('a failed change the turn made after all (#6941)', () => {
   it('reads as tried again when the same change to the same target lands after a stale revision', async () => {
-    const { result, steps: [failed, made] } = await refusedThen(
+    const {
+      result,
+      steps: [failed, made]
+    } = await refusedThen(
       (s) => restyle('s1', s, s.revision + 5, [{ value: { token: 'space.lg' } }]),
       (s) => restyle('s2', s, s.revision, [{ value: { token: 'space.lg' } }])
     );
@@ -54,7 +60,10 @@ describe('a failed change the turn made after all (#6941)', () => {
   });
 
   it('reads as tried again when a refused value is corrected for the same target', async () => {
-    const { result, steps: [failed, made] } = await refusedThen(
+    const {
+      result,
+      steps: [failed, made]
+    } = await refusedThen(
       (s) => restyle('s1', s, s.revision, [{ value: 'not a length at all' }]),
       (s) => restyle('s2', s, s.revision, [{ value: '24px' }])
     );
@@ -67,7 +76,9 @@ describe('a failed change the turn made after all (#6941)', () => {
   });
 
   it('stays a failure when the later change of the same name is to another target', async () => {
-    const { steps: [failed, made] } = await refusedThen(
+    const {
+      steps: [failed, made]
+    } = await refusedThen(
       (s) => restyle('s1', s, s.revision + 5, [{ value: { token: 'space.lg' }, node: 0 }]),
       (s) => restyle('s2', s, s.revision, [{ value: { token: 'space.lg' }, node: 1 }])
     );
@@ -77,8 +88,13 @@ describe('a failed change the turn made after all (#6941)', () => {
   });
 
   it('stays a failure when only part of a refused batch is made again', async () => {
-    const both = [{ value: { token: 'space.lg' }, node: 0 }, { value: { token: 'space.lg' }, node: 1 }];
-    const { steps: [failed, made] } = await refusedThen(
+    const both = [
+      { value: { token: 'space.lg' }, node: 0 },
+      { value: { token: 'space.lg' }, node: 1 }
+    ];
+    const {
+      steps: [failed, made]
+    } = await refusedThen(
       (s) => restyle('s1', s, s.revision + 5, both),
       (s) => restyle('s2', s, s.revision, both.slice(0, 1))
     );
@@ -89,7 +105,10 @@ describe('a failed change the turn made after all (#6941)', () => {
 
 describe('retryKeyFor', () => {
   const tokenSet = (value: unknown, revision = 3) =>
-    retryKeyFor('apply_operations', JSON.stringify({ expectedRevision: revision, operations: [{ type: 'token.set', tokenId: 'text.body', value }] }));
+    retryKeyFor(
+      'apply_operations',
+      JSON.stringify({ expectedRevision: revision, operations: [{ type: 'token.set', tokenId: 'text.body', value }] })
+    );
 
   it('leaves out the read revision and what a value is set to', () => {
     expect(tokenSet('#000', 3)).toBe(tokenSet('#111', 4));
@@ -99,9 +118,9 @@ describe('retryKeyFor', () => {
 
   it('keeps what an object value changes, and every target', () => {
     expect(tokenSet({ weight: 700 })).not.toBe(tokenSet({ size: '1.25rem' }));
-    expect(retryKeyFor('apply_operations', JSON.stringify({ operations: [{ type: 'token.set', tokenId: 'text.lead', value: 1 }] }))).not.toBe(
-      tokenSet(1)
-    );
+    expect(
+      retryKeyFor('apply_operations', JSON.stringify({ operations: [{ type: 'token.set', tokenId: 'text.lead', value: 1 }] }))
+    ).not.toBe(tokenSet(1));
   });
 
   it('never matches a History step or a restore', () => {
