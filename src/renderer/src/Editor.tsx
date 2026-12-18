@@ -575,7 +575,7 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
         selection: { owner: sel.owner, instancePath: sel.instancePath.slice(0, -1), nodeId: sel.instancePath[sel.instancePath.length - 1] }
       });
     }
-    // In a collection's layout it steps out one layer at a time, through the wrappers a click passes over (#6945).
+    // An element of a collection's layout steps out one layer at a time, through the wrappers a click passes over (#6945).
     else if (s.selection) setState({ selection: s.snapshot ? layoutStepOut(s.snapshot.state, s.selection) : null });
     // While Component Studio previews, Escape is the visitor's (it closes the component's drawer or dialog): it never
     // ends the studio.

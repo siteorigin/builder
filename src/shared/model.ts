@@ -765,14 +765,15 @@ function layoutPart(state: ProjectState, ref: ElementRef): boolean {
   return !parentId || own(tree.nodes, parentId)?.kind !== 'repeat';
 }
 
-/** Whether a reference is a container of a collection's layout that only wraps other parts (#6945): one inside a band of
- *  the layout, other than a loop's row, or the `article` at its top that holds a whole entry, as a page holds its
- *  sections. That article's children are the layout's bands then, beside whatever else is at its top. */
+/** Whether a reference is a container of a collection's layout that a click passes over for what is in it (#6945): any
+ *  inside one of the layout's bands but a loop's row. The bands are what is at its top; in the layout of an entry's page
+ *  an `article` there is the entry itself, so it is passed over too and its children are bands, as a page's sections
+ *  are. A placed component is never one: it has settings of its own. */
 function layoutWrapper(state: ProjectState, ref: ElementRef): boolean {
   if (ref.owner.kind !== 'template' && ref.owner.kind !== 'archive') return false;
   const { tree, node } = resolveRef(state, ref);
   if (!tree || node?.kind !== 'element') return false;
-  const wholeEntry = (n: GraphNode | undefined) => n?.kind === 'element' && n.tag === 'article';
+  const wholeEntry = (n: GraphNode | undefined) => ref.owner.kind === 'template' && n?.kind === 'element' && n.tag === 'article';
   const parentId = findParent(tree, node.id)?.parentId;
   if (!parentId) return wholeEntry(node);
   const parent = own(tree.nodes, parentId);

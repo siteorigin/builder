@@ -31,7 +31,7 @@ function treeOf(roots: Shape[]): NodeTree {
 const text = { kind: 'text', tag: 'p', text: 'Words' };
 const image = { kind: 'image', image: { assetId: '', alt: '' } };
 const button = { kind: 'link', label: 'Start', link: { type: 'none' } };
-const loop = { kind: 'repeat', list: { $query: { collection: 'posts' } } };
+const loop = { kind: 'repeat', list: { $query: { collectionId: 'posts' } } };
 
 /** A service page as a theme lays it out: one article around its bands, each band's words several wrappers deep. */
 const SERVICE: Shape[] = [
@@ -75,7 +75,10 @@ const SERVICE: Shape[] = [
   ['related', 'section', [['inner', 'div', [['heading', text]]]]]
 ];
 
-function layout(kind: OwnerRef['kind'], roots: Shape[] = SERVICE) {
+/** The same bands as a collection's index has them, at the top of its layout. */
+const INDEX: Shape[] = [...SERVICE[0][2]!, SERVICE[1]];
+
+function layout(kind: OwnerRef['kind'], roots: Shape[] = kind === 'archive' ? INDEX : SERVICE) {
   const tree = treeOf(roots);
   const s: ProjectState = applyOperations(createStarterState('business', 'Test Studio', false), [
     { type: 'collection.create', collectionId: 'posts' }
@@ -88,7 +91,7 @@ function layout(kind: OwnerRef['kind'], roots: Shape[] = SERVICE) {
   /** Click what `ids` name, innermost first, as the bridge reports it; `row` is the loop's row those in `rowed` are in. */
   const click = (ids: string[], current: ElementRef | null, row?: string, deep = false) => {
     const rowed = new Set(['card', 'body', 'name']);
-    const chain = ids.map((id) => descOf(s, at(id, rowed.has(id) ? row : undefined)));
+    const chain = ids.filter((id) => Object.hasOwn(tree.nodes, id)).map((id) => descOf(s, at(id, rowed.has(id) ? row : undefined)));
     return selectionFromChain(s, chain, current, deep);
   };
   return { s, at, click };
@@ -121,12 +124,11 @@ describe.each(['template', 'archive'] as const)('a click in a collection’s %s 
     expect(click(space, null)).toEqual(at('sample'));
     expect(click(space, at('sample'))).toEqual(at('words'));
     expect(click(HEADLINE, at('words'))).toEqual(at('headline'));
-    // Between the bands, the article around them all; from it, a click goes to a band.
-    expect(click(['service'], null)).toEqual(at('service'));
-    expect(click(HEADLINE, at('service'))).toEqual(at('sample'));
+    // From the text back out to the wrapper around it.
+    expect(click(space, at('headline'))).toEqual(at('words'));
   });
 
-  it('keeps a band beside the article a step of its own', () => {
+  it('keeps every band at the top a step of its own', () => {
     const { at, click } = layout(kind);
     const chain = ['heading', 'inner', 'related'];
     expect(click(chain, null)).toEqual(at('related'));
@@ -147,9 +149,27 @@ describe.each(['template', 'archive'] as const)('a click in a collection’s %s 
     const { s, at } = layout(kind);
     const path: string[] = [];
     for (let ref: ElementRef | null = at('headline'); ref; ref = layoutStepOut(s, ref)) path.push(ref.nodeId);
-    expect(path).toEqual(HEADLINE);
+    expect(path).toEqual(HEADLINE.filter((id) => kind === 'template' || id !== 'service'));
     expect(layoutStepOut(s, at('name', 'a'))).toEqual(at('body', 'a'));
-    expect(layoutStepOut(s, at('card', 'a'))?.itemPath).toBeUndefined();
+    expect(layoutStepOut(s, at('card', 'a'))).toEqual(at('rows'));
+  });
+});
+
+describe('an article at the top of a layout (#6945)', () => {
+  it('holds the whole entry on an entry’s page: selected between its bands, and passed over inside them', () => {
+    const { at, click } = layout('template');
+    expect(click(['service'], null)).toEqual(at('service'));
+    expect(click(HEADLINE, at('service'))).toEqual(at('sample'));
+    // The same with nothing beside it.
+    const alone = layout('template', [SERVICE[0]]);
+    expect(alone.click(HEADLINE, null)).toEqual(alone.at('sample'));
+  });
+
+  it('is a band like any other on a collection’s index', () => {
+    const { at, click } = layout('archive', [['featured', 'article', [['copy', 'div', [['headline', text]]]]], SERVICE[1]]);
+    const chain = ['headline', 'copy', 'featured'];
+    expect(click(chain, null)).toEqual(at('featured'));
+    expect(click(chain, at('featured'))).toEqual(at('headline'));
   });
 });
 
@@ -194,6 +214,8 @@ describe('Escape with a selection in a collection’s layout (#6945)', () => {
     press();
     expect(getState().selection).toBeNull();
     expect(getState().templateMode).toEqual(templateMode);
+    press();
+    expect(getState().templateMode).toBeNull();
   });
 
   it('still lets go of an element on a page', () => {

@@ -143,14 +143,10 @@ async function showWith(entry) {
 }
 const clearSelection = async () => {
   await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-  await win.keyboard.press('Escape');
-  await win
-    .locator('.ov-chip')
-    .waitFor({ state: 'detached', timeout: 4000 })
-    .catch(async () => {
-      const box = await win.locator('.canvas-scroll').boundingBox();
-      await win.mouse.click(box.x + 8, box.y + box.height - 8);
-    });
+  // Beside the page: Escape would only step out to the layer around the selection.
+  const box = await win.locator('.canvas-scroll').boundingBox();
+  await win.mouse.click(box.x + 8, box.y + box.height - 8);
+  await win.locator('.ov-chip').waitFor({ state: 'detached', timeout: 4000 });
   await pause(400);
 };
 /** Select the element on the page showing `text`, as a click on the page does, and wait for the Inspector to name it. */
