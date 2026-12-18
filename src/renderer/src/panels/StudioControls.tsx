@@ -19,11 +19,12 @@
  * The preview's width is the editor's own (Wide desktop, Desktop, Tablet and Phone in the toolbar).
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { ChevronDown, Columns3, RotateCcw } from 'lucide-react';
+import { ChevronDown, Columns3, Paintbrush, RotateCcw } from 'lucide-react';
 import type { ComponentDefinition } from '@shared/types';
 import { axesOf } from '@shared/variants';
 import { useStore } from '../store';
 import { setStudioView, showStudioVariant } from '../lib/actions';
+import { styledLookHere } from '../lib/component-contract';
 import {
   placementOption,
   studioContent,
@@ -128,6 +129,9 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
   const uid = useId();
   const view = useStore((s) => (s.definitionMode?.definitionId === def.id ? s.definitionMode.studio : undefined));
   const styled = useStore((s) => s.variantStyle);
+  // The option a style change made now reaches, for the mark on its choice: none while the selection takes only the
+  // base design, though the preview keeps showing the stored option (styledLookHere).
+  const styledHere = useStore((s) => styledLookHere(def, s.variantStyle, s.selection));
   const project = useStore((s) => s.snapshot?.state);
   const editMode = useStore((s) => s.mode);
   const palette = useCanvasScheme();
@@ -237,7 +241,8 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
     reset: () => void,
     input: (id: string) => ChoiceControl,
     hint?: string,
-    waits?: boolean
+    waits?: boolean,
+    styledChoice?: boolean
   ): Item => {
     const id = `${uid}-${key}`;
     return {
@@ -248,9 +253,13 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
       waits,
       node: (
         <div key={key} className={`studio-control${changed ? ' changed' : ''}`} data-studio-item={key}>
-          <div className="studio-pick">
+          <div className="studio-pick" data-styled={styledChoice || undefined}>
+            {/* The choice whose option the Inspector styles: led by the paintbrush Variants marks that option with, the
+                whole control edged in the definition hue. */}
+            {styledChoice && <Paintbrush className="studio-styled" aria-hidden="true" />}
             <label htmlFor={id} data-label={name} onMouseDown={(e) => openPickerFromLabel(e, id)}>
               {name}
+              {styledChoice && <span className="sr-only">, being styled</span>}
             </label>
             <Tooltip state={hint}>{input(id)}</Tooltip>
             {changed && (
@@ -352,12 +361,14 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
     );
   for (const [axis, a] of axes) {
     const name = a.label || axis;
+    // The option Style styles shows here; showing another takes Style back to the base design (showStudioVariant).
+    const styling = styledHere?.axis === axis ? a.options[styledHere.variant]?.label : undefined;
     items.push(
       control(
         `axis-${axis}`,
         'variants',
         name,
-        shown[axis] !== a.default ? `Show ${name} at its default, ${a.options[a.default]?.label || a.default}` : null,
+        shown[axis] !== a.default ? `Show ${a.options[a.default]?.label || a.default}, the ${name} each placement starts on` : null,
         () => showOption(axis, a.default),
         (id) => (
           <select
@@ -369,11 +380,14 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
           >
             {Object.entries(a.options).map(([oid, o]) => (
               <option key={oid} value={oid}>
-                {marked(o.label || oid, oid === a.default, oid === shown[axis], 'default')}
+                {marked(o.label || oid, oid === a.default, oid === shown[axis], 'starts here')}
               </option>
             ))}
           </select>
-        )
+        ),
+        styling ? `Styling ${styling}. Showing another option styles the base design again` : undefined,
+        undefined,
+        !!styling
       )
     );
   }

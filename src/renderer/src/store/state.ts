@@ -650,6 +650,11 @@ export interface State {
    * selects; the base design when null or when it names another component or an option that no longer exists.
    */
   variantStyle: { definitionId: string; axis: string; variant: string } | null;
+  /**
+   * The option Style was styling when the preview showed another option of its choice, which takes Style back to the
+   * base design (#6873): the Inspector says so, and offers it again, until Style styles something else. Never saved.
+   */
+  variantStyleLeft: { definitionId: string; axis: string; variant: string } | null;
   conversation: Conversation | null;
   /**
    * The requests going in the open project, by run ID (#5167), each with the conversation it was filed in ('' once its

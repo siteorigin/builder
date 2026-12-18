@@ -7,7 +7,16 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Paintbrush, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { ProjectSnapshot } from '@shared/api';
-import type { ComponentCategory, ComponentDefinition, GraphNode, ProjectState, PropSchema, SlotDef, SlotPrimitive } from '@shared/types';
+import type {
+  ComponentCategory,
+  ComponentDefinition,
+  GraphNode,
+  ProjectState,
+  PropSchema,
+  ResponsiveStyles,
+  SlotDef,
+  SlotPrimitive
+} from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { COMPONENT_CATEGORIES, SLOT_PRIMITIVES, isBinding } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
@@ -15,6 +24,9 @@ import { axesOf, selectedVariants } from '@shared/variants';
 import { instancesOf } from '@engine/tree';
 import { slotAccepts, slotDeclProblem } from '@engine/slots';
 import { applyOps, claimRefusals, confirmDialog, getState, setState, toast, useStore } from '../store';
+import { setStudioView } from '../lib/actions';
+import { everyPlacement, lookName, placementsChoosing, placementsShowing } from '../lib/component-reach';
+import { styleControlLabel } from '@shared/styles';
 import { isRequiredRefusal } from '@shared/required';
 import { Disclosure, DraftInput, Facts, Field, Section, Segmented, Switch, type DraftHandle, type DraftProblem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -799,8 +811,19 @@ export function useVariantStyle(def: ComponentDefinition): StyleTarget {
   return liveStyleTarget(def, stored ? { axis: stored.axis, variant: stored.variant } : null);
 }
 
-export const styleVariant = (def: ComponentDefinition, target: StyleTarget) =>
-  setState({ variantStyle: target ? { definitionId: def.id, ...target } : null });
+/**
+ * Style one option of a choice, or the base design again (`null`). The preview shows the option styled on its choice
+ * (studioVariants); leaving it, Component Studio's preview keeps showing it rather than going back to the option shown
+ * before, so the combination being judged stays on screen while Style moves (#6873).
+ */
+export function styleVariant(def: ComponentDefinition, target: StyleTarget) {
+  const s = getState();
+  const was = s.variantStyle?.definitionId === def.id ? s.variantStyle : null;
+  const studio = s.definitionMode?.definitionId === def.id ? s.definitionMode.studio : undefined;
+  if (studio && was && (was.axis !== target?.axis || was.variant !== target.variant))
+    setStudioView({ variants: { ...studio.variants, [was.axis]: was.variant } });
+  setState({ variantStyle: target ? { definitionId: def.id, ...target } : null, variantStyleLeft: null });
+}
 
 /**
  * A row's action buttons as one Tab stop: the arrow keys (and Home, End) move between them, unavailable ones included
@@ -937,8 +960,36 @@ function AddRow({
 }
 
 /**
+ * What an option's own styles set, in words for its row: "sets background", "sets text color and background", or how
+ * many styles once there are more than three. Every element and size counts; nothing set says nothing.
+ */
+function setsWords(styles: Record<string, ResponsiveStyles> | undefined): string {
+  const set = new Set<string>();
+  for (const rules of Object.values(styles ?? {}))
+    for (const props of Object.values(rules ?? {}))
+      for (const [prop, value] of Object.entries(props ?? {})) if (value !== undefined && value !== null && value !== '') set.add(prop);
+  const words = [...set].map((p) => styleControlLabel(p).toLowerCase());
+  if (!words.length) return '';
+  if (words.length > 3) return `sets ${words.length} styles`;
+  return `sets ${words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`}`;
+}
+
+/** An option's placements, at the start of its row's line: "No placements", "1 placement", "3 placements". */
+const showingWords = (n: number, maybe = 0) => {
+  const count = (k: number) => (k === 1 ? '1 placement' : `${k} placements`);
+  // Placements a property chooses for may show it too (placementsChoosing).
+  if (maybe) return n ? `${count(n)}, maybe ${maybe} more` : `Maybe ${count(maybe)}`;
+  return n === 0 ? 'No placements' : count(n);
+};
+
+/**
  * The component's choices (Tone, Width) and the options of each (Light, Dark) that placements pick between: add,
- * rename, choose where placements start, remove, and pick an option to style.
+ * rename, choose where placements start, remove, and pick what Style styles. That choice is one of the base design
+ * (first, every placement) and the options, marked on its row in words and tint rather than on its paintbrush alone,
+ * and each row says how many placements show it, whether placements start on it, and what its own styles set, so the
+ * reach of the next style change reads from the list (#6873). Each paintbrush is a command, "Style Ink", and the one
+ * for what Style styles now is the current one of them (aria-current): choosing it again goes to Style; the base
+ * design's own paintbrush, or the header's button, is the way back.
  */
 export function VariantsSection({
   def,
@@ -952,8 +1003,14 @@ export function VariantsSection({
   const id = useId();
   const [group, setGroup] = useState('');
   const [first, setFirst] = useState('');
+  // Once the component has a choice, another is one button until it is asked for: the form for it takes two fields.
+  const [adding, setAdding] = useState(false);
+  const groupRef = useRef<HTMLInputElement>(null);
   const axes = axesOf(def);
   const target = useVariantStyle(def);
+  const project = useStore((s) => s.snapshot?.state);
+  const total = project ? instancesOf(project, def.id).length : 0;
+  const showing = (axis: string, option: string) => (project ? placementsShowing(project, def, { axis, variant: option }) : 0);
   const run = (plan: (d: ComponentDefinition, snap: ProjectSnapshot) => EditOperation | null, label: string) => {
     const now = current(def.id);
     const op = now && plan(now.def, now.snap);
@@ -965,6 +1022,7 @@ export function VariantsSection({
     if (await run((d, snap) => addVariantGroupOp(snap.state, d, sentGroup, sentFirst), `Add ${sentGroup.trim()} choice`)) {
       setGroup((t) => (t === sentGroup ? '' : t));
       setFirst((t) => (t === sentFirst ? '' : t));
+      setAdding(false);
     }
   };
   const removeChoice = async (axis: string, label: string) => {
@@ -1026,6 +1084,31 @@ export function VariantsSection({
           Style.
         </p>
       )}
+      {axes.length > 0 && (
+        <ul className="contract-list" aria-label="What Style styles">
+          <li className="variant-row" data-styling={!target || undefined} data-variant-base>
+            <span className="variant-base-name">Base design</span>
+            <Tooltip label="Style the base design" state={target ? 'Every placement gets its styles' : 'Styling now'}>
+              <button
+                className="icon-btn md variant-brush"
+                aria-current={!target || undefined}
+                aria-label="Style the base design"
+                aria-describedby={`${id}-base-meta`}
+                data-variant-style="Base design"
+                onClick={() => onStyle(null)}
+              >
+                <Paintbrush />
+              </button>
+            </Tooltip>
+            {/* Lines its paintbrush up with the options' paintbrushes, which have Remove beside them. */}
+            <span className="variant-row-spacer" aria-hidden="true" />
+            <Facts className="contract-meta" id={`${id}-base-meta`}>
+              {!target && <span className="badge plum">Styling</span>}
+              {total === 0 ? 'Every placement you add' : total === 1 ? '1 placement' : everyPlacement(total, true)}
+            </Facts>
+          </li>
+        </ul>
+      )}
       {axes.map(([axis, a]) => (
         <div key={axis} className="contract-group" role="group" aria-label={`${a.label} choice`} data-axis={axis}>
           <div className="field">
@@ -1044,7 +1127,11 @@ export function VariantsSection({
                 />
               </div>
               <Tooltip label="Remove" state="Its options go with it">
-                <button className="icon-btn" aria-label={`Remove ${a.label}`} onClick={() => void removeChoice(axis, a.label)}>
+                <button
+                  className="icon-btn md contract-choice-remove"
+                  aria-label={`Remove ${a.label}`}
+                  onClick={() => void removeChoice(axis, a.label)}
+                >
                   <Trash2 />
                 </button>
               </Tooltip>
@@ -1053,9 +1140,13 @@ export function VariantsSection({
           <ul className="contract-list" aria-label={`${a.label} options`}>
             {Object.entries(a.options).map(([option, o]) => {
               const styling = target?.axis === axis && target.variant === option;
-              const styled = !!o.styles && Object.keys(o.styles).length > 0;
+              const name = lookName(def, { axis, variant: option });
+              const meta = `${id}-${axis}-${option}-meta`;
+              const shows = showing(axis, option);
+              const maybe = project ? placementsChoosing(project, def, axis) : 0;
+              const sets = setsWords(o.styles);
               return (
-                <li key={option} className="contract-row" data-variant={option}>
+                <li key={option} className="variant-row" data-variant={option} data-styling={styling || undefined}>
                   <div className="contract-row-main">
                     <DraftInput
                       className="input sm"
@@ -1068,33 +1159,36 @@ export function VariantsSection({
                         void run((d) => renameVariantOp(d, axis, option, v), `Rename ${o.label} option`);
                       }}
                     />
-                    {styled && <span className="contract-meta">Has its own styles</span>}
                   </div>
-                  <Tooltip label={styling ? 'Styling this option' : 'Style this option'}>
+                  <Tooltip label={`Style ${name}`} state={styling ? 'Styling now' : `Only placements showing ${name} get its styles`}>
                     <button
-                      className="icon-btn md"
-                      aria-pressed={styling}
-                      aria-label={`Style ${o.label}`}
-                      onClick={() => onStyle(styling ? null : { axis, variant: option })}
+                      className="icon-btn md variant-brush"
+                      aria-current={styling || undefined}
+                      aria-label={`Style ${name}`}
+                      aria-describedby={meta}
+                      data-variant-style={o.label}
+                      onClick={() => onStyle({ axis, variant: option })}
                     >
                       <Paintbrush />
                     </button>
                   </Tooltip>
                   <Tooltip label="Remove">
-                    <button className="icon-btn md" aria-label={`Remove ${o.label}`} onClick={() => void remove(axis, option, o.label)}>
+                    <button className="icon-btn md" aria-label={`Remove ${name}`} onClick={() => void remove(axis, option, o.label)}>
                       <Trash2 />
                     </button>
                   </Tooltip>
+                  {/* Under the name and its buttons, across the whole row: what it is styled for, where placements
+                      start, how many show it, and what its own styles set, each fact whole on its line. */}
+                  <Facts className="contract-meta" id={meta}>
+                    {styling && <span className="badge plum">Styling</span>}
+                    {a.default === option && Object.keys(a.options).length > 1 && <span className="badge">Starts here</span>}
+                    {showingWords(shows, maybe)}
+                    {sets ? `${sets.charAt(0).toUpperCase()}${sets.slice(1)}` : ''}
+                  </Facts>
                 </li>
               );
             })}
           </ul>
-          <AddRow
-            label={`New ${a.label.toLowerCase()} option`}
-            placeholder="New option"
-            button="Add option"
-            onAdd={(text) => run((d, snap) => addVariantOp(snap.state, d, axis, text), `Add ${text.trim()} option`)}
-          />
           {Object.keys(a.options).length > 1 && (
             <Field label="Each placement starts on" controlId={`${id}-${axis}-default`}>
               <select
@@ -1115,36 +1209,58 @@ export function VariantsSection({
               </select>
             </Field>
           )}
+          <AddRow
+            label={`New ${a.label.toLowerCase()} option`}
+            placeholder="New option"
+            button="Add option"
+            onAdd={(text) => run((d, snap) => addVariantOp(snap.state, d, axis, text), `Add ${text.trim()} option`)}
+          />
         </div>
       ))}
-      <div className="contract-group" role="group" aria-labelledby={`${id}-new`}>
-        <div className="field-label" id={`${id}-new`}>
-          {axes.length ? 'Another choice' : 'New choice'}
-        </div>
-        <input
-          className="input sm"
-          value={group}
-          placeholder="Choice, e.g. Tone"
-          aria-label="Name of the choice"
-          maxLength={CHOICE_MAX}
-          onChange={(e) => setGroup(e.target.value)}
-          onKeyDown={keys({ enter: () => void addGroup() })}
-        />
-        <div className="contract-add">
-          <input
-            className="input sm"
-            value={first}
-            placeholder="First option, e.g. Light"
-            aria-label="Its first option"
-            maxLength={NAME_MAX}
-            onChange={(e) => setFirst(e.target.value)}
-            onKeyDown={keys({ enter: () => void addGroup() })}
-          />
-          <button className="btn btn-sm" disabled={!group.trim() || !first.trim()} onClick={() => void addGroup()}>
-            <Plus aria-hidden="true" /> Add choice
+      {axes.length > 0 && !adding && !group && !first ? (
+        <div className="contract-group">
+          <button
+            type="button"
+            className="btn btn-sm contract-add-choice"
+            onClick={() => {
+              setAdding(true);
+              requestAnimationFrame(() => groupRef.current?.focus());
+            }}
+          >
+            <Plus aria-hidden="true" /> Add another choice
           </button>
         </div>
-      </div>
+      ) : (
+        <div className="contract-group" role="group" aria-labelledby={`${id}-new`}>
+          <div className="field-label" id={`${id}-new`}>
+            {axes.length ? 'Another choice' : 'New choice'}
+          </div>
+          <input
+            ref={groupRef}
+            className="input sm"
+            value={group}
+            placeholder="Choice, e.g. Tone"
+            aria-label="Name of the choice"
+            maxLength={CHOICE_MAX}
+            onChange={(e) => setGroup(e.target.value)}
+            onKeyDown={keys({ enter: () => void addGroup() })}
+          />
+          <div className="contract-add">
+            <input
+              className="input sm"
+              value={first}
+              placeholder="First option, e.g. Light"
+              aria-label="Its first option"
+              maxLength={NAME_MAX}
+              onChange={(e) => setFirst(e.target.value)}
+              onKeyDown={keys({ enter: () => void addGroup() })}
+            />
+            <button className="btn btn-sm" disabled={!group.trim() || !first.trim()} onClick={() => void addGroup()}>
+              <Plus aria-hidden="true" /> Add choice
+            </button>
+          </div>
+        </div>
+      )}
     </Section>
   );
 }
@@ -1536,17 +1652,34 @@ function NewSlot({ def, node }: { def: ComponentDefinition; node?: GraphNode }) 
 export function StyleTargetField({
   def,
   target,
-  disabledReason
+  disabledReason,
+  previewOver
 }: {
   def: ComponentDefinition;
   target: StyleTarget;
   disabledReason?: string;
+  /** The options the preview shows over these styles, with their own (StyleControls' `previewOver`). */
+  previewOver?: Array<{ name: string; styles?: ResponsiveStyles }>;
 }) {
   const id = useId();
   const axes = axesOf(def);
   if (!axes.length) return null;
   const value = target && !disabledReason ? `${target.axis}:${target.variant}` : '';
-  const hint = disabledReason ?? (target ? 'Only placements showing this option get these styles.' : undefined);
+  // Who these styles reach, as the Inspector's header says it (the section's title counts them): an option's own
+  // placements, or every placement, where the base design gives way to an option that sets the same style. Then what
+  // the preview shows over them (#6873): an option there with styles of its own wins on the canvas wherever it sets the
+  // same one, which the rows it sets say ("Desktop preview uses 48px from Roomy").
+  const shownOver = (previewOver ?? []).filter((o) => o.styles && setsWords({ node: o.styles })).map((o) => o.name);
+  const over = shownOver.length
+    ? `The preview ${target ? 'also ' : ''}shows ${
+        shownOver.length > 1
+          ? `${shownOver.slice(0, -1).join(', ')} and ${shownOver[shownOver.length - 1]}, which set styles of their own`
+          : `${shownOver[0]}, which sets styles of its own`
+      }.`
+    : '';
+  const hint =
+    disabledReason ??
+    `${target ? `Only placements showing ${lookName(def, target)} get these styles.` : 'Every placement gets these styles, unless an option it shows sets the same one.'}${over ? ` ${over}` : ''}`;
   return (
     <Field label="Styling" controlId={id} hint={hint}>
       <select

@@ -378,7 +378,8 @@ export function PartInspector({
         }
       >
         {everywhere ? (
-          <EverywhereScope state={state} def={everywhere} />
+          // A part of a placed component takes its styles on the design as a whole, whatever option Style styles.
+          <EverywhereScope state={state} def={everywhere} lookable={false} />
         ) : (
           <OwnerScope
             owner={owner}

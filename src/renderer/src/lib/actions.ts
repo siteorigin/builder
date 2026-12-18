@@ -2930,8 +2930,17 @@ export function showStudioVariant(definitionId: string, axis: string, option: st
   const dm = s.definitionMode;
   if (!dm?.studio || dm.definitionId !== definitionId) return;
   const look = s.variantStyle;
-  if (look?.definitionId === definitionId && look.axis === axis && look.variant !== option) setState({ variantStyle: null });
+  if (look?.definitionId === definitionId && look.axis === axis && look.variant !== option) leaveStyledLook();
   setStudioView({ variants: { ...dm.studio.variants, [axis]: option } });
+}
+
+/**
+ * The preview leaves the option Style styles (#6873): Style goes back to the base design, and the Inspector says why,
+ * offering that option again (variantStyleLeft).
+ */
+export function leaveStyledLook() {
+  const look = getState().variantStyle;
+  if (look) setState({ variantStyle: null, variantStyleLeft: look });
 }
 
 /**

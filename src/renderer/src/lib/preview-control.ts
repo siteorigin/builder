@@ -11,7 +11,7 @@ import { VIEWPORT_PRESETS, presetForWidth } from '@shared/styles';
 import { axesOf } from '@shared/variants';
 import { declaredState, stateValueFits } from '@engine/schema';
 import { api, getState, setState, setViewport, type State } from '../store';
-import { pageOutOfSight, selectPage, setMode, setStudioView } from './actions';
+import { leaveStyledLook, pageOutOfSight, selectPage, setMode, setStudioView } from './actions';
 import { VIEWPORT_LIMITS } from './layout';
 import { studioContent, studioStates, studioVariants, type StudioView } from '@shared/studio';
 import { STUDIO_SAMPLES, sampleChanges } from '@shared/studio-samples';
@@ -212,8 +212,7 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
       // Only an axis the request names: the others keep the options they show.
       const look = getState().variantStyle;
       const asked = req.studio.variants?.findLast((v) => v.axis === look?.axis);
-      if (look && asked && openStudio(getState())?.def.id === look.definitionId && asked.option !== look.variant)
-        setState({ variantStyle: null });
+      if (look && asked && openStudio(getState())?.def.id === look.definitionId && asked.option !== look.variant) leaveStyledLook();
       setStudioView(r.patch);
       if (JSON.stringify(studioNow(getState())) !== before) changed.push('studio');
     }

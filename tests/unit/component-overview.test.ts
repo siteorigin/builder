@@ -29,6 +29,7 @@ interface EditorState {
   definitionMode: { definitionId: string; returnPageId: string; studio?: { variants: Record<string, string>; sample: string } } | null;
   templateMode: { collectionId: string; entryId: string | null; archive?: boolean } | null;
   variantStyle: { definitionId: string; axis: string; variant: string } | null;
+  variantStyleLeft: { definitionId: string; axis: string; variant: string } | null;
   toasts: Array<{ text: string }>;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
@@ -417,16 +418,19 @@ describe('a variant chosen in the overview', () => {
       definitionMode: { ...store.getState().definitionMode!, studio: { variants: { size: 'large' }, sample: 'defaults' } }
     });
     const styling = { definitionId: c.id, axis: 'tone', variant: 'plain' };
-    store.setState({ variantStyle: styling });
+    store.setState({ variantStyle: styling, variantStyleLeft: null });
     // The look being styled chosen again, or another axis changed, keeps it.
     actions.showStudioVariant(c.id, 'tone', 'plain');
     expect(store.getState().variantStyle).toEqual(styling);
     actions.showStudioVariant(c.id, 'size', 'small');
     expect(store.getState().variantStyle).toEqual(styling);
+    expect(store.getState().variantStyleLeft).toBeNull();
     actions.showStudioVariant(c.id, 'tone', 'bold');
     // The other axis's choice stays.
     expect(store.getState().definitionMode?.studio?.variants).toEqual({ size: 'small', tone: 'bold' });
     expect(store.getState().variantStyle).toBeNull();
+    // What it let go of is kept, so the Inspector can offer to style it again (#6873).
+    expect(store.getState().variantStyleLeft).toEqual(styling);
     // Another component's choice never reaches the studio open.
     actions.showStudioVariant('other', 'tone', 'plain');
     expect(store.getState().definitionMode?.studio?.variants).toEqual({ size: 'small', tone: 'bold' });

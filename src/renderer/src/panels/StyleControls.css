@@ -671,6 +671,8 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+    /* A long line (where an option overrides the value) never ends on one word alone, as field hints don't. */
+    text-wrap: pretty;
   }
   /* The source indicator (#4605): opens every rule behind the value, in cascade order. Quiet, in the source's own type. */
   .style-source .style-provenance {

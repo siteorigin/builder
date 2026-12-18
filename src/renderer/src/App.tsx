@@ -716,6 +716,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     definitionMode: null,
     templateMode: null,
     variantStyle: null,
+    variantStyleLeft: null,
     heldEdits: [],
     aiOutcome: null,
     inspectorFocus: null,

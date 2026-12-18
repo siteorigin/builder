@@ -95,7 +95,8 @@ import { InsertPanel } from './panels/InsertPanel';
 import { AssetsPanel } from './panels/AssetsPanel';
 import { ComponentsPanel } from './panels/ComponentsPanel';
 import { closeComponentPreview, componentPreviewShown } from './lib/component-open';
-import { everyPlacement } from './lib/component-reach';
+import { everyPlacement, lookName, lookReach, placementsReached } from './lib/component-reach';
+import { styledLookHere } from './lib/component-contract';
 import { assetsCollapsing, assetsExpandedShown } from './lib/asset-view';
 import { designVariationsShown } from './lib/design-variations';
 import { DesignVariations } from './panels/DesignVariations';
@@ -1814,6 +1815,20 @@ export function Editor() {
   const defTemplate = useStore((s) =>
     s.definitionMode && s.snapshot ? templateKindOf(s.snapshot.state, s.definitionMode.definitionId) : null
   );
+  // While Style styles one option of the component (#6873), who a style change reaches, as the Inspector says it.
+  const defLook = useStore((s) => {
+    const dm = s.definitionMode;
+    const st = s.snapshot?.state;
+    const v = s.variantStyle;
+    if (!dm || !st || v?.definitionId !== dm.definitionId || !Object.hasOwn(st.components, dm.definitionId)) return null;
+    const def = st.components[dm.definitionId];
+    // Only while the Inspector's selection takes the option's styles, as its header says: one that can't is styled
+    // on the base design. The rest of the band says who other changes reach, which the Inspector's header also says.
+    const look = styledLookHere(def, v, s.selection);
+    if (!look) return null;
+    const r = lookReach(st, def, look);
+    return `Styling ${lookName(def, look)} only. Style changes reach ${placementsReached(r.showing, r.of, r.maybe)}.`;
+  });
   const defInfo = defName ? { name: defName, uses: defUses, places: defPlaces, template: defTemplate } : null;
   // Component Studio shows the component on its own (see lib/studio); a project component edited on a page can open there.
   const studio = useStore((s) => !!s.definitionMode?.studio);
@@ -1888,13 +1903,15 @@ export function Editor() {
             {/* Design changes reach every placement; what a placement keeps of its own (what it fills in, a part
                 restyled there) is said once, by the Inspector beside the fields. */}
             <span>
-              {defInfo.template
-                ? `Design changes reach every ${defInfo.template} page of the store.`
-                : defInfo.uses === 0
-                  ? 'Not placed anywhere yet. Design changes reach wherever you add it.'
-                  : defInfo.uses === 1
-                    ? `Design changes reach its one placement, on ${defInfo.places}.`
-                    : `Design changes apply to ${everyPlacement(defInfo.uses)} on ${defInfo.places}.`}
+              {defLook && !defInfo.template
+                ? defLook
+                : defInfo.template
+                  ? `Design changes reach every ${defInfo.template} page of the store.`
+                  : defInfo.uses === 0
+                    ? 'Not placed anywhere yet. Design changes reach wherever you add it.'
+                    : defInfo.uses === 1
+                      ? `Design changes reach its one placement, on ${defInfo.places}.`
+                      : `Design changes reach ${everyPlacement(defInfo.uses)} on ${defInfo.places}.`}
             </span>
           </p>
           {!studio && studied?.owner === 'project' && (
