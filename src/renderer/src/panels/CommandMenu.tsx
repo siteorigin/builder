@@ -220,19 +220,22 @@ const SELECTION_COMMANDS: ReadonlyArray<{ command: SelectionCommand; label: stri
   // Found by its name alone: another word would let a search near it ("move" in "remove", "crash" for "trash") delete.
   { command: 'delete', label: 'Delete', keywords: '', icon: <Trash2 /> }
 ];
-/** Personalize with AI while the offline editor that drafts it is still to be set up (#6993). */
+/**
+ * Personalize with AI while the offline editor that drafts it is still to be set up (#6993). What Enter does is short, so
+ * the label beside it, which says what is needed, is never cut.
+ */
 const PERSONALIZE_SETUP: Record<PersonalizeSetup, { label: string; action: string }> = {
   download: {
     label: 'Personalize with AI (download Studio One first)…',
-    action: 'Open Downloads to get the offline editor, which rewrites the starter’s words on this computer'
+    action: 'Open Downloads'
   },
   start: {
     label: 'Personalize with AI (start Studio One first)…',
-    action: 'Open Downloads to start the offline editor, which rewrites the starter’s words on this computer'
+    action: 'Open Downloads'
   },
   progress: {
     label: 'Personalize with AI (Studio One is getting ready)…',
-    action: 'Open Downloads to see how far the offline editor has got'
+    action: 'Open Downloads'
   }
 };
 /** The AI's own commands, which AI features off take away (#3385). The working notes stay saved in Site settings. */

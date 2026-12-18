@@ -247,6 +247,13 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
       await open(status(models as unknown as Partial<EditorModelInfo>[]));
       await expect.poll(() => option().count()).toBe(1);
       expect(await option().innerText()).toContain(label);
+      // Seen whole: the hint of what Enter does never cuts short what is needed.
+      const cut = await option().evaluate(
+        (row) =>
+          [...row.querySelectorAll('*')].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow === 'hidden')
+            .length
+      );
+      expect(cut).toBe(0);
       await option().click();
       await expect.poll(asked).toMatchObject(DOWNLOADS);
       expect(await calls()).toEqual([]);
