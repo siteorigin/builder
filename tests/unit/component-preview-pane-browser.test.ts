@@ -1,8 +1,9 @@
 /**
  * Opening a theme component from the Components tab (#3470), in a real browser with the editor's stylesheets: it is
- * shown on its own (read-only) with its variants, where it is used, Insert here and Make an editable copy, which says
- * it needs Developer mode without it. Each preview prepared is let go of as another card opens, a variant is chosen,
- * the preview closes, the tab closes or the project changes, including one that arrives after its project has gone.
+ * shown on its own (read-only) with Insert here and where it goes. With the right panel hidden, as here, its bar holds
+ * its variants and, in one menu, Make an editable copy, which says it needs Developer mode without it (#6838). Each
+ * preview prepared is let go of as another card opens, a variant is chosen, the preview closes, the tab closes or the
+ * project changes, including one that arrives after its project has gone.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -32,7 +33,7 @@ const ENTRY = [
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   "const snapshot = { state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], readOnly: null };",
-  "flushSync(() => useStore.setState({ screen: 'editor', snapshot, pageId: window.__project.site.homePageId, leftTab: 'components', modal: null, selection: null, runtime: { state: 'ready', url: location.origin }, viewport: 1280, settings: { ...(useStore.getState().settings ?? {}), developerMode: window.__dev, ai: { enabled: true } } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', snapshot, pageId: window.__project.site.homePageId, leftTab: 'components', modal: null, selection: null, dockOpen: false, runtime: { state: 'ready', url: location.origin }, viewport: 1280, settings: { ...(useStore.getState().settings ?? {}), developerMode: window.__dev, ai: { enabled: true } } }));",
   'window.store = useStore;',
   // The editor's own writes, which let the preview go as the tab closes or the project changes.
   'window.setAppState = setState;',
@@ -176,13 +177,16 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
   const prepared = () => page.evaluate<Array<{ key: string; spec: Record<string, unknown> }>>('window.__prepared');
   const released = () => page.evaluate<string[]>('window.__released');
 
-  it('shows an installed theme component with where it is used and where Insert here puts it, then a catalogue one in its place', async () => {
+  it('shows an installed theme component with where Insert here puts it, then a catalogue one in its place', async () => {
     await load();
     await card(`def:${installed.id}`).click();
     await pane().waitFor();
     expect(await pane().getByRole('heading', { level: 2 }).textContent()).toBe(installed.name);
-    expect(await pane().locator('.cmp-preview-kind').textContent()).toBe('Read-only preview of a theme component');
-    expect(await pane().locator('.cmp-preview-where').textContent()).toMatch(/^Used (once|\d+ times): /);
+    expect(await pane().locator('.cmp-preview-kind').textContent()).toBe(
+      'Read-only preview of a theme component. Choosing its options changes only this preview.'
+    );
+    // The region it takes focus as says so too.
+    expect(await pane().getAttribute('aria-describedby')).toBe(await pane().locator('.cmp-preview-kind').getAttribute('id'));
     // Where Insert here puts it, the page first.
     expect(await pane().locator('.cmp-preview-landing').textContent()).toMatch(/^Goes /);
     expect(await pane().locator('[data-preview-insert]').isEnabled()).toBe(true);
@@ -195,7 +199,6 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
     // Another card: the first preview is let go of, and the catalogue's is prepared by its component ID.
     await card(`theme:${catalogue.id}`).click();
     await expect.poll(() => pane().getByRole('heading', { level: 2 }).textContent()).toBe(catalogue.name);
-    expect(await pane().locator('.cmp-preview-where').textContent()).toBe('Not on this site yet');
     await expect.poll(released).toEqual(['k1']);
     expect((await prepared()).at(-1)).toEqual({ key: 'k2', spec: { componentId: catalogue.componentId } });
     expect(await page.locator('.cmp-card[aria-pressed="true"]').count()).toBe(1);
@@ -230,10 +233,10 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
     await load();
     await card(`theme:${code.id}`).click();
     await pane().waitFor();
-    // The button says it leads to how, not to a copy made at once.
-    const make = pane().getByRole('button', { name: 'How to make an editable copy…', exact: true });
-    expect(await pane().locator('.cmp-preview-needs').textContent()).toBe('Needs Developer mode');
-    expect(await make.getAttribute('aria-describedby')).toBeTruthy();
+    // The menu's item says it leads to how, not to a copy made at once, and what it needs.
+    await pane().getByRole('button', { name: 'Your own version' }).click();
+    const make = page.getByRole('menuitem', { name: /^How to make an editable copy…/ });
+    expect(await make.textContent()).toContain('Needs Developer mode');
     await make.click();
     expect(await page.evaluate('window.store.getState().modal')).toEqual({
       kind: 'duplicate-component',
@@ -244,8 +247,10 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
     await load({ dev: true });
     await card(`theme:${code.id}`).click();
     await pane().waitFor();
-    expect(await pane().locator('.cmp-preview-needs').count()).toBe(0);
-    expect(await pane().getByRole('button', { name: 'Make an editable copy…', exact: true }).isVisible()).toBe(true);
+    await pane().getByRole('button', { name: 'Your own version' }).click();
+    const copy = page.getByRole('menuitem', { name: /^Make an editable copy…/ });
+    expect(await copy.isVisible()).toBe(true);
+    expect(await copy.textContent()).not.toContain('Developer mode');
   });
 
   it('goes, and lets its preview go, as a project card opens, the tab closes or the project changes', async () => {

@@ -116,8 +116,7 @@ function PreviewOverview({ state, def, installed }: { state: ProjectState; def: 
   const places = useMemo(() => (installed ? overviewPlaces(state, def, guest) : []), [state, def, guest, installed]);
   const coded = useMemo(() => (installed ? codeParents(state, def) : []), [state, def, installed]);
   // As the Components tab's card says it: a theme component the site doesn't use isn't on the site yet.
-  const usedSays =
-    !usage || usage.status === 'unused' ? 'Not on this site yet' : usage.status === 'used' ? usage.where : 'Needed by code';
+  const usedSays = !usage || usage.status === 'unused' ? 'Not on this site yet' : usage.status === 'used' ? usage.where : 'Needed by code';
   const own = routes.copy || routes.rebuild || routes.versions.length > 0;
   return (
     <div className="panel-body insp insp-component-preview">
@@ -170,13 +169,7 @@ function PreviewOverview({ state, def, installed }: { state: ProjectState; def: 
         >
           {routes.copy && (
             <div className="insp-preview-route">
-              <button
-                type="button"
-                className="btn btn-sm"
-                data-preview-copy
-                aria-describedby={`${uid}-copy`}
-                onClick={routes.makeCopy}
-              >
+              <button type="button" className="btn btn-sm" data-preview-copy aria-describedby={`${uid}-copy`} onClick={routes.makeCopy}>
                 <Copy aria-hidden="true" />
                 {routes.copy.label}
               </button>
@@ -262,9 +255,7 @@ function PreviewOverview({ state, def, installed }: { state: ProjectState; def: 
             ))}
           </ul>
         ) : (
-          <p className="insp-note muted">
-            Not on this site yet. {routes.compare ? 'Insert original' : 'Insert here'} adds it to the site.
-          </p>
+          <p className="insp-note muted">Not on this site yet. {routes.compare ? 'Insert original' : 'Insert here'} adds it to the site.</p>
         )}
       </Section>
       {properties.length + slots.length + parts.length > 0 && (

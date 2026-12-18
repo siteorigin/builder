@@ -1,8 +1,8 @@
 /**
- * Make it my own (#3478) in a real browser with the editor's stylesheets: a theme section's preview offers it, its
- * dialog opens and hands the request to the chat, a section a design of one's own can't reproduce says why, the dialog
- * says when the AI isn't there, and Compare with shows the design made from the original beside it, with the options
- * chosen for the original where it has the same ones.
+ * Make it my own (#3478) in a real browser with the editor's stylesheets: a theme section's preview offers it in the
+ * Inspector beside it (#6838), its dialog opens and hands the request to the chat, a section a design of one's own can't
+ * reproduce says why, the dialog says when the AI isn't there, and Compare with shows the design made from the original
+ * beside it, with the options chosen for the original where it has the same ones.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -30,6 +30,7 @@ const ENTRY = [
   `import { ComponentPreviewPane } from ${renderer('panels/ComponentPreviewPane')};`,
   `import { RebuildComponentModal } from ${renderer('panels/Dialogs')};`,
   `import { ResultCard } from ${renderer('panels/chat/ResultCard')};`,
+  `import { ComponentPreviewOverview } from ${renderer('panels/inspector/component-preview')};`,
   `import { componentPreviewShown } from ${renderer('lib/component-open')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
@@ -38,10 +39,12 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', snapshot, pageId: window.__project.site.homePageId, leftTab: 'components', modal: null, selection: null, runtime: { state: 'ready', url: location.origin }, viewport: 1280, settings: { ...(useStore.getState().settings ?? {}), ai: { enabled: window.__ai } } }));",
   'window.store = useStore;',
   'function Canvas() { const shown = useStore(componentPreviewShown); return shown ? h(ComponentPreviewPane, { url: location.origin, viewport: 1280 }) : null; }',
+  // The Inspector beside the preview, which holds its options and the ways to a version of one's own.
+  'function Overview() { const shown = useStore(componentPreviewShown); const st = useStore((s) => s.snapshot?.state); return shown && st ? h(ComponentPreviewOverview, { state: st }) : null; }',
   "function Dialog() { const m = useStore((s) => s.modal); return m?.kind === 'rebuild-component' ? h(RebuildComponentModal, { definitionId: m.definitionId, openedIn: m.workspaceKey, change: m.change }) : null; }",
   // A request's card, as the chat shows it, for the message the test puts in window.__card.
   "function Card() { const m = useStore((s) => s.testCard); return m ? h('div', { className: 'chat-thread' }, h(ResultCard, { m, undoable: false, latest: true, canCompose: true, onUndo: () => {}, onReview: () => {} })) : null; }",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { display: 'flex', height: '100vh' } }, h('div', { style: { width: '360px' } }, h(Card)), h('div', { className: 'canvas', style: { position: 'relative', flex: 1 } }, h(Canvas)), h(Dialog))));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { display: 'flex', height: '100vh' } }, h('div', { style: { width: '360px' } }, h(Card)), h('div', { className: 'canvas', style: { position: 'relative', flex: 1 } }, h(Canvas)), h('div', { style: { width: '320px', display: 'flex' } }, h(Overview)), h(Dialog))));"
 ].join('\n');
 
 /** The preload bridge: every call answers nothing, except the component previews, which are numbered and recorded. */
@@ -175,6 +178,14 @@ describe.skipIf(!browserInstalled)('Make it my own in the editor (#3478)', { tim
   const write = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as Store).store.setState(p), patch);
   const show = (id: string, extra: Record<string, unknown> = {}) => write({ componentPreview: { opening: 'w1', id, ...extra } });
   const pane = () => page.getByTestId('component-preview');
+  /** The Inspector's Your own version, opened (it starts folded): the copy, Make it my own and Compare with. */
+  const own = async () => {
+    const section = page.locator('.insp-component-preview [data-section="preview-own"]');
+    const head = section.locator('.section-head');
+    await head.waitFor();
+    if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
+    return section;
+  };
   const prepared = () => page.evaluate<Array<{ key: string; spec: Record<string, unknown> }>>('window.__prepared');
   const stored = <T>(key: string) => page.evaluate((k) => (globalThis as unknown as Store).store.getState()[k], key) as Promise<T>;
 
@@ -182,7 +193,7 @@ describe.skipIf(!browserInstalled)('Make it my own in the editor (#3478)', { tim
     await load();
     await show(hero.id);
     await pane().waitFor();
-    const button = pane().locator('[data-preview-rebuild]');
+    const button = (await own()).locator('[data-preview-rebuild]');
     expect(await button.getAttribute('aria-disabled')).toBeNull();
     await button.click();
     const dialog = page.getByRole('dialog');
@@ -222,7 +233,7 @@ describe.skipIf(!browserInstalled)('Make it my own in the editor (#3478)', { tim
     await load();
     await show(logos.id);
     await pane().waitFor();
-    const button = pane().locator('[data-preview-rebuild]');
+    const button = (await own()).locator('[data-preview-rebuild]');
     expect(await button.getAttribute('aria-disabled')).toBe('true');
     const described = await button.getAttribute('aria-describedby');
     expect(described).toBeTruthy();
@@ -289,7 +300,7 @@ describe.skipIf(!browserInstalled)('Make it my own in the editor (#3478)', { tim
     await load();
     await show(hero.id);
     await pane().waitFor();
-    await pane().locator('[data-preview-compare]').selectOption({ label: 'Centered hero, dark' });
+    await (await own()).locator('[data-preview-compare]').selectOption({ label: 'Your design: Centered hero, dark' });
     await expect.poll(() => pane().locator('[data-preview-sheet]').count()).toBe(2);
     expect(await pane().locator('[data-preview-sheet="original"] .cmp-preview-caption').textContent()).toContain(hero.name);
     expect(await pane().locator('[data-preview-sheet="compare"] .cmp-preview-caption').textContent()).toContain('Centered hero, dark');
