@@ -81,6 +81,7 @@ import { waitingPreview } from './lib/posts';
 import { useDueEntriesNotice } from './lib/due-entries';
 import { followSmallWindowEdits, keepingPages } from './lib/small-window-pages';
 import { entriesInSentence, entryNounLower } from '@shared/content';
+import { layoutStepOut } from '@shared/breadcrumb';
 import { withoutSlot } from '@shared/model';
 import { HealthModal, StatusBar } from './panels/StatusBar';
 import { PagesPanel } from './panels/PagesPanel';
@@ -573,7 +574,9 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
       setState({
         selection: { owner: sel.owner, instancePath: sel.instancePath.slice(0, -1), nodeId: sel.instancePath[sel.instancePath.length - 1] }
       });
-    } else if (s.selection) setState({ selection: null });
+    }
+    // An element of a collection's layout steps out one layer at a time, through the wrappers a click passes over (#6945).
+    else if (s.selection) setState({ selection: s.snapshot ? layoutStepOut(s.snapshot.state, s.selection) : null });
     // While Component Studio previews, Escape is the visitor's (it closes the component's drawer or dialog): it never
     // ends the studio.
     else if (s.definitionMode) {

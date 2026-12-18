@@ -750,9 +750,11 @@ function codeLinkPart(def: ComponentDefinition, partId: string): boolean {
  *  author's own structure and never count. A code placement has no design to read: any part its code marks counts
  *  (a hero's Container and Actions around its button, #3761) except one shown per item of a list and one that is a
  *  link of its own (a card's link around its picture), since a click selects it only when it is the innermost part
- *  under the pointer. */
+ *  under the pointer. A collection's layout is a design of the theme's too, so its own wrappers count
+ *  (layoutWrapper). */
 function layoutPart(state: ProjectState, ref: ElementRef): boolean {
-  if (!ref.instancePath.length || !ref.partId) return false;
+  if (!ref.instancePath.length) return layoutWrapper(state, ref);
+  if (!ref.partId) return false;
   if (isCodePart(state, ref)) {
     const def = resolveRef(state, ref).def!;
     return !repeatedPartList(def, ref.partId) && !codeLinkPart(def, ref.partId);
@@ -761,6 +763,21 @@ function layoutPart(state: ProjectState, ref: ElementRef): boolean {
   if (!tree || node?.kind !== 'element' || tree.rootIds[0] === node.id) return false;
   const parentId = findParent(tree, node.id)?.parentId;
   return !parentId || own(tree.nodes, parentId)?.kind !== 'repeat';
+}
+
+/** Whether a reference is a container of a collection's layout that a click passes over for what is in it (#6945): any
+ *  inside one of the layout's bands but a loop's row. The bands are what is at its top; in the layout of an entry's page
+ *  an `article` there is the entry itself, so it is passed over too and its children are bands, as a page's sections
+ *  are. A placed component is never one: it has settings of its own. */
+function layoutWrapper(state: ProjectState, ref: ElementRef): boolean {
+  if (ref.owner.kind !== 'template' && ref.owner.kind !== 'archive') return false;
+  const { tree, node } = resolveRef(state, ref);
+  if (!tree || node?.kind !== 'element') return false;
+  const wholeEntry = (n: GraphNode | undefined) => ref.owner.kind === 'template' && n?.kind === 'element' && n.tag === 'article';
+  const parentId = findParent(tree, node.id)?.parentId;
+  if (!parentId) return wholeEntry(node);
+  const parent = own(tree.nodes, parentId);
+  return parent?.kind !== 'repeat' && !(tree.rootIds.includes(parentId) && wholeEntry(parent));
 }
 
 /** Everything a reference sits inside: the components on its instance path and the containers and sections
@@ -826,7 +843,8 @@ export function selectionFromChain(state: ProjectState, chain: BridgeDesc[], cur
   );
   // Nor is a component's layout part (a hero's Container, a Grid, a row of Actions) around what was clicked: the
   // click goes on to the content in it. A click on the part's own space, with nothing inside it under the
-  // pointer, still selects it, and each repeated item (a Card) stays a step of its own.
+  // pointer, still selects it, and each repeated item (a Card) stays a step of its own. The same goes for the
+  // wrappers of a collection's layout: a click goes from its band to the content in it.
   levels = levels.filter((l, i) => i === levels.length - 1 || !layoutPart(state, l));
   if (!levels.length) return boundaryOf(state, refs[0]);
   // The pointer on an empty container's frame: the innermost element under it is that container, on the page itself.
