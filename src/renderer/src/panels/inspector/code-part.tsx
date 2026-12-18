@@ -23,6 +23,9 @@ import { ITEM_REACH_EVENT, itemReachKey, reachByItem, showReach } from '../../li
 import { codePartTextProps, codePartsInside } from '../../../../shared/code-text';
 import { countsLinks } from '@shared/link-count';
 import { CountsLinks, PropField, ScalarField, useRevealedItem } from '../PropEditors';
+import { PictureFrameContext } from '../../components/PictureFit';
+import { cascadedStyle, parseFocus } from '@shared/focus';
+import { scopeForWidth } from '@shared/responsive-scopes';
 import { asCodeTakes } from '../../lib/richtext';
 import { StyleControls } from '../StyleControls';
 import { useStyleCopyItems } from '../StylePaste';
@@ -138,6 +141,13 @@ export function CodePartInspector({
   // A picture the code crops chooses its focus on the picture itself (the selected item's, for a repeated one).
   const devUrl = useDevUrl();
   const partImage = codePartImage(def, partId);
+  // Only a release's code is known to crop its pictures to the part's box, as codePartPicture says; there the frame's
+  // focus is the placement's own, at the size the canvas shows (the code's own rules are no style record to read).
+  const framePicture = !!partImage && (def.owner === 'theme' || !!def.provenance?.pack);
+  const viewport = useStore((s) => s.viewport);
+  const framedFocus =
+    parseFocus(cascadedStyle([[inst.overrides?.[partId]]], scopeForWidth(viewport), 'objectPosition', (v) => parseFocus(v) !== null)) ??
+    undefined;
   const codeImage = (below: FocusImage['below'], note?: string): FocusImage | undefined => {
     const image = codePartPicture(
       state,
@@ -285,7 +295,9 @@ export function CodePartInspector({
     });
   };
   return (
-    <>
+    // A picture the part's code crops fills the box the canvas measures for the part, at the focus its Style gives it,
+    // so the image library can show what that frame keeps of another picture (#6782).
+    <PictureFrameContext.Provider value={framePicture ? { focus: framedFocus } : null}>
       <Header
         title={part.label}
         kind={
@@ -615,6 +627,6 @@ export function CodePartInspector({
           </>
         )}
       </Section>
-    </>
+    </PictureFrameContext.Provider>
   );
 }

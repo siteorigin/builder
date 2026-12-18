@@ -2123,8 +2123,174 @@
     height: 13px;
     color: var(--text-3);
   }
+  /* A picture shown whole with what its frame cuts off shaded (components/PictureFit.tsx, #6782): the photo at its own
+     shape, centred in a box of the height --pfit-h, the frame's window clear and edged in two tones so it holds on
+     light and dark photos alike. */
+  .pfit {
+    --pfit-h: 188px;
+    display: grid;
+    place-items: center;
+    height: var(--pfit-h);
+    container-type: size;
+    border-radius: var(--r-sm);
+    background: var(--canvas);
+    box-shadow: inset 0 0 0 1px var(--border);
+    overflow: hidden;
+  }
+  .pfit-photo {
+    position: relative;
+    width: min(100%, calc(100cqh * var(--pfit-r)));
+    aspect-ratio: var(--pfit-r);
+    max-height: 100%;
+    overflow: hidden;
+  }
+  .pfit-photo > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .pfit-photo.unsized > img {
+    object-fit: contain;
+  }
+  .pfit-window {
+    position: absolute;
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.95),
+      0 0 0 2px rgb(0 0 0 / 0.55),
+      0 0 0 999px rgb(0 0 0 / 0.5);
+    pointer-events: none;
+  }
+  /* The picture as its frame shows it, for comparing: the frame's shape fitted into one box size, so two line up. */
+  .pfit-thumb {
+    --thumb-h: 90px;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: calc(var(--thumb-h) * 4 / 3);
+    height: var(--thumb-h);
+    border-radius: var(--r-xs);
+    background: var(--canvas);
+    box-shadow: inset 0 0 0 1px var(--border);
+    overflow: hidden;
+  }
+  .pfit-thumb-frame {
+    display: block;
+    width: min(100%, calc(var(--thumb-h) * var(--pfit-r)));
+    aspect-ratio: var(--pfit-r);
+    max-height: 100%;
+    overflow: hidden;
+  }
+  .pfit-thumb-frame > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .pfit-thumb-frame > img.contain {
+    object-fit: contain;
+  }
+  /* The preview beside the image library: the picture tried, whole, its frame marked, over the one there now. Drawn
+     with the library's own surface, as a second panel of the same popover. */
+  .insp-fit-pane {
+    position: fixed;
+    z-index: var(--z-popover);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 16px;
+    overflow: hidden;
+    animation: pop-in 120ms ease-out;
+  }
+  :where(:root:not([data-appearance='dark'])) .insp-fit-pane {
+    border-color: color-mix(in srgb, var(--border-strong) 80%, var(--border-control));
+  }
+  .insp-fit-pane p {
+    margin: 0;
+  }
+  /* The picture takes what the pane's height leaves after its words. */
+  .insp-fit-pane .pfit {
+    flex: 0 1 auto;
+    height: 232px;
+    min-height: 120px;
+  }
+  .insp-fit-label {
+    color: var(--text-2);
+    font-weight: 600;
+  }
+  .insp-fit-pane .insp-fit-name {
+    min-height: 18px;
+    margin-top: 2px;
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .insp-fit-note {
+    min-height: 32px;
+    color: var(--text-2);
+  }
+  .insp-fit-empty {
+    display: grid;
+    flex: 0 1 auto;
+    place-items: center;
+    height: 232px;
+    min-height: 120px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--r-sm);
+    color: var(--text-2);
+  }
+  .insp-fit-now {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    min-height: 101px;
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .insp-fit-now-hint {
+    color: var(--text-2);
+  }
+  .insp-fit-now.idle {
+    border-top-color: transparent;
+  }
+  .insp-fit-now-text {
+    display: grid;
+    min-width: 0;
+  }
+  .insp-fit-now-label {
+    color: var(--text-2);
+  }
+  .insp-fit-now-name {
+    display: -webkit-box;
+    font-weight: 600;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+  .insp-fit-pane .insp-fit-hint {
+    min-height: 41px;
+    margin-top: 2px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    color: var(--text-2);
+  }
   @media (prefers-reduced-motion: reduce) {
     .insp-image-pop {
+      animation: fade-in 80ms ease-out;
+    }
+    .insp-fit-pane {
       animation: fade-in 80ms ease-out;
     }
     .insp-image-pop-head {
@@ -2181,7 +2347,8 @@
     padding: 18%;
     color: var(--text-3);
   }
-  .insp-pick-tile:hover {
+  .insp-pick-tile:hover,
+  .insp-image-pop .insp-pick-tile.tried {
     background: var(--hover);
   }
   .insp-pick-id {
