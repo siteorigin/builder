@@ -2681,25 +2681,115 @@
   .post-picker-nomatch p {
     margin: 0;
   }
-  .post-picker-chosen {
+  /* The library beside the picture shown large (#6782): one size from opening, so choosing moves nothing, with the
+     pictures three to a row on the left and the chosen or pointed one, whole, over its fields on the right. */
+  .post-picker.split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 400px);
+    gap: 18px;
+    height: min(600px, calc(100vh - 200px));
+    min-height: 360px;
+    margin-bottom: 4px;
+  }
+  .post-picker.split .post-picker-library {
+    min-height: 0;
+  }
+  .post-picker.split .post-picker-grid {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .post-picker.split .post-picker-nomatch {
+    flex: 1;
+    height: auto;
+  }
+  .post-picker-drop-hint {
+    margin-top: auto;
+  }
+  .post-picker-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    overflow-y: auto;
+    margin-right: -6px;
+    padding-right: 6px;
+    scrollbar-width: thin;
+  }
+  .post-picker-detail > .field,
+  .post-picker-detail > .switch-row {
+    margin: 6px 0 0;
+  }
+  /* The picture large, at one height for the window's, so nothing moves between pictures: taller where there is room. */
+  .post-picker-detail {
+    --detail-h: 150px;
+  }
+  @media (min-height: 860px) {
+    .post-picker-detail {
+      --detail-h: 190px;
+    }
+  }
+  .post-picker-detail .pfit {
+    --pfit-h: var(--detail-h);
+    flex: none;
+  }
+  .post-picker-detail p {
     margin: 0;
-    min-width: 0;
-    padding: 7px 12px;
-    border-top: 1px solid var(--border);
-    background: var(--panel-2);
+  }
+  .post-picker-detail-label {
     color: var(--text-2);
     font-size: 12px;
-    line-height: 16px;
+    font-weight: 600;
+  }
+  /* The name, with the picture's size beside it in muted type. */
+  .post-picker-detail-name {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .post-picker-detail-name > :first-child {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .post-picker-chosen strong {
-    color: var(--text);
-    font-weight: 600;
+  .post-picker-detail-note {
+    min-height: 36px;
+    padding-bottom: 4px;
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 16px;
   }
-  .post-picker-chosen.none {
+  /* The picture to compare with, smaller here than beside the Inspector's library: the fields come under it. */
+  .post-picker-detail .post-picker-compare .pfit-thumb {
+    --thumb-h: 64px;
+  }
+  .post-picker-detail .post-picker-compare {
+    min-height: 75px;
+    margin-top: 0;
+    padding-top: 10px;
+  }
+  .post-picker-detail-size {
+    flex: none;
     color: var(--text-3);
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .post-picker-detail-empty {
+    display: grid;
+    flex: none;
+    place-items: center;
+    height: var(--detail-h);
+    padding: 16px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--r-sm);
+    color: var(--text-2);
+    font-size: 13px;
+    text-align: center;
   }
   .post-picker-lost {
     display: flex;

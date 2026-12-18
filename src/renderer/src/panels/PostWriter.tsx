@@ -184,6 +184,7 @@ import { anchorCount, clearLostLink, coveredText, heldLink, linkedWords, linkPar
 import { entrySeoSummary } from '../lib/sharing';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { AssetImage } from '../components/AssetImage';
+import { PictureFit, FramedThumb, fitNote, ratioOf } from '../components/PictureFit';
 import { fitFor } from '../components/AssetPicture';
 import { missingKey } from './ImagesPicker';
 import { SiteImageField } from './PropEditors';
@@ -4680,6 +4681,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           return (
             <Modal
               title={dialog.fig ? 'Edit picture' : 'Add picture'}
+              // The library and the picture chosen side by side (#6782), at one size whatever is chosen.
+              wide={images}
               onClose={() => cancelDropped(dialog)}
               // Over a choice and words not yet in the text: only Cancel, Escape or the close button end it.
               dismissOnBackdrop={false}
@@ -4729,23 +4732,24 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                   setDialog(null);
                   setState({ leftTab: 'assets' });
                 }}
+                was={dialog.fig?.dataset.assetId ?? null}
+                // What the picture is called under it waits, with its description, for a picture.
+                caption={
+                  <Field label="Caption" hint="Shown under the picture. Optional.">
+                    <input
+                      className="input"
+                      value={dialog.caption}
+                      maxLength={MAX_CAPTION}
+                      onChange={(e) => setDialog({ ...dialog, caption: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' || isImeComposing(e)) return;
+                        e.preventDefault();
+                        if (ready) applyImage(dialog);
+                      }}
+                    />
+                  </Field>
+                }
               />
-              {/* What the picture is called under it waits, with its description, for a picture. */}
-              {images && dialog.value.assetId && (
-                <Field label="Caption" hint="Shown under the picture. Optional.">
-                  <input
-                    className="input"
-                    value={dialog.caption}
-                    maxLength={MAX_CAPTION}
-                    onChange={(e) => setDialog({ ...dialog, caption: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Enter' || isImeComposing(e)) return;
-                      e.preventDefault();
-                      if (ready) applyImage(dialog);
-                    }}
-                  />
-                </Field>
-              )}
             </Modal>
           );
         })()}
@@ -4851,6 +4855,9 @@ function SavedTextDialog({
  * `.insp-pick-*`): the name under each picture, the chosen one raised, a picture whose file is gone an empty frame
  * marked Missing, and logos shown whole.
  */
+/** Said of a picture taller than it is wide, which the post shows whole across its width. */
+const TALL_NOTE = 'Shown whole across the post, so a picture this tall takes more of the page.';
+
 function PicturePicker({
   state,
   devUrl,
@@ -4861,12 +4868,18 @@ function PicturePicker({
   importing,
   onChange,
   onOpenAssets,
-  onImport
+  onImport,
+  was,
+  caption
 }: {
   state: ProjectState;
   devUrl: string | null;
   missing: ProjectSnapshot['missingAssets'];
   value: ImageValue;
+  /** The picture in the text now, when one is being changed: shown beside another chosen, to compare. */
+  was?: string | null;
+  /** The caption's field, under the picture's description. */
+  caption?: React.ReactNode;
   altError?: boolean;
   tried: number;
   importing: boolean;
@@ -4891,6 +4904,9 @@ function PicturePicker({
   const shown = needle ? images.filter((a) => matchesSearch(a, terms, a.id)) : images;
   // The grid's one Tab stop: the tile moved to last, else the chosen one, else the first.
   const [active, setActive] = useState<string | null>(null);
+  // The picture pointed at, and the one moved to with the keys: each previewed while it lasts, the pointer's first.
+  const [point, setPoint] = useState<string | null>(null);
+  const [keyed, setKeyed] = useState<string | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -4982,8 +4998,24 @@ function PicturePicker({
       ? value.assetId
       : (shown[0]?.id ?? null);
   const chosenLost = !!chosen && !!damage(chosen.id)?.original;
+  // The picture shown large beside the library (#6782): the one pointed at or moved to while the pointer or focus is in
+  // the library, else the one chosen. Looking chooses nothing.
+  const look = point ?? keyed;
+  // Only a picture the search still shows, so a search that hides it puts the chosen one back.
+  // Nor one whose file is missing, which the large preview could only show as a blank.
+  const looked = look && look !== value.assetId && !damage(look) ? shown.find((a) => a.id === look) : undefined;
+  const big = looked ?? chosen;
+  const before = was && was !== value.assetId && Object.hasOwn(state.assets.assets, was) ? state.assets.assets[was] : undefined;
+  const tall = !!big && (ratioOf(big) ?? 1) < 0.9;
   return (
-    <div className={`post-picker${over ? ' drop-over' : ''}`} ref={root} {...dropProps}>
+    <div
+      className={`post-picker split${over ? ' drop-over' : ''}`}
+      ref={root}
+      {...dropProps}
+      // The pointer gone from the picker, the large picture goes back to the one the keys are on, else the one chosen;
+      // crossing to the large one keeps it, so it can be looked at closely.
+      onPointerLeave={() => setPoint(null)}
+    >
       <div className="post-picker-library">
         <div className="post-picker-find">
           {(images.length > 6 || q) && (
@@ -5039,7 +5071,7 @@ function PicturePicker({
             }}
             // Coming back with Tab lands on the chosen picture again, not the last one looked at.
             onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setActive(null);
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) (setActive(null), setKeyed(null));
             }}
           >
             {shown.map((a) => {
@@ -5069,7 +5101,11 @@ function PicturePicker({
                     tabIndex={a.id === roving ? 0 : -1}
                     data-autofocus={current || undefined}
                     className={`insp-pick-tile${current ? ' current' : ''}${hurt ? ' missing' : ''}`}
-                    onFocus={() => setActive(a.id)}
+                    // A key press takes the preview over from a pointer resting on another picture: Enter uses this one.
+                    onFocus={() => (setActive(a.id), setKeyed(a.id), setPoint(null))}
+                    onPointerEnter={() => setPoint(a.id)}
+                    // A tall picture takes more of the post than its tile suggests: said as the tile is reached.
+                    aria-description={(ratioOf(a) ?? 1) < 0.9 ? TALL_NOTE : undefined}
                     onClick={() => pick(a.id)}
                   >
                     {/* A picture whose file is gone is an empty frame, as in Assets, never a faded memory of it. */}
@@ -5121,16 +5157,6 @@ function PicturePicker({
             </button>
           </div>
         )}
-        {/* What is chosen, said under the pictures however far they are scrolled or searched, at one steady height. */}
-        <p className={`post-picker-chosen${chosen ? '' : ' none'}`}>
-          {chosen ? (
-            <>
-              Chosen: <strong>{nameOf(chosen.id)}</strong>
-            </>
-          ) : (
-            'No picture chosen yet'
-          )}
-        </p>
         <p className="post-picker-drop-hint">
           <Upload aria-hidden="true" /> Or drop an image file here to use it.
         </p>
@@ -5138,51 +5164,87 @@ function PicturePicker({
       <p className="sr-only" role="status">
         {needle ? `${shown.length} of ${images.length} pictures` : ''}
       </p>
-      {chosenLost && (
-        <div className="post-picker-lost">
-          <p className="field-error" id={`${uid}-lost`}>
-            {nameOf(chosen.id)} is missing its file. Repair it in Assets, or choose another picture.
-          </p>
-          <button className="btn btn-sm" onClick={onOpenAssets}>
-            Open Assets
-          </button>
-        </div>
-      )}
-      {/* What the picture shows belongs to a chosen picture: the fields wait for one. */}
-      {chosen && !value.decorative && (
-        <Field
-          label="Alt text"
-          controlId={`${uid}-alt`}
-          error={altError ? 'Describe what the picture shows, or turn on Decorative image.' : undefined}
-          hint={
-            value.alt.trim()
-              ? 'What the picture shows, for people who cannot see it.'
-              : 'Describe what the picture shows for people who cannot see it, or turn on Decorative image.'
-          }
-        >
-          <textarea
-            id={`${uid}-alt`}
-            className="textarea post-picture-alt"
-            rows={2}
-            maxLength={TEXT_LIMITS.imageAlt}
-            value={value.alt}
-            onChange={(e) => onChange({ ...value, alt: e.target.value })}
+      {/* Going to the fields to write about the chosen picture puts it back in the preview. */}
+      <div className="post-picker-detail" onFocus={() => setPoint(null)}>
+        <p className="post-picker-detail-label">{looked ? 'Looking at' : chosen ? 'Chosen' : 'No picture chosen yet'}</p>
+        {big ? (
+          <>
+            <PictureFit asset={big} devUrl={devUrl} frame={null} />
+            <p className="post-picker-detail-name">
+              <span title={nameOf(big.id)}>{nameOf(big.id)}</span>
+              {big.width && big.height ? <span className="post-picker-detail-size">{`${big.width} × ${big.height} pixels`}</span> : null}
+            </p>
+            <p className="post-picker-detail-note">{tall ? TALL_NOTE : fitNote(big, null, false)}</p>
+          </>
+        ) : (
+          <div className="post-picker-detail-empty">Choose a picture to see it as the post will show it.</div>
+        )}
+        {/* Kept while a picture is chosen, so looking moves nothing: while another is looked at, the one chosen, whose
+            description the fields below hold; while one replaces the picture in the post, that one, to compare. */}
+        {chosen && (
+          <div className="insp-fit-now post-picker-compare">
+            {looked || before ? (
+              <>
+                <FramedThumb asset={looked ? chosen : before!} devUrl={devUrl} frame={null} />
+                <span className="insp-fit-now-text">
+                  <span className="insp-fit-now-label">{looked ? 'Chosen for the post' : 'In the post now'}</span>
+                  <span className="insp-fit-now-name">{nameOf((looked ? chosen : before!).id)}</span>
+                </span>
+              </>
+            ) : (
+              <span className="insp-fit-now-hint">
+                Point at another picture, or move to one with the arrow keys, to compare it with this one.
+              </span>
+            )}
+          </div>
+        )}
+        {chosenLost && (
+          <div className="post-picker-lost">
+            <p className="field-error" id={`${uid}-lost`}>
+              {nameOf(chosen.id)} is missing its file. Repair it in Assets, or choose another picture.
+            </p>
+            <button className="btn btn-sm" onClick={onOpenAssets}>
+              Open Assets
+            </button>
+          </div>
+        )}
+        {/* What the picture shows belongs to a chosen picture: the fields wait for one. */}
+        {chosen && !value.decorative && (
+          <Field
+            label="Alt text"
+            controlId={`${uid}-alt`}
+            error={altError ? 'Describe what the picture shows, or turn on Decorative image.' : undefined}
+            hint={
+              value.alt.trim()
+                ? 'What the picture shows, for people who cannot see it.'
+                : 'Describe what the picture shows for people who cannot see it, or turn on Decorative image.'
+            }
+          >
+            <textarea
+              id={`${uid}-alt`}
+              className="textarea post-picture-alt"
+              rows={2}
+              maxLength={TEXT_LIMITS.imageAlt}
+              value={value.alt}
+              onChange={(e) => onChange({ ...value, alt: e.target.value })}
+            />
+          </Field>
+        )}
+        {chosen && (
+          <SwitchRow
+            checked={!!value.decorative}
+            // The description is kept while decorative is on, so turning it off brings it back (see richtext).
+            onChange={(on) => onChange({ ...value, ...(on ? { decorative: true } : { decorative: undefined }) })}
+            label="Decorative image"
+            hint={
+              value.decorative
+                ? 'Screen readers skip it. Turn this off to use its alt text again.'
+                : 'Turn on if the picture is just decoration, or only repeats what the text says.'
+            }
           />
-        </Field>
-      )}
-      {chosen && (
-        <SwitchRow
-          checked={!!value.decorative}
-          // The description is kept while decorative is on, so turning it off brings it back (see richtext).
-          onChange={(on) => onChange({ ...value, ...(on ? { decorative: true } : { decorative: undefined }) })}
-          label="Decorative image"
-          hint={
-            value.decorative
-              ? 'Screen readers skip it. Turn this off to use its alt text again.'
-              : 'Turn on if the picture is just decoration, or only repeats what the text says.'
-          }
-        />
-      )}
+        )}
+        {chosen && caption}
+      </div>
     </div>
   );
 }

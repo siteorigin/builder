@@ -201,6 +201,11 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
 
   const body = () => page.locator('#writer .post-body');
   const dialog = () => page.getByRole('dialog', { name: 'Add picture', exact: true });
+  // The picture the dialog has chosen, as its preview column names it (#6782).
+  const chosenAs = (name: string) =>
+    dialog().locator(
+      `.post-picker-detail:has(> .post-picker-detail-label:text-is("Chosen")) .post-picker-detail-name > :first-child:text-is("${name}")`
+    );
   /** Runs `name` of the page's side of the test (BRIDGE's `t`). */
   const t = <R = unknown>(name: string, ...args: unknown[]): Promise<R> =>
     page.evaluate(([name, args]) => (globalThis as unknown as { t: Record<string, (...a: unknown[]) => unknown> }).t[name](...args), [
@@ -291,7 +296,7 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
     await dialog().waitFor();
     expect(await blocks()).toEqual(TEXT);
     // The photo is chosen, with the description Assets suggests, ready to check and caption.
-    expect(await dialog().getByText('Chosen: kiln.jpg').count()).toBe(1);
+    expect(await chosenAs('kiln.jpg').count()).toBe(1);
     expect(await dialog().getByLabel('Alt text').inputValue()).toBe('The kiln, glowing orange');
     expect(await dialog().getByLabel('Caption').inputValue()).toBe('');
     await dialog().getByLabel('Caption').fill('First firing of the year.');
@@ -383,7 +388,7 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
     both.assets.assets[wheel.id] = wheel;
     await land(1, [wheel.id], both);
     await dialog().waitFor();
-    expect(await dialog().getByText('Chosen: wheel.jpg').count()).toBe(1);
+    expect(await chosenAs('wheel.jpg').count()).toBe(1);
     await dialog().getByRole('button', { name: 'Add picture' }).click();
     await expect.poll(blocks).toEqual([TEXT[0], 'figure:img_wheel', TEXT[1], TEXT[2]]);
   });
@@ -480,7 +485,7 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
       await t('release', 0, [kiln.id], 'notes.txt is not an image.');
       await so('change', withKiln);
       await dialog().waitFor();
-      expect(await dialog().getByText('Chosen: kiln.jpg').count()).toBe(1);
+      expect(await chosenAs('kiln.jpg').count()).toBe(1);
       expect(await many().count()).toBe(0);
     });
 
@@ -657,7 +662,7 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
     expect((await heard()).reviews).toEqual([{ paths: ['/chosen/kiln.jpg'], only: 'image' }]);
     await t('release', 0, [kiln.id]);
     await so('change', withKiln);
-    await dialog().getByText('Chosen: kiln.jpg').waitFor();
+    await chosenAs('kiln.jpg').waitFor();
     expect(await dialog().getByLabel('Alt text').inputValue()).toBe('The kiln, glowing orange');
     await dialog().getByRole('button', { name: 'Add picture' }).click();
     await expect.poll(blocks).toEqual(expect.arrayContaining(['figure:img_kiln']));
@@ -675,7 +680,7 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
     expect((await heard()).imports[0].paths).toEqual(['/drops/kiln.jpg']);
     await t('release', 0, [kiln.id]);
     await so('change', withKiln);
-    await dialog().getByText('Chosen: kiln.jpg').waitFor();
+    await chosenAs('kiln.jpg').waitFor();
     // With a library, the grid's dialog offers the same: Import… beside the search, and the drop line under it.
     expect(await dialog().getByRole('button', { name: 'Import…' }).count()).toBe(1);
     await dialog().getByText('Or drop an image file here to use it.').waitFor();
@@ -705,7 +710,7 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
     expect(await dialog().getByRole('button', { name: 'Adding…' }).count()).toBe(1);
     await land(0, [kiln.id]);
     await expect.poll(toasts).toContain('“kiln.jpg” was added to Assets.');
-    expect(await dialog().getByText('Chosen: kiln.jpg').count()).toBe(0);
+    expect(await chosenAs('kiln.jpg').count()).toBe(0);
   });
 
   it('leaves a picture chosen while the import was still copying as it is (#1375)', async () => {
@@ -722,7 +727,7 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
     both.assets.assets[kiln.id] = kiln;
     await land(0, [kiln.id], both);
     await expect.poll(toasts).toContain('“kiln.jpg” was added to Assets.');
-    await dialog().getByText('Chosen: wheel.jpg').waitFor();
+    await chosenAs('wheel.jpg').waitFor();
     expect(await dialog().getByLabel('Alt text').inputValue()).toBe('A potter’s wheel');
   });
 });
