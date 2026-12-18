@@ -28,13 +28,14 @@ import { entryKeptFiles } from '@engine/published-files';
 import { collectionHasBody, entryNoun, hasDetailPages, inSentence, orderedEntries, siteEntries } from '@shared/collections';
 import {
   customField,
+  type EntryPiece,
   isStarterEntry,
   isUntouchedStarterEntry,
+  type OwnEntryField,
   ownPieces,
+  shownValue,
   starterPieces,
-  valuePieces,
-  type EntryPiece,
-  type OwnEntryField
+  valuePieces
 } from '@shared/starter-entries';
 import { showsPart } from '@shared/page-shell';
 import { isBackgroundPath } from '@engine/image-uses';
@@ -936,7 +937,7 @@ function entryFields(collection: Collection, entry: EntryDoc): EntryField[] {
   const theirs = Object.entries(collection.settings.fields ?? {}).flatMap(([name, schema]): EntryField[] => {
     if (!schema || !['string', 'richtext', 'number', 'image', 'gallery', 'list'].includes(schema.type)) return [];
     // One cleared shows its collection's default, which can be the very words the kit wrote.
-    const value = own(entry.values, name) ?? schema.default;
+    const value = shownValue(entry, name, schema);
     const pieces = valuePieces(value).filter((p) => {
       if (schema.type !== 'list') return true;
       const cell = own(schema.fields, p.row?.cell);
@@ -993,10 +994,17 @@ function starterLeft(live: ProjectState, collection: Collection, entry: EntryDoc
     // A picture's alt text goes with the kit's photo while it stays: one replaced can leave it behind.
     const shown = f.pieces.filter((p, i) => !(p.kind === 'alt' && kits(f.pieces[i - 1])));
     const left = shown.filter(kits);
+    // The short lines of one text say it together, while every one of them is the kit's.
+    const whole = (p: EntryPiece) => {
+      const lines = p.text
+        ? [p]
+        : shown.filter((q) => q.kind === p.kind && !q.text && q.row?.id === p.row?.id && q.row?.cell === p.row?.cell);
+      return lines.every(kits) ? lines.map((q) => q.value).join(' ') : p.value;
+    };
     const tells = left.find((p) =>
       unseen
         ? p.kind === 'picture' && !!p.row
-        : p.kind === 'picture' || (distinctive(p.value) && !(p.kind === 'words' && f.titles(p) && isQuestion(p.value)))
+        : p.kind === 'picture' || (distinctive(whole(p)) && !(p.kind === 'words' && f.titles(p) && isQuestion(p.value)))
     );
     // A short field rides along only while all it says is the kit's, and its own rather than its collection's default.
     if (!tells && (unseen || !left.length || left.length < shown.length || f.preset)) continue;
@@ -1025,42 +1033,43 @@ function entryFindings(live: ProjectState): Diagnostic[] {
   if (!live.manifest.starterEntries) return [];
   const paged = new Set(siteEntries(live).map((e) => e.entry.id));
   const out: Diagnostic[] = [];
-  // An entry damaged by hand hides none of the others.
-  const partLeft = (collection: Collection, entry: EntryDoc, unseen: boolean) => {
-    try {
-      return starterLeft(live, collection, entry, unseen);
-    } catch {
-      return [];
-    }
-  };
   for (const collection of Object.values(live.collections ?? {})) {
     if (!collection?.settings || !collection.entries || typeof collection.entries !== 'object') continue;
     for (const entry of orderedEntries(collection)) {
       if (!isStarterEntry(live, entry.id)) continue;
-      const unseen = !paged.has(entry.id);
-      if (unseen && !entryKeptFiles(live, collection, entry).size) continue;
-      const untouched = isUntouchedStarterEntry(live, entry);
-      const fields = untouched ? [] : partLeft(collection, entry, unseen);
-      if (!untouched && !fields.length) continue;
-      const noun = entryNoun(collection);
-      out.push({
-        severity: 'warning',
-        code: 'SAMPLE_STARTER_ENTRY',
-        message: `${collection.settings.name}: ${quoted(entry.title)} ${
-          untouched
-            ? `is still a sample ${inSentence(noun)} from the starter`
-            : `still has the starter’s sample content in ${listed(fields.map((f) => f.label))}`
-        }${unseen ? ', and the website includes its files though it has no page of its own' : ''}. ${
-          untouched ? 'Write your own, delete it or move it to drafts' : 'Replace that with your own'
-        }, or keep it as it is.`,
-        owner: { kind: 'entry', id: entry.id },
-        // Known by its ID alone: one kept stays kept as it is written over, or when a picture replaced everywhere rewrites it.
-        site: siteOf({ kind: 'entry', collectionId: collection.settings.id, entryId: entry.id }, entry.id),
-        sample: { ...naming(noun, entry.title), ...(fields.length ? { fields } : {}) }
-      });
+      try {
+        const found = entryFinding(live, collection, entry, !paged.has(entry.id));
+        if (found) out.push(found);
+      } catch {
+        // One damaged by hand hides none of the others.
+      }
     }
   }
   return out;
+}
+
+/** The finding for one of the kit's entries, `unseen` when it has no page of its own; null when it is the author's now. */
+function entryFinding(live: ProjectState, collection: Collection, entry: EntryDoc, unseen: boolean): Diagnostic | null {
+  if (unseen && !entryKeptFiles(live, collection, entry).size) return null;
+  const untouched = isUntouchedStarterEntry(live, entry);
+  const fields = untouched ? [] : starterLeft(live, collection, entry, unseen);
+  if (!untouched && !fields.length) return null;
+  const noun = entryNoun(collection);
+  return {
+    severity: 'warning',
+    code: 'SAMPLE_STARTER_ENTRY',
+    message: `${collection.settings.name}: ${quoted(entry.title)} ${
+      untouched
+        ? `is still a sample ${inSentence(noun)} from the starter`
+        : `still has the starter’s sample content in ${listed(fields.map((f) => f.label))}`
+    }${unseen ? ', and the website includes its files though it has no page of its own' : ''}. ${
+      untouched ? 'Write your own, delete it or move it to drafts' : 'Replace that with your own'
+    }, or keep it as it is.`,
+    owner: { kind: 'entry', id: entry.id },
+    // Known by its ID alone: one kept stays kept as it is written over, or when a picture replaced everywhere rewrites it.
+    site: siteOf({ kind: 'entry', collectionId: collection.settings.id, entryId: entry.id }, entry.id),
+    sample: { ...naming(noun, entry.title), ...(fields.length ? { fields } : {}) }
+  };
 }
 
 /**

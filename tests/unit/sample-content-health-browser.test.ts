@@ -249,10 +249,17 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     const words = samples.find((d) => d.owner!.id === entry.id)!.sample!.fields!.find((x) => x.label === 'Text')!.at.text!.words;
     for (const [label, text] of [
       ['Text', words],
-      ['Excerpt', undefined]
+      ['Excerpt', undefined],
+      ['Featured image', undefined]
     ] as const) {
       await page.context().close();
       await open(false, { project, diagnostics: [...contacts, ...samples] });
+      // Stand-ins for the writer's controls: the one the link is for takes the focus.
+      const writer = `<div class="post-writer-holder"><input class="post-title-input" aria-label="Title"></div><div class="post-inspector">
+        <div data-entry-field="excerpt"><textarea aria-label="Excerpt"></textarea></div>
+        <div data-entry-field="featuredImage"><div class="insp-image-acts"><button aria-label="Featured image">Change</button></div></div>
+      </div>`;
+      await page.evaluate(`document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(writer)})`);
       await row('Our first job')
         .getByRole('button', { name: `${label}, Post “Our first job”` })
         .click();
@@ -262,6 +269,7 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
         text,
         'collection:journal'
       ]);
+      if (!text) await expect.poll(() => page.evaluate('document.activeElement?.ariaLabel')).toBe(label);
     }
   });
 

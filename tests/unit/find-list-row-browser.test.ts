@@ -256,6 +256,8 @@ describe.skipIf(!browserInstalled)('opening a match in a row of an entry’s lis
       await expect.poll(at).toEqual(['value', 'jobs@harbour.example']);
       await go({ field: 'body', value: 'photos', row: { id: 'i_second', cell: 'image' }, control: 'replace' });
       await expect.poll(at).toEqual(['image', 'Change…']);
+      await go({ field: 'body', value: 'photos', row: { id: 'i_first', cell: 'caption' } });
+      await expect.poll(at).toEqual(['caption', 'i_first']);
       await go({ field: 'body', value: 'photos', row: { id: 'i_second', cell: 'caption' } });
       await expect.poll(at).toEqual(['caption', 'i_second']);
       await go({ field: 'body', text: { block: 1, words: 'We call before we come, every time.' } });
@@ -266,13 +268,20 @@ describe.skipIf(!browserInstalled)('opening a match in a row of an entry’s lis
     const synced = structuredClone(start);
     synced.collections.editorial.settings.sourceId = 'airtable';
     await mount(synced, 'editorial');
-    await page.evaluate((d) => (globalThis as unknown as { go(d: object): void }).go(d), {
-      kind: 'entry',
-      collectionId: 'editorial',
-      entryId: 'en_editorial',
-      field: 'featuredImage',
-      control: 'replace'
-    });
+    const go = (at: object) =>
+      page.evaluate((d) => (globalThis as unknown as { go(d: object): void }).go(d), {
+        kind: 'entry',
+        collectionId: 'editorial',
+        entryId: 'en_editorial',
+        ...at
+      });
+    await go({ field: 'body', value: 'card', row: { id: 'i_call', cell: 'value' } });
+    await expect
+      .poll(() => page.evaluate('document.activeElement?.closest("[data-field]")?.dataset.field'), { timeout: 10_000 })
+      .toBe('value');
+    await go({ field: 'socialImage', control: 'replace' });
+    await expect.poll(() => page.evaluate('document.activeElement?.dataset.seoField'), { timeout: 10_000 }).toBe('socialImage');
+    await go({ field: 'featuredImage', control: 'replace' });
     await expect.poll(() => page.evaluate('document.activeElement?.dataset.entryField'), { timeout: 10_000 }).toBe('featuredImage');
   });
 

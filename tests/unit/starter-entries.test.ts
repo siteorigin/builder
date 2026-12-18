@@ -474,20 +474,65 @@ describe('an entry written over in part (#6931)', () => {
     expect(left(only(s, { scope: 'Ours.\nOne two three four five', sampleCredit: CREDIT }), 'Tune-ups')).not.toContain('Scope');
   });
 
-  it('counts what a cleared field still shows: its default, where that is what the starter wrote', () => {
+  it('counts short lines together while the starter’s text is whole', () => {
+    const s = services();
+    const lines = ['Independent design for local businesses', 'Working across print and packaging'];
+    s.collections.offers.entries.en_strategy1.values.scope = lines.join('\n');
+    s.manifest.starterEntries = starterEntryMarks(s);
+    expect(left(only(s, { scope: lines.join('\n') }), 'Tune-ups')).toEqual(['Scope', 'Timescale', 'Year']);
+    expect(offered(only(s, { scope: `Ours.\n${lines[1]}` }))).toEqual([]);
+  });
+
+  it('counts what a field with nothing in it shows: its default, where the starter showed it', () => {
     const s = services();
     (s.collections.offers.settings.fields!.scope as { default: string }).default = SCOPE;
-    expect(left(write(write(s, OURS), { values: { scope: null } }), 'Tune-ups')).toContain('Scope');
+    expect(left(only(s, { scope: null }), 'Tune-ups')).toContain('Scope');
+    expect(offered(only(s, { scope: 'Brakes and gears.' }))).toEqual([]);
+    // One the starter left to the default as well.
+    delete s.collections.offers.entries.en_strategy1.values.scope;
+    s.manifest.starterEntries = starterEntryMarks(s);
+    expect(left(only(s, { scope: null }), 'Tune-ups')).toContain('Scope');
+  });
+
+  it('knows a starter’s photo that no installed theme has, and a row whose cells are named like a block of text', () => {
+    const s = services();
+    s.assets.assets.a_kit = image('a_kit');
+    const fields = s.collections.offers.settings.fields!;
+    fields.questions = {
+      type: 'list',
+      label: 'Questions',
+      fields: {
+        type: { type: 'string', label: 'Type' },
+        spans: { type: 'richtext', label: 'Spans' },
+        answer: { type: 'string', label: 'Answer' }
+      }
+    } as never;
+    const row = { id: 'i_one', type: 'h2', spans: [], answer: 'Two of us, for a day, at your table.' };
+    const entry = s.collections.offers.entries.en_strategy1;
+    entry.values = { ...entry.values, sampleImage: { assetId: 'a_kit', alt: '' }, questions: [row] } as never;
+    s.manifest.starterEntries = starterEntryMarks(s);
+    const kept = { timescale: '', year: null };
+    expect(left(only(s, { ...kept, sampleImage: { assetId: 'a_kit', alt: '' } }), 'Tune-ups')).toEqual(['Example: its picture']);
+    expect(left(only(s, { ...kept, questions: [row] }), 'Tune-ups')).toEqual(['Questions']);
   });
 
   it('names the search and sharing words and picture the starter gave it', () => {
     const s = services();
     const entry = s.collections.offers.entries.en_strategy1;
-    entry.seo = { description: 'Brand strategy for small firms, agreed on one page.', socialImage: PHOTO };
+    entry.seo = {
+      title: 'Brand strategy for small firms and charities',
+      description: 'Brand strategy for small firms, agreed on one page.',
+      socialTitle: 'A brand strategy that fits one page',
+      socialDescription: 'Who you are for and how you sound, agreed together.',
+      socialImage: PHOTO
+    };
     s.manifest.starterEntries = starterEntryMarks(s);
     const found = offered(only(s, { timescale: '', year: null }))[0];
     expect(found.sample!.fields).toEqual([
+      { label: 'Search title', at: { field: 'seoTitle' } },
       { label: 'Search description', at: { field: 'seoDescription' } },
+      { label: 'Sharing title', at: { field: 'socialTitle' } },
+      { label: 'Sharing description', at: { field: 'socialDescription' } },
       { label: 'Sharing image', at: { field: 'socialImage', control: 'replace' } }
     ]);
   });
@@ -503,7 +548,18 @@ describe('an entry written over in part (#6931)', () => {
       ]) {
         damaged.collections.offers.entries.en_damaged1.values = { deliverables: [block] as never };
         expect(left(damaged, 'Tune-ups')).toContain('Scope');
+        // What is whole beside the damage is still named.
+        const own = structuredClone(s);
+        own.collections.offers.entries.en_strategy1.values.deliverables = [block] as never;
+        expect(left(own, 'Tune-ups')).toContain('Scope');
       }
+    // A damaged title names nothing, and its entry comes before the other.
+    const untitled = structuredClone(s);
+    const other = { ...structuredClone(s.collections.offers.entries.en_strategy1), id: 'en_after0001', slug: 'after' };
+    untitled.collections.offers.entries.en_after0001 = other;
+    untitled.manifest.starterEntries!.en_after0001 = untitled.manifest.starterEntries!.en_strategy1;
+    untitled.collections.offers.entries.en_strategy1.title = null as never;
+    expect(entries(untitled).map((d) => d.owner!.id)).toContain('en_after0001');
   });
 
   it('says nothing of the author’s own entry with the same words', () => {

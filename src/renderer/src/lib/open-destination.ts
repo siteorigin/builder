@@ -424,7 +424,9 @@ export async function openEntryField(
     ? `[data-entry-value="${CSS.escape(valueName)}"]`
     : field === 'featuredImage'
       ? '[data-entry-field="featuredImage"]'
-      : undefined;
+      : field === 'socialImage'
+        ? '[data-seo-field="socialImage"]'
+        : undefined;
   if (ok && valueName && row && still()) {
     // A row's cells show only while it is open: its list opens it (read-only too, where its head can't be pressed).
     setState({ openRow: { seq: Date.now(), entryId, field: valueName, itemId: row.id } });
@@ -793,7 +795,9 @@ function revealInWriter(control: string | string[], field?: string, still: () =>
       el.focus({ preventScroll: true });
       // One that takes no focus (the field itself, or a control locked to read) is still where the keyboard goes on from.
       if (el.contains(document.activeElement)) return;
-      const box = (field && find(field)) || el;
+      const holder = el.closest<HTMLElement>('[data-field], [data-entry-value], [data-entry-field], [data-seo-field]') ?? el;
+      // A list row's is a wrapper with no box of its own (display: contents), which can't take focus.
+      const box = holder.getClientRects().length ? holder : ((holder.firstElementChild as HTMLElement | null) ?? holder);
       box.tabIndex = -1;
       box.focus({ preventScroll: true });
     });

@@ -67,7 +67,9 @@ export function valuePieces(v: unknown): EntryPiece[] {
   }
   let pictures = 0;
   return v.flatMap((x, block): EntryPiece[] => {
-    if (isRichBlock(x)) {
+    // A list's row has an ID, whatever its cells are called; a block of text has none.
+    const id: unknown = (x as { id?: unknown } | null)?.id;
+    if (typeof id !== 'string' && isRichBlock(x)) {
       if (isImageBlock(x)) {
         const picture = ++pictures;
         return [...valuePieces(x), ...valuePieces(x.caption)].map((p) => ({ ...p, picture }));
@@ -80,8 +82,8 @@ export function valuePieces(v: unknown): EntryPiece[] {
         return [{ kind: 'words', value: oneLine(words), text: { block, ...(isTextBlock(x) ? {} : { item }), words } }];
       });
     }
-    if (!x || typeof x !== 'object' || typeof (x as { id?: unknown }).id !== 'string') return [];
-    const { id, ...cells } = x as { id: string } & Record<string, unknown>;
+    if (!x || typeof x !== 'object' || typeof id !== 'string') return [];
+    const { id: _, ...cells } = x as Record<string, unknown>;
     return Object.entries(cells).flatMap(([cell, c]) => valuePieces(c).map(({ kind, value }) => ({ kind, value, row: { id, cell } })));
   });
 }
@@ -115,11 +117,20 @@ const pieceMark = (field: string, p: EntryPiece) => sha256Hex(JSON.stringify([fi
 /** The name a field's pieces are marked under: an entry's own by its name, a collection's apart from those. */
 export const customField = (name: string) => `values.${name}`;
 
-/** What the kit made of an entry: the whole of it, and each piece of it. */
-function marksFor(entry: EntryDoc): StarterEntryMarks {
+/** What an entry shows for one of its collection's fields: what it holds, or the field's default when that is nothing. */
+export const shownValue = (entry: EntryDoc, name: string, schema: { default?: unknown } | undefined): unknown =>
+  (entry.values && Object.hasOwn(entry.values, name) ? entry.values[name] : undefined) ?? schema?.default;
+
+/** What the kit made of an entry: the whole of it, and each piece of it, with the defaults it shows. */
+function marksFor(entry: EntryDoc, fields: Record<string, { default?: unknown }> = {}): StarterEntryMarks {
+  const names = new Set([...Object.keys(fields), ...Object.keys(entry.values ?? {})]);
   const pieces = [
     ...OWN_FIELDS.flatMap((f) => ownPieces(entry, f).map((p) => pieceMark(f, p))),
-    ...Object.entries(entry.values ?? {}).flatMap(([name, v]) => valuePieces(v).map((p) => pieceMark(customField(name), p)))
+    ...[...names].flatMap((name) =>
+      valuePieces(shownValue(entry, name, Object.hasOwn(fields, name) ? fields[name] : undefined)).map((p) =>
+        pieceMark(customField(name), p)
+      )
+    )
   ];
   return { whole: [starterEntryMark(entry)], pieces: [...new Set(pieces)] };
 }
@@ -153,7 +164,9 @@ function entryOf(state: ProjectState, id: string): EntryDoc | undefined {
 /** The marks of every entry a site has now, as its kit made them (ProjectManifest.starterEntries). */
 export function starterEntryMarks(state: ProjectState): Marks {
   return Object.fromEntries(
-    Object.values(state.collections ?? {}).flatMap((c) => Object.values(c.entries).map((e) => [e.id, marksFor(e)] as const))
+    Object.values(state.collections ?? {}).flatMap((c) =>
+      Object.values(c.entries).map((e) => [e.id, marksFor(e, c.settings.fields)] as const)
+    )
   );
 }
 
