@@ -16,6 +16,7 @@ import { useStore, applyOps, applyWith } from '../../store';
 import { Field, FieldHome } from '../../components/ui';
 import { countsLinks } from '@shared/link-count';
 import { groupFields, FieldGroups, FEED_QUERY_PICKS, FeedQueryField, type FeedQueryPick, CountsLinks, PropField } from '../PropEditors';
+import { propWords } from '../prop-editors/shared';
 import { asCodeTakes } from '../../lib/richtext';
 import { forwardedBinding } from '../../lib/design-content';
 import { pickImagesField } from '../../lib/gallery-picks';
@@ -177,6 +178,7 @@ export function NestedInputs({
                 <PropField
                   key={key}
                   name={key}
+                  {...propWords(placedDef, key, (p) => node.props[p] ?? ruled.fallback(p))}
                   schema={asCodeTakes(state, placedDef, key, ruled.schema(key, schema))}
                   label={label}
                   tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(placedDef, key, text) : undefined}

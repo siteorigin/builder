@@ -11,6 +11,7 @@ import type { TableEdit } from '@engine/table';
 import { formDestinationProp } from '@engine/fresh-site';
 import { TableEditor } from '../TableEditor';
 import {
+  pairedWords,
   type FieldAction,
   type LinkPairs,
   type ListFill,
@@ -45,6 +46,8 @@ function PropFieldBody({
   lastFields,
   itemField,
   linkPairs,
+  linkWords,
+  fieldLinks,
   error,
   action,
   place,
@@ -141,6 +144,9 @@ function PropFieldBody({
   tooLong?: (text: string) => string | undefined;
   /** For an image: why a picture in it needs no description (see ImageEditor). */
   undescribed?: string;
+  /** For a link, and an object's link fields: where their words are (see propWords). */
+  linkWords?: string;
+  fieldLinks?: LinkPairs;
 }) {
   // Any feed set at all, even a hand-edited one this version does not have, is never offered as items to write.
   if (schema.type === 'list' && schema.feed !== undefined)
@@ -206,6 +212,7 @@ function PropFieldBody({
           action={action}
           refused={refused && ((field) => refused({ field }))}
           fieldHint={fieldHint}
+          fieldLinks={fieldLinks}
         />
       </FieldHome>
     );
@@ -228,6 +235,7 @@ function PropFieldBody({
       onRevert={onRevert}
       tooLong={tooLong}
       undescribed={undescribed}
+      linkWords={linkWords}
     />
   );
   const shown =
@@ -314,7 +322,8 @@ function ObjectEditor({
   error,
   action,
   refused,
-  fieldHint
+  fieldHint,
+  fieldLinks
 }: {
   name: string;
   schema: ObjectProp;
@@ -327,6 +336,7 @@ function ObjectEditor({
   action?: FieldAction;
   refused?: (field: string) => string | undefined;
   fieldHint?: (field: string) => ReactNode;
+  fieldLinks?: LinkPairs;
 }) {
   const v = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : schema.default;
   const errorId = useId();
@@ -349,6 +359,7 @@ function ObjectEditor({
               everywhere={everywhere}
               error={refused?.(key)}
               hint={fieldHint?.(key)}
+              linkWords={pairedWords(fieldLinks, schema.fields, { ...schema.default, ...v }, key)}
             />
           </FieldHome>
         </div>

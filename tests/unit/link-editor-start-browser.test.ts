@@ -243,12 +243,15 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     await kind().selectOption('email');
     expect(await page.getByText('ann@shop.test').isVisible()).toBe(true);
     expect(await writes()).toEqual([]);
-    // Half an address typed first is replaced, never saved on the way.
+    // Nothing offered goes over an address being typed; emptied, it is offered again.
     const field = page.getByRole('textbox', { name: 'Profile email address' });
-    await field.fill('ann');
+    await field.fill('sales@shop');
+    await expect.poll(() => emailButton().count()).toBe(0);
+    await field.fill('');
     await emailButton().click();
     await expect.poll(writes).toEqual([{ type: 'email', target: 'ann@shop.test' }]);
-    expect(await field.inputValue()).toBe('ann@shop.test');
+    await expect.poll(() => field.inputValue()).toBe('ann@shop.test');
+    expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
     expect(await emailButton().count()).toBe(0);
     expect(await page.locator('.field-error').count()).toBe(0);
     await context.close();

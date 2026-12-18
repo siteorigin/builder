@@ -174,6 +174,28 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
     await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [], focused: 'site-identity-email' });
   });
 
+  it('offers the site’s email on a row and a button whose words are that address (#6868)', async () => {
+    const shown = contactDetails();
+    shown.s.site.identity = { ...shown.s.site.identity, email: 'ann@shop.test' };
+    const node = shown.s.pages[shown.pageId].nodes[shown.nodeId] as InstanceNode;
+    const none = { type: 'none' as const, target: '' };
+    const items = structuredClone(shown.s.components[node.definitionId].properties.items) as { default: ListItem[] };
+    const row = { ...((node.props.items as ListItem[] | undefined) ?? items.default)[0], value: 'ann@shop.test', link: none };
+    node.props = { ...node.props, items: [row], actionLabel: 'ann@shop.test', actionLink: none };
+    await show(shown);
+    const offer = page.getByRole('button', { name: 'Use email from Site details' });
+    const kinds = page.locator('select:visible').filter({ has: page.locator('option[value="email"]') });
+    // The button's own link first, then the row's once it is open.
+    await kinds.first().selectOption('email');
+    await expect.poll(() => offer.count()).toBe(1);
+    await page.locator(`#list-head-${row.id}`).click();
+    await page
+      .locator(`#list-item-${row.id} select`)
+      .filter({ has: page.locator('option[value="email"]') })
+      .selectOption('email');
+    await page.locator(`#list-item-${row.id}`).getByRole('button', { name: 'Use email from Site details' }).waitFor();
+  });
+
   it('opens Site details from a list row’s note, as for sample opening hours before a local business is chosen', async () => {
     const shown = contactDetails();
     const hours = detailPlaces(shown.s).find((p) => p.node.id === shown.nodeId && p.detail === 'openingHours' && p.itemId);

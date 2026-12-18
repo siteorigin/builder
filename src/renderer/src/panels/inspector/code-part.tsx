@@ -23,7 +23,7 @@ import { ITEM_REACH_EVENT, itemReachKey, reachByItem, showReach } from '../../li
 import { codePartTextProps, codePartsInside } from '../../../../shared/code-text';
 import { countsLinks } from '@shared/link-count';
 import { CountsLinks, PropField, ScalarField, useRevealedItem } from '../PropEditors';
-import { pairedWords } from '../prop-editors/shared';
+import { pairedWords, propWords } from '../prop-editors/shared';
 import { PictureFrameContext } from '../../components/PictureFit';
 import { cascadedStyle, parseFocus } from '@shared/focus';
 import { scopeForWidth } from '@shared/responsive-scopes';
@@ -375,6 +375,7 @@ export function CodePartInspector({
                     schema={asCodeTakes(state, def, prop, ruled.schema(prop, schema))}
                     tooLong={prop === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, prop, text) : undefined}
                     value={inst.props[prop] ?? ruled.fallback(prop)}
+                    {...propWords(def, prop, (p) => inst.props[p] ?? ruled.fallback(p))}
                     state={state}
                     onChange={(v, edit) =>
                       void applyWith(

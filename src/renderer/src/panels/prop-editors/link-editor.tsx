@@ -10,7 +10,7 @@ import { ltrPath } from '../../lib/ltr-path';
 import { isImeComposing } from '../../lib/ime';
 import { linkFieldProblem } from '../../lib/link-problems';
 import { OPEN_FILE_LABEL } from '../../lib/article-links';
-import { type DraftHandle, DraftInput, SwitchRow } from '../../components/ui';
+import { DraftInput, SwitchRow } from '../../components/ui';
 import { LinkRelDisclosure } from '../../components/LinkRelControls';
 import { withRels } from '@shared/link-rel';
 import { withCount, countable } from '@shared/link-count';
@@ -109,6 +109,8 @@ export function LinkEditor({
   // keeps the text, unsent, until it is corrected or discarded with Escape (the project would refuse it).
   const [problem, setProblem] = useState<string | null>(null);
   const problemId = useId();
+  // Whether the destination field holds text of the author's own, which nothing offered may go over.
+  const [typed, setTyped] = useState(false);
   const valueKey = JSON.stringify(value ?? null);
   useEffect(() => setPending(null), [valueKey]);
   // The note about a section a page change let go lasts only while the link is still that page's top.
@@ -274,12 +276,14 @@ export function LinkEditor({
         ? `Until it’s corrected, the link still ${saved}.`
         : null;
   const kindId = givenKindId ?? `${pendingId}-kind`;
-  const destField = useRef<DraftHandle | null>(null);
-  // Words that are the site's own email or phone get it offered as the destination, so it isn't typed again. Only where
-  // nothing is linked yet: a destination already there is the author's.
-  const fromSite = (type === 'email' || type === 'tel') && v.type === 'none' && words ? siteContactLink(state.site, type, words) : null;
-  const fromSiteId = `${pendingId}-from-site`;
   const destId = `${pendingId}-dest`;
+  // Words that are the site's own email or phone get it offered as the destination, so it isn't typed again. Only where
+  // nothing is linked or typed yet: a destination already there is the author's.
+  const siteLink =
+    (type === 'email' || type === 'tel') && v.type === 'none' && !typed && words ? siteContactLink(state.site, type, words) : null;
+  // Site details takes some numbers a link can't dial.
+  const fromSite = siteLink && !linkFieldProblem(type, siteLink.target, state) ? siteLink : null;
+  const fromSiteId = `${pendingId}-from-site`;
   const destLabel =
     type === 'page'
       ? 'Page'
@@ -558,7 +562,6 @@ export function LinkEditor({
               ) : (
                 <DraftInput
                   key={type}
-                  handle={destField}
                   id={destId}
                   className={`input sm${type === 'tel' ? '' : ' insp-link-address'}`}
                   // A long address wraps, so the part that tells two links on one site apart is never hidden.
@@ -574,6 +577,7 @@ export function LinkEditor({
                     return wrong ? { message: wrong } : null;
                   }}
                   onProblem={(p) => setProblem(p?.message ?? null)}
+                  onDirty={setTyped}
                   ariaLabel={named(
                     type === 'storefront'
                       ? 'Storefront page'
@@ -626,9 +630,11 @@ export function LinkEditor({
                     type="button"
                     className="btn btn-sm"
                     aria-describedby={fromSiteId}
-                    // The field keeps the focus, so what was half typed there isn't saved on the way to this.
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => destField.current?.commit(fromSite.target, { inPlace: true })}
+                    onClick={() => {
+                      // The button goes with the link it makes: the focus moves to the field showing where it goes.
+                      document.getElementById(destId)?.focus();
+                      onChange({ type, target: fromSite.target });
+                    }}
                   >
                     {type === 'email' ? 'Use email from Site details' : 'Use phone from Site details'}
                   </button>

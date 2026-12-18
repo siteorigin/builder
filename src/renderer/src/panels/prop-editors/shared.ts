@@ -1,4 +1,6 @@
 import { createContext, type ReactNode } from 'react';
+import type { ComponentDefinition } from '@shared/types';
+import { propLinkPairs } from '@engine/tree';
 import { type PendingEdit } from '../../store';
 
 export const MOVE_PENDING_MS = 3000;
@@ -93,6 +95,22 @@ export type ListOp =
 export interface ListReveal {
   seq: number;
   itemId: string;
+}
+
+/**
+ * What a design's link property is told of its words, where another property holds them (propLinkPairs): a link's own
+ * words, or for an object the pairs of its fields. `valueOf` reads a property as the site shows it.
+ */
+export function propWords(
+  def: ComponentDefinition,
+  name: string,
+  valueOf: (prop: string) => unknown
+): { linkWords?: string; fieldLinks?: LinkPairs } {
+  const type = def.properties[name]?.type;
+  if (type === 'object') return { fieldLinks: propLinkPairs(def, { object: name }) };
+  const text = type === 'link' ? propLinkPairs(def).find((p) => p.link === name)?.text : undefined;
+  const words = text === undefined ? undefined : valueOf(text);
+  return typeof words === 'string' ? { linkWords: words } : {};
 }
 
 /** Item fields that are one link's visible text and its destination (see itemLinkPairs). */
