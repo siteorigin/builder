@@ -1515,7 +1515,7 @@ export function StyleControls({
   // A side is also set by Border, and a corner by Corner radius, so each is looked up in rules that give it its
   // shorthand's value.
   // Where a value showing through comes from, as its row's note says it and the shape map names it.
-  const fromWords = (shows: { from: string; fromScope?: Size }, shortName: string) =>
+  const fromWords = (shows: { from?: string; fromScope?: Size }, shortName: string) =>
     shows.from === 'shorthand'
       ? `From ${shortName}`
       : shows.from === 'all-sizes'
