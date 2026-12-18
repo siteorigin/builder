@@ -26,9 +26,9 @@ import {
   visitNode,
   type Pairing,
   type Spot
-} from './business-details';
-import { formDestinationLookup } from './form-destinations';
-import { allTrees } from './tree';
+} from '@engine/business-details';
+import { formDestinationLookup } from '@engine/form-destinations';
+import { allTrees } from '@engine/tree';
 
 /** A call or email link that goes to a number or address of its own, whatever Site details says (#6856). */
 export interface OwnContactLink {

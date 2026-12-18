@@ -27,7 +27,7 @@ import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '
 import { inheritedSiteText, otherSiteLanguages, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { clearedHoursIn, clearedHoursNote, clearingHoursNote, publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
-import { ownContactLinks, ownLinksNote, type OwnContactLink } from '@engine/own-contact-links';
+import { ownContactLinks, ownLinksNote, type OwnContactLink } from '@shared/own-contact-links';
 import {
   ADDRESS_PARTS,
   BUSINESS_TYPES,

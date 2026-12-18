@@ -20,7 +20,7 @@ import {
   publishesLocalBusiness,
   renameDetailKeeps
 } from '@engine/business-details';
-import { ownContactLinks, ownLinksNote } from '@engine/own-contact-links';
+import { ownContactLinks, ownLinksNote } from '@shared/own-contact-links';
 import { visibleReach } from '@agent/preview-check';
 import { adviceValidation, contactLinkDiagnostics } from '@pipeline/validate';
 import { checkEmail, checkTelephone, openingHoursText } from '@shared/site-identity';
