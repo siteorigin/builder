@@ -141,6 +141,8 @@ export interface PublishDomainsProps {
   onUseAsPublicUrl(url: string): void;
   /** A domain was removed from the target: refresh the target's live production address. */
   onDomainRemoved?(): void;
+  /** A check the author asked for has read the domains: what else is shown of the target's address is checked too. */
+  onChecked?(): void;
   /** Whether a domain removal is in flight, so Publish waits until it finishes and refreshes the live address. */
   onRemovingChange?(removing: boolean): void;
   /**
@@ -278,7 +280,8 @@ export function useHostingDomains(
   busy: boolean,
   writable: boolean,
   onRemoved?: () => void,
-  onRemovingChange?: (removing: boolean) => void
+  onRemovingChange?: (removing: boolean) => void,
+  onChecked?: () => void
 ): HostingDomainsState {
   const key = active && opening && binding ? `${opening}\n${binding.id}` : '';
   const provider: HostingProviderId = binding?.provider ?? 'netlify';
@@ -312,6 +315,8 @@ export function useHostingDomains(
   onRemovedRef.current = onRemoved;
   const onRemovingChangeRef = useRef(onRemovingChange);
   onRemovingChangeRef.current = onRemovingChange;
+  const onCheckedRef = useRef(onChecked);
+  onCheckedRef.current = onChecked;
   // Each read's number: one overtaken by a later read, add, or remove is dropped.
   const reads = useRef(0);
   const checkSeq = useRef(0);
@@ -484,6 +489,7 @@ export function useHostingDomains(
           }
           setDomains(list);
           setProblem('');
+          if (manualName !== null) onCheckedRef.current?.();
         }
       } finally {
         if (n === reads.current && e === epoch.current) {
@@ -1586,6 +1592,7 @@ export function PublishDomainsSection({
   onUseAsPublicUrl,
   onDomainRemoved,
   onRemovingChange,
+  onChecked,
   askedAddress,
   onRevealable
 }: PublishDomainsProps & { hosting: Pick<HostingState, 'binding' | 'connections' | 'refused' | 'busy'>; disabled: boolean }) {
@@ -1603,7 +1610,7 @@ export function PublishDomainsSection({
   const supported = reachable && !!connection?.capabilities.targets[binding!.kind]?.domains;
   const writable = !readOnly;
   const scopeKey = supported && opening && binding ? `${opening}\n${binding.id}` : '';
-  const state = useHostingDomains(opening, binding, supported, hosting.busy, writable, onDomainRemoved, onRemovingChange);
+  const state = useHostingDomains(opening, binding, supported, hosting.busy, writable, onDomainRemoved, onRemovingChange, onChecked);
   const hostLabel = binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '';
   const provider: HostingProviderId = binding?.provider ?? 'netlify';
 

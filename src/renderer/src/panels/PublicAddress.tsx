@@ -82,6 +82,8 @@ export interface PublicAddress {
   ask: Ask | null;
   /** The address the Public URL was set to here, to say so. */
   told: string | null;
+  /** The result on show as `told` was set, by its report: one that came before it says nothing of it (#6871). */
+  toldAfter: string | undefined;
   /** What a publish is asked with, taken as Publish is pressed (`without`: from the ask form). */
   asked(without: string | null, press?: PublishPress): PublishAsked;
   /**
@@ -100,12 +102,14 @@ export interface PublicAddress {
 /**
  * The target's address for the dialog opened on `opening`, read while its host is connected (`readable`), and again
  * after each publish that goes live (`delivered`: the one just said, before the target's own receipt is read again).
+ * `report` names the publish result on show.
  */
 export function usePublicAddress(
   opening: string | undefined,
   binding: HostingBinding | null,
   readable: boolean,
-  delivered?: string
+  delivered?: string,
+  report?: string
 ): PublicAddress {
   const key = opening && binding && readable ? `${opening}\n${binding.id}` : null;
   const deployed = delivered ?? binding?.receipt?.deployId ?? '';
@@ -115,7 +119,9 @@ export function usePublicAddress(
   fixed.current = !!binding?.server;
   const [read, setRead] = useState<(Answer & { key: string }) | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
-  const [told, setTold] = useState<{ key: string | null; url: string } | null>(null);
+  const [told, setTold] = useState<{ key: string | null; url: string; after?: string } | null>(null);
+  const reported = useRef(report);
+  reported.current = report;
   const going = useRef<{ key: string; answer: Promise<Answer> } | null>(null);
   const latest = useRef<{ key: string; answer: Promise<Answer> } | null>(null);
   // The target whose address has been read and shown since it was last asked about.
@@ -169,7 +175,7 @@ export function usePublicAddress(
       const snap = getState().snapshot;
       if (!snap || snap.workspaceKey !== opening) return false;
       if (!(await applyOps([{ type: 'site.update', baseUrl: url }], 'Set the Public URL', undefined, snap.revision))) return false;
-      setTold({ key: current.current, url });
+      setTold({ key: current.current, url, after: reported.current });
       setAsk(null);
       return true;
     },
@@ -238,6 +244,7 @@ export function usePublicAddress(
     live: read && read.key === key ? read.url : null,
     ask: ask && ask.key === key ? ask : null,
     told: told && told.key === key ? told.url : null,
+    toldAfter: told?.after,
     asked,
     prepare,
     save,
@@ -477,7 +484,7 @@ export function PublicUrlNotes({
       {isKept && (
         <p className="export-health" data-testid="publish-url-kept">
           <span id={`${ids}-kept`}>
-            Search and sharing links keep using <bdi dir="ltr">{shortAddress(saved)}</bdi>, as you chose. {host} serves the website at{' '}
+            Search and sharing links are set to use <bdi dir="ltr">{shortAddress(saved)}</bdi>, as you chose. {host} serves the website at{' '}
             <bdi dir="ltr">{shortAddress(live)}</bdi>.
           </span>
           <button
@@ -507,7 +514,7 @@ export function PublicUrlNotes({
                   </>
                 ) : (
                   <>
-                    {host} serves the website there, but search results and shared links still point to{' '}
+                    {host} serves the website there, but search results and shared links are set to point to{' '}
                     <bdi dir="ltr">{shortAddress(saved)}</bdi>.
                   </>
                 )}{' '}
@@ -562,11 +569,21 @@ export function PublicUrlNotes({
           <>
             <CircleCheck aria-hidden />
             <span>
-              Search and sharing links now use <bdi dir="ltr">{told}</bdi>. Change it in Site settings.
+              {inReceipt ? (
+                <>
+                  Search and sharing links now use <bdi dir="ltr">{told}</bdi>.
+                </>
+              ) : (
+                <>
+                  Your website’s address is now <bdi dir="ltr">{told}</bdi>. Search and sharing links use it once the website’s files are
+                  published.
+                </>
+              )}{' '}
+              Change it in Site settings.
             </span>
           </>
         ) : other && !isKept ? (
-          'Search and sharing links use an address other than the live website’s.'
+          'Search and sharing links are set to use an address other than the live website’s.'
         ) : null}
       </p>
     </>

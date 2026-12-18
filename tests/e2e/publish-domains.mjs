@@ -3,12 +3,13 @@
 // (www with forwarding, or moving the DNS with the email records checked first), and never changes nameservers. www is
 // added at the host through the real controller, its CNAME record shown to copy, and the section follows it from
 // waiting for DNS (checked again on its own) through securing HTTPS (Check now) to live. Live, it is offered as the
-// Public URL, asked first: once confirmed, the website is published again, built with the new address.
+// Public URL, asked first: once confirmed, the website is published again, built with the new address, kept through an
+// upload the host refuses (#6871).
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { MOD, createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
 
-const { WORK, cleanup } = scratch('publish-domains');
+const { WORK, SHOTS, cleanup } = scratch('publish-domains');
 const { app, win, errors } = await launch(WORK);
 const TOKEN = 'netlify-e2e-token-0123456789';
 const APEX = 'harbourlane.studio';
@@ -66,6 +67,7 @@ try {
       },
       liveDeployment: async () => host.live,
       deployFiles: async (_token, { files, onProgress }) => {
+        if (host.refuse) throw new hook.HostingError('failed', 'Netlify refused the upload.');
         const index = files.find((f) => f.path === 'index.html');
         host.html = index ? (await index.read()).toString('utf8') : '';
         onProgress?.(files.length, files.length);
@@ -234,7 +236,27 @@ try {
   assert.equal((await fake()).deploys, initialDeploys, 'dismissing the prompt makes no deployment');
   await offer.getByRole('button', { name: 'Use as website address and publish' }).click();
   await question.waitFor();
+  await app.evaluate(() => void (globalThis.__fakeDomains.refuse = true));
   await question.getByRole('button', { name: 'Use it and publish' }).click();
+
+  step('its upload refused, the domain stays the address, still to be published, and no earlier one is offered (#6871)');
+  await eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'failed'), 300000);
+  assert.equal(await publicUrl(), `https://${WWW}`, 'the address chosen is kept');
+  await eventually(async () =>
+    assert.match(
+      await dialog.getByTestId('publish-url-set').innerText(),
+      /Search and sharing links use it once the website’s files are published/
+    )
+  );
+  assert.equal(await dialog.getByTestId('publish-url-mismatch').count(), 0, 'the earlier address is not offered in its place');
+  await dialog.getByTestId('publish-url-set').scrollIntoViewIfNeeded();
+  await win.screenshot({ path: join(SHOTS, 'publish-domains-refused.png') });
+  await app.evaluate(() => void (globalThis.__fakeDomains.refuse = false));
+  await dialog
+    .getByTestId('publish-target')
+    .getByRole('button', { name: /^Publish/ })
+    .first()
+    .click();
   await eventually(async () => assert.equal((await fake()).deploys, initialDeploys + 1), 300000);
   await withTimeout(
     eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), 300000, 500),
