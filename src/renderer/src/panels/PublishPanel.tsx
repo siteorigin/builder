@@ -1535,6 +1535,16 @@ export function PublishPanel({
         ? 'check-failed'
         : hostTarget.state
       : null;
+  // Whether the website has changed since the preview the target keeps was built (#6977): only ever of that very one.
+  const previewSince =
+    hostTarget?.bindingId === binding?.id && hostTarget?.preview && hostTarget.preview.deployId === binding?.preview?.deployId
+      ? hostTarget.preview.state
+      : undefined;
+  // Edits the preview just published is missing, until the website is as it was built from again.
+  const previewMissing =
+    outcome?.kind === 'preview' &&
+    outcome.laterEdits &&
+    !(previewSince === 'same' && outcome.preview.deployId === binding?.preview?.deployId);
   // While it publishes, the card says how far along it is, under its own head, in place of where it stands.
   const previewing = useStore((s) => !!s.hostingRun?.busy && !!s.hostingRun.preview);
   // With named destinations beside it, the card that publishes the live site is called Production, as they call it.
@@ -2035,8 +2045,8 @@ export function PublishPanel({
                     <span>To use your own domain, publish the website live first. You can then add the domain here.</span>
                   </span>
                 )}
-                {outcome.laterEdits && (
-                  <span className="export-note-line warn" data-testid="publish-later-edits">
+                {previewMissing && (
+                  <span className="export-note-line warn" id={`${targetId}-later-edits`} data-testid="publish-later-edits">
                     <TriangleAlert aria-hidden />
                     <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t in the preview. Publish
                     a new preview to include them.
@@ -2538,6 +2548,13 @@ export function PublishPanel({
           {!(changing && boundReady) && hostingCanPreview(bound?.capabilities, binding.kind, mode) && (
             <PublishPreview
               binding={binding}
+              since={previewSince}
+              // Said already by the result above, for the preview just published, unless that can’t be told any more.
+              missingSaidBy={
+                previewMissing && previewSince !== 'unknown' && outcome.preview.deployId === binding.preview?.deployId
+                  ? `${targetId}-later-edits`
+                  : undefined
+              }
               host={label}
               disabled={publishOff || hosting.busy || hosting.checking || !!pendingTarget}
               // Discarding builds nothing: only what holds the target, never a setting the next publish needs first.

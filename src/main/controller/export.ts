@@ -69,6 +69,7 @@ import {
   laterWebsiteEdits,
   unexportedChanges,
   websitePrint,
+  websitePrintFor,
   websiteSum,
   withEndpoints,
   type WebsitePrint
@@ -77,6 +78,7 @@ import { aliasAddress } from '@shared/hosting-destinations';
 import {
   PUBLISH_HISTORY_FILE,
   destinationStatuses,
+  previewStatus,
   publishSlot,
   publishStatus,
   publishVersionName,
@@ -569,7 +571,8 @@ interface DeployRun {
   handoff: DeployHandoff;
   /**
    * Keep what the hand-written files held as they were copied, without listing the publish as a version: a named
-   * destination's (#4559), whose own record compares them. A publish listed as a version (`held`) keeps them anyway.
+   * destination's (#4559) or a preview's (#6977), whose own record compares them. A publish listed as a version (`held`)
+   * keeps them anyway.
    */
   keepAuthored?: true;
   /** The Public URL the author's editor asked with, when it said (HostingPublishRequest.publicUrl). */
@@ -2414,7 +2417,8 @@ export class ExportCoordinator {
       forBuild: true,
       ...(opts.review ? {} : { website: true }),
       ...(opts.review || !opts.held ? {} : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held }),
-      // A publish keeps what the hand-written files held: one listed as a version, and a named destination's (#4559).
+      // A publish keeps what the hand-written files held: one listed as a version, a named destination's (#4559), and a
+      // preview (#6977).
       ...(!opts.review && opts.deploy && (opts.held || opts.deploy.keepAuthored) ? { publishing: true } : {}),
       ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}),
       ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}),
@@ -4246,7 +4250,17 @@ export class ExportCoordinator {
         ? { ...known.targets, host: { ...host, preview: undefined } }
         : known.targets;
     const status = publishStatus(targets, known.records, canonicalDir(s.dir), print, known.authored);
-    if (!status || !known.destinations.length) return status;
+    if (!status) return status;
+    // The preview the host's target keeps (#6977), compared as of the day and the moment it was built for.
+    const preview = previewStatus(
+      targets.host,
+      known.records,
+      canonicalDir(s.dir),
+      ({ day, at }) => websitePrintFor(s.state, day, at),
+      known.authored
+    );
+    if (preview && status.hostTarget?.preview) status.hostTarget.preview = { ...status.hostTarget.preview, ...preview };
+    if (!known.destinations.length) return status;
     // Each destination's own (#4559), after Production's.
     return { ...status, destinations: destinationStatuses(known.destinations, known.records, canonicalDir(s.dir), print, known.authored) };
   }
@@ -4301,8 +4315,18 @@ export class ExportCoordinator {
         siteName: host.siteName,
         url: host.receipt?.url ?? null,
         last: host.receipt && { delivery: host.receipt.deployId, at: host.receipt.publishedAt },
-        // The preview kept there (#3882), for Share to offer its address (#6991).
-        ...(host.preview ? { preview: { url: host.preview.url, createdAt: host.preview.createdAt } } : {}),
+        // The preview kept there (#3882), for Share to offer its address (#6991) and to say what changed since (#6977).
+        ...(host.preview
+          ? {
+              preview: {
+                url: host.preview.url,
+                createdAt: host.preview.createdAt,
+                deployId: host.preview.deployId,
+                day: host.preview.day,
+                at: host.preview.at
+              }
+            }
+          : {}),
         // A Node.js app still to be restarted (#3340) is said too, though the project was closed before its check said so.
         ...(host.receipt?.smoke && (host.receipt.smoke.status === 'failed' || appRestartPending(host.receipt))
           ? {
@@ -4328,7 +4352,7 @@ export class ExportCoordinator {
     const writes = this.publishWrites;
     const { records } = await readPublishRecords(s.local(PUBLISH_HISTORY_FILE));
     // Looked at only while there is something to compare them with.
-    const asked = !!(records.host || records.hostFull || records.git || records.destinations);
+    const asked = !!(records.host || records.hostFull || records.git || records.destinations || (records.preview && targets.host?.preview));
     const authoring = perf.span('publishing.authored', { asked });
     const authored = asked ? await s.authoredDigest(this.authoredHashes) : null;
     authoring();
@@ -4433,7 +4457,8 @@ export class ExportCoordinator {
         this.publishState.records.host ||
         this.publishState.records.hostFull ||
         this.publishState.records.git ||
-        this.publishState.records.destinations
+        this.publishState.records.destinations ||
+        this.publishState.targets.host?.preview
       )
     )
       return;
@@ -4597,6 +4622,30 @@ export class ExportCoordinator {
       });
       void this.refreshPublishing(s);
     };
+  }
+
+  /**
+   * Keep what the preview just kept as the target's (#3882) was built from, `sent`, in place of the one before it, so
+   * the editor can say whether the website has changed since (#6977). One that can't be written is not known.
+   */
+  async recordPreview(
+    s: ProjectSession,
+    made: Pick<PublishRecord, 'bindingId' | 'url' | 'delivery' | 'publishedAt'>,
+    sent: PublishCapture
+  ): Promise<void> {
+    await this.changePublishRecords(s, (records) => ({
+      ...records,
+      preview: { ...made, dir: canonicalDir(s.dir), print: sent.print, authored: sent.authored }
+    }));
+  }
+
+  /** Forget what the preview `deployId` was built from, once it is discarded or published live. */
+  async forgetPreview(s: ProjectSession, deployId: string): Promise<void> {
+    await this.changePublishRecords(s, (records) => {
+      if (records.preview?.delivery !== deployId) return null;
+      const { preview: _gone, ...rest } = records;
+      return rest;
+    });
   }
 
   /** Forget what was published to the named destination `id` (#4559), once it is removed. */

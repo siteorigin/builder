@@ -48,6 +48,7 @@ import {
   fixtureServerBuilder,
   STATIC_ONLY_CAPABILITIES
 } from './fixtures/fake-hosting';
+import type { EditOperation } from '@shared/ops';
 import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({
@@ -147,7 +148,7 @@ const { readDeployBinding, writeDeployBinding } = await import('../../src/main/h
 const { deployBuilt, deployDigest, PREVIEW_CHANGED, secretInFile } = await import('../../src/main/hosting/publish');
 const { applyOperations } = await import('@pipeline/apply');
 const { hostRulesStop } = await import('../../src/main/export');
-const { websitePrint } = await import('../../src/main/later-edits');
+const { changedParts, websitePrint } = await import('../../src/main/later-edits');
 const { printDigest } = await import('../../src/main/editorial/deploy');
 type EditorialDeployGuard = import('../../src/main/editorial/deploy').EditorialDeployGuard;
 type JudgedBaseline = import('../../src/main/editorial/deploy').JudgedBaseline;
@@ -7292,7 +7293,10 @@ describe('a preview before the live site (#3882)', () => {
     host.afterLive = null;
     // Not known to be live: still offered.
     expect(kept(dir).preview).toEqual(made.preview);
+    const recorded = () => JSON.parse(readFileSync(join(dir, '.siteorigin', 'publish-history.json'), 'utf8')).preview;
+    expect(recorded()).toMatchObject({ delivery: made.preview.deployId });
     const checked = await c.hostingCheckLive(binding.id);
+    expect(recorded()).toBeUndefined();
     expect(checked).toMatchObject({ ok: true, status: 'recorded', binding: { receipt: { deployId: 'dpl_2' } } });
     expect(kept(dir).preview).toBeUndefined();
     expect((checked as { binding: { preview?: unknown } }).binding.preview).toBeUndefined();
@@ -7313,13 +7317,23 @@ describe('a preview before the live site (#3882)', () => {
     const first = await preview(c, binding.id, 'pv1');
     if (!first.ok || !('preview' in first)) throw new Error(JSON.stringify(first));
     expect(shown()).toMatchObject({ state: 'never', preview: { url: first.preview.url, createdAt: first.preview.createdAt } });
-    expect(told()).toEqual({ url: first.preview.url, createdAt: first.preview.createdAt });
+    expect(told()).toEqual({ url: first.preview.url, createdAt: first.preview.createdAt, deployId: first.preview.deployId, state: 'same' });
     expect(shown()).not.toHaveProperty('url');
     // Replaced: only the new one is offered.
     const second = await preview(c, binding.id, 'pv2');
     if (!second.ok || !('preview' in second)) throw new Error(JSON.stringify(second));
-    expect(shown()?.preview).toEqual({ url: second.preview.url, createdAt: second.preview.createdAt });
-    expect(told()).toEqual({ url: second.preview.url, createdAt: second.preview.createdAt });
+    expect(shown()?.preview).toEqual({
+      url: second.preview.url,
+      createdAt: second.preview.createdAt,
+      deployId: second.preview.deployId,
+      state: 'same'
+    });
+    expect(told()).toEqual({
+      url: second.preview.url,
+      createdAt: second.preview.createdAt,
+      deployId: second.preview.deployId,
+      state: 'same'
+    });
     // Beside the live site's own address once published live.
     const live = await publish(c, 'p1');
     if (!live.ok) throw new Error(live.message);
@@ -7422,6 +7436,157 @@ describe('a preview before the live site (#3882)', () => {
     expect(kept(dir).preview).toBeUndefined();
     expect([...host.previews.keys()]).toEqual([]);
     expect(await c.hostingDiscardPreview({ bindingId: binding.id, deployId: 42 })).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
+  describe('whether the website has changed since it was built (#6977)', () => {
+    const since = (c: InstanceType<typeof Controller>) => {
+      const shown = c.snapshot()!.publishStatus?.hostTarget?.preview;
+      return shown && { deployId: shown.deployId, state: shown.state };
+    };
+    const history = (dir: string) => JSON.parse(readFileSync(join(dir, '.siteorigin', 'publish-history.json'), 'utf8'));
+    const rename = async (c: InstanceType<typeof Controller>, name: string) =>
+      expect((await c.apply({ operations: [{ type: 'site.update', name }] })).ok).toBe(true);
+    const made = async (c: InstanceType<typeof Controller>, bindingId: string, id?: string) => {
+      const r = await preview(c, bindingId, id);
+      if (!r.ok || !('preview' in r)) throw new Error(JSON.stringify(r));
+      return r.preview.deployId;
+    };
+
+    it('follows an edit saved after it, an undo back to what it was built from, and the preview that replaces it', async () => {
+      const { c, dir, binding } = await previewing();
+      const first = await made(c, binding.id);
+      expect(since(c)).toEqual({ deployId: first, state: 'same' });
+      await rename(c, 'Bookshop & Café');
+      expect(since(c)).toEqual({ deployId: first, state: 'changes' });
+      // A later revision than the preview's, with the website as it was previewed.
+      expect(await c.undo()).toMatchObject({ ok: true });
+      expect(c.snapshot()!.revision).toBeGreaterThan(kept(dir).preview.revision);
+      expect(since(c)).toEqual({ deployId: first, state: 'same' });
+      await rename(c, 'Bookshop & Café');
+      const second = await made(c, binding.id, 'pv2');
+      expect(since(c)).toEqual({ deployId: second, state: 'same' });
+      expect(history(dir).preview.delivery).toBe(second);
+      // The live site was never published to, whatever the preview has.
+      expect(c.snapshot()!.publishStatus).toMatchObject({ state: 'never', hostTarget: { state: 'never' } });
+      // Nothing but the preview was recorded.
+      expect(Object.keys(history(dir))).toEqual(['preview']);
+    });
+
+    it('sees an edit saved while it was uploaded, which it was not built from', async () => {
+      const { c, host, binding } = await previewing();
+      host.duringUpload = async () => {
+        host.duringUpload = null;
+        await rename(c, 'Bookshop & Café');
+      };
+      const id = await made(c, binding.id);
+      expect(since(c)).toEqual({ deployId: id, state: 'changes' });
+    });
+
+    it('looks again as the Publish dialog reads the target, at a file no watch covers', async () => {
+      const { c, dir, binding } = await previewing();
+      mkdirSync(join(dir, 'src/lib'), { recursive: true });
+      const id = await made(c, binding.id);
+      // Neither a watch nor the window coming forward says so.
+      partOf(c, 'exports').publishingSoon = () => undefined;
+      writeFileSync(join(dir, 'src/lib/banner.ts'), "export const banner = 'Open late on Thursdays';\n");
+      expect(since(c)).toEqual({ deployId: id, state: 'same' });
+      await c.hostingBinding('static');
+      await vi.waitFor(() => expect(since(c)).toEqual({ deployId: id, state: 'changes' }), { timeout: 5_000 });
+    });
+
+    it('is said again once the site is published as a static one again, after a spell with a server', async () => {
+      const { c, binding } = await previewing();
+      const id = await made(c, binding.id);
+      const way = async (deployTarget: 'static' | 'node') =>
+        expect((await c.apply({ operations: [{ type: 'site.update', deployTarget }] })).ok).toBe(true);
+      await way('node');
+      await vi.waitFor(() => expect(since(c)).toBeUndefined(), { timeout: 5_000 });
+      await way('static');
+      await vi.waitFor(() => expect(since(c)?.deployId).toBe(id), { timeout: 5_000 });
+      // The switch there and back left the website as it was previewed, which one with a server isn’t.
+      expect(since(c)?.state).toBe('same');
+      const state = createStarterState('business', 'Bookshop', false);
+      const withServer = { ...state, site: { ...state.site, deployTarget: 'node' as const } };
+      expect(changedParts(websitePrint(state), websitePrint(withServer))).toEqual(['site']);
+    });
+
+    it('is not changed by a scheduled post whose time has come since, which publishing it live leaves out', async () => {
+      const { c, binding } = await previewing();
+      const soon = new Date(Date.now() + 3_600_000).toISOString();
+      const added = await c.apply({
+        operations: [
+          ...(c.snapshot()!.state.collections?.posts ? [] : [{ type: 'collection.create', collectionId: 'posts' }]),
+          { type: 'entry.create', collectionId: 'posts', entryId: 'en_late', title: 'Late opening', draft: false, publishAt: soon }
+        ] as EditOperation[]
+      });
+      expect(added.ok).toBe(true);
+      const id = await made(c, binding.id);
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * 3_600_000 });
+      try {
+        expect(since(c)).toEqual({ deployId: id, state: 'same' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('sees a hand-written file changed since, with nothing else published', async () => {
+      const { c, dir, host, binding } = await previewing();
+      mkdirSync(join(dir, 'static'), { recursive: true });
+      // Written while it is uploaded, after it was built.
+      host.duringUpload = async () => {
+        host.duringUpload = null;
+        writeFileSync(join(dir, 'static/opening-hours.txt'), 'Monday to Saturday, 9 to 5.\n');
+      };
+      const id = await made(c, binding.id);
+      expect(since(c)).toEqual({ deployId: id, state: 'changes' });
+      rmSync(join(dir, 'static/opening-hours.txt'));
+      c.windowFocused();
+      await vi.waitFor(() => expect(since(c)).toEqual({ deployId: id, state: 'same' }), { timeout: 5_000 });
+      writeFileSync(join(dir, 'static/opening-hours.txt'), 'Monday to Saturday, 9 to 5.\n');
+      c.windowFocused();
+      await vi.waitFor(() => expect(since(c)).toEqual({ deployId: id, state: 'changes' }), { timeout: 5_000 });
+      rmSync(join(dir, 'static/opening-hours.txt'));
+      c.windowFocused();
+      await vi.waitFor(() => expect(since(c)).toEqual({ deployId: id, state: 'same' }), { timeout: 5_000 });
+    });
+
+    it('compares what it was built from in a later opening, and says it can’t tell without the record', async () => {
+      const { c, dir, host, binding } = await previewing();
+      const id = await made(c, binding.id);
+      await c.closeProject();
+      const { c: later } = await open(dir, host);
+      await vi.waitFor(() => expect(since(later)).toEqual({ deployId: id, state: 'same' }), { timeout: 5_000 });
+      await rename(later, 'Bookshop & Café');
+      expect(since(later)).toEqual({ deployId: id, state: 'changes' });
+      await later.closeProject();
+      rmSync(join(dir, '.siteorigin', 'publish-history.json'));
+      const { c: last } = await open(dir, host);
+      await vi.waitFor(() => expect(since(last)).toEqual({ deployId: id, state: 'unknown' }), { timeout: 5_000 });
+    });
+
+    it('is forgotten with the preview, discarded or published live', async () => {
+      const { c, dir, binding } = await previewing();
+      const live = await publish(c, 'p1');
+      if (!live.ok) throw new Error(live.message);
+      const before = history(dir).host;
+      await rename(c, 'Bookshop & Café');
+      const id = await made(c, binding.id);
+      // What the live site was last published with is kept beside it, and after it.
+      expect(history(dir).host).toEqual(before);
+      expect(await c.hostingDiscardPreview({ bindingId: binding.id, deployId: id })).toMatchObject({ ok: true });
+      expect(since(c)).toBeUndefined();
+      expect(history(dir)).toEqual({ host: before });
+      const next = await made(c, binding.id, 'pv2');
+      expect(await promote(c, binding.id, next)).toMatchObject({ ok: true });
+      expect(since(c)).toBeUndefined();
+      expect(history(dir).preview).toBeUndefined();
+      expect(history(dir).host).toBeDefined();
+      // One the live site already serves is used up too.
+      const last = await made(c, binding.id, 'pv3');
+      expect(await promote(c, binding.id, last, 'pr2')).toMatchObject({ ok: true, upToDate: true });
+      expect(since(c)).toBeUndefined();
+      expect(history(dir).preview).toBeUndefined();
+    });
   });
 
   it('is never made of a Password protected website', async () => {

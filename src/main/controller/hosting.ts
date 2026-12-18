@@ -481,7 +481,9 @@ export class HostingPublishing extends PublishSending {
             ...(checked !== undefined ? { checked } : {}),
             ...(buildDay ? { buildDay } : {}),
             ...(buildAt !== undefined ? { buildAt } : {}),
-            ...(promoted ? { promoting: true } : {})
+            ...(promoted ? { promoting: true } : {}),
+            // What the hand-written files held goes with the preview's record (#6977).
+            ...(preview ? { keepAuthored: true as const } : {})
           }
         })
       )

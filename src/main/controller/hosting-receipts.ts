@@ -69,6 +69,7 @@ export class HostingReceipts extends FormerPublishing {
   ): Promise<boolean> {
     if (s.readOnly) return false;
     let wrote = false;
+    let spent = false;
     try {
       await this.context.writeFence(s)(async () => {
         // Read once, and written back with only this target's receipt changed. The other way's target is written back
@@ -91,7 +92,7 @@ export class HostingReceipts extends FormerPublishing {
             : other;
         // A receipt of its own now: what was agreed to as the target was chosen is spent. So is the preview it published
         // live (#3882), in the same write, and only that one.
-        const spent = promoted !== null && now.preview?.deployId === promoted;
+        spent = promoted !== null && now.preview?.deployId === promoted;
         await writeDeployBindings(s.dir, owner, {
           ...all,
           [receipt.mode]: { ...now, receipt, replaces: null, ...(spent ? { preview: undefined } : {}) },
@@ -102,6 +103,8 @@ export class HostingReceipts extends FormerPublishing {
     } catch {
       return false;
     }
+    // Nor is what the preview was built from kept any longer (#6977).
+    if (wrote && spent) await this.exports.forgetPreview(s, promoted!);
     return wrote;
   }
 
@@ -133,6 +136,8 @@ export class HostingReceipts extends FormerPublishing {
     } catch {
       return { saved: false, replaced: null };
     }
+    // What another was built from is the caller's to keep (ExportController.recordPreview); none has nothing to compare.
+    if (saved && !preview && replaced) await this.exports.forgetPreview(s, replaced);
     // Share offers the preview's address (#6991): a preview made, replaced, published live or discarded shows there now.
     if (saved) await this.exports.refreshPublishing(s);
     return { saved, replaced };

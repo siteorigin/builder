@@ -3268,6 +3268,27 @@
     height: 148px;
     border-radius: 4px;
   }
+  /* Whether the website has changed since the preview was built (#6977), under its address and before its buttons. */
+  .publish-preview-since {
+    margin-top: 4px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .publish-preview-since.is-changed {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    color: var(--text);
+  }
+  .publish-preview-since > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--amber);
+  }
   .publish-preview-offer {
     display: flex;
     flex-wrap: wrap;

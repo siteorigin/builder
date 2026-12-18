@@ -2,10 +2,12 @@
  * A static site's preview (#3882), under its target in the Publish dialog: the website published to the host at an
  * address of its own, for the author to check or share for sign-off, while the live site stays as it is. The preview
  * the target keeps is shown with its address, to open or copy; publishing it live builds the project again and goes
- * ahead only when that is the very website previewed; discarding it removes it at the host.
+ * ahead only when that is the very website previewed; discarding it removes it at the host. A website changed since the
+ * preview was built is said beside it (#6977), before it is shared or published live, and stops neither.
  */
 import { useId, useState } from 'react';
-import { Copy, ExternalLink, QrCode as QrCodeIcon } from 'lucide-react';
+import { Copy, ExternalLink, QrCode as QrCodeIcon, TriangleAlert } from 'lucide-react';
+import type { PublishStatus } from '@shared/api';
 import type { HostingBinding } from '@shared/hosting';
 import { api } from '../store';
 import { QrCode } from '../components/QrCode';
@@ -21,8 +23,13 @@ export function madeOn(iso: string): string {
 export const VERCEL_PREVIEW_SIGN_IN =
   'Vercel may ask visitors to sign in before they see a preview, under the project’s Deployment Protection. To share it with someone without a Vercel account, use Share on the deployment at Vercel.';
 
+/** Whether the website has changed since the preview was built, as the project's publish status has it. */
+type PreviewSince = NonNullable<NonNullable<NonNullable<PublishStatus['hostTarget']>['preview']>['state']>;
+
 export function PublishPreview({
   binding,
+  since,
+  missingSaidBy,
   host,
   disabled,
   discardDisabled,
@@ -34,6 +41,10 @@ export function PublishPreview({
   onDiscard
 }: {
   binding: HostingBinding;
+  /** Whether the website has changed since this very preview was built; left out while that hasn't been read. */
+  since?: PreviewSince;
+  /** What in the dialog says already that this preview is missing later edits, by its ID. */
+  missingSaidBy?: string;
   /** The host by name, as the card says it. */
   host: string;
   /** Publishing can't start now (another under way, the target changing, a setting to settle first). */
@@ -51,6 +62,7 @@ export function PublishPreview({
 }) {
   const urlId = useId();
   const noteId = useId();
+  const sinceId = useId();
   const preview = binding.preview;
   const [copied, copy] = useCopyAddress();
   // The code is shown for one preview only (#6990): a replaced or discarded preview starts hidden, so a code never outlives its address.
@@ -61,6 +73,10 @@ export function PublishPreview({
   const off = disabled || discarding;
   const newOff = off || protectedSite || protectedPages;
   const discardOff = discardDisabled || discarding;
+  // Never said to match: only publishing it live finds that out.
+  const said = !missingSaidBy && since !== 'same' ? since : undefined;
+  const saidBy = missingSaidBy ?? (said && sinceId);
+  const described = (id: string) => (saidBy ? `${id} ${saidBy}` : id);
   return (
     <div className="publish-preview" data-testid="publish-preview">
       {preview ? (
@@ -72,6 +88,20 @@ export function PublishPreview({
           <span className="publish-receipt-url" id={urlId} data-testid="publish-preview-url">
             <bdi dir="ltr">{preview.url}</bdi>
           </span>
+          {said === 'changes' && (
+            <span className="publish-preview-since is-changed" id={sinceId} data-testid="publish-preview-since">
+              <TriangleAlert aria-hidden />
+              <span>
+                <strong>The website has changed since this preview was built.</strong> The preview may be missing your latest edits.
+                {!protectedSite && !protectedPages && ' Publish a new preview to include them.'}
+              </span>
+            </span>
+          )}
+          {said === 'unknown' && (
+            <span className="publish-preview-since" id={sinceId} data-testid="publish-preview-since">
+              SiteOrigin Studio can’t tell whether the website has changed since this preview was built.
+            </span>
+          )}
           {binding.provider === 'vercel' && (
             <span className="faint" data-testid="publish-preview-vercel">
               {VERCEL_PREVIEW_SIGN_IN}
@@ -87,7 +117,7 @@ export function PublishPreview({
             >
               <ExternalLink size={13} aria-hidden /> Open preview
             </button>
-            <button type="button" className="btn" aria-describedby={urlId} onClick={() => copy(preview.url)}>
+            <button type="button" className="btn" aria-describedby={described(urlId)} onClick={() => copy(preview.url)}>
               <Copy size={13} aria-hidden /> Copy address
             </button>
             <button
@@ -96,7 +126,7 @@ export function PublishPreview({
               data-testid="publish-preview-qr-toggle"
               aria-expanded={qr}
               aria-controls={qrId}
-              aria-describedby={urlId}
+              aria-describedby={described(urlId)}
               onClick={() => setQrFor(qr ? null : preview.deployId)}
             >
               <QrCodeIcon size={13} aria-hidden /> {qr ? 'Hide QR code' : 'Show QR code'}
@@ -105,7 +135,7 @@ export function PublishPreview({
               type="button"
               className="btn"
               data-testid="publish-preview-promote"
-              aria-describedby={noteId}
+              aria-describedby={described(noteId)}
               aria-disabled={off || undefined}
               onClick={() => !off && onPromote(preview.deployId)}
             >

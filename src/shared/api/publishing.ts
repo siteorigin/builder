@@ -252,9 +252,11 @@ export interface PublishStatus extends PublishedSince {
     entries?: Record<string, 'new' | 'changed' | 'removed'>;
     /**
      * The preview kept for this target (#3882, #6991): its own address at the host, to share, and when the host made it.
-     * Not the live site, which it leaves as it is; there before the first publish live too.
+     * Not the live site, which it leaves as it is; there before the first publish live too. `state`: whether the website
+     * has changed since the deployment `deployId` was built (#6977), `unknown` while that can't be compared. `same` is no
+     * promise that it would build the same, which only publishing the preview live checks.
      */
-    preview?: { url: string; createdAt: string };
+    preview?: { url: string; createdAt: string; deployId?: string; state?: 'same' | 'changes' | 'unknown' };
   } & PublishedSince;
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;

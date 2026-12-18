@@ -23,7 +23,7 @@ import { changedParts } from '../../src/renderer/src/lib/published-changes';
 import { unexportedSentences } from '../../src/renderer/src/lib/unexported';
 
 vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false } }));
-const { unexportedChanges, websitePrint } = await import('../../src/main/later-edits');
+const { unexportedChanges, websitePrint, websitePrintFor } = await import('../../src/main/later-edits');
 const { printDigest, samePrint } = await import('../../src/main/editorial/deploy');
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
@@ -168,6 +168,11 @@ describe('a tag using an old tag’s address again', () => {
       vi.setSystemTime(new Date(2026, 2, 11, 12));
       expect(redirects(s)).toBeNull();
       const now = websitePrint(s);
+      // As a preview built the day before has it (#6977), however often the two are asked in turn.
+      for (let i = 0; i < 2; i++) {
+        expect(websitePrintFor(s, '2026-03-10', new Date(2026, 2, 10, 12).getTime())).toEqual(then);
+        expect(websitePrint(s)).toEqual(now);
+      }
       expect(unexportedChanges(then, now)).toEqual({
         pages: [],
         entries: [],

@@ -2717,8 +2717,13 @@ export class Controller {
     return this.hosting.hostingCreateSite(provider, accountId, name, kind, connectionId);
   }
 
-  hostingBinding(mode?: unknown): Promise<{ ok: true; binding: HostingBinding | null } | HostingFailure> {
-    return this.hosting.hostingBinding(mode);
+  async hostingBinding(mode?: unknown): Promise<{ ok: true; binding: HostingBinding | null } | HostingFailure> {
+    const s = this.session;
+    const read = await this.hosting.hostingBinding(mode);
+    // The Publish dialog shows a preview kept there: whether the website has changed since (#6977) is looked at again
+    // then, as no watch covers every hand-written file, and is told once it is known.
+    if (s && s === this.session && read.ok && read.binding?.preview) void this.exports.refreshPublishing(s);
+    return read;
   }
 
   hostingProductionUrl(signal?: AbortSignal, bindingId?: unknown): Promise<HostingProductionUrlResult> {
