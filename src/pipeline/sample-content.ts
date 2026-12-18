@@ -20,7 +20,8 @@ import {
   renderedContentKnown,
   shownWords,
   treeParents,
-  type RenderedContent
+  type RenderedContent,
+  type Visit
 } from '@generator/checks';
 import type { LoopPlace } from '@generator/collection-loops';
 import { prepareLoops } from '@generator/prepare-loops';
@@ -382,10 +383,12 @@ function shownElements(live: ProjectState, { owner, tree }: CheckedTree, wanted:
     const needed = new Set<string>();
     for (const id of wanted)
       if (!shown.has(id)) for (let at: string | null | undefined = id; at && !needed.has(at); at = parents.get(at)) needed.add(at);
-    const nodes = Object.fromEntries(Object.entries(filled.nodes).filter(([id]) => needed.has(id)));
+    // Only the lists of entries around them are worked out. The rest stays, since a feed may leave out what one above it lists.
+    const nodes = Object.fromEntries(Object.entries(filled.nodes).filter(([id, n]) => n.kind !== 'repeat' || needed.has(id)));
     const { tree: ready, loops } = prepareLoops(live, { rootIds: filled.rootIds, nodes }, { state: live, ...place });
     const { entry, archive } = place;
-    for (const id of shownWords(live, ready, { loops, ...(entry && { entry }), ...(archive && { archive }) }))
+    const prune: Visit['prune'] = (n, _scope, _reportId, def) => !def && !needed.has(n.id);
+    for (const id of shownWords(live, ready, { loops, prune, ...(entry && { entry }), ...(archive && { archive }) }))
       if (wanted.has(id) && !shown.has(id)) shown.set(id, entry?.entryId);
     return loops.size;
   };

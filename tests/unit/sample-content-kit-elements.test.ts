@@ -17,7 +17,9 @@ import { ValidationCache } from '@engine/validation-cache';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
-import { restorePacks } from './fixtures/packs';
+import { P } from '@catalogue/dsl';
+import { makeInstance } from '@engine/install';
+import { projectDesign, restorePacks } from './fixtures/packs';
 
 const entry = (field: string) => ({ $entry: field }) as never;
 const item = (field: string) => ({ $item: field }) as never;
@@ -276,6 +278,35 @@ describe('the words a kit writes as elements', () => {
     expect(places['template:services']).toBeUndefined();
     expect(places['archive:services'] ?? []).not.toContain('Read about it');
     expect(places['page:Home']).not.toContain('Sample service');
+  });
+
+  it('reads a feed as the page shows it, leaving out what a feed above it lists', () => {
+    const s = make();
+    const posts = getTheme('foundation').components.find((c) => c.componentId === 'blog.posts')!;
+    const def = projectDesign(s, {
+      componentId: 'project.feed',
+      name: 'Feed',
+      properties: { ...structuredClone(posts.properties), skipShown: P.bool('Leave out entries shown above', false) },
+      parts: { root: { nodeId: 'root', label: 'Section' } },
+      slots: { note: { label: 'Note', description: 'Beside each post.' } },
+      build: (b) => b.el('root', 'section', {}, [b.repeat('rows', 'items', [b.slot('note', 'note')])])
+    });
+    const page = s.pages[s.site.homePageId];
+    const collection = { collection: 'services' };
+    const first = makeInstance(def, collection);
+    const second = { ...makeInstance(def, collection), slots: { note: ['n_note'] } };
+    page.nodes[first.id] = first;
+    page.nodes[second.id] = second;
+    page.nodes.n_note = { id: 'n_note', kind: 'text', tag: 'p', text: 'Nobody sees this' };
+    page.rootIds.push(first.id, second.id);
+    const named = () => copy(s).some((d) => d.nodeId === 'n_note');
+    expect(named()).toBe(true);
+    // Every service is in the feed above, so the second shows no row, nor the words beside one.
+    second.props.skipShown = true;
+    expect(named()).toBe(false);
+    delete page.nodes[first.id];
+    page.rootIds = page.rootIds.filter((id) => id !== first.id);
+    expect(named()).toBe(true);
   });
 
   it('reads the entries a password protected page lists', () => {

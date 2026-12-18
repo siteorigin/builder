@@ -3159,9 +3159,9 @@ export interface RenderedOptions {
 /**
  * The text and button elements of `tree` itself (not those in a component's design) that the website shows, by their IDs:
  * renderedContent's rule, with the lists of entries read row by row. `visit` is what prepareLoops worked out for the
- * tree, and the entry or archive page it is for. A button with nowhere to go is left out, as the site leaves it out.
+ * tree, the entry or archive page it is for, and what need not be read. A button with nowhere to go is left out, as the site leaves it out.
  */
-export function shownWords(state: ProjectState, tree: NodeTree, visit: Pick<Visit, 'loops' | 'entry' | 'archive'>): Set<string> {
+export function shownWords(state: ProjectState, tree: NodeTree, visit: Pick<Visit, 'loops' | 'entry' | 'archive' | 'prune'>): Set<string> {
   const shown = new Set<string>();
   walkRendered(state, tree, {
     ...visit,
