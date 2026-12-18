@@ -612,6 +612,15 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await search.fill('no such design');
     await expect.poll(cards).toEqual([]);
     expect(await page.getByText('No designs match “no such design”.').count()).toBe(1);
+    // With no shorter search, the kinds of site that hold designs keep what was typed (#6927). New project has no
+    // design finder to ask.
+    await search.fill('qqqa');
+    expect(await page.getByRole('button', { name: 'Ask AI for designs' }).count()).toBe(0);
+    await page.getByRole('button', { name: /^Places to eat, stay and visit \d/ }).press('Enter');
+    await expect.poll(() => shown('kind')).toBe('Places to eat, stay and visit');
+    await page.getByRole('button', { name: 'Restore search' }).click();
+    expect(await search.inputValue()).toBe('qqqa');
+    await expect.poll(cards).toEqual([]);
     await page.getByRole('button', { name: 'Show all designs' }).click();
     await expect.poll(cards).toHaveLength(kitNames.length + 2 + MORE.length);
     // A theme narrows them to its own, and All themes shows them all again.

@@ -551,7 +551,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await search.fill('qqqa bicycle');
     await expect.poll(() => page.evaluate('typeof window.__release')).toBe('function');
     expect(await page.locator('.np-empty').innerText()).toContain('No Harbor designs match “qqqa bicycle”.');
-    expect(await kinds.count()).toBe(0);
+    expect(await page.locator('.np-empty-elsewhere').count()).toBe(0);
     await page.evaluate('window.__unheld(); window.__release()');
     await kinds.waitFor();
     // Counted within the theme chosen, without the search, which no design is said to match.
@@ -580,6 +580,40 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await expect.poll(cards).toEqual(['Café']);
     await search.fill('');
     expect(await page.getByRole('button', { name: 'Restore search' }).count()).toBe(0);
+    // Counted over the designs shown: On this computer has none of Harbor's to browse.
+    await search.fill('bicycle');
+    await kinds.waitFor();
+    const local = page.getByRole('button', { name: 'On this computer', exact: true });
+    await local.click();
+    await expect.poll(() => kinds.count()).toBe(0);
+    await local.click();
+    // The kind chosen before browsing another comes back with the search.
+    await search.fill('');
+    await choose(themeFacet(), 'All themes');
+    await choose(kindFacet(), 'Business and services');
+    await search.fill('bicycle');
+    await places.click();
+    await page.getByRole('button', { name: 'Restore search' }).click();
+    await expect.poll(() => page.locator('.np-kind-facet .option-select-button').innerText()).toBe('Business and services');
+    expect(await search.inputValue()).toBe('bicycle');
+  });
+
+  it('browses a kind in a gallery of a few designs, and keeps the search set aside while none are on offer (#6927)', async () => {
+    await open({ installed: [], catalogue: view([HARBOR]) });
+    await expect.poll(cards).toEqual(['Café', 'Gallery']);
+    const search = page.getByRole('combobox', { name: 'Search theme designs' });
+    await search.fill('bicycle');
+    await page.getByRole('button', { name: /^Places to eat, stay and visit/ }).click();
+    await expect.poll(cards).toEqual(['Café', 'Gallery']);
+    await page.getByRole('button', { name: /^Remove the kind of site filter/ }).waitFor();
+    const change = (next: ThemeCatalogueView) =>
+      page.evaluate(`window.__view = ${json(next)}; window.__listeners['theme-catalog:changed'].forEach((cb) => cb(window.__view))`);
+    await change(view([]));
+    await expect.poll(cards).toEqual([]);
+    await change(view([HARBOR]));
+    await page.getByRole('button', { name: 'Restore search' }).click();
+    expect(await search.inputValue()).toBe('bicycle');
+    await expect.poll(cards).toEqual([]);
   });
 
   it('reads the catalogue again after the last view following changes has closed', async () => {

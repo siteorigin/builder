@@ -401,6 +401,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     const written = finderChat.draft.trim();
     const next = !written ? request : written.includes(request) ? finderChat.draft : `${written}\n\n${request}`;
     if (next.length <= STARTUP_CHAT_TEXT_MAX) finderChat.setDraft(next);
+    else toast('Your message has no room for this request. Shorten it, then ask again.', 'info');
     finderAsker.current = document.activeElement as HTMLElement | null;
     openFinder('gallery');
   };

@@ -28,6 +28,7 @@ import {
   galleryFilterTypes,
   galleryThemes,
   galleryMatches,
+  gallerySiteTypes,
   searchTerms,
   shorterSearches,
   SHORTER_SEARCH_TERMS,
@@ -248,16 +249,20 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   // catalogue went out of reach) shows them all again. Once no check is under way, a control or a choice that went
   // takes what was chosen along, so a theme or a search picked before never comes back unasked when the designs do;
   // while a check runs, what it answers may bring them back, and they are kept for it.
-  const typeGone = !controls.types || (chosenType !== null && !types.includes(chosenType));
+  // A kind browsed from an empty search (#6927) narrows whatever the filters offer: a gallery of a few designs shows
+  // none, and a kind every design has is left out of them.
+  const browsed = !!aside && chosenType !== null && gallerySiteTypes(offeredDesigns).includes(chosenType);
+  const typeGone = !browsed && (!controls.types || (chosenType !== null && !types.includes(chosenType)));
   const themeGone = !controls.themes || (chosenTheme !== null && !filterThemes.some((t) => t.id === chosenTheme));
   useEffect(() => {
     if (checking) return;
-    if (!controls.search) setQuery('');
+    // Not setQuery: a search set aside is kept for when the designs are back.
+    if (!controls.search) setTyped('');
     if (typeGone) setType(null);
     if (themeGone) setTheme(null);
-  }, [checking, controls.search, typeGone, themeGone, setQuery]);
+  }, [checking, controls.search, typeGone, themeGone, chosenType]);
   const query = controls.search ? typed : '';
-  const type = controls.types && chosenType && types.includes(chosenType) ? chosenType : null;
+  const type = browsed || (controls.types && chosenType && types.includes(chosenType)) ? chosenType : null;
   const theme = controls.themes && chosenTheme && filterThemes.some((t) => t.id === chosenTheme) ? chosenTheme : null;
   const scope = local ? 'installed' : offered?.canDownload ? 'all' : 'saved';
   const { t } = useI18n('welcome');

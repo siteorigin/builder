@@ -52,6 +52,7 @@ import {
   designInstalled,
   filterGallery,
   galleryFacetCounts,
+  gallerySiteTypes,
   galleryTagSuggestions,
   themeContentFacts,
   type Design,
@@ -905,11 +906,12 @@ export function DesignGallery({
   // the theme and On this computer kept and the search left out, since that is what browsing one shows.
   const elsewhere = !!query.trim() && !!recovery && !recovery.checking && shorter.length === 0;
   const browsable = useMemo(() => galleryFacetCounts(designs, { type: null, theme, matches: null }).kinds, [designs, theme]);
-  const browseKinds = kinds ? types.filter((id) => browsable.get(id)) : [];
+  const browseKinds = gallerySiteTypes(designs).filter((id) => browsable.get(id));
   // A choice that would leave no design is listed, and says so, but isn't chosen (the one chosen always can be).
   const kindOptions = [
     { value: '', label: 'Any kind of site', status: designCount(counts.kinds.get(null) ?? 0) },
-    ...types.map((id) => {
+    // With the kind browsed from an empty search (#6927), which may be one the filter leaves out.
+    ...(type && !types.includes(type) ? [...types, type] : types).map((id) => {
       const n = counts.kinds.get(id) ?? 0;
       return !n && type !== id
         ? { value: id as string, label: t(`siteType.${id}`), detail: 'No matches', disabled: true }
