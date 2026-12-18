@@ -93,6 +93,13 @@ export const INSERT_NARROW_MAX = 232;
  * shows): it keeps the layout it had (`was`), since it has none of its own until it shows again.
  */
 export const narrowLayout = (width: number, was: boolean) => (width > 0 ? width <= INSERT_NARROW_MAX : was);
+/**
+ * The Insert panel's own width at or over which it lays out wide: the column layouts' pictures go three to a row, each
+ * about as wide as two to a row are at the sidebar's usual width (#6831).
+ */
+export const INSERT_WIDE_MIN = 368;
+/** Whether the Insert panel lays out wide at `width`; hidden (no width), it keeps the layout it had, as narrowLayout does. */
+export const wideLayout = (width: number, was: boolean) => (width > 0 ? width >= INSERT_WIDE_MIN : was);
 
 /** Each side's preferred width, or null while it is closed. */
 export type PanelPrefs = { left: number | null; right: number | null };

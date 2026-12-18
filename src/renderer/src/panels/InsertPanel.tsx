@@ -57,9 +57,11 @@ import { forgetInsert } from '../lib/clip-keys';
 import { placementMap } from '../lib/placement-map';
 
 import { ownerLabel, treeFor } from '@shared/model';
-import { narrowLayout } from '../lib/layout';
+import { narrowLayout, wideLayout } from '../lib/layout';
+import { layoutWords } from '../lib/layout-shape';
+import { LayoutSketch } from './LayoutSketch';
 import { gridKeys, openMenus, useGridTabStops, useMenu, type MenuItem } from '../components/ui';
-import { Tooltip } from '../components/Tooltip';
+import { pastSidebar, Tooltip } from '../components/Tooltip';
 
 import { SectionPicture, type SectionPart } from '../components/SectionPicture';
 
@@ -1055,7 +1057,8 @@ function InsertPeek({
 }
 
 /**
- * Tiles in a two-column APG grid: one tab stop, arrow keys between tiles, Enter or Space to add. With `aside`, each
+ * Tiles in an APG grid of one, two or three columns (`cols`, as the tiles are drawn): one tab stop, arrow keys between
+ * tiles, Enter or Space to add. With `aside`, each
  * tile is followed in its row by a cell of its own (the library's manage button), reached with the arrow keys. With
  * `bands`, each band starts a new row under a row header naming it (a section's variants under the section's name).
  * Each of `extra` is a full-width cell of its own after the tiles.
@@ -1074,7 +1077,7 @@ function TileGrid({
   bands?: Array<{ key: string; label: string; items: Item[] }>;
   labelledBy: string;
   className?: string;
-  cols?: 1 | 2;
+  cols?: 1 | 2 | 3;
   render: (it: Item) => ReactNode;
   aside?: (it: Item) => ReactNode;
   extra?: ReactNode[];
@@ -1151,6 +1154,8 @@ export function InsertPanel() {
   const [pointed, setPointed] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [narrow, setNarrow] = useState(false);
+  // A wide sidebar: the column layouts' pictures go three to a row.
+  const [wide, setWide] = useState(false);
   // Browsing shows one tab at a time (search reaches both): Sections, with the category chosen, or Elements.
   const [tab, setTab] = useState<InsertTab>('sections');
   const [category, setCategory] = useState<string>(ALL_SECTIONS);
@@ -1288,7 +1293,13 @@ export function InsertPanel() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [hasPeek]);
   // A new list (another query, or variants shown or hidden) starts at its first result, so Enter adds what is highlighted.
-  useEffect(() => setActive(0), [q]);
+  // Whether the arrow keys moved the highlight last, rather than the pointer: only they show a highlighted layout's
+  // words at once, as keyboard focus does on a tile. The pointer's wait for a tooltip is its own.
+  const [keyed, setKeyed] = useState(false);
+  useEffect(() => {
+    setActive(0);
+    setKeyed(false);
+  }, [q]);
   useEffect(() => {
     dismissed.current = null;
   }, [active, q]);
@@ -1338,6 +1349,7 @@ export function InsertPanel() {
       const tile = a instanceof HTMLElement && body.contains(a) ? a.closest<HTMLElement>('[role="gridcell"] > [data-key]') : null;
       narrowRefocus.current = tile?.dataset.key ?? null;
       setNarrow((was) => narrowLayout(body.offsetWidth, was));
+      setWide((was) => wideLayout(body.offsetWidth, was));
     });
     ro.observe(body);
     return () => ro.disconnect();
@@ -1354,7 +1366,7 @@ export function InsertPanel() {
       c.tabIndex = c === next ? 0 : -1;
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: 'nearest' });
-  }, [narrow]);
+  }, [narrow, wide]);
   useEffect(() => {
     if (!added) return;
     const t = setTimeout(() => setAdded(null), ADDED_MS);
@@ -1425,7 +1437,8 @@ export function InsertPanel() {
     key: `e:${b.id}`,
     kind: 'element',
     name: b.name,
-    description: '',
+    // A layout says its shape in words, for anyone who can't see its picture: its tooltip and its description.
+    description: (b.layout && layoutWords(basicSpec(b))) || '',
     hay: basicHay(b),
     ...searchedAs(b.tags),
     group: b.layout ? COLUMN_LAYOUTS : 'Basic elements',
@@ -1711,6 +1724,7 @@ export function InsertPanel() {
       // With nothing highlighted yet, either arrow starts at the first result.
       if (at < 0) highlight(0);
       else highlight(Math.max(0, Math.min(total - 1, at + step)));
+      setKeyed(true);
       setReveal((r) => r + 1);
     } else if (!query && e.key === 'ArrowDown') {
       // Down from an empty search goes into the palette.
@@ -1922,13 +1936,15 @@ export function InsertPanel() {
     ...dragFrom(it),
     ...hover(it.key, peekable(it.kind))
   });
+  /** The side of the sidebar that faces the canvas: its right, or its left when the editor reads right to left. */
+  const canvasSide = (): 'left' | 'right' => (document.documentElement.dir === 'rtl' ? 'left' : 'right');
   /** A tile's tooltip: why it can't go where a click puts it, else what it adds to the tile's own words. */
   const tileTip = (
     it: Item,
     tile: React.ReactElement<React.ComponentProps<'button'>>,
-    extra: { label?: string; state?: string; clipped?: boolean | string } = {}
+    extra: { label?: string; state?: string; clipped?: boolean | string; offset?: (control: HTMLElement) => number } = {}
   ) => (
-    <Tooltip side="right" label={extra.label} state={refusalOf(it) ?? extra.state} clipped={extra.clipped}>
+    <Tooltip side={canvasSide()} label={extra.label} state={refusalOf(it) ?? extra.state} clipped={extra.clipped} offset={extra.offset}>
       {tile}
     </Tooltip>
   );
@@ -2007,31 +2023,71 @@ export function InsertPanel() {
   };
   const panelRect = peekItem ? bodyRef.current?.closest('.side-panel')?.getBoundingClientRect() : undefined;
 
-  // Basic elements, and the column layouts offered near the top of the panel: a Grid with its columns ready to fill.
-  // The layouts' names ("Asymmetric split", "Sidebar + main") are phrases too long for half the default panel, so they
-  // list one to a row and read as one even set; the single words of the basic elements keep two columns.
+  // Basic elements: single words, two to a row (one when the sidebar is narrow), each an icon and its name, as commands.
+  // The column layouts offered near the top of the panel are pictures of their shape instead (#6831), so they are told
+  // apart by shape before their names are read, and a layout is plainly a structure to place, not an element: each card
+  // is its sketch over its name, two to a row, three in a wide sidebar, and in a narrow one a row with a small sketch
+  // beside the name. Each says its shape in words too, in its tooltip and its description.
+  const layoutTile = (it: Item) =>
+    tileTip(
+      it,
+      <button className={`insert-tile basic layout${justAdded(it) ? ' just-added' : ''}`} {...tileProps(it)}>
+        <LayoutSketch spec={it.spec} off={!!refusalOf(it)} />
+        <span className="insert-label">
+          <strong>
+            {/* Isolated, so a name that mixes numbers and words ("5 / 7 split") keeps its order right to left. A
+                hyphenated word wraps whole. */}
+            <bdi>
+              {it.name.split(/(\S*-\S*)/).map((part, i) =>
+                i % 2 ? (
+                  <span key={i} className="whole">
+                    {part}
+                  </span>
+                ) : (
+                  part
+                )
+              )}
+            </bdi>
+          </strong>
+          {badge(it)}
+        </span>
+        {description(it)}
+      </button>,
+      // Past the sidebar's edge, so the words never cover the layout beside it.
+      { state: it.description || undefined, offset: pastSidebar }
+    );
   const elementGroup = (group: 'columns' | 'basics' | 'slots', label: string, list: Item[]) => (
     <section className="insert-group" data-kind="element" data-group={group} aria-labelledby={`${id}-${group}`}>
       <h4 className="insert-head" id={`${id}-${group}`}>
         {label}
       </h4>
-      <TileGrid
-        items={list}
-        labelledBy={`${id}-${group}`}
-        className={`compact${narrow || group === 'columns' ? ' list' : ''}`}
-        cols={narrow || group === 'columns' ? 1 : 2}
-        render={(it) =>
-          tileTip(
-            it,
-            <button className={`insert-tile basic${justAdded(it) ? ' just-added' : ''}`} {...tileProps(it)}>
-              {iconFor(it)}
-              <strong>{it.name}</strong>
-              {badge(it)}
-              {description(it)}
-            </button>
-          )
-        }
-      />
+      {group === 'columns' ? (
+        <TileGrid
+          items={list}
+          labelledBy={`${id}-${group}`}
+          className={`layouts${narrow ? ' list' : wide ? ' wide' : ''}`}
+          cols={narrow ? 1 : wide ? 3 : 2}
+          render={layoutTile}
+        />
+      ) : (
+        <TileGrid
+          items={list}
+          labelledBy={`${id}-${group}`}
+          className={`compact${narrow ? ' list' : ''}`}
+          cols={narrow ? 1 : 2}
+          render={(it) =>
+            tileTip(
+              it,
+              <button className={`insert-tile basic${justAdded(it) ? ' just-added' : ''}`} {...tileProps(it)}>
+                {iconFor(it)}
+                <strong>{it.name}</strong>
+                {badge(it)}
+                {description(it)}
+              </button>
+            )
+          }
+        />
+      )}
     </section>
   );
   /** One category's sections: under "All sections" each with its heading; chosen alone, the menu names it, so its
@@ -2235,11 +2291,19 @@ export function InsertPanel() {
             >
               {results.map((it, i) => (
                 <Tooltip
-                  side="right"
+                  side={canvasSide()}
+                  offset={pastSidebar}
                   key={it.key}
                   label={peekable(it.kind) ? undefined : it.name}
-                  clipped
+                  // The name is said again only when it is cut short: what else the row holds (its words for a screen
+                  // reader) is no reason to.
+                  clipped={peekable(it.kind) ? true : '.txt strong'}
                   state={refusalOf(it) ?? (!fromTheme(it) && it.description ? it.description : undefined)}
+                  // A layout the arrows highlight while search has the cursor says its shape (or why it can't go
+                  // there), as its tile does on keyboard focus. Until the pointer moves or presses again, the other
+                  // results' tooltips stay silent, so a pointer resting on one never takes that over.
+                  show={it.group === COLUMN_LAYOUTS ? typing && keyed && it === current : undefined}
+                  silent={typing && keyed && it !== current}
                 >
                   <div
                     id={`${id}-r${i}`}
@@ -2251,7 +2315,10 @@ export function InsertPanel() {
                     aria-selected={it === current}
                     aria-describedby={describedBy(it)}
                     className={`insert-result${it === current ? ' active' : ''}`}
-                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setKeyed(false);
+                    }}
                     onContextMenu={
                       themeEntry(it)
                         ? (e) => {
@@ -2260,9 +2327,12 @@ export function InsertPanel() {
                           }
                         : undefined
                     }
-                    onMouseMove={() =>
-                      !document.documentElement.classList.contains('insert-dragging') && (i !== at ? highlight(i) : !peek && peekResult())
-                    }
+                    onMouseMove={() => {
+                      if (document.documentElement.classList.contains('insert-dragging')) return;
+                      setKeyed(false);
+                      if (i !== at) highlight(i);
+                      else if (!peek) peekResult();
+                    }}
                     {...dragFrom(it)}
                     onClick={(e) => {
                       searchRef.current?.focus({ preventScroll: true });
@@ -2278,15 +2348,27 @@ export function InsertPanel() {
                         )}
                         <SectionThumb it={it} size="thumb" />
                       </span>
+                    ) : it.group === COLUMN_LAYOUTS ? (
+                      // A column layout found by search keeps its picture, in the thumbnail's frame.
+                      <span className={`insert-thumb layout${justAdded(it) ? ' done' : ''}`} aria-hidden="true">
+                        {justAdded(it) && (
+                          <span className="insert-thumb-done">
+                            <Check />
+                          </span>
+                        )}
+                        <LayoutSketch spec={it.spec} off={!!refusalOf(it)} />
+                      </span>
                     ) : (
                       iconFor(it)
                     )}
                     <span className="txt">
-                      <strong>{it.name}</strong>
+                      <strong>
+                        <bdi>{it.name}</bdi>
+                      </strong>
                       <small>
                         {/* Read after the name with a pause, never run into it. */}
                         <span className="sr-only">, </span>
-                        {fromTheme(it) ? groupLine(it) : 'Basic element'}
+                        {fromTheme(it) ? groupLine(it) : it.group === COLUMN_LAYOUTS ? 'Column layout' : 'Basic element'}
                       </small>
                     </span>
                     {description(it)}

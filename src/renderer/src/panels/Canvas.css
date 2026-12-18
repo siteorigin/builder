@@ -1356,10 +1356,8 @@
   .quick-insert .qi-thumb .sketch i:not(.hi, .cta, .img, .nest, .slot, .quote) {
     background: var(--text-3);
   }
-  /* The column layouts, while nothing is searched: five sketches to a row, each a tile of the grid. A sketch is the
-     layout's columns at desktop width, as bars on the sketch ground Insert's section sketches use, the bars a step
-     firmer than a section's text lines (they are the whole picture) and taking the accent's ink on the highlighted
-     tile, as a row's icon does. */
+  /* The column layouts, while nothing is searched: five sketches to a row, each a tile of the grid. The sketch is
+     Insert's own (InsertPanel.css), its marks taking the accent's ink on the highlighted tile, as a row's icon does. */
   .quick-insert .qi-tiles {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1375,46 +1373,8 @@
   .quick-insert .qi-tile.focused {
     background: var(--accent-soft);
   }
-  .quick-insert .layout-sketch {
-    display: grid;
-    gap: 2px;
-    width: 100%;
-    height: 100%;
-    padding: 4px;
-    border-radius: var(--r-xs);
-    background: var(--panel-2);
-    box-shadow: inset 0 0 0 1px var(--border);
-  }
-  /* Every mark is structural (the whole picture), so each holds 3:1 on the sketch's ground, as a section sketch's
-     headings and buttons do: --text-3 at 78% in light and 62% in dark. */
-  .quick-insert .layout-sketch i {
-    min-width: 0;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--text-3) 78%, var(--panel-2));
-  }
-  :where(:root[data-appearance='dark']) .quick-insert .layout-sketch i {
-    background: color-mix(in srgb, var(--text-3) 62%, var(--panel-2));
-  }
-  /* A sidebar pinned below the site header: a short block at the top of its column. */
-  .quick-insert .layout-sketch i.pinned {
-    align-self: start;
-    height: 55%;
-  }
-  /* The twelve tracks a full-width cell spans, as ticks under it. */
-  .quick-insert .layout-sketch i.track {
-    border-radius: 1px;
-  }
-  /* A Row: items side by side, as wide as their content. */
-  .quick-insert .layout-sketch.row {
-    display: flex;
-    align-items: center;
-  }
-  .quick-insert .layout-sketch.row i {
-    flex-basis: 0;
-    height: 50%;
-  }
-  .quick-insert :is(.qi-tile, .qi-item).focused:not([aria-disabled='true']) .layout-sketch i {
-    background: color-mix(in srgb, var(--accent) 80%, var(--panel-2));
+  .quick-insert :is(.qi-tile, .qi-item).focused:not([aria-disabled='true']) .layout-sketch {
+    --sketch-ink: var(--sketch-lit);
   }
   /* Searched, a layout is a row with a small sketch in the icon's place. Too small for twelve ticks, the twelve-column
      grid shows its one cell, and its name says the rest. */
@@ -1437,31 +1397,15 @@
   .quick-insert .qi-mini .layout-sketch i.track {
     display: none;
   }
-  /* A layout its place refused: drawn unavailable, its reason under the grid. */
-  .quick-insert .qi-tile[aria-disabled='true'] .layout-sketch i {
-    background: color-mix(in srgb, var(--disabled-ink) 45%, var(--panel-2));
-  }
+  /* A layout its place refused is drawn unavailable (LayoutSketch's `off`), its reason under the grid. */
   .quick-insert .qi-tile.focused[aria-disabled='true'] {
     background: var(--disabled-fill);
     outline-color: var(--border-control);
   }
-  /* Forced colours flatten the sketch's grounds and drop its edge: its marks take the text colour on the window's, inside
-     a drawn edge, and the highlighted tile's 1px ring takes the system's highlight. */
+  /* Forced colours: the highlighted tile's 1px ring takes the system's highlight (the sketch draws its own marks). */
   @media (forced-colors: active) {
-    .quick-insert .layout-sketch {
-      border: 1px solid CanvasText;
-      background: Canvas;
-    }
-    .quick-insert .layout-sketch i,
-    .quick-insert :is(.qi-tile, .qi-item).focused:not([aria-disabled='true']) .layout-sketch i {
-      background: CanvasText;
-      forced-color-adjust: none;
-    }
     .quick-insert :is(.qi-tile, .qi-item).focused:not([aria-disabled='true']) {
       outline-color: Highlight;
-    }
-    .quick-insert :is(.qi-tile, .qi-item)[aria-disabled='true'] .layout-sketch i {
-      background: GrayText;
     }
   }
   .quick-insert .qi-why {

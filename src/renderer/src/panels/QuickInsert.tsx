@@ -10,7 +10,7 @@ import { isImeComposing } from '../lib/ime';
 import { SectionSketch } from './InsertPanel';
 import { LucideIcon } from '../components/InsertIcon';
 import { LayoutSketch } from './LayoutSketch';
-import { layoutShape } from '../lib/layout-shape';
+import { layoutShape, layoutWords } from '../lib/layout-shape';
 
 type Box = { left: number; top: number; width: number; height: number };
 
@@ -394,13 +394,15 @@ export function QuickInsert({
                               aria-selected={i === active}
                               aria-disabled={no || undefined}
                               aria-describedby={no ? `${id}-why` : undefined}
+                              // Its shape in words, since the sketch is all it shows.
+                              aria-description={(!no && layoutWords(it.spec)) || undefined}
                               className={`qi-tile${i === active ? ' focused' : ''}`}
                               data-key={it.key}
                               data-group={it.group}
                               onPointerMove={() => i !== active && setActive(i)}
                               onClick={() => choose(it)}
                             >
-                              <LayoutSketch spec={it.spec} />
+                              <LayoutSketch spec={it.spec} off={no} />
                               <span className="sr-only">{it.name}</span>
                             </div>
                           );
@@ -428,6 +430,7 @@ export function QuickInsert({
                       aria-selected={i === active}
                       aria-disabled={no || undefined}
                       aria-describedby={no ? `${id}-why` : undefined}
+                      aria-description={(!no && layout && layoutWords(it.spec)) || undefined}
                       className={`menu-item qi-item${i === active ? ' focused' : ''}${sketch ? ' pictured' : ''}${layout ? ' sketched' : ''}${no ? ' described' : ''}`}
                       data-key={it.key}
                       data-group={it.group}
@@ -440,7 +443,7 @@ export function QuickInsert({
                         </span>
                       ) : layout ? (
                         <span className="qi-mini" aria-hidden="true">
-                          <LayoutSketch spec={it.spec} />
+                          <LayoutSketch spec={it.spec} off={no} />
                         </span>
                       ) : (
                         <span className="menu-lead" aria-hidden="true">

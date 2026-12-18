@@ -70,7 +70,7 @@ import {
   type TreeDrop
 } from '../store';
 import { besideSidebar, MenuTriggers, Segmented, useMenu, useRovingTabStop, type MenuItem } from '../components/ui';
-import { Tooltip } from '../components/Tooltip';
+import { pastSidebar, Tooltip } from '../components/Tooltip';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { followDragScroll } from '../lib/drag-follow-scroll';
 import { editWithAiOffered, structureOffered } from '../lib/remote-session';
@@ -3680,13 +3680,6 @@ function PartRowBody({
 const SLOT_ALONE = 'A slot is picked on its own, not with layers.';
 
 /** What a slot row's tooltip says of it (#6066): a place for content, and what picking it does, or has done. */
-/** A part's or a slot's explanation stands past the sidebar's edge, as the keys' label does, so the row it explains (and
- *  its "Add here") stays in view beside it (#6066). */
-const pastSidebar = (control: HTMLElement) => {
-  const panel = control.closest('.side-panel')?.getBoundingClientRect();
-  return panel ? Math.max(6, panel.right - control.getBoundingClientRect().right + 10) : 6;
-};
-
 const slotTip = (placementName: string, empty: boolean, picked: boolean) =>
   picked
     ? `Place for content in ${placementName}. What you add from Insert goes here`
