@@ -54,7 +54,7 @@ function withTurnstile(): ProjectState {
       owner,
       parentId: null,
       componentId: 'contact.form',
-      props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123', turnstileSiteKey: KEY }
+      props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/mknqwzrb', turnstileSiteKey: KEY }
     }
   ]).state;
 }

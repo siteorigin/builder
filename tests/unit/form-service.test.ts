@@ -8,6 +8,8 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import {
   ENDPOINT_ACTION_SOURCE,
+  EXAMPLE_ENDPOINT_PROBLEM,
+  formConnected,
   FORM_FILE_PLANS,
   FORM_PROVIDERS,
   FORM_SERVICES,
@@ -73,6 +75,24 @@ describe('contact form service settings', () => {
     expect(FORM_SERVICES.netlify.setup).toMatch(/publishing to Netlify from SiteOrigin Studio turns it on/);
   });
 
+  it('takes the example address in its setup words for unfinished setup, never a destination (#6861)', () => {
+    const printed = /https:\/\/\S+?(?=\.?$)/.exec(FORM_SERVICES.endpoint.setup)![0];
+    expect(printed).toBe('https://formspree.io/f/your-form-id');
+    // The address Foundation's property description still prints is one too.
+    for (const endpoint of [
+      printed,
+      `${printed}.`,
+      'https://formspree.io/f/abc123',
+      '  HTTPS://Formspree.io/f/abc123/ ',
+      'https://formspree.io:443/f/abc123#form'
+    ]) {
+      expect(formConnectionProblem(contactForm, { provider: 'endpoint', endpoint }, NODE), endpoint).toBe(EXAMPLE_ENDPOINT_PROBLEM);
+      expect(formConnected(contactForm, { provider: 'endpoint', endpoint }, STATIC)).toBe(false);
+    }
+    for (const endpoint of ['https://formspree.io/f/abc1234', 'https://forms.example.com/f/abc123'])
+      expect(formConnectionProblem(contactForm, { provider: 'endpoint', endpoint }), endpoint).toBeUndefined();
+  });
+
   it('links each service its setup names to the service’s own site (#4052)', () => {
     for (const { setup, links = [] } of Object.values(FORM_SERVICES))
       for (const { name, url } of links) {
@@ -117,7 +137,7 @@ describe('contact form service settings', () => {
     expect(problem({ provider: 'endpoint', endpoint: '   ' })).toBe(FORM_SERVICES.endpoint.missing);
     expect(problem({ provider: 'endpoint', endpoint: 'http://insecure.example/f' })).toBe(FORM_SERVICES.endpoint.invalid);
     expect(problem({ provider: 'endpoint', endpoint: 'formspree.io/f/abc' })).toBe(FORM_SERVICES.endpoint.invalid);
-    expect(problem({ provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123' })).toBeUndefined();
+    expect(problem({ provider: 'endpoint', endpoint: 'https://formspree.io/f/mknqwzrb' })).toBeUndefined();
     expect(problem({ provider: 'web3forms', accessKey: '  ' })).toBe(FORM_SERVICES.web3forms.missing);
     expect(problem({ provider: 'web3forms', accessKey: 'abc-123' })).toBeUndefined();
     expect(problem({ provider: 'netlify', formName: ' ' })).toBe(FORM_SERVICES.netlify.missing);
@@ -128,7 +148,7 @@ describe('contact form service settings', () => {
     // A stored null is exported as the default name, so it connects the form.
     expect(formServiceSetup(contactForm, { provider: 'netlify', formName: null })).toMatchObject({ prop: 'formName', problem: undefined });
     // Another service's setting never connects this one.
-    expect(problem({ provider: 'web3forms', endpoint: 'https://formspree.io/f/abc123' })).toBe(FORM_SERVICES.web3forms.missing);
+    expect(problem({ provider: 'web3forms', endpoint: 'https://formspree.io/f/mknqwzrb' })).toBe(FORM_SERVICES.web3forms.missing);
   });
 
   it('says a form asking for a file needs a service whose plan takes files (#2159)', () => {
@@ -136,7 +156,7 @@ describe('contact form service settings', () => {
     const file = { id: 'f2', label: 'Floor plan', name: 'plan', type: 'file', required: false };
     const files = (props: Record<string, unknown>, site?: FormSite) =>
       formServiceSetup(contactForm, { fields: [text, file], ...props }, site)?.files;
-    expect(files({ provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123' })).toBe(FORM_FILE_PLANS.endpoint);
+    expect(files({ provider: 'endpoint', endpoint: 'https://formspree.io/f/mknqwzrb' })).toBe(FORM_FILE_PLANS.endpoint);
     // Before the endpoint is in, too: the plan decides which service to sign up with.
     expect(files({ provider: 'endpoint' })).toBe(FORM_FILE_PLANS.endpoint);
     expect(files({ provider: 'web3forms', accessKey: 'abc-123' })).toBe(FORM_FILE_PLANS.web3forms);
@@ -299,14 +319,14 @@ describe('contact form service settings', () => {
     const owner = { kind: 'page' as const, id: start.site.homePageId };
     const set = (s: ProjectState, prop: string, value: unknown) =>
       applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: node.id, prop, value }]).state;
-    let s = set(start, 'endpoint', 'https://formspree.io/f/abc123');
+    let s = set(start, 'endpoint', 'https://formspree.io/f/mknqwzrb');
     s = set(s, 'provider', 'web3forms');
     s = set(s, 'accessKey', 'abc-123');
     s = set(s, 'provider', 'netlify');
     s = set(s, 'formName', 'enquiries');
     s = set(s, 'provider', 'endpoint');
     expect(home(s).nodes[node.id]).toMatchObject({
-      props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123', accessKey: 'abc-123', formName: 'enquiries' }
+      props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/mknqwzrb', accessKey: 'abc-123', formName: 'enquiries' }
     });
     expect(unconnected(s)).toEqual([]);
     s = set(s, 'provider', 'web3forms');
@@ -396,7 +416,7 @@ describe('contact form service settings', () => {
         expect(formConnectionProblem(def, { provider: 'endpoint', endpoint }, NODE)).toBeUndefined();
         expect(formConnectionProblem(def, { provider: 'endpoint', endpoint }, STATIC)).toBe(PROJECT_ENDPOINT_STATIC);
         // A full HTTPS address works on either.
-        expect(formConnectionProblem(def, { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123' }, NODE)).toBeUndefined();
+        expect(formConnectionProblem(def, { provider: 'endpoint', endpoint: 'https://formspree.io/f/mknqwzrb' }, NODE)).toBeUndefined();
       }
       expect(formServiceSetup(contactForm, { endpoint }, NODE)).toEqual({
         prop: 'endpoint',

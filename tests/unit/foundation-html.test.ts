@@ -487,8 +487,8 @@ describe('the blocks (#664)', () => {
     expect(out.match(/<input\b(?![^>]*name="_gotcha")[^>]*>/g)).toHaveLength(1);
     expect(out).toMatch(/<input[^>]*type="email"[^>]*name="email"[^>]*required/);
     expect(out).toMatch(/<button class="so-btn so-btn--primary[^"]*" type="submit" disabled[^>]*>\s*<span[^>]*>Sign up<\/span>/);
-    expect(authoredHtml('block.signup', { endpoint: 'https://formspree.io/f/abc123' })).toMatch(
-      /<form[^>]*action="https:\/\/formspree\.io\/f\/abc123"/
+    expect(authoredHtml('block.signup', { endpoint: 'https://formspree.io/f/mknqwzrb' })).toMatch(
+      /<form[^>]*action="https:\/\/formspree\.io\/f\/mknqwzrb"/
     );
   });
 

@@ -350,7 +350,7 @@ describe('the signup form block (#664)', () => {
       prop: 'accessKey'
     });
     const connected = apply(next, [
-      { type: 'instance.setProp', owner, nodeId: 'n_signup', prop: 'endpoint', value: 'https://formspree.io/f/abc123' }
+      { type: 'instance.setProp', owner, nodeId: 'n_signup', prop: 'endpoint', value: 'https://formspree.io/f/mknqwzrb' }
     ]);
     expect(healthForms(connected).filter((d) => d.nodeId === 'n_signup')).toEqual([]);
     expect(signupNote(connected)).toBeUndefined();

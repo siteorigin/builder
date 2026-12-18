@@ -205,7 +205,27 @@ function serviceConnected(props: Record<string, unknown>, reach: EndpointReach):
   if (provider === 'builtin') return !!reach.builtin && (reach.node || !!reach.pages);
   if (provider !== 'endpoint') return false;
   if (reach.project && reach.node && projectEndpointPath(props.endpoint)) return true;
-  return isHttpsEndpoint(props.endpoint);
+  return isOwnEndpoint(props.endpoint);
+}
+
+/** A full HTTPS address a form can send to: any but the example one. */
+const isOwnEndpoint = (value: unknown): boolean => isHttpsEndpoint(value) && !isExampleEndpoint(value);
+
+/** The paths at formspree.io the form has printed as an example: its setup words', and Foundation's property description's. */
+const EXAMPLE_ENDPOINT_PATH = /^\/f\/(?:your-form-id|abc123)[./]?$/i;
+
+/**
+ * Whether an address is one of those examples: nobody's form, so one typed in connects nothing, and the website is
+ * written without it (generator/markup.ts), so no message is sent there (#6861). Read as a browser reads it, so another
+ * spelling of the same destination (its default port, a query, a fragment, a sentence's full stop) is one too.
+ */
+export function isExampleEndpoint(value: unknown): boolean {
+  try {
+    const url = new URL(String(value ?? '').trim());
+    return url.protocol === 'https:' && /^(?:www\.)?formspree\.io\.?$/.test(url.host) && EXAMPLE_ENDPOINT_PATH.test(url.pathname);
+  } catch {
+    return false;
+  }
 }
 
 /** A full HTTPS address, as the component's endpoint check takes one. */
@@ -238,7 +258,7 @@ export const FORM_SERVICES: Record<
   endpoint: {
     prop: 'endpoint',
     setup:
-      'A website can’t send email by itself, so a form service receives each message for you, keeps it and can email it to you. Make a free form at Formspree or Basin, then paste the address the service gives that form (its HTTPS endpoint), such as https://formspree.io/f/abc123.',
+      'A website can’t send email by itself, so a form service receives each message for you, keeps it and can email it to you. Make a free form at Formspree or Basin, then paste the address the service gives that form (its HTTPS endpoint), such as https://formspree.io/f/your-form-id.',
     links: [
       { name: 'Formspree', url: 'https://formspree.io' },
       { name: 'Basin', url: 'https://usebasin.com' }
@@ -268,6 +288,10 @@ export const FORM_SERVICES: Record<
       'The built-in form handler runs on the site’s server, or on Cloudflare Pages: Publish to web publishes the site with a server by itself, an export as a Node.js server needs Site with server under Deployment in Site settings, and a static website exported for Cloudflare Pages runs it there. Or choose a form service.'
   }
 };
+
+/** What the editor says of an endpoint that is still the example address. */
+export const EXAMPLE_ENDPOINT_PROBLEM =
+  'That is the example address, not your form’s. Make a form with a service such as Formspree or Basin, then paste the address it gives you.';
 
 /**
  * Newsletter providers (#5767): services such as Buttondown, Kit, Mailchimp, MailerLite and Beehiiv that take a
@@ -917,6 +941,7 @@ export function formConnectionProblem(
   if (serviceConnected({ provider, [service.prop]: value }, reach)) return undefined;
   // One of the site's own API endpoints, which a static website has nothing to run.
   if (provider === 'endpoint' && reach.project && projectEndpointPath(value)) return PROJECT_ENDPOINT_STATIC;
+  if (provider === 'endpoint' && isExampleEndpoint(value)) return EXAMPLE_ENDPOINT_PROBLEM;
   return service.invalid && text(value ?? '').trim() ? service.invalid : service.missing;
 }
 
@@ -1018,7 +1043,7 @@ export function turnstileOn(def: ComponentDefinition, props: Record<string, unkn
   return (
     isBinding(provider) ||
     provider === 'builtin' ||
-    (provider === 'web3forms' ? set('accessKey', (v) => !!text(v ?? '').trim()) : set('endpoint', isHttpsEndpoint))
+    (provider === 'web3forms' ? set('accessKey', (v) => !!text(v ?? '').trim()) : set('endpoint', isOwnEndpoint))
   );
 }
 

@@ -1133,7 +1133,7 @@ const showsOnly = (label, setup, warning) =>
     else assert.equal(check, '', 'the project check has nothing to say about the form');
   });
 const service = setting('Form service');
-const ENDPOINT_SETUP = ['paste the address the service gives that form', 'https://formspree.io/f/abc123'];
+const ENDPOINT_SETUP = ['paste the address the service gives that form', 'https://formspree.io/f/your-form-id'];
 const WEB3_SETUP = ['at Web3Forms', 'emails you an access key'];
 const NETLIFY_SETUP = ['hosted on Netlify', 'form detection', 'then deploy'];
 await showsOnly('Form endpoint URL', ENDPOINT_SETUP, 'Add the address your form service gives this form (its HTTPS endpoint).');

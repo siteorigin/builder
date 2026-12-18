@@ -1394,7 +1394,7 @@ describe('contact form', () => {
     expect(validateState(s).some((d) => d.code === 'FORM_UNCONNECTED')).toBe(true);
     form.props.endpoint = 'https://?x';
     expect(validateState(s).some((d) => d.code === 'FORM_UNCONNECTED')).toBe(true);
-    form.props.endpoint = 'https://formspree.io/f/abc123';
+    form.props.endpoint = 'https://formspree.io/f/mknqwzrb';
     expect(validateState(s).some((d) => d.code === 'FORM_UNCONNECTED')).toBe(false);
     form.props.endpoint = '';
     form.props.provider = 'netlify';

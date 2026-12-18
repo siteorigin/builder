@@ -13,6 +13,7 @@ import {
   NEWSLETTER_PROVIDERS,
   isFormContract,
   newsletterSubmission,
+  isExampleEndpoint,
   turnstileOn,
   type NewsletterRegistry,
   type NewsletterSubmission
@@ -129,7 +130,7 @@ function reaches(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; lab
               what: text(prop('accessKey')).trim() ? `Web3Forms (an access key is set)${checked}` : 'Web3Forms (no access key set yet)'
             });
           else {
-            const to = destination(prop('endpoint'));
+            const to = isExampleEndpoint(prop('endpoint')) ? '' : destination(prop('endpoint'));
             forms.push({
               where: label,
               what: to ? `a form endpoint at ${to}${checked}` : 'a form endpoint (none set yet)'

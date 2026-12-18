@@ -120,7 +120,7 @@ describe('finding content', () => {
         type: 'node.insert',
         owner: { kind: 'page', id: pageAt(s, '/contact/').id },
         componentId: 'contact.form',
-        props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123', submitLabel: 'Send message' }
+        props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/mknqwzrb', submitLabel: 'Send message' }
       }
     ]).state;
     expect(findContent(form, 'formspree')).toEqual([]);

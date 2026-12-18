@@ -198,7 +198,7 @@ describe('the fingerprint of what waits for each purpose', () => {
       expect(def).toBeDefined();
       const node = makeInstance(def, {
         provider: 'endpoint',
-        endpoint: 'https://formspree.io/f/abc123',
+        endpoint: 'https://formspree.io/f/mknqwzrb',
         turnstileSiteKey: '0x4AAAAAAADnPIDROrmt1Wwj'
       });
       const home = checked.pages[checked.site.homePageId];

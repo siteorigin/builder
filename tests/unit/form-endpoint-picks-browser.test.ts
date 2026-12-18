@@ -266,7 +266,7 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     expect(secret).toHaveLength(60);
     const { s, node } = project('static', {
       provider: 'endpoint',
-      endpoint: 'https://formspree.io/f/abc123',
+      endpoint: 'https://formspree.io/f/mknqwzrb',
       turnstileSiteKey: '0x4AAAAAAADnPIDROrmt1Wwj'
     });
     await show(s, node.id);

@@ -18,7 +18,7 @@ const FORM: PreviewForm = {
   label: 'Send us a message',
   place: 'page',
   service: 'endpoint',
-  destination: 'https://formspree.io/f/abc123',
+  destination: 'https://formspree.io/f/mknqwzrb',
   live: true
 };
 
@@ -81,7 +81,7 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
   });
 
   it('names a form and says where it sends once published, before anything is sent', () => {
-    expect(shortDestination('https://formspree.io/f/abc123')).toBe('formspree.io/f/abc123');
+    expect(shortDestination('https://formspree.io/f/mknqwzrb')).toBe('formspree.io/f/mknqwzrb');
     expect(shortDestination('https://api.web3forms.com/')).toBe('api.web3forms.com');
     // The query can choose the inbox, so two such addresses read differently.
     expect(shortDestination('https://forms.test/submit?inbox=sales')).toBe('forms.test/submit?inbox=sales');
@@ -89,8 +89,8 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
     expect(formName(FORM)).toBe('“Send us a message”');
     expect(formName({ ...FORM, label: '', place: 'footer' })).toBe('The form in the footer');
     expect(formName({ ...FORM, place: 'header' })).toBe('“Send us a message” in the header');
-    expect(formDestinationNote(FORM)).toBe('On the published site, “Send us a message” sends to formspree.io/f/abc123.');
-    expect(formDestinationNote({ ...FORM, label: '' })).toBe('On the published site, the form sends to formspree.io/f/abc123.');
+    expect(formDestinationNote(FORM)).toBe('On the published site, “Send us a message” sends to formspree.io/f/mknqwzrb.');
+    expect(formDestinationNote({ ...FORM, label: '' })).toBe('On the published site, the form sends to formspree.io/f/mknqwzrb.');
     expect(formDestinationNote({ ...FORM, service: 'netlify', destination: '', live: false })).toBe(
       '“Send us a message” sends to Netlify Forms once the site is deployed on Netlify. Test delivery there.'
     );
@@ -117,18 +117,18 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
 
   it('says what a live test did, with what the service answered', () => {
     const live = { id: FORM.id, kind: 'live' as const, destination: FORM.destination };
-    expect(formSendNote({ ...live, result: 'sending' })).toBe('Sending one real test message to formspree.io/f/abc123…');
+    expect(formSendNote({ ...live, result: 'sending' })).toBe('Sending one real test message to formspree.io/f/mknqwzrb…');
     expect(formSendNote({ ...live, result: 'sent', status: 200 })).toBe(
-      'Real test sent to formspree.io/f/abc123. Check the service to see the message arrived.'
+      'Real test sent to formspree.io/f/mknqwzrb. Check the service to see the message arrived.'
     );
     expect(formSendNote({ ...live, result: 'refused', status: 422 })).toBe(
-      'Real test sent to formspree.io/f/abc123, but the service refused it (status 422). Check the form’s settings with the service.'
+      'Real test sent to formspree.io/f/mknqwzrb, but the service refused it (status 422). Check the form’s settings with the service.'
     );
     expect(formSendNote({ ...live, result: 'sent', status: 200, redirected: 'https://inbox.test/m/1' })).toBe(
-      'Real test sent to formspree.io/f/abc123, which passed it on to inbox.test/m/1. Check the service to see the message arrived.'
+      'Real test sent to formspree.io/f/mknqwzrb, which passed it on to inbox.test/m/1. Check the service to see the message arrived.'
     );
     expect(formSendNote({ ...live, result: 'unreadable' })).toBe(
-      'The real test to formspree.io/f/abc123 got no reply the editor could read. The message may still have arrived: check the service before you test again.'
+      'The real test to formspree.io/f/mknqwzrb got no reply the editor could read. The message may still have arrived: check the service before you test again.'
     );
     expect(formSendNote({ id: FORM.id, kind: 'live', result: 'invalid' })).toBe(
       'Nothing was sent: the form has answers missing or not valid. Correct them and test again.'
@@ -139,14 +139,14 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
     expect(formSendNote({ id: FORM.id, kind: 'live', result: 'not-sent' })).toBe('Nothing was sent: the form did not send its message.');
     // On a page with several forms, the report says which one it was.
     expect(formSendNote({ ...live, result: 'sent', status: 200 }, FORM, '“Send us a message”')).toBe(
-      'Real test from “Send us a message” sent to formspree.io/f/abc123. Check the service to see the message arrived.'
+      'Real test from “Send us a message” sent to formspree.io/f/mknqwzrb. Check the service to see the message arrived.'
     );
     expect(formSendNote({ id: FORM.id, kind: 'live', result: 'invalid' }, FORM, 'The form in the footer')).toBe(
       'Nothing was sent: the form in the footer has answers missing or not valid. Correct them and test again.'
     );
     // Without a destination of its own, the report falls back to the form's.
     expect(formSendNote({ id: FORM.id, kind: 'live', result: 'sending' }, FORM)).toBe(
-      'Sending one real test message to formspree.io/f/abc123…'
+      'Sending one real test message to formspree.io/f/mknqwzrb…'
     );
   });
 
@@ -188,16 +188,16 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
         '127.0.0.1:3000/api/waitlist'
       );
       // An address on another site keeps its own, public URL or not.
-      expect(publishedDestination(FORM.destination, { origin: PREVIEW, base: 'https://veldcompute.dev' })).toBe('formspree.io/f/abc123');
+      expect(publishedDestination(FORM.destination, { origin: PREVIEW, base: 'https://veldcompute.dev' })).toBe('formspree.io/f/mknqwzrb');
       expect(formDestinationNote(FORM, { origin: PREVIEW, base: 'https://veldcompute.dev' })).toBe(
-        'On the published site, “Send us a message” sends to formspree.io/f/abc123.'
+        'On the published site, “Send us a message” sends to formspree.io/f/mknqwzrb.'
       );
     });
 
     it('says a real test goes to the endpoint the preview runs, by its route', () => {
       const site = { origin: PREVIEW, base: 'https://veldcompute.dev' };
       expect(testDestination(OWN.destination, site)).toBe('this site’s /api/waitlist in Preview');
-      expect(testDestination(FORM.destination, site)).toBe('formspree.io/f/abc123');
+      expect(testDestination(FORM.destination, site)).toBe('formspree.io/f/mknqwzrb');
       // Without the preview's origin, nothing is the site's own.
       expect(testDestination(OWN.destination)).toBe('127.0.0.1:54658/api/waitlist');
       const live = { id: OWN.id, kind: 'live' as const, destination: OWN.destination };
@@ -216,7 +216,7 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
           site
         )
       ).toBe(
-        'Real test sent to formspree.io/f/abc123, which passed it on to this site’s /thanks/ in Preview. Check the service to see the message arrived.'
+        'Real test sent to formspree.io/f/mknqwzrb, which passed it on to this site’s /thanks/ in Preview. Check the service to see the message arrived.'
       );
       expect(formSendNote({ ...live, result: 'unreadable' }, undefined, undefined, site)).toBe(
         'The real test to this site’s /api/waitlist in Preview got no reply the editor could read. The message may still have arrived: check the service before you test again.'

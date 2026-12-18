@@ -1658,7 +1658,7 @@ describe('a Turnstile secret key the assistant sets as the site key (#3683)', ()
             owner: owner(),
             index: 0,
             componentId: 'contact.form',
-            props: { endpoint: 'https://formspree.io/f/abc123' }
+            props: { endpoint: 'https://formspree.io/f/mknqwzrb' }
           }
         ]
       },

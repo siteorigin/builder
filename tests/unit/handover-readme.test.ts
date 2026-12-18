@@ -141,7 +141,7 @@ describe('the handover section of an exported README', () => {
     const at = (prop: string, value: string) => ({ type: 'instance.setProp' as const, owner, nodeId: 'n_form', prop, value });
     const endpoint = apply(s, [
       at('provider', 'endpoint'),
-      at('endpoint', 'https://formspree.io/f/abc123'),
+      at('endpoint', 'https://formspree.io/f/mknqwzrb'),
       at('turnstileSiteKey', '0x4AAAAAAADnPIDROrmt1Wwj')
     ]);
     expect(projectHandover(endpoint, trees(endpoint))).toMatch(
@@ -149,6 +149,16 @@ describe('the handover section of an exported README', () => {
     );
     // Netlify Forms doesn't take one: the key kept on that form does nothing.
     expect(projectHandover(set('n_form'), trees(set('n_form')))).not.toContain('Turnstile');
+  });
+
+  it('reports a form left on the example address as not set up (#6861)', () => {
+    const s = handoverSite();
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const at = (prop: string, value: string) => ({ type: 'instance.setProp' as const, owner, nodeId: 'n_form', prop, value });
+    const example = apply(s, [at('provider', 'endpoint'), at('endpoint', 'https://formspree.io/f/abc123')]);
+    const text = projectHandover(example, trees(example));
+    expect(text).toContain('a form endpoint (none set yet)');
+    expect(text).not.toContain('formspree.io/f/abc123');
   });
 
   it('names the host the site publishes to, beside the host the folder’s own rules are written for (#2642)', () => {

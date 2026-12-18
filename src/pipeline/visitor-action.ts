@@ -7,7 +7,14 @@
  */
 import { archivePages } from '@shared/archives';
 import { siteEntries } from '@shared/collections';
-import { FORM_SERVICES, formNoun, formUnsendable, NEWSLETTER_PROVIDERS, newsletterDestination } from '@shared/form-contract';
+import {
+  FORM_SERVICES,
+  formNoun,
+  isExampleEndpoint,
+  formUnsendable,
+  NEWSLETTER_PROVIDERS,
+  newsletterDestination
+} from '@shared/form-contract';
 import type { FirstStepsOutcome, VisitorActionRecord, VisitorGoal } from '@shared/first-steps';
 import type { HostingFormPage } from '@shared/hosting';
 import { pagesShowing } from '@shared/page-shell';
@@ -135,7 +142,9 @@ function destinationOf(f: WebsiteForm, goal: VisitorGoal): { print: string; word
     };
   }
   const service = typeof provider === 'string' && Object.hasOwn(FORM_SERVICES, provider) ? FORM_SERVICES[provider] : undefined;
-  const value = service ? trimmed(f.props[service.prop]) : '';
+  const typed = service ? trimmed(f.props[service.prop]) : '';
+  // The example address is nowhere to send, so it is never named as the destination.
+  const value = provider === 'endpoint' && isExampleEndpoint(typed) ? '' : typed;
   const print = JSON.stringify([goal, typeof provider === 'string' ? provider : '', value]);
   if (provider === 'endpoint') {
     try {
