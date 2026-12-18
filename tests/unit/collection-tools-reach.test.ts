@@ -286,6 +286,14 @@ describe('upsert_collection_entry writes an entry’s address, search settings a
     // Never published; and a draft, which the website has no page for an old address to lead to.
     expect(await move(host(site()).h, 'spring')).toBeUndefined();
     expect(await move(host(live()).h, 'spring', { draft: true })).toBeUndefined();
+    // A site that shows only its holding page serves no old address, though it keeps it for when it opens; one behind a
+    // password serves them all.
+    for (const visibility of ['maintenance', 'coming-soon', 'password'] as const) {
+      const s = live();
+      const held = host({ ...s, site: { ...s.site, visibility } });
+      expect(await move(held.h, 'spring'), visibility).toEqual(visibility === 'password' ? [first] : undefined);
+      expect(held.now().site.redirects, visibility).toEqual([{ from: first, entryId: 'en_spring' }]);
+    }
     // An imported old address that waited for this one takes it, and leads to another post: not to this one.
     const waiting = site();
     waiting.site.redirects = [{ from: `https://old.example${first}`, oldUrl: `https://old.example${first}`, entryId: 'en_winter' }];

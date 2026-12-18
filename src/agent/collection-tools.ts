@@ -64,6 +64,7 @@ import {
 } from '@shared/collections';
 import { instantMs } from '@shared/dates';
 import { resolveRedirects } from '@shared/redirects';
+import { holdingMode } from '@shared/site-visibility';
 import { addressKey } from '@shared/routes';
 import { archivePages } from '@shared/archives';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
@@ -1765,9 +1766,11 @@ const MAX_OLD_ADDRESSES = 5;
  * The old addresses that send visitors to an entry whose address a call has just changed from `left` (#6922), as the
  * website has them, the one it left first. Read from the redirects themselves, since the address it left is kept only
  * when visitors could have reached it there, and may lead somewhere else now (an imported one that waited for it). None
- * for a draft, which the website has no page for.
+ * for a draft, which the website has no page for, nor while the site shows only its holding page: the addresses are
+ * kept for when it opens, and none works until then.
  */
 function oldAddressesOf(state: ProjectState, entryId: string, left: string): string[] {
+  if (holdingMode(state.site)) return [];
   const leading = resolveRedirects(publishedState(state), 'website')
     .live.filter((r) => r.entry?.entry.id === entryId)
     .map((r) => r.from)
