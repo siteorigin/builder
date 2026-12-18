@@ -15,6 +15,7 @@ import type {
 } from '@shared/api';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { DetailDeparture, EditOperation } from '@shared/ops';
+import type { LocalStudent } from '@shared/ai-students';
 import type { ElementRef, OwnerRef } from '@shared/types';
 import type { ScreenshotRect } from '@shared/chat-screenshots';
 import type { ImportPlatformId, RouteWay } from '@shared/import-routes';
@@ -63,7 +64,7 @@ export type Modal =
       tab?: string;
       provider?: ProviderId;
       focus?: 'developer-mode' | 'git-snapshots' | 'keyboard-shortcuts' | 'ai-features';
-      /** The offline editor's size to bring into view and focus, from Welcome's Offline editor row (#6979). */
+      /** The offline editor's size to bring into view and focus, from Welcome's Offline editor row (#6979) or a chat that needs it back (#6980). */
       editorModel?: LocalStudent;
     }
   | {

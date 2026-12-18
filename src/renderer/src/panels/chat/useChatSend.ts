@@ -66,7 +66,7 @@ export function useChatSend(chat: {
   const { composerRecipient } = chat.recipient;
   const { compactingNow } = chat.tree;
   const { st, workspace, scope, draftContext } = chat.target;
-  const { openSettings } = chat.models;
+  const { openSetup } = chat.models;
   const { changedTarget } = chat.requests;
 
   // A new, direct Edit only. Never put the choice on ChatContext (history, queue, Continue and Try again
@@ -165,7 +165,7 @@ export function useChatSend(chat: {
     if (!context && changedTarget) return (changedTarget.prompt(), false);
     const lock = getState().snapshot?.readOnly;
     if (lock && (!lock.canUnlock || !(context ? context.mode === 'ask' : askMode))) return (toast(lock.reason, 'info'), false);
-    if (!configured) return (openSettings(), false);
+    if (!configured) return (openSetup(), false);
     // Another conversation is being opened (#5403): the message would be built on the design shown, and land on its.
     if (switchingIn(getState().snapshot?.workspaceKey))
       return (toast('Another conversation is being opened. Send your message once it shows.', 'info'), false);

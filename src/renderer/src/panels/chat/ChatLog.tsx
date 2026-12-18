@@ -9,6 +9,7 @@ import { previousUser } from './turn';
 import { sizeToFit, FOLLOW_PX, RevealContext, FindContext } from './layout';
 import { TranscriptFindBar } from './TranscriptFind';
 import { AiSetup } from './AiSetup';
+import { RecoveryActions } from './RecoveryActions';
 import { UserMessage, AssistantMessage } from './Messages';
 import { WIDENED_SAY, type Starters } from './useStarters';
 import type { OpenProject, ChatState } from './useChatState';
@@ -78,7 +79,7 @@ export function ChatLog(chat: {
     history,
     focusComposer
   } = chat.state;
-  const { waitingForDevice, provider, configured, settingUp, freeTier, notReady } = chat.model;
+  const { recovery, provider, configured, settingUp, freeTier, notReady } = chat.model;
   const { findOpen, findQuery, setFindQuery, findInput, findMatch, findHits, closeFind } = chat.shortcuts;
   const { runHere, waiting, asking, compactedAfter } = chat.run;
   const { pending, notice, noticeId, undoableId, resumable, retryable } = chat.recipient;
@@ -87,7 +88,7 @@ export function ChatLog(chat: {
   const { branched, comparing } = chat.tree;
   const { chosen, suggestions, starterWidens, remoteHost } = chat.target;
   const { scopeValue, scopeNow, editHeading, editDetail, pickMode } = chat.scopeChip;
-  const { openSettings, useFreeTier, connectedModelButton } = chat.models;
+  const { openSettings, openSetup, useFreeTier, connectedModelButton } = chat.models;
   const { draftLink } = chat.moves;
   const { continuesSite, modelShown, previousRequest, recoverable } = chat.turns;
 
@@ -229,16 +230,18 @@ export function ChatLog(chat: {
                 {!notReady && (
                   <div className="chat-empty-head">
                     <h3>
-                      {waitingForDevice
-                        ? 'Local model unavailable'
+                      {recovery
+                        ? recovery.busy
+                          ? 'Getting your model ready'
+                          : 'Local model unavailable'
                         : !configured
                           ? 'Choose another model'
                           : askMode
                             ? 'Ask how your site works'
                             : editHeading}
                     </h3>
-                    <p>
-                      {waitingForDevice ??
+                    <p role={recovery ? 'status' : undefined}>
+                      {recovery?.text ??
                         (!configured
                           ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t set up. Another provider is.`
                           : askMode
@@ -247,7 +250,7 @@ export function ChatLog(chat: {
                               : 'The AI answers without changing anything.'
                             : editDetail)}
                     </p>
-                    {configured && !waitingForDevice && !askOnly && (
+                    {configured && !askOnly && (
                       <button type="button" className="link-btn" onClick={() => pickMode(askMode ? 'edit' : 'ask')}>
                         {askMode ? 'Switch to Edit' : 'Ask without making changes'}
                       </button>
@@ -255,21 +258,17 @@ export function ChatLog(chat: {
                     {draftLink}
                   </div>
                 )}
-                {!configured ? (
+                {recovery ? (
+                  <RecoveryActions className="chat-connect-start" recovery={recovery} onOpen={openSetup} onGone={focusComposer}>
+                    {connectedModelButton(!recovery.action)}
+                  </RecoveryActions>
+                ) : !configured ? (
                   <div className="chat-connect-start">
                     {/* Another provider is set up already: switching to it is the way on, and leads; Settings follows. */}
                     {connectedModelButton(true)}
-                    {waitingForDevice && chat.model.offlineAvailable && (
-                      <button className="btn" onClick={openSettings}>
-                        <Settings2 />
-                        Manage offline models
-                      </button>
-                    )}
-                    {!waitingForDevice && (
-                      <button className="btn" onClick={openSettings}>
-                        <KeyRound /> Connect a provider
-                      </button>
-                    )}
+                    <button className="btn" onClick={openSettings}>
+                      <KeyRound /> Connect a provider
+                    </button>
                   </div>
                 ) : notReady ? (
                   <div className="chat-not-ready" role="status">

@@ -52,7 +52,7 @@ const ENTRY = [
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { hostAiProblem } from ${src('renderer/src/lib/live-session')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
-  'window.mount = (providers, provider, viewed, { enabled = true, baseURL = "http://127.0.0.1:9/v1", toolMode = "native", localModels, holdFirst = false, offlinePhase } = {}) => {',
+  'window.mount = (providers, provider, viewed, { enabled = true, baseURL = "http://127.0.0.1:9/v1", toolMode = "native", localModels, holdFirst = false, offlinePhase, editorModel } = {}) => {',
   '  window.bridge.held = holdFirst;',
   '  if (localModels) window.bridge.answers["ai.localModels"] = () => localModels;',
   "  const settings = { appearance: 'system', developerMode: false, externalEditor: { kind: 'system' }, gitSnapshots: false, liveRelayUrl: null, shortcuts: { askAi: 'Mod+J' }, ai: { provider, models: { siteorigin: 'siteorigin-qwen4-35b-a3b', openai: 'gpt-a', anthropic: 'claude-a', local: '' }, local: { baseURL, allowRemote: false, toolMode, contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: false, ...(enabled ? {} : { enabled: false }) } };",
@@ -65,7 +65,7 @@ const ENTRY = [
   '  }',
   '  window.bridge.settings = settings;',
   '  window.bridge.providers = providers;',
-  "  flushSync(() => useStore.setState({ settings, providers, modal: { kind: 'settings', tab: 'ai', ...(viewed ? { provider: viewed } : {}) } }));",
+  "  flushSync(() => useStore.setState({ settings, providers, modal: { kind: 'settings', tab: 'ai', ...(viewed ? { provider: viewed } : {}), ...(editorModel ? { editorModel } : {}) } }));",
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(SettingsModal), h(ConfirmHost))));",
   '};',
   // What the Share menu says beside Allow AI editing, from the same store.
@@ -173,6 +173,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
       toolMode?: string;
       holdFirst?: boolean;
       offlinePhase?: 'installed' | 'error' | 'ready';
+      editorModel?: 'local-2b';
       localModels?: { ok: boolean; models: string[]; message?: string; server?: string };
     } = {}
   ) => {
@@ -238,6 +239,18 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
       expect(await defaultChoice()).toBe('Automatic routing');
     }
   );
+
+  it('opens at the offline model a chat asked for, with its action next (#6980)', async () => {
+    await mount([free(), hosted('openai', false)], 'openai', undefined, undefined, { offlinePhase: 'installed', editorModel: 'local-2b' });
+    const row = page.getByRole('group', { name: 'Studio One 2B', exact: true });
+    await expect.poll(() => row.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press('Tab');
+    const start = page.getByRole('button', { name: 'Start Studio One 2B', exact: true });
+    expect(await start.evaluate((el) => el === document.activeElement)).toBe(true);
+    // Nothing starts until it is pressed.
+    expect(await asked('app.changeEditorModel')).toBe(0);
+    expect(await asked('app.setSettings')).toBe(0);
+  });
 
   it('shows available memory and keeps Free memory disabled during a reply', async () => {
     await mount([free(), hosted('openai', true)], 'openai', undefined, undefined, { offlinePhase: 'ready' });

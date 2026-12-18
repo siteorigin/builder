@@ -19,13 +19,19 @@ import type { RunStripParts } from './runStripParts';
 /** The menu that picks this conversation’s model, and the buttons that open it. */
 export function useModelMenu(chat: { state: ChatState; model: ChatModelState; recipient: ChatRecipient; strip: RunStripParts }) {
   const { providers, modelMenu, setupMenu, aiSetup, sending, localListing, setLocalListing, listingSeq, focusComposer } = chat.state;
-  const { settingUp, freeTier, chatModel, routed, pinned, device, defaultModel, chatSettings } = chat.model;
+  const { recovery, settingUp, freeTier, chatModel, routed, pinned, device, defaultModel, chatSettings } = chat.model;
   const { inFlight, pending, setServerModel, probeSeq, next, localBaseURL } = chat.recipient;
   const { runModelShown } = chat.strip;
 
   const openSettings = () => setState({ modal: { kind: 'settings', tab: 'ai' } });
   /** Settings at one provider's setup: its key, or the local server. */
   const openProviderSettings = (p: ProviderId) => setState({ modal: { kind: 'settings', tab: 'ai', provider: p } });
+  /** Settings where this chat can be set up to send: at its own offline model while that is missing (#6980). */
+  const openSetup = () => {
+    const at = recovery?.action?.at;
+    if (!at) return openSettings();
+    setState({ modal: { kind: 'settings', tab: 'ai', editorModel: at } });
+  };
   /**
    * This conversation's model (#3393): a pick here changes no other chat and not the default (Make default, or Settings,
    * does). It is kept with the conversation's ID, and a local one with its server.
@@ -91,7 +97,7 @@ export function useModelMenu(chat: { state: ChatState; model: ChatModelState; re
     { label: 'Use your own key or local model', icon: <KeyRound />, onSelect: openSettings }
   ];
   const connectToSend = (el: HTMLElement, focusLast = false) => {
-    if (!offersSetup) return openSettings();
+    if (!offersSetup) return openSetup();
     // Read as it draws: with nothing to offer any more (a provider set up meanwhile), it closes.
     setupMenu.openAt(el, () => (setupOffered.current ? setupItems(el) : []), 'Set up AI to send', { focusLast, above: true });
   };
@@ -306,7 +312,7 @@ export function useModelMenu(chat: { state: ChatState; model: ChatModelState; re
     </Tooltip>
   ) : null;
 
-  return { openSettings, openProviderSettings, useFreeTier, offersSetup, connectToSend, connectedModelButton, modelButton };
+  return { openSettings, openSetup, openProviderSettings, useFreeTier, offersSetup, connectToSend, connectedModelButton, modelButton };
 }
 
 export type ModelMenu = ReturnType<typeof useModelMenu>;

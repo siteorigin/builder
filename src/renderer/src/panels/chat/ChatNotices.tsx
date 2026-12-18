@@ -42,7 +42,7 @@ export function ChatNotices(chat: {
   const { notice, noticeId, headroomId } = chat.recipient;
   const { localModel, headroom } = chat.target;
   const { stripAsking, stopRun, runStrip } = chat.strip;
-  const { openSettings } = chat.models;
+  const { openSettings, openSetup } = chat.models;
   const { chipRef } = chat.files;
   const { queue, steerQueued, sendQueued, resumeQueue, editQueued, removeQueued, sendNowState, resumeState, handed, sendHanded } =
     chat.followUps;
@@ -138,7 +138,7 @@ export function ChatNotices(chat: {
                 <button
                   className="link"
                   disabled={configured && (running || sending || !conversation)}
-                  onClick={configured ? () => sendHanded(handed) : openSettings}
+                  onClick={configured ? () => sendHanded(handed) : openSetup}
                 >
                   {configured ? 'Send' : 'Connect AI to send'}
                 </button>
