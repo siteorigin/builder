@@ -633,7 +633,7 @@ if (a) {
     });
   });
 
-  it('keeps the query of a post’s link copied from the preview', async () => {
+  it('keeps the query of a post’s or a page’s link copied from the preview', async () => {
     const clip =
       '<p><a href="http://127.0.0.1:5199/posts/spring/?mode=briefing">post</a> <a href="/about/?x=1">page</a> <a href="/posts/spring/?x=' +
       'y'.repeat(2000) +
@@ -641,7 +641,13 @@ if (a) {
     const { body } = await paste('<p><br></p>', clip, 0);
     expect(body[0]).toEqual({
       type: 'p',
-      spans: [{ text: 'post', link: { type: 'entry', target: 'e1', query: '?mode=briefing' } }, { text: ' page long' }]
+      // One longer than a link may hold is left as words.
+      spans: [
+        { text: 'post', link: { type: 'entry', target: 'e1', query: '?mode=briefing' } },
+        { text: ' ' },
+        { text: 'page', link: { type: 'page', target: 'about', query: '?x=1' } },
+        { text: ' long' }
+      ]
     });
   });
 
