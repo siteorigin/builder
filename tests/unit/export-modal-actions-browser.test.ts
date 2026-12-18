@@ -867,6 +867,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       /** The page's timers under the test's control. */ clock?: boolean;
     } = {}
   ) => {
+    // One page at a time: a test that opens the dialog again leaves none behind, whose memory would add up.
+    await page?.context().close();
     page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' })).newPage();
     if (clock) await page.clock.install();
     errors = [];
