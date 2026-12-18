@@ -43,6 +43,7 @@ import {
   orchestratorDeps,
   routeOptions,
   teacherConsultant,
+  deviceAdviser,
   defaultRecipient,
   describerDestinationNow,
   fixAbort,
@@ -148,6 +149,7 @@ function liveRunHost(session: NonNullable<typeof controller.session>): RunHost {
     controlPreview: (settings, signal) =>
       live() ? controlPreview(settings, opening, signal) : Promise.resolve({ error: RUN_PROJECT_GONE }),
     fileDiagnostics: () => controller.fileDiagnostics(),
+    keptSampleContacts: () => controller.keptSampleContacts(),
     performance: () => controller.performanceStatus(),
     reviewEditions: () => controller.reviewEditions(),
     captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
@@ -317,6 +319,7 @@ export const projectAssistant = projectChat(() => controller.openingKey, {
   teacher: teacherRecipient,
   // A teacher with frontier access can ask the adviser a question with selected project files.
   consultant: teacherConsultant,
+  deviceAdviser,
   projectFiles: stateToDocs,
   automated,
   autoCompact: async () => (await loadSettings()).settings.ai.autoCompact,

@@ -33,7 +33,14 @@ export function folderInArgs({ argv, defaultApp, cwd }: LaunchArgs): string | nu
   const named: string[] = [];
   let appSkipped = !defaultApp;
   let switches = true;
-  for (const a of argv.slice(1)) {
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i];
+    // Electron can preload a module before the app path. Counting the module
+    // as the application would open the checkout itself on startup.
+    if (switches && !appSkipped && (a === '-r' || a === '--require')) {
+      i++;
+      continue;
+    }
     // `--` ends the switches: what follows is named as it is, a folder whose name starts with a dash too.
     if (switches && a === '--') {
       switches = false;

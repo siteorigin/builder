@@ -1,4 +1,5 @@
 import type { AppSettings, ProviderId, ProviderStatus } from '@shared/api';
+import type { LocalStudent } from '@shared/ai-students';
 
 /**
  * Whether AI features are on (#3385), the app-wide switch at the top of App settings › AI assistant. Off, every AI
@@ -16,5 +17,14 @@ export const aiUnconnected = (providers: ProviderStatus[], chosen?: ProviderId |
   providers.length > 0 &&
   !providers.some((p) => p.configured && (p.id === 'siteorigin' ? chosen === 'siteorigin' : p.id !== 'local' || p.check?.ok !== false));
 
-/** Said beside an AI action while no provider is connected, so a form is not filled in before that is found out. */
-export const NO_PROVIDER_NOTE = 'No AI provider is connected yet. Connect one in Settings and the AI can do this.';
+/** Only editor actions can use the installed model. Other features still need
+ * their own providers. Wait for initial status before suggesting a restart. */
+export function editorSetupIssue(unconnected: boolean, fixed: LocalStudent | null, active?: LocalStudent | null) {
+  if (fixed) return active === undefined || active === fixed ? null : 'editor';
+  return unconnected && !active ? 'provider' : null;
+}
+
+export const EDITOR_SETUP_NOTE = {
+  editor: 'Start your selected Studio One model in App settings under Downloads.',
+  provider: 'No AI provider is connected yet. Connect one in Settings and the AI can do this.'
+};

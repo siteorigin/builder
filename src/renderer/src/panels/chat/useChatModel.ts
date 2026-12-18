@@ -1,7 +1,9 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { useStore } from '../../store';
+import { saveSettings, toast, useStore } from '../../store';
+import { EDITOR_CONTEXT } from '@shared/editor-models';
+import { useEditorModels } from '../../lib/editor-models';
 import { localStudentName } from '@shared/ai-students';
-import { chatAi, chatModelFor, defaultChatModel, storedPick } from '../../lib/chatModel';
+import { chatAi, chatModelFor, defaultChatModel, deviceThinkingFor, storedPick } from '../../lib/chatModel';
 import { routingFrontier } from '../../lib/chatQueue';
 import { useBundledModel } from '../../lib/bundled-model';
 import { isRemoteShell } from '../../lib/remote-session';
@@ -35,13 +37,41 @@ export function useChatModel(chat: { state: ChatState }) {
   const pinned = chatModel?.onDevice;
   const ownEditor = useStore((s) => !isRemoteShell(s));
   const predictRecipient = routed && ownEditor;
-  const [loaded] = useBundledModel(ownEditor && (routed || !!pinned || (aiOpen && !!settings?.ai.enabled)));
+  const follow = ownEditor && (routed || !!pinned || (aiOpen && !!settings?.ai.enabled));
+  const [bundled] = useBundledModel(follow);
+  const editorModels = useEditorModels(follow);
+  const loaded = useMemo(
+    () =>
+      editorModels?.active
+        ? {
+            state: 'ready' as const,
+            target: editorModels.active,
+            model: localStudentName(editorModels.active),
+            windowTokens: EDITOR_CONTEXT
+          }
+        : bundled,
+    [editorModels?.active, bundled]
+  );
+  const offlineAvailable = !!editorModels?.platform && (editorModels.downloads || editorModels.models.some((m) => m.phase !== 'available'));
   const device = ownEditor && loaded.state === 'ready' ? loaded.target : undefined;
+  const installed = !!pinned && ownEditor && editorModels?.active === pinned;
+  const thinking = deviceThinkingFor(chatModel, ownEditor ? (editorModels?.active ?? null) : null, settings?.ai.editorThinking);
+  const deviceThinking =
+    thinking === null
+      ? null
+      : {
+          enabled: thinking,
+          choose(editorThinking: boolean) {
+            void saveSettings({ ai: { editorThinking } }).catch((e: unknown) =>
+              toast(e instanceof Error && e.message ? e.message : 'Could not save the Thinking preference.', 'error')
+            );
+          }
+        };
   const waitingForDevice =
     pinned && pinned !== device ? `${localStudentName(pinned)} isn’t loaded. Wait for it or choose another model.` : null;
   const offline = useSyncExternalStore(
-    predictRecipient ? watchNetwork : ignoreNetwork,
-    () => predictRecipient && navigator.onLine === false,
+    predictRecipient || installed ? watchNetwork : ignoreNetwork,
+    () => (predictRecipient || installed) && navigator.onLine === false,
     () => false
   );
   /** The paid model routing could send this chat's next message to, which a queued message holds for if it changes. */
@@ -73,7 +103,10 @@ export function useChatModel(chat: { state: ChatState }) {
     predictRecipient,
     loaded,
     device,
+    installed,
+    deviceThinking,
     waitingForDevice,
+    offlineAvailable,
     offline,
     paidFrontier,
     defaultModel,

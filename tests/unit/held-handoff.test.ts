@@ -548,7 +548,7 @@ describe('Stop AI and apply my edit', () => {
     const g = gate();
     let aboutId = '';
     let homeId = '';
-    const { session, about, send } = await setup([
+    const { session, orch, about, send } = await setup([
       () => aiEdit('r', [{ type: 'page.remove', pageId: aboutId, replacementPageId: homeId }]),
       g.turn
     ]);
@@ -556,7 +556,12 @@ describe('Stop AI and apply my edit', () => {
     homeId = session.state.site.homePageId;
     // Typing begins while About exists.
     const typingBegan = snapshot();
-    await send('Tidy the pages');
+    const runId = await send('Tidy the pages');
+    await until(() => statusOf() === 'awaiting-input', 'the page removal review');
+    const review = orch.conversation!.messages.at(-1)!.questions!.at(-1)!;
+    expect(session.state.pages[about]).toBeDefined();
+    expect(review.choices).toEqual(['Keep the page', 'Save a version and delete']);
+    expect(orch.answer(runId, review.id!, 'Save a version and delete')).toBe(true);
     await until(() => !session.state.pages[about], 'the AI to remove About');
     store.setState({ snapshot: snapshot() });
 

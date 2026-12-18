@@ -20,6 +20,7 @@ import { checkAuthority, requestAuthority, type Authority, type AuthorityGrants 
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { envelopeSchema } from '@agent/constrained';
 import { collectionsSummary, compactNode, layoutGlance, projectSummary } from '@agent/context';
+import { selectionTools } from '@agent/selection';
 import { collectionGrantRefusal } from '@shared/collection-grant';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -1615,6 +1616,92 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
 });
 
 describe('connect_collection_list', () => {
+  async function connectedGrid() {
+    const { h, now } = host(team());
+    const owner = { kind: 'page' as const, id: now().site.homePageId };
+    const nodeId = homeGrid(now());
+    const connect = await tool(h, 'connect_collection_list', {
+      owner,
+      nodeId,
+      prop: 'items',
+      query: { collectionId: 'team' },
+      fields: [{ itemField: 'title', entryField: 'title' }]
+    });
+    expect(connect.ok, JSON.stringify(connect.content)).toBe(true);
+    const grid = now().pages[owner.id].nodes[nodeId] as InstanceNode;
+    const items = grid.props.items as Array<{ id: string; title: string }>;
+    expect(items.length).toBeGreaterThan(1);
+    const target = { owner, nodeId };
+    h.selection = () => target;
+    return { h: { ...h, deviceSections: { canMove: true } }, now, grid, items, target };
+  }
+
+  it('describes the collection in place of the inactive manual list in reads and tool schemas', async () => {
+    const { h, now, grid, target, items } = await connectedGrid();
+    const whole = await tool(h, 'read_page', { pageId: target.owner.id });
+    const section = await tool(h, 'read_page', { pageId: target.owner.id, nodeId: grid.id });
+    const inspected = await tool(h, 'inspect_element', target);
+    if (!whole.content.ok || !section.content.ok || !inspected.content.ok) throw Error('Expected successful page and element reads');
+    const { sections } = whole.content;
+    const displayed = [sections.find((node: { id: string }) => node.id === grid.id), section.content.node, inspected.content.node];
+    for (const node of displayed) {
+      expect(node.listSources.items).toEqual(grid.listSources!.items);
+      expect(node.props).not.toHaveProperty('items');
+      expect(node.itemOrder).toBeUndefined();
+    }
+    const direct = await tool(h, 'inspect_element', { ...target, prop: 'items', itemId: items[0].id, field: 'title' });
+    expect(direct).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/collection/) } } });
+    const tools = selectionTools(now(), target)!;
+    expect(tools.map((x) => x.name)).not.toContain('edit_selected_list');
+    expect(tools.find((x) => x.name === 'update_selected_props')!.parameters).not.toHaveProperty('properties.props.properties.items');
+  });
+
+  it.each(['edit_selected_list', 'update_selected_props', 'upsert_page_with_sections'])(
+    '%s refuses a write to inactive items and leaves the collection and all manual values alone',
+    async (name) => {
+      const { h, now, grid, items } = await connectedGrid();
+      const before = structuredClone(now());
+      const props = { items: items.map((item, i) => (i ? item : { ...item, title: 'Changed' })) };
+      const componentId = now().components[grid.definitionId].componentId;
+      const args =
+        name === 'edit_selected_list'
+          ? { prop: 'items', action: 'update', itemId: items[0].id, fields: { title: 'Changed' } }
+          : name === 'update_selected_props'
+            ? { props }
+            : { slug: '/', sections: [{ componentId, props }] };
+      const result = await tool(h, name, args);
+      expect(result, JSON.stringify(result.content)).toMatchObject({
+        ok: false,
+        content: { error: { message: expect.stringMatching(/collection/) } }
+      });
+      expect(now()).toEqual(before);
+    }
+  );
+
+  it('refuses a missing destination and reports the actual zero-based index and position after a move', async () => {
+    const { h, now } = host(studio());
+    const owner = { kind: 'page' as const, id: now().site.homePageId };
+    const nodeId = homeGrid(now());
+    h.selection = () => ({ owner, nodeId });
+    const rows = () => ((now().pages[owner.id].nodes[nodeId] as InstanceNode).props.items as { id: string }[]).map((i) => i.id);
+    const ids = rows();
+    const move = { prop: 'items', action: 'move', itemId: ids[0] };
+    const revision = h.revision();
+    for (const args of [
+      { ...move, index: ids.length },
+      { prop: 'items', action: 'insert', index: ids.length + 1, fields: { title: 'Last' } }
+    ])
+      expect(await tool(h, 'edit_selected_list', args)).toMatchObject({ ok: false });
+    expect(await tool(h, 'edit_selected_list', { ...move, index: 0 })).toMatchObject({
+      ok: true,
+      content: { changed: false, index: 0, position: 1 }
+    });
+    expect(h.revision()).toBe(revision);
+    expect(rows()).toEqual(ids);
+    expect(await tool(h, 'edit_selected_list', { ...move, index: 1 })).toMatchObject({ ok: true, content: { index: 1, position: 2 } });
+    expect(rows()).toEqual([ids[1], ids[0], ...ids.slice(2)]);
+  });
+
   it("connects a placed section's list to a collection, and is the assistant's only way to do it", async () => {
     const { h, now } = host(team());
     const owner = { kind: 'page', id: now().site.homePageId };

@@ -530,6 +530,12 @@ describe("the context ring's estimate (#4543)", () => {
     }
   });
 
+  it('covers the full native selection menu even when there is no page context', async () => {
+    const caps = { ...deviceCapabilities(24_576), prompt: 'full' as const };
+    const used = await overhead(caps, 'selection', true);
+    expect(requestOverhead(24_576, 'native', false, false, false, true, 'full', 'compact')).toBeGreaterThanOrEqual(used);
+  });
+
   it.each(['openai', 'siteorigin'] as const)('estimates what %s gets on its first step in each scope', async (provider) => {
     const local = { contextWindow: null, toolMode: 'auto' as const };
     const caps =
@@ -568,7 +574,7 @@ describe("the context ring's estimate (#4543)", () => {
       pictures: false,
       branches: 0
     };
-    const device = { state: 'ready' as const, model: 'Qwen3.5 2B', windowTokens: 16_384 };
+    const device = { state: 'ready' as const, model: 'Studio One 2B', windowTokens: 16_384 };
     const paid = {
       id: 'openai' as const,
       configured: true,
@@ -581,7 +587,7 @@ describe("the context ring's estimate (#4543)", () => {
     const meter = (changes: Partial<RouteFacts>, offline = false) =>
       automaticMeter({ ...selection, ...changes }, device, paid, models, offline);
     expect(meter({})).toMatchObject({
-      model: 'Qwen3.5 2B on this computer',
+      model: 'Studio One 2B on this computer',
       tokens: 16_384,
       prompt: 'minimal',
       toolSelection: 'compact',

@@ -9,6 +9,7 @@ import { REPLAYED_MESSAGES } from '@shared/turn-model';
 import { SUMMARY_TURNS } from '@shared/earlier-summary';
 import {
   chatNotice,
+  messageRecipient,
   modelLines,
   nextRecipient,
   recipientText,
@@ -58,6 +59,33 @@ const models = (m: Partial<Record<'openai' | 'anthropic' | 'local', string>>) =>
 const toLocal = (id: string) => nextRecipient(local, models({ local: id }))!;
 
 describe('the next message recipient', () => {
+  it('uses Thinking only when sending directly to the loaded editor, never a hosted model or a server with the same name', () => {
+    const enabled = { routed: false, deviceThinking: true };
+    for (const onDevice of ['local-0.8b', 'local-2b'] as const) {
+      const id = onDevice === 'local-0.8b' ? 'siteorigin-qwen3.5-0.8b' : 'siteorigin-qwen3.5-2b';
+      const next = { provider: 'local' as const, id, label: 'Qwen', onDevice };
+      const pinned = { provider: 'local', model: id, onDevice };
+      expect(messageRecipient(next, { routed: false })).toStrictEqual(pinned);
+      expect(messageRecipient(next, { routed: false, deviceThinking: false })).toStrictEqual(pinned);
+      expect(messageRecipient(next, enabled)).toStrictEqual({ ...pinned, deviceThinking: true });
+      expect(messageRecipient(toLocal(id), enabled)).toStrictEqual({ provider: 'local', model: id, localServer: null });
+      expect(messageRecipient(nextRecipient(local, models({}), id), enabled)).toStrictEqual({
+        provider: 'local',
+        model: id,
+        localServer: null,
+        auto: true
+      });
+    }
+    const hosted = nextRecipient(openai, models({}));
+    expect(messageRecipient(hosted, enabled)).toStrictEqual({ provider: 'openai', model: 'gpt-6.2-sol' });
+    expect(messageRecipient(hosted, { ...enabled, routed: true })).toStrictEqual({
+      provider: 'openai',
+      model: 'gpt-6.2-sol',
+      routed: true
+    });
+    expect(messageRecipient(null, enabled)).toBeUndefined();
+  });
+
   it('comes from Settings, with the model labelled as Settings list it', () => {
     expect(nextRecipient(openai, models({}))).toEqual({ provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' });
     expect(recipientText(nextRecipient(openai, models({}))!)).toBe('GPT-6.2 Sol (OpenAI)');
@@ -304,7 +332,7 @@ describe('the notice before a message goes to another model', () => {
 });
 
 describe('the notice in a chat that routes automatically (#3866)', () => {
-  const free = nextRecipient({ id: 'siteorigin', models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }] }, {
+  const free = nextRecipient({ id: 'siteorigin', models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Studio Two' }] }, {
     ...models({}),
     siteorigin: 'siteorigin-qwen4-35b-a3b'
   } as never)!;
@@ -334,15 +362,15 @@ describe('the notice in a chat that routes automatically (#3866)', () => {
     const small: TurnModel = {
       provider: 'local',
       id: 'siteorigin-qwen3.5-0.8b',
-      label: 'Qwen3.5 0.8B',
+      label: 'Studio One 0.8B',
       tier: 'local',
       onDevice: 'local-0.8b'
     };
-    const larger: TurnModel = { ...small, id: 'siteorigin-qwen3.5-2b', label: 'Qwen3.5 2B', onDevice: 'local-2b' };
+    const larger: TurnModel = { ...small, id: 'siteorigin-qwen3.5-2b', label: 'Studio One 2B', onDevice: 'local-2b' };
     const n = chatNotice([...exchange(small), ...exchange(larger), ...exchange(larger)], free, true)!;
     expect(n).toMatchObject({ routed: true, leavesComputer: true });
     expect(switchNoticeText(n)).toBe(
-      'Automatic routing may send your next message and recent chat with Qwen3.5 2B and Qwen3.5 0.8B to a hosted model. Those messages leave this computer.'
+      'Automatic routing may send your next message and recent chat with Studio One 2B and Studio One 0.8B to a hosted model. Those messages leave this computer.'
     );
     expect(switchNoticeText(chatNotice([...exchange(small), ...exchange(onHere)], free, true)!)).toContain('builder-2b (Local model)');
     expect(sameRecipient(larger, toLocal(larger.id))).toBe(false);

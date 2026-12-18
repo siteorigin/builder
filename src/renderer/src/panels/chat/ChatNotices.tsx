@@ -231,7 +231,7 @@ export function ChatNotices(chat: {
           {notice.leavesComputer ? <TriangleAlert /> : <Info />}
           <span>
             <span id={noticeId}>{switchNoticeText(notice)}</span>{' '}
-            <Tooltip state="Starts a new conversation with your unsent message, without the earlier ones">
+            <Tooltip side="top" state="Starts a new conversation with your unsent message, without the earlier ones">
               <button className="link" disabled={clearingHistory || sending} onClick={startFresh}>
                 Start fresh
               </button>
@@ -259,7 +259,7 @@ export function ChatNotices(chat: {
                   !notice && (
                     <>
                       {' '}
-                      <Tooltip state="Starts a new conversation with your unsent message, without the earlier ones">
+                      <Tooltip side="top" state="Starts a new conversation with your unsent message, without the earlier ones">
                         <button className="link" disabled={clearingHistory || sending} onClick={startFresh}>
                           Start fresh
                         </button>

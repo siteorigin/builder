@@ -1,6 +1,6 @@
 # The free SiteOrigin AI tier: service contract
 
-SiteOrigin Studio targets a hosted, fine-tuned Qwen4-35B-A3B for its free tier. The author needs no API key. This is the proposed contract between SiteOrigin Studio (`src/agent/siteorigin.ts`, `src/main/siteorigin-session.ts`) and the service. Before enabling the service, check its model ID, output budget and tool protocol against this document. The app's unit tests and `tests/e2e/ai-hosted.mjs` exercise the contract with a simulated service.
+SiteOrigin Studio targets **SiteOrigin Studio Two**, a hosted fine-tune of [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B), for its free tier. Requests still identify it as `siteorigin-qwen4-35b-a3b`. The author needs no API key. This is the proposed contract between SiteOrigin Studio (`src/agent/siteorigin.ts`, `src/main/siteorigin-session.ts`) and the service. Before enabling the service, check its model ID, output budget and tool protocol against this document. The app's unit tests and `tests/e2e/ai-hosted.mjs` exercise the contract with a simulated service.
 
 See the [assistant audit](ai-audit.md) for the local runtime, routing and tool profiles.
 

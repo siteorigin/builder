@@ -15,6 +15,7 @@ import { rememberPage } from './completeness';
 import { diagnosticRank, diagnosticsChars, pageGlance, pageGlanceChars } from './context';
 import { conversationMentions } from './conversation-digest';
 import { definitionTarget } from './definition';
+import { offerDeviceAdvice } from './device-advice';
 import { asksForDirections } from './directions';
 import { asksForDownload } from './downloads';
 import {
@@ -57,6 +58,7 @@ import {
   asksToRemoveSource,
   asksToShowPage
 } from './tools';
+import { namedPageRemoval } from './tool-requests';
 import { untilStopped } from './validation';
 import { asksAboutLivePage, newWebRoom } from './web-page-tool';
 import type { RunAttempt } from './orchestrator-attempt';
@@ -229,6 +231,8 @@ function readModel(attempt: RunAttempt) {
   attempt.constrainedJson = attempt.capabilities.toolCalling === 'constrained-json';
   attempt.minimal = attempt.capabilities.prompt === 'minimal';
   attempt.toolCaps = attempt.capabilities;
+  if (!ask && !delegation && !attempt.selected && attempt.startedSite && attempt.toolCaps.sectionEdits)
+    attempt.removalTarget = namedPageRemoval(gateText, session.state);
   attempt.briefShown = !delegation;
   attempt.editor = delegation
     ? {}
@@ -404,10 +408,12 @@ export async function setUpAttempt(attempt: RunAttempt) {
       ? ctl.next
       : null;
   attempt.codeWriter = attempt.codeWriterTarget ? codeWriterName(attempt.codeWriterTarget.recipient) : null;
-  // Frontier access (frontier-consult.ts): a teacher's Edit attempt for the hosted model, in a launch recorded with it;
-  // its questions go to the launch's designated adviser. SiteOrigin's AI backend will later answer
-  // the same call for an author with AI credits.
-  attempt.consult = !attempt.delegation && !ask && teacher === 'siteorigin' && !!deps.consultant ? (run.teacherFrontier ?? null) : null;
+  // The two grants are separate. A teaching launch can use only its designated adviser.
+  attempt.consult = teacher
+    ? !attempt.delegation && !ask && teacher === 'siteorigin' && deps.consultant
+      ? (run.teacherFrontier ?? null)
+      : null
+    : await offerDeviceAdvice(attempt);
 
   readModel(attempt);
 

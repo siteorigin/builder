@@ -24,6 +24,8 @@ export type KeyProviderId = Exclude<ProviderId, 'siteorigin'>;
 export interface InspectLayoutOptions {
   /** Measure only these elements of the page and what is inside them (inspect_layout with refs). */
   targets?: ElementRef[];
+  /** Include a bounded inventory of HTML tags in each target for a local page question. */
+  markup?: boolean;
   /** List only the findings on these elements (validate_project narrowed to them). */
   focus?: string[];
   /**
@@ -174,6 +176,10 @@ export interface AppSettings {
      * failing attempt; `fixed` sends every request to the default model. A chat can pick either for itself.
      */
     routing: AiRouting;
+    /** A fixed editor chat starts on this device even while the model is temporarily unavailable. */
+    editorModel?: import('../ai-students').LocalStudent | null;
+    /** Allow private thinking for downloaded editor models, including when Automatic chooses them. */
+    editorThinking?: boolean;
     /**
      * The frontier model automatic routing may send a request to, whole-site, component and code work first and a lower
      * tier's failing attempt after it: this provider's model in `models`. Null: never a frontier model automatically.

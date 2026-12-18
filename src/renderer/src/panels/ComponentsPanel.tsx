@@ -108,7 +108,8 @@ import { editWithAiOffered, shellRole } from '../lib/remote-session';
 import { useSavedLibrary } from '../lib/use-saved-library';
 import { closeComponentPreview, componentPreviewShown, openComponentEntry, pickedEntry } from '../lib/component-open';
 import { structuralLockWhy } from '../lib/locks';
-import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
+import { aiFeaturesOn, EDITOR_SETUP_NOTE } from '../lib/ai-features';
+import { useEditorSetupIssue } from '../lib/editor-models';
 import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
 import { usePackPreview } from '../components/PackPreview';
 import { Tooltip } from '../components/Tooltip';
@@ -341,7 +342,7 @@ export function ComponentsPanel() {
   const open = useStore((s) => s.leftTab === 'components');
   const dev = useStore((s) => !!s.settings?.developerMode);
   const aiOn = useStore(aiFeaturesOn);
-  const noProvider = useStore((s) => shellRole(s) === null && aiUnconnected(s.providers, s.settings?.ai.provider));
+  const setupIssue = useEditorSetupIssue();
   const askOn = useStore(editWithAiOffered);
   // A live session's viewer adds nothing to the page.
   const viewer = useStore((s) => shellRole(s) === 'viewer');
@@ -622,7 +623,7 @@ export function ComponentsPanel() {
           </button>
         )}
       </div>
-      {aiOn && noProvider && <p className="muted cmp-empty-note">{NO_PROVIDER_NOTE}</p>}
+      {aiOn && setupIssue && <p className="muted cmp-empty-note">{EDITOR_SETUP_NOTE[setupIssue]}</p>}
     </div>
   );
 

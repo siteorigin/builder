@@ -14,8 +14,6 @@ import type { AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, Model
 import { designInventory, type DesignInventory } from '@catalogue/design-inventory';
 import { getTheme } from '@catalogue/index';
 import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
-import { compileHelp } from '@shared/help-docs/bundle';
-import { readHelpCorpus } from '@shared/help-docs/corpus';
 import { readHelpSection } from '@shared/help-docs/reader';
 import { searchHelp } from '@shared/help-docs/search';
 import type { HelpReadResult } from '@shared/help-docs/types';
@@ -24,20 +22,12 @@ import { createBundledModel, type BundledModelRuntime } from '../../src/main/bun
 import { createStartupChat, MAX_TOOL_CALLS } from '../../src/main/startup-chat';
 import { startupHelpTools } from '../../src/main/startup-help-tools';
 // The article the app ships, so what Welcome answers from is what an author can read.
-import WORDPRESS from '../../documentation/en/importing/wordpress.md?raw';
-import VERSIONS from '../../documentation/en/history/versions.md?raw';
+import { HELP } from './helpers/english-help';
 
 const NEW = 'importing.wordpress#new-project';
 const EXISTING = 'importing.wordpress#existing-project';
 const NEW_HEADING = 'Start a new project from WordPress';
 const EXISTING_HEADING = 'Import into this project';
-
-const corpus = readHelpCorpus([
-  { path: 'en/importing/wordpress.md', source: WORDPRESS },
-  { path: 'en/history/versions.md', source: VERSIONS }
-]);
-if (corpus.problems.length) throw new Error(`The articles have problems: ${JSON.stringify(corpus.problems)}`);
-const HELP = compileHelp(corpus);
 
 const manual = () =>
   ({

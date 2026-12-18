@@ -8,10 +8,13 @@ export type SaveOutcome =
 /** Said when AI features are on but no provider is set up, after the errors a save was refused on. */
 export const CONNECT_AI_ADVICE = 'Connect an AI provider in App settings to have the AI suggest fixes for problems like these.';
 
-/** Whether the AI can be asked to fix code: AI features on (#3385) and its provider set up. */
-export function aiCanFix(): boolean {
-  const s = getState();
-  return s.settings?.ai?.enabled !== false && !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured;
+/** A code repair has no chat pick. Match orchestratorAdapter's default recipient,
+ * including a fixed offline editor even when no provider key was saved. */
+export function codeFixRecipient(s: ReturnType<typeof getState>) {
+  const ai = s.settings?.ai;
+  if (!ai || ai.enabled === false) return null;
+  if (ai.routing === 'fixed' && ai.editorModel) return ai.editorModel;
+  return s.providers.some((p) => p.id === ai.provider && p.configured) ? 'provider' : null;
 }
 
 /**
@@ -37,7 +40,7 @@ export async function prepareCodeForSave(
     return { ok: true, source, warnings: problems.map((p) => (p.line ? `Line ${p.line}: ` : '') + p.message), props: check.props };
   const s = getState();
   // With AI features off (#3385) nothing suggests setting a provider up; with one set up, Fix with AI is offered beside Save.
-  const advise = s.settings?.ai?.enabled !== false && !aiCanFix();
+  const advise = s.settings?.ai?.enabled !== false && !codeFixRecipient(s);
   return { ok: false, problems: advise ? [...check.errors, CONNECT_AI_ADVICE] : check.errors };
 }
 

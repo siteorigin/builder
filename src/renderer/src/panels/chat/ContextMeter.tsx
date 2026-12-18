@@ -46,6 +46,7 @@ export interface ContextMeterProps {
   onCompact: () => void;
   /** As Settings has it: a window this conversation's size shows the share it compacts at while nothing is chosen. */
   autoCompact: AutoCompactSetting;
+  onDevice?: boolean;
   onAutoCompact: (v: AutoCompactThreshold | 'off') => void;
   /** Changes when the conversation does: the popover is put away. */
   conversationId: string | undefined;
@@ -117,6 +118,7 @@ function ContextPopover({
   compacting,
   onCompact,
   autoCompact,
+  onDevice,
   onAutoCompact,
   pct,
   level,
@@ -247,7 +249,7 @@ function ContextPopover({
         <span id={`${id}-auto`}>Compact automatically at</span>
         <Segmented
           labelledBy={`${id}-auto`}
-          value={String(autoCompactAt(autoCompact, total) ?? 'off')}
+          value={String(autoCompactAt(autoCompact, total, onDevice) ?? 'off')}
           // Nothing chosen, the share shown is this window's default: choosing it saves it, so another model keeps it.
           reselect={autoCompact === null}
           options={[{ value: 'off', label: 'Off' }, ...AUTO_COMPACT_THRESHOLDS.map((t) => ({ value: String(t), label: `${t}%` }))]}

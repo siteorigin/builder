@@ -46,6 +46,16 @@ afterEach(() => {
 });
 
 describe('a layout check of a page', () => {
+  it('asks the hidden frame for markup only with explicit targets and opt-in', async () => {
+    const { d, loads } = deps([{ sections }, { sections }]);
+    const req = { requestId: 'fields', pageId: home, width: 1280, markup: true };
+    const ref = { owner: { kind: 'page' as const, id: home }, nodeId: state.pages[home].rootIds[0], instancePath: [] };
+    await inspectLayoutPage({ ...req, targets: [ref] }, d);
+    await inspectLayoutPage(req, d);
+    expect(loads[0].command()).toMatchObject({ markup: true, targets: [{ node: ref.nodeId }] });
+    expect(loads[1].command()).not.toHaveProperty('markup');
+  });
+
   it('measures the page once at its address on the preview, and keeps only the evidence for the AI', async () => {
     const { d, loads, pauses } = deps([
       { viewportWidth: 390, issues: [], sections, images: { failed: 0, sources: [] }, settled: { images: 1 }, pictures: {} }

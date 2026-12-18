@@ -2724,6 +2724,27 @@
       color: GrayText;
     }
   }
+  .composer-thinking,
+  .composer-advice {
+    display: grid;
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    cursor: default;
+  }
+  .composer-advice .link-btn {
+    justify-self: start;
+    text-align: start;
+  }
+  .composer-advice-choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
   .composer-foot {
     display: flex;
     align-items: center;

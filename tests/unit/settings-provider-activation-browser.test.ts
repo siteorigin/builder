@@ -30,7 +30,7 @@ const free = (serviceCheck?: ProviderStatus['serviceCheck']): ProviderStatus => 
   configured: true,
   source: null,
   storage: 'local-file',
-  models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }],
+  models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Studio Two' }],
   disclosure: 'SiteOrigin receives your messages.',
   ...(serviceCheck ? { serviceCheck } : {})
 });
@@ -52,10 +52,17 @@ const ENTRY = [
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { hostAiProblem } from ${src('renderer/src/lib/live-session')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
-  'window.mount = (providers, provider, viewed, { enabled = true, baseURL = "http://127.0.0.1:9/v1", toolMode = "native", localModels, holdFirst = false } = {}) => {',
+  'window.mount = (providers, provider, viewed, { enabled = true, baseURL = "http://127.0.0.1:9/v1", toolMode = "native", localModels, holdFirst = false, offlinePhase } = {}) => {',
   '  window.bridge.held = holdFirst;',
   '  if (localModels) window.bridge.answers["ai.localModels"] = () => localModels;',
   "  const settings = { appearance: 'system', developerMode: false, externalEditor: { kind: 'system' }, gitSnapshots: false, liveRelayUrl: null, shortcuts: { askAi: 'Mod+J' }, ai: { provider, models: { siteorigin: 'siteorigin-qwen4-35b-a3b', openai: 'gpt-a', anthropic: 'claude-a', local: '' }, local: { baseURL, allowRemote: false, toolMode, contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: false, ...(enabled ? {} : { enabled: false }) } };",
+  '  if (offlinePhase) {',
+  '    const target = "local-2b";',
+  '    const ready = offlinePhase === "ready";',
+  '    Object.assign(settings.ai, { enabled: true, editorModel: target, routing: ready ? "fixed" : "automatic" });',
+  '    window.bridge.answers["app.editorModels"] = () => ({ sequence: 1, platform: "darwin-arm64", downloads: false, memory: { total: 16 * 1024 ** 3, available: 7 * 1024 ** 3 }, recommended: target, active: ready ? target : null, models: [{ target, inMemory: ready, phase: offlinePhase, bytes: 1000, received: 1000, version: "test", canReload: offlinePhase === "error" }] });',
+  '    window.setReplyBusy = (busy) => flushSync(() => useStore.setState({ aiRuns: busy ? { active: {} } : {} }));',
+  '  }',
   '  window.bridge.settings = settings;',
   '  window.bridge.providers = providers;',
   "  flushSync(() => useStore.setState({ settings, providers, modal: { kind: 'settings', tab: 'ai', ...(viewed ? { provider: viewed } : {}) } }));",
@@ -165,6 +172,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
       baseURL?: string;
       toolMode?: string;
       holdFirst?: boolean;
+      offlinePhase?: 'installed' | 'error' | 'ready';
       localModels?: { ok: boolean; models: string[]; message?: string; server?: string };
     } = {}
   ) => {
@@ -216,6 +224,47 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   beforeEach(() => {
     errors = [];
+  });
+
+  it.each(['installed', 'error'] as const)(
+    'restarts a selected offline model after %s without changing Automatic or downloading',
+    async (offlinePhase) => {
+      await mount([free(), hosted('openai', true)], 'openai', undefined, undefined, { offlinePhase });
+      const label = offlinePhase === 'installed' ? 'Start' : 'Reload';
+      await page.getByRole('button', { name: label + ' Studio One 2B', exact: true }).click();
+      const changes = () =>
+        page.evaluate('window.bridge.calls.filter(([key]) => ["app.setSettings", "app.changeEditorModel"].includes(key))');
+      await expect.poll(changes).toEqual([['app.changeEditorModel', 'local-2b', 'reload']]);
+      expect(await defaultChoice()).toBe('Automatic routing');
+    }
+  );
+
+  it('shows available memory and keeps Free memory disabled during a reply', async () => {
+    await mount([free(), hosted('openai', true)], 'openai', undefined, undefined, { offlinePhase: 'ready' });
+    const freeMemory = page.getByRole('button', { name: 'Free memory used by Studio One 2B', exact: true });
+    await expect.poll(() => page.locator('.editor-model-memory').innerText()).toContain('16 GB of memory, with about 7 GB available');
+    await page.evaluate('window.setReplyBusy(true)');
+    expect(await freeMemory.isDisabled()).toBe(true);
+    await page.evaluate('window.setReplyBusy(false)');
+    await freeMemory.click();
+    await expect
+      .poll(() => page.evaluate('window.bridge.calls.filter(([key]) => ["app.setSettings", "app.changeEditorModel"].includes(key))'))
+      .toEqual([['app.changeEditorModel', 'local-2b', 'unload']]);
+    expect(await defaultChoice()).toBe('Studio One');
+  });
+
+  it('protects a Studio One reply from a change of default and opens the choice again when idle', async () => {
+    await mount([free(), hosted('openai', true)], 'openai', undefined, undefined, { offlinePhase: 'ready' });
+    const picker = page.locator('#settings-default-model-select');
+    await expect.poll(defaultChoice).toBe('Studio One');
+    await page.evaluate('window.setReplyBusy(true)');
+    expect(await picker.isDisabled()).toBe(true);
+    expect(await defaultChoice()).toBe('Studio One');
+    await page.evaluate('window.setReplyBusy(false)');
+    expect(await picker.isEnabled()).toBe(true);
+    await picker.selectOption({ label: (await defaultOption('Studio Two').innerText()).trim() });
+    await expect.poll(providerWrites).toEqual(['siteorigin']);
+    expect(await page.evaluate('window.bridge.settings.ai.editorModel')).toBeNull();
   });
   afterEach(async () => {
     await context?.close();

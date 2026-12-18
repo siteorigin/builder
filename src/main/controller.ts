@@ -1359,6 +1359,10 @@ export class Controller {
     return this.previewStage.setPreviewShopView(view);
   }
 
+  keptSampleContacts(): readonly string[] {
+    return this.lifecycle.localState.keptSamples ?? [];
+  }
+
   fileDiagnostics(): Promise<Diagnostic[]> {
     return this.assets.fileDiagnostics();
   }

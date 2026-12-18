@@ -208,6 +208,27 @@ describe('change descriptions', () => {
     ]);
   });
 
+  it('reports the changed link without listing the unchanged properties echoed in the same section write', () => {
+    const { state, pageId } = project();
+    const owner = { kind: 'page' as const, id: state.site.homePageId };
+    const nodeId = state.pages[owner.id].rootIds[0];
+    const hero = state.pages[owner.id].nodes[nodeId] as InstanceNode;
+    const { changes, after } = run(state, [
+      () => [
+        { type: 'instance.setProp', owner, nodeId, prop: 'heading', value: hero.props.heading },
+        { type: 'instance.setProp', owner, nodeId, prop: 'primaryLabel', value: hero.props.primaryLabel },
+        { type: 'instance.setProp', owner, nodeId, prop: 'primaryLink', value: { type: 'page', target: pageId } }
+      ]
+    ]);
+    expect(changes.map((c) => c.label)).toEqual(['Changed the primary button link of Split hero on Home']);
+    expect(changes[0]).toMatchObject({ pageId: owner.id, nodeId, operations: ['instance.setProp'] });
+    const updated = after.pages[owner.id].nodes[nodeId] as InstanceNode;
+    const again = run(after, [
+      () => [{ type: 'instance.setProp', owner, nodeId, prop: 'primaryLink', value: structuredClone(updated.props.primaryLink) }]
+    ]);
+    expect(again.changes).toEqual([]);
+  });
+
   it('describes properties by their labels, and shared header edits with a link to the element', () => {
     const { state } = project();
     const header = { kind: 'shell' as const, id: 'header' };
@@ -589,9 +610,10 @@ describe('change descriptions', () => {
     const { state } = project();
     const header = { kind: 'shell' as const, id: 'header' };
     const nav = state.site.shell.header.rootIds[0];
-    const { changes } = run(state, [
-      () => [{ type: 'instance.setProp', owner: header, nodeId: nav, prop: 'ctaLabel', value: 'Book a call' }]
-    ]);
+    const value = 'Request a quote';
+    expect((state.site.shell.header.nodes[nav] as InstanceNode).props.ctaLabel).not.toBe(value);
+    const { changes, after } = run(state, [() => [{ type: 'instance.setProp', owner: header, nodeId: nav, prop: 'ctaLabel', value }]]);
+    expect((after.site.shell.header.nodes[nav] as InstanceNode).props.ctaLabel).toBe(value);
     // Not "… of Header on the shared header": the element is the header.
     expect(changes[0].label).toMatch(/^Changed the .+ of the shared header$/);
     expect(changes[0]).toMatchObject({ owner: header, nodeId: nav });

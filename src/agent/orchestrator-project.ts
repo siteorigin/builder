@@ -198,8 +198,25 @@ export function refused(attempt: RunAttempt, code: ToolErrorCode, message: strin
 // A change that worked landed, this time or the first time it was sent: a cut report of it never asks for it again.
 export function resultItem(attempt: RunAttempt, call: ToolCall, outcome: ResultOutcome): CanonicalItem {
   // (#1984) Every change to the site the model sends ends here, refused before it ran or not; only one that lands clears it.
-  if (MUTATING_TOOLS.has(call.name as never) && !OFF_SITE_WRITES.has(call.name))
+  if (MUTATING_TOOLS.has(call.name as never) && !OFF_SITE_WRITES.has(call.name)) {
+    // A page update can apply an identical value (mutated records that it ran).
+    // The macro compares both states. Only finishUnchanged uses this receipt.
+    const result = outcome.content;
+    attempt.checkedDeviceLink =
+      attempt.toolCaps.sectionEdits &&
+      !attempt.triedSiteWrite &&
+      (call.name === 'edit_section' || call.name === 'upsert_page_with_sections') &&
+      outcome.ok &&
+      result.ok &&
+      result.changed === false &&
+      typeof result.field === 'string' &&
+      typeof result.target === 'string' &&
+      typeof result.destination === 'string'
+        ? { revision: result.revision, target: result.target, route: result.destination }
+        : undefined;
+    attempt.triedSiteWrite = true;
     attempt.editRefused = outcome.ok ? attempt.editRefused && !outcome.mutated : true;
+  }
   if (MUTATING_TOOLS.has(call.name as never) && !outcome.ok) attempt.writeRefused = true;
   // A change after the History step (#2012): one refused and never made leaves the request partly done. A second
   // step, refused, is not one of them.
@@ -229,7 +246,8 @@ export function learnResult(attempt: RunAttempt, call: ToolCall, outcome: Result
     type: 'tool_result',
     call,
     ok: outcome.ok,
-    item: resultItem(attempt, call, outcome),
+    // Recording the same result must not count as another site write.
+    item: resultItemOf(attempt, call, outcome),
     ...(outcome.content.ok ? {} : { error: outcome.content.error }),
     ...(outcome.mutated ? { mutated: true, ops: outcome.ops ?? [], results: outcome.results ?? [] } : {})
   });

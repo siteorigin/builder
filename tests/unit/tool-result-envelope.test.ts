@@ -7,10 +7,10 @@
  */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { AiEvent, ChatContext, ChatMention } from '@shared/api';
 import { mentionToken } from '@shared/chat-mentions';
 import type { AssetRecord, ElementRef, InstanceNode, ListItem, ProjectState } from '@shared/types';
@@ -31,6 +31,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { Orchestrator, type AgentImages, type AgentLibrary } from '@agent/orchestrator';
 import { buildComponentPackage, preparePackageImport } from '../../src/main/project/component-package';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
+import { latestSectionRead } from '@agent/section-edit';
 import { executeTool, MUTATING_TOOLS, serializeResult, TOOL_ARGS, type ToolHost, type ToolName } from '@agent/tools';
 import { newMacroMemory } from '@agent/macros';
 import { BRIEF_ACTIONS } from '@agent/brief-tools';
@@ -126,15 +127,16 @@ afterEach(async () => {
 const HEADER = catalogueComponent('foundation', 'shell.header')!.id;
 /** The theme's table, installed in the project (project()): the copied component a message attaches (#3476). */
 const ATTACHED = { definitionId: catalogueComponent('foundation', 'data.table')!.id, label: 'Table' };
+const photoBytes = readFileSync('tests/fixtures/sample-photos/kitchen.jpg');
 const PHOTO: AssetRecord = {
   id: 'a_kiln',
   name: 'Kiln',
   file: 'static/assets/kiln-1a2b3c4d.jpg',
   mime: 'image/jpeg',
-  bytes: 10,
-  width: 1200,
-  height: 800,
-  hash: 'h',
+  bytes: photoBytes.length,
+  width: 1536,
+  height: 1024,
+  hash: createHash('sha256').update(photoBytes).digest('hex'),
   kind: 'image',
   createdAt: '2026-01-01T00:00:00.000Z'
 };
@@ -781,6 +783,24 @@ const CASES = {
       registerPackFiles('studio', next.files, next.pack.digest, true);
       registerPackFiles('studio', n.files, n.pack.digest, false);
     }
+  },
+  move_section: {
+    where: 'site',
+    ok: (s) => ({ nodeId: rootAt(s, 0), after: 'end' }),
+    fail: (s) => ({ nodeId: rootAt(s, 0), after: 'end' }),
+    code: 'STALE_REVISION'
+  },
+  add_section: {
+    where: 'site',
+    ok: () => ({ componentId: 'faq.list', props: { heading: 'Visiting the workshop' } }),
+    fail: () => ({ componentId: 'faq.list', props: { heading: 'Needs a fresh read' } }),
+    code: 'STALE_REVISION'
+  },
+  edit_section: {
+    where: 'site',
+    ok: (s) => ({ nodeId: rootAt(s, 0), action: 'set', field: 'heading', text: 'Thoughtful spaces' }),
+    fail: (s) => ({ nodeId: rootAt(s, 0), action: 'set', field: 'heading', text: 'Needs a fresh read' }),
+    code: 'STALE_REVISION'
   },
   set_selected_style: {
     where: 'hero',
@@ -1741,7 +1761,7 @@ const RUN_CASES: ToolName[] = [
 /** The envelope every result has, whichever tool or refusal made it. */
 function expectEnvelope(result: unknown, ok: boolean, where: string) {
   const r = result as Record<string, unknown>;
-  expect(r.ok, where).toBe(ok);
+  expect(r.ok, `${where}: ${JSON.stringify(r.error)}`).toBe(ok);
   expect(Number.isInteger(r.revision), `${where}: revision ${JSON.stringify(r.revision)}`).toBe(true);
   if (ok) {
     expect(r.error, where).toBeUndefined();
@@ -1772,6 +1792,13 @@ describe('one result envelope for every tool (#744)', () => {
     expect([session.revision, session.activeRun]).toEqual([0, null]);
     await c.seed?.(session);
     const host = hostFor(session, c.where, ids.design);
+    if (name === 'edit_section' || name === 'add_section' || name === 'move_section') {
+      const page = home(session.state);
+      const args = name === 'edit_section' ? { pageId: page.id, nodeId: page.rootIds[0] } : { pageId: page.id };
+      const result = await executeTool('read_page', JSON.stringify(args), host, 'read');
+      host.sectionRead = () =>
+        latestSectionRead([{ kind: 'tool_result', name: 'read_page', callId: 'read', content: JSON.stringify(result.content) }]);
+    }
     const before = session.revision;
     const ok = await executeTool(name, JSON.stringify(c.ok(session.state, session.revision, ids)), host, 'call_ok');
     expect(ok.ok, JSON.stringify(ok.content).slice(0, 400)).toBe(true);
@@ -1798,6 +1825,12 @@ describe('one result envelope for every tool (#744)', () => {
     const c: Case = CASES[name];
     const { session, ids } = await sessionFor();
     await c.seed?.(session);
+    if (name === 'delete_page') {
+      // Page removal saves a complete version, including the bytes behind every asset.
+      const path = join(session.dir, PHOTO.file);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, photoBytes);
+    }
     const prepared = await c.prepare?.(session);
     Object.assign(ids, prepared?.ids);
     const results = new Map<string, Extract<CanonicalItem, { kind: 'tool_result' }>>();
@@ -1839,7 +1872,8 @@ describe('one result envelope for every tool (#744)', () => {
       turns,
       caps,
       { library: () => libraryOf(session, ids.design), images: () => imagesOf(session) },
-      frontier
+      frontier,
+      name === 'delete_page'
     );
     if (prepared) await orch.openConversation(prepared.conversation);
     const sel = selectionAt(session.state, c.where);
@@ -1864,6 +1898,7 @@ describe('one result envelope for every tool (#744)', () => {
     expect(bad, 'the second result reached the model').toBeDefined();
     const okBody = JSON.parse(ok.content);
     expectEnvelope(okBody, true, `${name} ok`);
+    if (name === 'delete_page') expect((await session.versionsInfo()).list).toHaveLength(1);
     // A change's receipt may be its revision alone; a read, check or question says what it found.
     if (!MUTATING_TOOLS.has(name as never) || STAGED_WRITES.has(name))
       expect(Object.keys(okBody).length, `${name} says what it found`).toBeGreaterThan(2);
@@ -1946,7 +1981,8 @@ function runner(
   turns: Array<(req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>>,
   caps: Partial<ModelCapabilities> = {},
   extra: Partial<ConstructorParameters<typeof Orchestrator>[0]> = {},
-  frontier?: FakeAdapter
+  frontier?: FakeAdapter,
+  confirmRemoval = false
 ) {
   const adapter = new FakeAdapter(turns, caps);
   const events: AiEvent[] = [];
@@ -1965,8 +2001,12 @@ function runner(
     emit: (e) => {
       events.push(e);
       const waiting = e.kind === 'message' ? e.message?.questions?.at(-1) : undefined;
-      if (waiting?.id && waiting.answered === undefined)
-        queueMicrotask(() => orch.answer(e.runId, waiting.id!, waiting.choices?.[0] ?? 'Yes'));
+      if (waiting?.id && waiting.answered === undefined) {
+        if (confirmRemoval) expect(waiting.choices).toEqual(['Keep the page', 'Save a version and delete']);
+        queueMicrotask(() =>
+          orch.answer(e.runId, waiting.id!, confirmRemoval ? 'Save a version and delete' : (waiting.choices?.[0] ?? 'Yes'))
+        );
+      }
     },
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [], images: { total: 0, loaded: 0, failed: 0, unverified: 0 } }),

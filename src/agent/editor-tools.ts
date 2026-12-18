@@ -381,7 +381,11 @@ export function locateField(
       ...(found.shown !== undefined ? { shownAs: found.shown } : {}),
       // What the field does, which its label alone can mislead about (a notice's end date takes nothing down).
       ...(found.description ? { description: found.description } : {}),
-      note: 'Give the author this path exactly as written. The chat shows a button that opens it.'
+      note: host.pageEvidence
+        ? target.kind === 'pageSeo' && target.field === 'pageTitle'
+          ? 'This is the page title in the editor. For text on the page use read_page and check the section heading and headingTags.'
+          : 'Answer the question now if the value or page already shows it. For editor directions give this exact path. The chat shows a button to open it.'
+        : 'Give the author this path exactly as written. The chat shows a button that opens it.'
     }
   };
 }

@@ -421,11 +421,11 @@ describe('the model that handled each turn', () => {
 
 describe('readTurnModel', () => {
   it('keeps the direct runtime distinct from a server offering the same model ID', () => {
-    const model = { provider: 'local', id: 'siteorigin-qwen3.5-2b', label: 'Qwen3.5 2B', onDevice: 'local-2b', tier: 'local' };
+    const model = { provider: 'local', id: 'siteorigin-qwen3.5-2b', label: 'Studio One 2B', onDevice: 'local-2b', tier: 'local' };
     const saved = readTurnModel(model)!;
     expect(saved).toEqual(model);
-    expect(turnByline(saved, 'message')).toBe('Qwen3.5 2B on this computer');
-    expect(turnByline(saved, 'details')).toBe('Qwen3.5 2B on the Fine-tuned local tier');
+    expect(turnByline(saved, 'message')).toBe('Studio One 2B on this computer');
+    expect(turnByline(saved, 'details')).toBe('Studio One 2B on the Fine-tuned local tier');
     for (const changes of [{ id: 'other' }, { onDevice: undefined }, { tier: 'frontier' }, { auto: true }, { localServer: 'invalid' }]) {
       expect(readTurnModel({ ...model, ...changes })?.onDevice).toBeUndefined();
     }
@@ -452,6 +452,30 @@ describe('readTurnModel', () => {
       { onDevice: 'unknown' }
     ])
       expect(readRecipient({ ...pinned, ...changes }, editor)).toBeNull();
+  });
+
+  it('keeps Thinking on the intended on-device request, independently of advice and out of saved turns', () => {
+    const editor = { allowOnDevice: true };
+    for (const size of ['0.8b', '2b']) {
+      const pinned = { provider: 'local', model: `siteorigin-qwen3.5-${size}`, onDevice: `local-${size}` };
+      const thinking = { ...pinned, deviceThinking: true };
+      expect(readRecipient(pinned, editor)).toStrictEqual(pinned);
+      expect(readRecipient(thinking, editor)).toStrictEqual(thinking);
+      const advised = { ...thinking, deviceAdvice: 'low' };
+      expect(readRecipient(advised, editor)).toStrictEqual(advised);
+      expect(readRecipient(thinking)).toBeNull();
+      expect(readTurnModel({ ...thinking, id: pinned.model, label: 'Qwen' })).not.toHaveProperty('deviceThinking');
+      for (const deviceThinking of [null, false, 1, 'true', 'off']) expect(readRecipient({ ...pinned, deviceThinking }, editor)).toBeNull();
+      for (const changes of [
+        { provider: 'openai', onDevice: undefined },
+        { provider: 'siteorigin', onDevice: undefined, routed: true },
+        { onDevice: undefined, localServer: null },
+        { model: 'other' },
+        { auto: true },
+        { routed: true }
+      ])
+        expect(readRecipient({ ...thinking, ...changes }, editor)).toBeNull();
+    }
   });
 
   it('reads a stored model and refuses anything malformed', () => {
@@ -495,7 +519,7 @@ describe('readTurnModel', () => {
   });
 
   it('reads the tier automatic routing chose, and the one an escalated turn was tried on first (#3866)', () => {
-    const from = { provider: 'siteorigin', id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B', tier: 'hosted', reason: 'validation' };
+    const from = { provider: 'siteorigin', id: 'siteorigin-qwen4-35b-a3b', label: 'Studio Two', tier: 'hosted', reason: 'validation' };
     expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', tier: 'frontier', escalatedFrom: from })).toEqual({
       provider: 'openai',
       id: 'gpt-6.2-sol',
@@ -543,9 +567,9 @@ describe('readTurnModel', () => {
     expect(
       turnTierText({
         tier: 'frontier',
-        escalatedFrom: { provider: 'siteorigin', id: 'm', label: 'Qwen 4 35B-A3B', tier: 'hosted', reason: 'validation' }
+        escalatedFrom: { provider: 'siteorigin', id: 'm', label: 'Studio Two', tier: 'hosted', reason: 'validation' }
       })
-    ).toBe('Frontier tier, escalated from Qwen 4 35B-A3B (SiteOrigin AI) on the Free hosted tier after its changes failed their checks');
+    ).toBe('Frontier tier, escalated from Studio Two (SiteOrigin AI) on the Free hosted tier after its changes failed their checks');
   });
 
   it('reads a routed recipient, which names no one model to check (#3866)', () => {

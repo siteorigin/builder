@@ -205,8 +205,9 @@ describe('the project brief as standing context (#519)', () => {
   it('sends a request without the brief when only that keeps it inside a known window', async () => {
     const caps = { contextWindowKnown: true, maxOutputTokens: 2000, contextWindowTokens: 60_000 } as const;
     const ask = { mode: 'ask' as const };
-    // Measured without a brief: the request that has to fit.
-    const bare = await setup([() => finish('Fine.')], { capabilities: caps });
+    // Measure the request with the same document-only validation tools the
+    // narrow window gets. A large window also includes launch review guidance.
+    const bare = await setup([() => finish('Fine.')], { capabilities: { ...caps, contextWindowTokens: 20_000 } });
     await bare.run('Who is this site for?', ask);
     const req = bare.adapter.requests[0];
     const needed = estimateRequestTokens(req.system, req.tools, req.items);

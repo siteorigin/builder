@@ -250,6 +250,7 @@ function measure(req: LayoutRequest, attempt: number, deps: LayoutDeps, at?: (ro
           animations: true,
           ...(deps.timing ? { timing: true } : {}),
           ...(targets ? { targets } : {}),
+          ...(req.markup && targets ? { markup: true } : {}),
           ...(focus ? { focus } : {})
         };
       }

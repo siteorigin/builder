@@ -37,6 +37,34 @@ describe('the shipped Help source', () => {
     for (const s of sections) expect(s.article).not.toBe('topic.example');
   });
 
+  it('finds the offline editor, its download controls and the separate online advice choice', () => {
+    const help = compileHelp(corpus);
+    const first = (text: string) => searchHelp(help, { text, locale: 'en' })[0]?.ref;
+    for (const query of [
+      'offline editor',
+      'download local model',
+      'Qwen3.5 2B',
+      'Qwen3.5 0.8B',
+      'Studio One',
+      'Studio One 0.8B',
+      'Studio One 2B'
+    ])
+      expect(first(query), query).toMatch(/^editing\.offline-editor(?:#|$)/u);
+    expect(first('OpenAI design advice')).toBe('editing.offline-editor#advice');
+    const downloads = section('editing.offline-editor#download').text;
+    expect(downloads).toContain('Use for new chats');
+    expect(downloads).toContain('Studio One 2B');
+    expect(downloads).toContain('Studio One 0.8B');
+    expect(downloads).toContain('Resume');
+    const advice = section('editing.offline-editor#advice').text;
+    for (const term of ['Off', 'OpenAI', 'files', 'question', 'Low', 'High']) expect(advice).toContain(term);
+    expect(section('editing.offline-editor#retry').text).toContain('Undo all');
+    expect(first('turn off local thinking')).toBe('editing.offline-editor#thinking');
+    const thinking = section('editing.offline-editor#thinking').text;
+    for (const phrase of ['on by default', 'both model sizes', 'Automatic', 'Local thinking', 'Design advice'])
+      expect(thinking).toContain(phrase);
+  });
+
   it('finds section links, old addresses and individual placements from a setup question', () => {
     const help = compileHelp(corpus);
     const first = (text: string) => searchHelp(help, { text, locale: 'en' })[0]?.ref;
@@ -174,6 +202,7 @@ describe('the shipped Help source', () => {
     const assignment = section('editing.sharing#contributors').text;
     expect(assignment).toContain('Add something else…');
     expect(assignment).toContain('32');
+    expect(assignment).toContain('cannot restrict a page assignment to one section or field');
   });
 
   it('points a page folder request to the right workflow and keeps manual edits easy to find', () => {
@@ -305,6 +334,21 @@ describe('the shipped Help source', () => {
     expect(section('editing.contact-form#messages').text).toContain('After sending, go to');
   });
 
+  it('answers file upload questions with the field, the receiving service and its limits', () => {
+    const help = compileHelp(corpus);
+    const ref = 'editing.contact-form#files';
+    for (const text of ['contact form file upload', 'file attachment', 'where do uploaded files go']) {
+      const top = searchHelp(help, { text, locale: 'en' }).slice(0, 3);
+      expect(
+        top.map((hit) => hit.ref),
+        text
+      ).toContain(ref);
+    }
+    const answer = section(ref).text;
+    for (const fact of ['Add field', 'File upload', 'Accepted files', 'Form service', 'size limit', 'built-in form handler'])
+      expect(answer).toContain(fact);
+  });
+
   it('answers shop questions before choosing a design and separates sample products from checkout', () => {
     const help = compileHelp(corpus);
     const find = (text: string) =>
@@ -324,6 +368,19 @@ describe('the shipped Help source', () => {
     expect(section('editing.shop#connect').text).toMatch(/demo.+payment/i);
     expect(section('editing.shop#products').text).toContain('Product details');
     expect(section('editing.shop#payment-link').text).toContain('Checkout link');
+  });
+
+  it('finds reversible section visibility and distinguishes one width from the whole page', () => {
+    const help = compileHelp(corpus);
+    for (const text of ['hide a section without deleting it', 'show a hidden section', 'hide on phone only']) {
+      const refs = searchHelp(help, { text, locale: 'en' })
+        .slice(0, 3)
+        .map((hit) => hit.ref);
+      expect(refs, text).toContain('editing.screen-sizes#visibility');
+    }
+    const visibility = section('editing.screen-sizes#visibility').text;
+    for (const name of ['Layers', 'Hide on phone only', 'Hide at every size', 'Show at every size', 'Preview'])
+      expect(visibility).toContain(name);
   });
 
   it('distinguishes Welcome pictures, page widths and the responsive check in Studio Help', () => {
@@ -392,6 +449,9 @@ describe('the history article', () => {
 
   it('links the saved versions section to its destination and says which action copies', () => {
     expect(section('history.versions#saved-versions').destinations).toEqual(['history.versions']);
+    const restore = section('history.versions#one-item').text;
+    expect(restore).toContain('restores the entire page');
+    expect(restore).toContain('later changes');
     expect(section('history.versions#new-chat').text).toMatch(/makes no copy/);
     expect(section('history.versions#branch').text).toMatch(/copy of the chat and the design/);
   });

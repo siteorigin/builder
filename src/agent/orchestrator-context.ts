@@ -29,6 +29,7 @@ import { conversationDigests, conversationMentions } from './conversation-digest
 import { attachedComponentNow } from './copied-component';
 import { editorRequest } from './editor-message';
 import { blueprintSection, exampleSection, retrieveBlueprints, retrieveExamples } from './examples';
+import { withSectionCues } from './local-buttons';
 import { CONVERSATION_MENTION_NOTE, mentionedNow } from './mentions';
 import { liveEntry, selectionRoots } from './scope';
 import { pinsContext, replayedPins, replayedScreenshots, screenshotsContext } from './screenshots';
@@ -254,13 +255,23 @@ export function blueprintsNow(attempt: RunAttempt) {
 // An image still waiting for the author's own picture is the author's to choose (Project health and validate_project
 // list it): left out of what every request carries.
 export function diagnostics(attempt: RunAttempt): ReturnType<typeof diagnosticsContext> {
-  const { startBuild, indent, diagnosticOrder, startRules } = attempt;
+  const { startBuild, indent, diagnosticOrder, startRules, authority } = attempt;
+  // A selection cannot fix a warning on another page. Small offline editors
+  // sometimes attribute that warning to the field they just changed. Keep
+  // every error, and leave whole-site checks and Project health untouched.
+  const selectedPage =
+    attempt.toolCaps.sectionEdits && !attempt.ask && authority.kind === 'selection' && authority.owner.kind === 'page'
+      ? authority.owner.id
+      : undefined;
 
   return diagnosticsContext(
     // Sample content still to replace is the author's to review in Project health, not a problem for every request
     // to carry: validate_project lists it, after the rest.
     withoutTurnedOff([...attempt.startDiagnostics, ...startBuild], startRules).filter(
-      (d) => d.code !== 'IMAGE_UNFILLED' && !isSampleFinding(d)
+      (d) =>
+        d.code !== 'IMAGE_UNFILLED' &&
+        !isSampleFinding(d) &&
+        !(selectedPage && d.severity === 'warning' && d.owner?.kind === 'page' && d.owner.id !== selectedPage)
     ),
     diagnosticOrder,
     attempt.diagnosticsRoom,
@@ -363,7 +374,9 @@ export function requestMessage(attempt: RunAttempt) {
                 }
               : {
                   currentPage:
-                    attempt.glance ??
+                    (attempt.glance && attempt.toolCaps.sectionEdits && !ask && !delegation && !attempt.selected
+                      ? withSectionCues(readState(attempt), attempt.glance, maskCode(userMsg.text), attempt.glanceRoom, indent)
+                      : attempt.glance) ??
                     (attempt.authority.kind === 'page' && ctx && attempt.authority.pageId !== ctx.pageId
                       ? { id: attempt.authority.pageId, title: readState(attempt).pages[attempt.authority.pageId]?.title }
                       : ctx
@@ -410,13 +423,18 @@ export function requestMessage(attempt: RunAttempt) {
       // where, and which picture is its crop. The message names each by number.
       ...(requestPins.length ? { pins: pinsContext(requestPins, requestShots, shots.shown) } : {}),
       // A constrained edit run without code has no code tool to steer away from; a question may still be about code.
-      ...(constrainedJson && !ask && !codeEnabled
-        ? {}
-        : {
-            customCode: codeEnabled
-              ? 'allowed (code is checked before saving)'
-              : `not available for components: use theme components, primitives and styles only (a source's converter is not component code)${delegation ? '' : '. Developer mode is off: when what the user asks needs code, say that it needs Developer mode, which they can turn on in Settings > General (you cannot)'}`
-          }),
+      ...(attempt.toolCaps.sectionEdits && !codeEnabled && !ask && !delegation
+        ? {
+            customCode:
+              'Developer mode is off. For custom Svelte code, leave the site unchanged and explain how to enable Developer mode in Settings > General. Do not substitute a visual section without permission.'
+          }
+        : constrainedJson && !ask && !codeEnabled
+          ? {}
+          : {
+              customCode: codeEnabled
+                ? 'allowed (code is checked before saving)'
+                : `not available for components: use theme components, primitives and styles only (a source's converter is not component code)${delegation ? '' : '. Developer mode is off: when what the user asks needs code, say that it needs Developer mode, which they can turn on in Settings > General (you cannot)'}`
+            }),
       // The site's own server code, while its tools are offered (#1974): what they reach and who allows what.
       ...(attempt.current.tools.some((t) => t.name === 'list_endpoints')
         ? {

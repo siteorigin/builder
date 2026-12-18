@@ -61,13 +61,13 @@ describe('the composer’s model menu (#954)', () => {
   });
 
   it('lists the free SiteOrigin AI tier first, choosable with nothing set up, switching provider and model at once (#3865)', () => {
-    const FREE = [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }];
+    const FREE = [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Studio Two' }];
     const rows = modelPickerRows(
       [status('openai', false, OPENAI), status('siteorigin', true, FREE), status('anthropic', true, ANTHROPIC), status('local', false)],
       ai('anthropic'),
       { state: 'loading' }
     );
-    expect(shape(rows).slice(0, 3)).toEqual(['  Automatic', '# SiteOrigin AI', '  siteorigin:siteorigin-qwen4-35b-a3b Qwen 4 35B-A3B']);
+    expect(shape(rows).slice(0, 3)).toEqual(['  Automatic', '# SiteOrigin AI', '  siteorigin:siteorigin-qwen4-35b-a3b Studio Two']);
     expect(rows.find((r) => r.kind === 'model' && r.provider === 'siteorigin')).toMatchObject({
       patch: { ai: { provider: 'siteorigin', models: { siteorigin: 'siteorigin-qwen4-35b-a3b' } } }
     });
@@ -253,7 +253,7 @@ describe('the provider a setup in Settings switches Chat to (#1855)', () => {
 });
 
 describe('Automatic routing in the model menu (#3866)', () => {
-  const FREE = [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }];
+  const FREE = [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Studio Two' }];
   const providers = [status('siteorigin', true, FREE), status('openai', true, OPENAI), status('anthropic', false, ANTHROPIC)];
 
   it('offers Automatic first, ticked for a chat that routes, and then no one model', () => {

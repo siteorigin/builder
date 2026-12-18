@@ -13,6 +13,7 @@ import { citeHelp } from './help-tools';
 import { type ResultOutcome, serializeResult, stamp, toolError } from './result';
 import { ticksOff } from './task-tools';
 import { outsideOffer } from './theme-update';
+import { sectionRead } from './orchestrator-groups';
 import { groupHint, offeredGroups } from './tool-groups';
 import {
   CONTENT_MODE_DETAILS,
@@ -52,12 +53,14 @@ import {
   REPEATED_READ,
   RERUN_READS,
   assignmentKeyFor,
+  sectionInsertKey,
   mutatingCall,
   tasksReadOutside,
   viewOutside
 } from './orchestrator-prompts';
 import { LIMITS, NO_SPAN, OVERLAPPING_TOOLS, QUESTION_TOOLS, plainFailure, repeatedFailureSummary } from './orchestrator-shared';
-import { repeatedProjectReads } from './teacher-runbook';
+import { isLocalStudent } from '@shared/ai-students';
+import { projectReadWindow, repeatedProjectReads, repeatsProjectReadCycle } from './read-guard';
 import type { ModelReply } from './orchestrator-stream';
 import type { FittedStep } from './orchestrator-window';
 
@@ -206,11 +209,18 @@ function holdCall(attempt: RunAttempt, batch: CallBatch, asked: AskedCall): 'ski
   }
   // The author declined a write earlier in this response that the model opened itself (#2342): what comes after it
   // here was planned as if it had been kept ("save a version first, then …"), so it waits for the model to hear it.
-  if (attempt.declinedWrite && (mutating || HELD_AFTER_DECLINE.has(call.name)) && tools.some((t) => t.name === call.name)) {
+  if (
+    (attempt.declinedWrite || attempt.declinedLocalChange) &&
+    (mutating || HELD_AFTER_DECLINE.has(call.name)) &&
+    tools.some((t) => t.name === call.name)
+  ) {
     const skipped = stamp(
       toolError(
         'CONFLICT',
-        'Skipped, not applied: the author did not confirm an earlier step in this response, and this was planned as if they had. Act on their answer first; send it again in your next step only if it still fits what they want.'
+        attempt.declinedLocalChange
+          ? 'The author did not confirm the change. Make no more changes in this request.'
+          : 'Skipped, not applied: the author did not confirm an earlier step in this response, and this was planned as if they had. Act on their answer first; send it again in your next step only if it still fits what they want.',
+        attempt.declinedLocalChange ? { recoverable: false } : undefined
       ),
       readRevision(attempt)
     );
@@ -305,11 +315,24 @@ function holdCall(attempt: RunAttempt, batch: CallBatch, asked: AskedCall): 'ski
     // Every call of the turn still needs a result before the next request; none is sent.
     return stopAtLimit(attempt, `the limit of ${LIMITS.toolCalls} tool calls`, 'tool limit');
   }
-  const assignmentKey = (asked.assignmentKey = assignmentKeyFor(call.name, args, readRevision(attempt)));
+  const revision = readRevision(attempt);
+  let assignmentKey = assignmentKeyFor(call.name, args, revision);
+  if (call.name === 'add_section' && attempt.ad.onDevice && !attempt.teacher) {
+    const read = sectionRead(attempt);
+    if (read?.wholePage && read.revision === revision) {
+      const page = attempt.session.state.pages[read.pageId];
+      if (page) assignmentKey = sectionInsertKey(args, page.id, page.route, !!read.confirmRoute);
+    }
+  }
+  asked.assignmentKey = assignmentKey;
   if (
     assignmentKey &&
     attempt.assignment?.key === assignmentKey &&
-    attempt.assignment.revision === readRevision(attempt) &&
+    attempt.assignment.revision === revision &&
+    // An intentional second copy is valid. Suppress only a replay of the last write
+    // after a cut-off response and before any new instruction or other change.
+    (call.name !== 'add_section' ||
+      (attempt.assignment.recovery && attempt.assignment.recovery === items.findLast((item) => item.kind === 'user'))) &&
     tools.some((t) => t.name === call.name)
   ) {
     const same = stamp(
@@ -317,7 +340,9 @@ function holdCall(attempt: RunAttempt, batch: CallBatch, asked: AskedCall): 'ski
         ok: true,
         content: {
           alreadyApplied: true,
-          note: 'This edit already succeeded. Do only the remaining work or finish now.'
+          ...(attempt.assignment.unchanged
+            ? { changed: false, note: 'That field already had this value. Nothing changed. Do only the remaining work or finish now.' }
+            : { note: 'This edit already succeeded. Do only the remaining work or finish now.' })
         }
       },
       readRevision(attempt)
@@ -393,6 +418,10 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
     return revertAndFinish(attempt, 'no-changes', attempt.keptAsset);
   }
   if (!outcome.ok && mutatingCall(call) && !NOTE_WRITES.has(call.name)) batch.changeRefused = true;
+  // Setting an existing value is successful too. Remember its identity without treating it as a change.
+  // A subsequent mutation invalidates the receipt, and a different assignment can still proceed.
+  if (assignmentKey && call.name === 'edit_section' && outcome.content.ok && outcome.content.changed === false)
+    attempt.assignment = { key: assignmentKey, revision: readRevision(attempt), unchanged: true };
   // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully.
   if (outcome.ok && outcome.mutated) {
     attempt.assignment = assignmentKey ? { key: assignmentKey, revision: readRevision(attempt) } : undefined;
@@ -444,8 +473,10 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   )
     batch.authorEdited = true;
   const key = `${call.name}:${args}`;
-  if (outcome.ok) failures.delete(key);
-  else {
+  if (outcome.ok) {
+    failures.delete(key);
+    if (outcome.mutated || (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined)) attempt.deviceWriteFailures = 0;
+  } else {
     // The author is told in their own words where the failure has some; the model's message is the model's.
     activity.detail = outcome.content.ok ? undefined : (outcome.content.error.author ?? plainFailure(outcome.content.error.code));
     // Only a change that keeps failing ends the run; a read or check that fails (a preview that is
@@ -484,13 +515,20 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
         );
       }
     }
-    if (n >= LIMITS.repeatedFailures) {
+    // Re-reading the same page between rejected writes with slightly different
+    // arguments can otherwise tie up the local model for the full turn budget.
+    // Bound consecutive failed writes so the user can intervene.
+    const stalled =
+      counts && (attempt.ad.onDevice || isLocalStudent(attempt.teacher)) && ++attempt.deviceWriteFailures >= LIMITS.deviceWriteFailures;
+    if (n >= LIMITS.repeatedFailures || stalled) {
       // A change the model kept getting wrong may be one a stronger tier gets right (#3866); one the project or
       // the request's reach refuses is refused whoever asks.
       return revertAndFinish(
         attempt,
         'failed',
-        repeatedFailureSummary(activity.detail),
+        stalled && n < LIMITS.repeatedFailures
+          ? 'The offline editor couldn’t apply the change after three attempts. Select the part you want to change and try one edit at a time.'
+          : repeatedFailureSummary(activity.detail),
         activity.detail,
         undefined,
         [],
@@ -670,10 +708,17 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
     }
   }
   endTurn();
-  // The guide warned the teacher after the second identical read. Bound a paid loop without
-  // injecting a correction into the student's history. Ask has its own repeated-read handling.
-  if (!ask && attempt.teacher === 'siteorigin' && attempt.run.teacherRunbook && repeatedProjectReads(items) >= 4) {
+  // Compare the actual arguments and receipt, including revision. A new section, offset,
+  // user turn or successful change breaks the streak.
+  const guardReads =
+    attempt.ad.onDevice || isLocalStudent(attempt.teacher) || (attempt.teacher === 'siteorigin' && attempt.run.teacherRunbook);
+  const reads = !ask && guardReads ? projectReadWindow(items, attempt.recentReadResults) : undefined;
+  if (reads && repeatedProjectReads(reads) >= 4) {
     await stopAtLimit(attempt, 'four identical project reads', 'repeated project read');
+    return 'ended';
+  }
+  if (reads && repeatsProjectReadCycle(reads)) {
+    await stopAtLimit(attempt, 'repeating the same sequence of project checks', 'repeated project read');
     return 'ended';
   }
   attempt.repeatedReads += batch.repeatedNow;

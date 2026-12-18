@@ -46,6 +46,10 @@ describe('automatic compaction settings', () => {
       expect(autoCompactAt(70, window)).toBe(70);
     }
     expect(autoCompactAt(null, 16_385)).toBeNull();
+    expect(autoCompactAt(null, 20_480)).toBeNull();
+    expect(autoCompactAt(null, 20_480, true)).toBe(80);
+    expect(autoCompactAt('off', 20_480, true)).toBeNull();
+    expect(autoCompactAt(90, 20_480, true)).toBe(90);
     expect(autoCompactAt(null, 200_000)).toBeNull();
     expect(autoCompactAt(90, 200_000)).toBe(90);
     // A window not known yet is not taken for a small one.

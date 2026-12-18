@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { CircleAlert, KeyRound, Sparkles } from 'lucide-react';
+import { CircleAlert, Cpu, KeyRound, Sparkles } from 'lucide-react';
 import type { ProviderStatus } from '@shared/api';
 import { SITEORIGIN_AI_DISCLOSURE } from '@shared/siteorigin-ai';
 import { isImeComposing } from '../../lib/ime';
@@ -26,6 +26,7 @@ export function AiSetup({
   primary,
   onUseFree,
   onOwnKey,
+  onOffline,
   resetKey,
   disabled,
   after
@@ -42,6 +43,7 @@ export function AiSetup({
   primary: boolean;
   onUseFree: () => void;
   onOwnKey: () => void;
+  onOffline?: () => void;
   /** The confirm step closes when this changes (another conversation shown). */
   resetKey?: string;
   disabled?: boolean;
@@ -159,6 +161,12 @@ export function AiSetup({
           <KeyRound aria-hidden="true" />
           <span>{freeTier ? 'Use your own key or local model' : 'Connect a provider'}</span>
         </button>
+        {onOffline && (
+          <button type="button" className={filled(false)} disabled={disabled} onClick={onOffline}>
+            <Cpu aria-hidden="true" />
+            <span>Set up offline editing</span>
+          </button>
+        )}
       </div>
       {after}
     </div>

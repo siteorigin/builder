@@ -420,7 +420,7 @@ describe('describing an image', () => {
     if (!remote.ok) throw new Error(remote.message);
     const release = device.attach({ ...loaded, canDescribeImages: true });
     const choice = await service.choose();
-    expect(choice).toMatchObject({ ok: true, provider: 'local', model: tunedHere.model, label: 'Qwen3.5 2B', leaves: false });
+    expect(choice).toMatchObject({ ok: true, provider: 'local', model: tunedHere.model, label: 'Studio One 2B', leaves: false });
     expect(choice).not.toHaveProperty('server');
     if (!choice.ok) throw new Error(choice.message);
     expect(device.open()?.adapter.capabilities().vision).toBe(false);
@@ -945,7 +945,7 @@ describe('where a picture goes to be described, as the assistant is told (#4267)
       /^Claude Haiku 5\.5, Anthropic's light model, over the internet$/
     );
     expect(describerDestination([deviceModel, { provider: 'openai', model: DESCRIBER_MODELS.openai }], 'http://127.0.0.1:11434')).toBe(
-      "Qwen3.5 2B on this computer, or when that one cannot, GPT-6 Luna, OpenAI's light model, over the internet"
+      "Studio One 2B on this computer, or when that one cannot, GPT-6 Luna, OpenAI's light model, over the internet"
     );
     // A local model on another machine says so, and the server's first model is named as that.
     expect(describerDestination([{ provider: 'local', model: '' }], 'https://models.example.com/v1')).toBe(

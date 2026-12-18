@@ -343,7 +343,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       configured: true,
       source: null,
       storage: 'local-file',
-      models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }]
+      models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Studio Two' }]
     };
     await mount([free, hosted('openai', true), hosted('anthropic', true)], 'openai');
     await modelButton('GPT A, OpenAI').click();
@@ -358,7 +358,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     // While the chat routes, no one model is ticked in its menu.
     await modelButton('Automatic').click();
     expect(await automatic.getAttribute('aria-checked')).toBe('true');
-    expect(await page.getByRole('menuitemradio', { name: 'Qwen 4 35B-A3B, SiteOrigin AI', exact: true }).getAttribute('aria-checked')).toBe(
+    expect(await page.getByRole('menuitemradio', { name: 'Studio Two, SiteOrigin AI', exact: true }).getAttribute('aria-checked')).toBe(
       'false'
     );
     await page.keyboard.press('Escape');
@@ -449,7 +449,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       configured: true,
       source: null,
       storage: 'local-file',
-      models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }],
+      models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Studio Two' }],
       disclosure: 'SiteOrigin receives your messages.'
     };
     await mount([free, hosted('openai', false), hosted('anthropic', false), local(false)], 'openai');
@@ -472,7 +472,8 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     expect(await calls('app.setSettings')).toEqual([]);
     await use.click();
     // This chat's pick, kept for when it is reopened; the default other chats and the code editor use is left alone.
-    await modelButton('Qwen 4 35B-A3B, SiteOrigin AI').waitFor();
+    await modelButton('Studio Two, SiteOrigin AI').waitFor();
+    expect((await modelButton('Studio Two, SiteOrigin AI').innerText()).trim()).toBe('Studio Two');
     expect(await calls('app.setSettings')).toEqual([]);
     expect(await page.evaluate('so.provider()')).toBe('openai');
     expect(await page.evaluate(() => Object.values(localStorage).map((v) => JSON.parse(v)))).toContainEqual({
@@ -702,7 +703,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       configured: true,
       source: null,
       storage: 'local-file',
-      models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }],
+      models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Studio Two' }],
       serviceCheck: { ok: false, cause: 'quota', message: 'Your free SiteOrigin AI allowance is used up for now.' }
     };
     await mount([free, hosted('openai', false), hosted('anthropic', false), local(false)], 'openai');

@@ -184,7 +184,8 @@ export const SITE_OVERHEAD_TOKENS = 94_720;
 const PROGRESSIVE_OVERHEAD = { selection: 3584, page: 9728, site: 11_264 } as const;
 const HOSTED_OVERHEAD = { selection: 2048, page: 4608, site: 5120 } as const;
 // Measured with the flat selection forms and the initial page menu on the business starter.
-const COMPACT_OVERHEAD = { selection: 1024, page: 2048, instructedPage: 3072, detailedPage: 9216 } as const;
+// A selection with the full native instructions measured 1,048 tokens. Keep the shorter student reserve separate.
+const COMPACT_OVERHEAD = { selection: 1024, instructedSelection: 1152, page: 2048, instructedPage: 3072, detailedPage: 9472 } as const;
 
 /** About what a request takes before its messages, by the tools it gets: as messageRoom charges them, the full set too. */
 export function requestOverhead(
@@ -203,7 +204,10 @@ export function requestOverhead(
     return site ? reserve.site : reserve.page;
   }
   if (toolSelection === 'compact') {
-    if (!pageTools) return selection ? COMPACT_OVERHEAD.selection : NARROW_OVERHEAD_TOKENS;
+    if (!pageTools) {
+      if (!selection) return NARROW_OVERHEAD_TOKENS;
+      return prompt === 'full' && toolMode === 'native' ? COMPACT_OVERHEAD.instructedSelection : COMPACT_OVERHEAD.selection;
+    }
     if (pageOnly || site) {
       if (prompt === 'minimal' || toolMode === 'constrained-json') return COMPACT_OVERHEAD.page;
       const limit = site ? COMPACT_SITE_TOOL_WINDOW_TOKENS : COMPACT_PAGE_TOOL_WINDOW_TOKENS;

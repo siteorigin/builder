@@ -12,8 +12,8 @@ export const SITEORIGIN_AI_ORIGIN = 'https://ai.siteorigin.com';
 /** The one model the tier serves, with the limits the service is held to. */
 export const SITEORIGIN_AI_MODEL = {
   id: STUDENT_MODELS.siteorigin,
-  label: 'Qwen 4 35B-A3B',
-  note: 'Free, fine-tuned for SiteOrigin Studio',
+  label: 'Studio Two',
+  note: 'Free, based on Qwen 4 35B-A3B and fine-tuned by SiteOrigin',
   // Native context and the final-response allowance recommended by Qwen. This service returns only
   // text and function calls. See https://huggingface.co/Qwen/Qwen4-35B-A3B and docs/hosted-ai.md.
   contextWindow: 1_048_576,

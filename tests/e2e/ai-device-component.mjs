@@ -78,8 +78,11 @@ try {
   const { heading, initial, snapshot, messages } = await headingChat(win, WORK);
   step('choose the loaded model for this chat and request a component from the command menu');
   await win.locator('.composer-model').click();
-  await win.getByRole('menuitemradio', { name: 'Qwen3.5 0.8B on this computer only' }).click();
-  await win.getByRole('button', { name: /^This chat: Qwen3\.5 0\.8B on this computer/ }).waitFor();
+  const offlineChoice = win.getByRole('menuitemradio', { name: 'Studio One 0.8B on this computer only' });
+  await offlineChoice.getByText('Studio One', { exact: true }).waitFor();
+  await offlineChoice.click();
+  await win.locator('.composer-model').getByText('Studio One', { exact: true }).waitFor();
+  await win.getByRole('button', { name: /^This chat: Studio One 0\.8B on this computer/ }).waitFor();
   await win.locator('.canvas').focus();
   await win.keyboard.press((process.platform === 'darwin' ? 'Meta' : 'Control') + '+K');
   await win.locator('.cmdk').waitFor();

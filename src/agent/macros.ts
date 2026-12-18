@@ -3,10 +3,13 @@
  * batch that goes through the same scope checks, validation and undo group as any other edit, so a small
  * model never has to carry page IDs or revisions from one turn to the next.
  */
+import { pageIds } from '@generator/checks';
 import { axesOf, findVariant, variantOptions } from '@shared/variants';
 import { propBindingValue } from '@shared/bindings';
 import { z } from 'zod';
 import { fixedJsonSchema } from './schema-cache';
+import { exportBlockers } from './export-blockers';
+import { unchangedLink } from './local-buttons';
 import type {
   ComponentDefinition,
   GraphNode,
@@ -45,7 +48,7 @@ import { lockedAt, lockedInside } from '@engine/locks';
 import { definitionRole } from '@engine/insert-role';
 import { slotAccepts, slotDeclProblem, takesComponent } from '@engine/slots';
 import { followText, joinedLines } from '@shared/contact-links';
-import { normalizePlacedProp, normalizeProp, normalizeScalar } from '@engine/values';
+import { normalizeLink, normalizePlacedProp, normalizeProp, normalizeScalar } from '@engine/values';
 import { compactPropsSchema, IMAGE_SCHEMA, REQUIRED_IMAGE_SCHEMA, type JsonSchema, type InitialFields } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
 import { applyFailure, replayed, stamp, toolError, type ResultOutcome, type ToolResult } from './result';
@@ -198,6 +201,8 @@ export interface PendingLink {
 
 /** What the macro tools remember during one run. */
 export interface MacroMemory {
+  /** Per request, protect a button's words when an unsupported text edit targeted its destination. */
+  protectedButtonLabels?: { pageId: string; nodeId: string; label: string }[];
   /** The last rejected page per route, so one section can be repaired without resending the page. */
   drafts: Map<string, Omit<UpsertArgs, 'repair' | 'sections'> & { sections: SectionInput[]; pageId: string | null }>;
   pendingLinks: PendingLink[];
@@ -254,6 +259,16 @@ export function shareChoiceLists(issues: FieldIssue[]): FieldIssue[] {
     });
     return message === i.message ? i : { ...i, message };
   });
+}
+
+/** The author's manual items stay saved behind a collection loop. Editing
+ * them would report success with no change to the page. */
+export function connectedListIssue(node: GraphNode | undefined, prop: string, field: string): FieldIssue | undefined {
+  if (node?.kind === 'instance' && Object.hasOwn(node.listSources ?? {}, prop))
+    return {
+      field,
+      message: `"${prop}" shows collection entries. Edit the entries to change what visitors see. The manual items stay saved while connected.`
+    };
 }
 
 /** A call refused for problems in its fields, each named by its path (in details.fields) and in the message. */
@@ -358,7 +373,11 @@ type DefinitionRef = { componentId: string; packId?: string } | { definitionId: 
  * The definition a section's componentId names: a theme section, or a project component by definition ID. With
  * `packId`, only that installed theme's section, which the insert installs on first use (#3801).
  */
-function sectionDefinition(state: ProjectState, id: string, packId?: string): { def: ComponentDefinition; ref: DefinitionRef } | null {
+export function sectionDefinition(
+  state: ProjectState,
+  id: string,
+  packId?: string
+): { def: ComponentDefinition; ref: DefinitionRef } | null {
   const pack = namedPack(state, packId);
   const themed = themeDesign(state, id, pack);
   if (themed && themed.category !== 'shell' && !isThemeBlock(themed))
@@ -1427,6 +1446,52 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   for (const slot of plan.slots)
     if (slot.kind === 'keep' && slot.section !== undefined) updates.set(slot.section, page!.nodes[slot.id] as InstanceNode);
 
+  if (host.deviceSections?.canMove && page && !args.removeOtherSections) {
+    // A local model may echo the whole page to move one section, changing
+    // copy or restoring defaults in the process. Move existing IDs in a
+    // separate step. New placements and explicit replacements still work.
+    const retained = plan.slots.filter((slot) => slot.kind === 'keep');
+    if (retained.some((slot, index) => slot.id !== page.rootIds[index]))
+      return fieldError(
+        [{ field: 'sections', message: 'This would also rearrange existing sections' }],
+        'Nothing was applied. Read the whole page with read_page, then use move_section with nodeId and after. Make any content changes separately.'
+      );
+    // A partial page write cannot name which duplicate it means. Matching the
+    // first silently edits the wrong placement. An edit by nodeId is exact.
+    const targeted = new Set([...updates.values()].map((n) => n.id));
+    for (const [i, node] of updates) {
+      const want = wantOf(resolved[i]);
+      const ambiguous = page.rootIds.some((id) => {
+        const other = nodes[id];
+        if (targeted.has(id) || other?.kind !== 'instance') return false;
+        if (other.definitionId === node.definitionId) return true;
+        const def = scratch.components[other.definitionId];
+        return !!want.publicId && def?.componentId === want.publicId && definitionPack(scratch, def) === want.pack;
+      });
+      if (ambiguous)
+        return fieldError(
+          [{ field: `sections[${i}].componentId`, message: 'This design occurs more than once on the page' }],
+          'Nothing was applied. Read the page and use edit_section with the intended nodeId, or add_section for a new section.'
+        );
+    }
+    const read = host.sectionRead?.();
+    for (const [i, node] of updates) {
+      const def = scratch.components[node.definitionId];
+      for (const [prop, sent] of Object.entries(sections[i].props ?? {})) {
+        const schema = def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
+        if (schema?.type !== 'list' || schema.feed || !Array.isArray(sent) || Object.hasOwn(node.listSources ?? {}, prop)) continue;
+        const stored = node.props[prop] ?? schema.default;
+        if (!Array.isArray(stored) || sent.length >= stored.length) continue;
+        const seen = read?.pageId === page.id && read.revision === host.revision() ? read.props.get(node.id)?.[prop] : undefined;
+        if (!Array.isArray(seen) || seen.length !== stored.length || stored.some((row, index) => !row?.id || row.id !== seen[index]?.id))
+          return fieldError(
+            [{ field: `sections[${i}].props.${prop}`, message: 'This would remove items without reading the complete list' }],
+            'Nothing was applied. Read this section by nodeId first and use edit_section to change one item.'
+          );
+      }
+    }
+  }
+
   /** One section or slotted block as it will be written: to the node it updates, or to a new node with this ID. */
   type Placement = {
     def: ComponentDefinition;
@@ -1456,6 +1521,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         ? withStoredFields(schema, sent, list, (item) => effectiveItem(scratch, schema, item)).ids
         : [];
     };
+    for (const key of Object.keys(s.props ?? {})) {
+      const hidden = connectedListIssue(node, key, `${path}.props.${key}`);
+      if (hidden) issues.push(hidden);
+    }
     const { props, deferred } = checkProps(placed, s.props ?? {}, scratch, `${path}.props`, issues, node?.props, itemIds);
     // A new placement's node ID is chosen here, so the blocks of a new section can go into it in the same batch.
     // The prices it made up are prices it sends, as text in a text field of the design it writes to.
@@ -1954,6 +2023,43 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const pending = pendingLinkOps(scratch, memory, route, pageId, superseded, limit?.pageId);
   for (const op of pending.ops) push(op);
 
+  // A node identifier from read_page is not a public fragment. An edit on
+  // this page cannot create a missing anchor on a different existing page.
+  if (host.deviceSections && page) {
+    for (const op of ops) {
+      if (op.type !== 'instance.setProp' || op.owner.kind !== 'page' || op.owner.id !== page.id) continue;
+      const n = page.nodes[op.nodeId];
+      if (n?.kind !== 'instance' || state.components[n.definitionId]?.properties[op.prop]?.type !== 'link') continue;
+      let link: LinkValue;
+      try {
+        link = normalizeLink(op.value, state, op.prop);
+      } catch {
+        // The regular edit pipeline reports malformed field values.
+        continue;
+      }
+      if (link.type === 'page' && link.anchor && link.target !== page.id && !pageIds(state, link.target).has(link.anchor))
+        return fieldError(
+          [{ field: op.prop, message: 'This section link has no matching public ID on its destination page' }],
+          'Nothing was applied. For a quoted section heading, read the full destination page in Whole site, then the source section. Use the destination offered by edit_section.'
+        );
+    }
+  }
+
+  // Small local models sometimes echo a section along with a draft toggle. An empty or
+  // reconstructed property can silently replace the author's work. Even a draft
+  // flag already satisfied (and pruned above) must leave the rest of the page alone.
+  // New pages still need content in their first call.
+  if (
+    host.deviceSections &&
+    page &&
+    args.draft !== undefined &&
+    ops.some((op) => op !== prunedUpdate || Object.keys(op).some((k) => !['type', 'pageId', 'draft'].includes(k)))
+  )
+    return fieldError(
+      [{ field: 'draft', message: 'Change the draft status of an existing page on its own' }],
+      'Nothing was applied. Send only slug and draft. Read the page again before any separate requested edits.'
+    );
+
   /** The locked sections and blocks left as they were, for the run to tell the author about. */
   const lockedNote = () =>
     leftLocked.size
@@ -1966,9 +2072,13 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
             'The author locked these, so they were left exactly as they are. If the request asked to change them, tell the author they are locked and can be unlocked in the editor.'
         }
       : {};
-  const placed = () =>
+  // A partial upsert's input order is not the page order. An entry at input
+  // index zero can still be last, after every section the tool preserved.
+  const placed = (current?: PageDoc) =>
     good.map((c, i) => ({
-      index: i,
+      ...(host.deviceSections
+        ? { inputIndex: i, ...(current?.rootIds.includes(c.nodeId) ? { position: current.rootIds.indexOf(c.nodeId) + 1 } : {}) }
+        : { index: i }),
       nodeId: c.nodeId,
       // As it was sent, so it names the same design when sent again: a fork by its definition ID, another theme's with packId.
       ...c.sent,
@@ -1979,6 +2089,34 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
           ? { slots: Object.fromEntries(c.slots.map((slot) => [slot.name, slot.blocks.map((b) => ({ ...b.sent, nodeId: b.nodeId }))])) }
           : {})
     }));
+  const unchanged = () => {
+    // A partial update can repeat the link already on an existing button. Only
+    // confirm the destination if the unlocked placement really stores that link.
+    if (host.deviceSections && page && good.length === 1 && !locked(good[0].nodeId)) {
+      const node = page.nodes[good[0].nodeId];
+      const props = Object.entries(sections[0].props ?? {});
+      if (node?.kind === 'instance' && props.length === 1) {
+        const [field, sent] = props[0];
+        if (
+          state.components[node.definitionId]?.properties[field]?.type === 'link' &&
+          isRow(sent) &&
+          sent.type === 'page' &&
+          typeof sent.target === 'string' &&
+          Object.hasOwn(state.pages, sent.target) &&
+          sameValue(node.props[field], sent)
+        ) {
+          return { field, ...unchangedLink(sent.target, state.pages[sent.target].route) };
+        }
+      }
+    }
+    return {
+      ...(host.deviceSections ? { changed: false } : {}),
+      note:
+        host.deviceSections?.canMove && good.length && page && page.rootIds.length > 1
+          ? 'Nothing changed. To move a section, read_page with pageId only, then move_section with nodeId and after.'
+          : 'Nothing needed to change.'
+    };
+  };
   if (!ops.length) {
     // A repair is merged into the whole rejected draft: with nothing to change, the page already is that draft.
     if (rawArgs.repair) {
@@ -2001,11 +2139,11 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         route,
         created: false,
         revision: host.revision(),
-        ...(good.length ? { sections: placed() } : {}),
+        ...(good.length ? { sections: placed(page) } : {}),
         ...(Object.keys(nav).length ? { navigation: nav } : {}),
         ...lockedNote(),
         ...(warnings.length ? { warnings } : {}),
-        note: 'Nothing needed to change.'
+        ...unchanged()
       }
     };
   }
@@ -2081,13 +2219,16 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         }
       : {};
   };
+  const blocked = args.draft === true ? exportBlockers(host.diagnostics()) : undefined;
   const content = {
     ok: true,
     pageId,
     route,
     created: !page,
+    ...(blocked ? { exportBlocked: blocked } : {}),
     revision: res.revision,
-    sections: placed(),
+    sections: placed(saved),
+    ...(host.deviceSections && sameValue(state, after) ? unchanged() : {}),
     ...(Object.keys(nav).length ? { navigation: nav } : {}),
     ...(plan.kept.length ? { keptSections: plan.kept } : {}),
     ...lockedNote(),

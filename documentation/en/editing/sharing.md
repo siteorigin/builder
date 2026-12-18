@@ -26,6 +26,9 @@ You can invite a writer without setting up user accounts or sharing a login pass
 3. Under **What they can write**, choose only the work you want to give them. For a single page, look for its name under **The copy of** to edit fields or **The text of** to edit prose. For articles, choose the entry to revise or the collection for new entries. Use **Add something else…** to assign more work to the same person. One link can cover up to 32 assignments. The choices depend on your project.
 4. Check the list, then select **Make link and copy it**. Send the link privately to that writer. It works in the first browser that opens it.
 
+You cannot restrict a page assignment to one section or field. If you only want someone to change a few words and
+the assignment would give them more access than you intend, ask them to send you the new wording to enter yourself.
+
 To withdraw access, find the writer in **Contributor links…**, choose **Revoke** and confirm **Revoke link**.
 
 ## Invite a collaborator and set live session permissions {#live}

@@ -63,6 +63,7 @@ import { themeCatalogueService, themeCatalogue, catalogueImages, catalogueInstal
 import { layoutInspector, componentInspector } from './app/inspection';
 import { imageDescriber, startupChat, refreshAutoAlt } from './app/providers';
 import { compileWorkers } from './app/assistant';
+import { followEditorModel, stopEditorModels } from './app/editor-models';
 import { dictationService } from './app/dictation';
 import { deepLinks, registerLinkScheme } from './app/links';
 import { createWindow, recoveryResponse, rendererRoot } from './app/window';
@@ -246,6 +247,7 @@ app
     const initialSettings = (await loadSettings()).settings;
     setDeveloperModeOn(initialSettings.developerMode);
     setAiFeaturesOn(initialSettings.ai.enabled);
+    void followEditorModel(initialSettings.ai).catch(() => {});
     if (!aiFeaturesOn) controller.live.aiAvailable(null);
     refreshAutoAlt();
     setAskAiShortcut(initialSettings.shortcuts.askAi);
@@ -332,6 +334,7 @@ app.on('will-quit', () => {
   stopPostReads();
   // A model download keeps what it has, for Resume next time; the dictation engine ends.
   void dictationService?.dispose();
+  stopEditorModels();
   stopSourceSyncs();
   stopGitWorker();
   stopCodeIntel();

@@ -3,7 +3,7 @@ import { ChevronDown, Cpu, KeyRound, Settings2, Sparkles } from 'lucide-react';
 import type { ProviderId } from '@shared/api';
 import { api, getState, refreshProviders, saveSettings, setState, toast } from '../../store';
 import { recipientText } from '../../lib/chatRecipient';
-import { localStudentName } from '@shared/ai-students';
+import { localStudentName, STUDIO_ONE } from '@shared/ai-students';
 import { fullModelId, providerLabel, remoteServerHost, turnModelText } from '@shared/turn-model';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
@@ -181,7 +181,7 @@ export function useModelMenu(chat: { state: ChatState; model: ChatModelState; re
       const label = localStudentName(ready);
       items.splice(rows[0]?.kind === 'routing' ? 1 : 0, 0, {
         id: 'device',
-        label,
+        label: STUDIO_ONE,
         description: 'On this computer only',
         ariaLabel: `${label} on this computer only`,
         checked: mine?.onDevice === ready,
@@ -267,6 +267,14 @@ export function useModelMenu(chat: { state: ChatState; model: ChatModelState; re
     </button>
   );
   // A routed chat (#3866) is named Automatic: routing chooses each request's model, which its turn then says.
+  // The menu and button use the short name. The tooltip and accessible name identify the loaded size.
+  const buttonLabel = () => {
+    if (routed) return 'Automatic';
+    if (pinned) return STUDIO_ONE;
+    if (!next) return '';
+    if (!next.id) return providerLabel(next.provider, next.localServer);
+    return `${remoteServerHost(next.localServer) ? 'Remote: ' : ''}${next.label}`;
+  };
   const modelButton = next ? (
     <Tooltip
       label="Change this chat’s model"
@@ -291,15 +299,7 @@ export function useModelMenu(chat: { state: ChatState; model: ChatModelState; re
         <span className="label">
           {/* Shown while the run strip names the running turn's model, so the two are told apart. */}
           {pending && runModelShown ? 'Next: ' : ''}
-          {/* A server on another machine says so even where the model alone has the room. */}
-          {/* The free tier is shown by the name it was chosen by (#6137); its model is in the tooltip and the menu. */}
-          {routed
-            ? 'Automatic'
-            : next.provider === 'siteorigin'
-              ? providerLabel(next.provider, next.localServer)
-              : next.id
-                ? `${remoteServerHost(next.localServer) ? 'Remote: ' : ''}${next.label}`
-                : providerLabel(next.provider, next.localServer)}
+          {buttonLabel()}
         </span>
         <ChevronDown className="caret" aria-hidden="true" />
       </button>

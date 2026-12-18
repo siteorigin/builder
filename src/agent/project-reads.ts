@@ -2,6 +2,7 @@
  * Reading the project: read_project, read_page and inspect_element.
  */
 import type { z } from 'zod';
+import { isDraftPage } from '@engine/published-state';
 import { siteTheme } from '@catalogue/index';
 import { THEME_SECTIONS } from './budget';
 import { isShopifyConnection } from '@shared/shopify/connection';
@@ -11,7 +12,8 @@ import { MAX_TRANSFORM_LAYERS } from '@shared/transforms';
 import { MAX_TEXT_SHADOWS } from '@shared/text-shadows';
 import { MAX_POLYGON_POINTS, MIN_POLYGON_POINTS } from '@shared/clip-path';
 import { MAX_AREA_TRACKS } from '@shared/grid-areas';
-import type { NodeTree, ProjectState } from '@shared/types';
+import type { NodeTree, PageDoc, ProjectState } from '@shared/types';
+import { pagesShowing, partsShown } from '@shared/page-shell';
 import type { EditOperation } from '@shared/ops';
 import { withoutStartStyles } from '@shared/start-styles';
 import { BLUR_LIMITS, OUTLINE_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, type StylePropDef } from '@shared/styles';
@@ -21,7 +23,7 @@ import { sitePresets } from '@shared/element-presets';
 import { isLanguageCode } from '@shared/languages';
 import type { VisitorTextKey } from '@shared/visitor-text';
 import {
-  agentProps,
+  placementProps,
   inheritedProps,
   catalogueIndex,
   compactNode,
@@ -45,6 +47,8 @@ import { MAX_RESULT_CHARS, toolError, type ResultOutcome, type ToolOutcome } fro
 import { themeUpdateNote } from './theme-update';
 import { TASK_READ_LIMIT, type TOOL_ARGS } from './tool-args';
 import type { ToolHost } from './tool-host';
+import { pageSharing } from '@shared/sharing';
+import { pageEvidence, imageAssignments } from './page-evidence';
 
 /** The locked node a read node sits inside (#2404), named, when it is not the node itself (which says locked: true). */
 function insideLock(state: ProjectState, tree: NodeTree | undefined, nodeId: string): { insideLocked?: { nodeId: string; name: string } } {
@@ -189,6 +193,28 @@ function readCatalogue(state: ProjectState, revision: number) {
   };
 }
 
+/** Keep all schema details reachable in local Ask even without read_component.
+ * A single full catalogue can displace the page evidence needed to answer the question. */
+function deviceCatalogue(state: ProjectState, offset = 0) {
+  const entries = catalogueIndex(state);
+  const catalogue = [];
+  let room = 4000;
+  for (const entry of entries.slice(offset)) {
+    room -= JSON.stringify(entry).length + 1;
+    if (room < 0 && catalogue.length) break;
+    catalogue.push(entry);
+  }
+  const next = offset + catalogue.length;
+  return {
+    total: entries.length,
+    offset,
+    catalogue,
+    catalogueNote:
+      'These are available theme designs. For the actual site and navigation use read_project with no sections. For more designs use offset with nextOffset.',
+    ...(next < entries.length ? { nextOffset: next } : {})
+  };
+}
+
 /** Offer the same choices as the theme pickers, without their full trees, previews or styles. */
 function themeChoices(state: ProjectState, section: (typeof THEME_SECTIONS)[number], offset = 0) {
   const cards = siteTheme(state)[section] ?? [];
@@ -246,6 +272,11 @@ export function readProject(
     return { ok: true, content: { revision: host.revision(), pageIndex: pageIndex(state, a.offset, a.pageQuery) } };
   }
   if (a.pageQuery !== undefined) return toolError('INVALID_ARGUMENT', 'To find pages send pageQuery with sections ["pageIndex"].');
+  if (host.pageEvidence && a.sections?.includes('catalogue')) {
+    if (a.sections.length !== 1 || a.language !== undefined || a.keys !== undefined)
+      return toolError('INVALID_ARGUMENT', 'Read the theme catalog on its own with only an optional offset.');
+    return { ok: true, content: { revision: host.revision(), ...deviceCatalogue(state, a.offset) } };
+  }
   if (a.sections?.length === 1 && a.sections[0] === 'tokens') {
     if (a.language !== undefined || a.keys !== undefined) return toolError('INVALID_ARGUMENT', 'Read tokens with only an optional offset.');
     return { ok: true, content: { revision: host.revision(), ...readTokens(state, a.offset) } };
@@ -314,6 +345,24 @@ export function readProject(
     return { ok: true, content: { revision: host.revision(), redirects: redirectsRead(state, a.offset ?? 0) } };
   }
   if (a.sections?.length === 1 && a.sections[0] === 'catalogue') return { ok: true, content: readCatalogue(state, host.revision()) };
+  const installed = () =>
+    Object.values(state.components).map((d) => ({
+      definitionId: d.id,
+      componentId: d.componentId,
+      name: d.name,
+      owner: d.owner,
+      kind: d.kind
+    }));
+  // Local Ask can read the whole project summary separately. Its full style reference can be longer than all installed components combined.
+  if (host.pageEvidence && a.sections?.length === 1 && a.sections[0] === 'components')
+    return {
+      ok: true,
+      content: {
+        revision: host.revision(),
+        installedComponents: installed(),
+        note: 'For navigation and the style reference use read_project without sections.'
+      }
+    };
   const out: Record<string, unknown> = projectSummary(state, host.revision());
   // Only the configured mode, never a store identifier or a claim that checkout was tested.
   if (host.shopify) {
@@ -330,42 +379,263 @@ export function readProject(
     if (presets.length) out.stylePresets = presets;
   }
   if (a.sections?.includes('catalogue')) out.catalogue = catalogueIndex(state);
-  if (a.sections?.includes('components'))
-    out.installedComponents = Object.values(state.components).map((d) => ({
-      definitionId: d.id,
-      componentId: d.componentId,
-      name: d.name,
-      owner: d.owner,
-      kind: d.kind
-    }));
+  if (a.sections?.includes('components')) out.installedComponents = installed();
   out.styleProperties = STYLE_PROPS.map(
     (p) =>
       `${p.id}${p.tokenGroup ? ` (token: ${p.tokenGroup}${p.containerTokens ? `, of container only ${p.containerTokens.join(' or ')}` : ''})` : ''}${p.options && p.kind !== 'transition' ? ` [${p.options.map((o) => o.value).join('|')}]` : ''}${p.kind === 'focus' ? ' or "X% Y%": the focal point across and down a cropped image, each 0 to 100 with at most one decimal, such as "50% 20%"' : ''}${valueHint(p)}`
   );
+  if (host.deviceSections?.sharedLinks) {
+    const hint = {
+      ...out,
+      sharedRead: 'For a shared header or footer link use read_page with a pageId showing it and the shared nodeId. Then use edit_section.'
+    };
+    if (fitsPageRead(hint)) return { ok: true, content: hint };
+  }
   return { ok: true, content: out };
 }
 
+/** Keep the resolved page adjacent to the link without introducing extra editable props. */
+function withPageLinks(state: ProjectState, tree: NodeTree, id: string, detail: Record<string, unknown>) {
+  const node = tree.nodes[id];
+  if (node?.kind !== 'instance') return detail;
+  const def = state.components[node.definitionId];
+  if (!def) return detail;
+  const pageLinks = [];
+  for (const [field, value] of Object.entries(node.props)) {
+    if (
+      !Object.hasOwn(def.properties, field) ||
+      def.properties[field].type !== 'link' ||
+      !value ||
+      typeof value !== 'object' ||
+      !('type' in value) ||
+      value.type !== 'page' ||
+      !('target' in value) ||
+      typeof value.target !== 'string'
+    )
+      continue;
+    if (!Object.hasOwn(state.pages, value.target)) continue;
+    const target = state.pages[value.target];
+    pageLinks.push({
+      field,
+      target: target.id,
+      route: target.route,
+      title: target.title,
+      ...(isDraftPage(state, target) ? { draft: true } : {})
+    });
+  }
+  return pageLinks.length ? { ...detail, pageLinks } : detail;
+}
+
+/** A short 1-based index helps distinguish list entries without introducing
+ * fictitious writable props. Count only the rows actually sent on this read. */
+function withItemOrder(
+  state: ProjectState,
+  tree: NodeTree,
+  id: string,
+  detail: Record<string, unknown>,
+  options: { expand?: boolean; names?: boolean } = {}
+) {
+  const node = tree.nodes[id];
+  if (node?.kind !== 'instance') return detail;
+  const def = state.components[node.definitionId];
+  if (!def || !detail.props) return detail;
+  const props = options.expand ? placementProps(def, node, state.pages, 'section') : (detail.props as Record<string, unknown>);
+  const names: Array<[string, string[]]> = [];
+  const partial: Array<[string, { shown: number; total: number }]> = [];
+  for (const [key, schema] of Object.entries(def.properties)) {
+    if (schema.type !== 'list' || schema.feed || Object.hasOwn(node.listSources ?? {}, key)) continue;
+    const rows = props[key];
+    const original = Object.hasOwn(node.props, key) ? node.props[key] : schema.default;
+    if (!Array.isArray(rows) || !Array.isArray(original)) continue;
+    if (rows.length < original.length) partial.push([key, { shown: rows.length, total: original.length }]);
+    const field = schema.titleField;
+    if (options.names === false || !field || rows.length < 2 || rows.length > 40) continue;
+    const titles = rows.map((row: unknown) =>
+      row && typeof row === 'object' && Object.hasOwn(row, field) ? (row as Record<string, unknown>)[field] : undefined
+    );
+    if (titles.every((v): v is string => typeof v === 'string' && !!v.trim()))
+      names.push([key, titles.map((title, i) => `${i + 1}. ${title.length > 64 ? title.slice(0, 63) + '…' : title}`)]);
+  }
+  return {
+    ...detail,
+    props,
+    ...(names.length ? { itemOrder: Object.fromEntries(names) } : {}),
+    ...(partial.length ? { incompleteLists: Object.fromEntries(partial) } : {})
+  };
+}
+
+const fitsPageRead = (content: object) => JSON.stringify(content).length + 32 < MAX_RESULT_CHARS;
+
+/** A local Ask session has no general project tree. Give it the actual shared
+ * placements on this page, respecting languages and hidden headers/footers. */
+function sharedRoots(state: ProjectState, page: PageDoc) {
+  return partsShown(page).flatMap((part) =>
+    state.site.shell[part].rootIds
+      .filter((nodeId) => pagesShowing(state, part, nodeId).some((p) => p.id === page.id))
+      .map((nodeId) => ({ part, nodeId }))
+  );
+}
+
 /** read_page: a page whole, or one of its nodes. */
-export function readPage(a: z.infer<(typeof TOOL_ARGS)['read_page']>, state: ProjectState, host: ToolHost): ToolOutcome | ResultOutcome {
+export async function readPage(
+  a: z.infer<(typeof TOOL_ARGS)['read_page']>,
+  state: ProjectState,
+  host: ToolHost
+): Promise<ToolOutcome | ResultOutcome> {
   const resolved = pageIdFor(state, a.pageId);
   if (resolved) a.pageId = resolved;
   const detail = resolved ? pageDetail(state, resolved) : null;
   if (!detail) return toolError('INVALID_ARGUMENT', `No page "${a.pageId}". Pages: ${state.site.pageOrder.join(', ')}`);
   if (a.nodeId) {
     const page = state.pages[a.pageId];
-    if (!Object.hasOwn(page.nodes, a.nodeId))
-      return toolError('INVALID_ARGUMENT', missingNodeMessage(page, { kind: 'page', id: page.id }, a.nodeId));
-    return {
-      ok: true,
-      content: {
-        revision: host.revision(),
-        owner: detail.owner,
-        node: compactNode(state, page, a.nodeId, 0, { kind: 'page', id: page.id }),
-        ...insideLock(state, page, a.nodeId)
+    if (!Object.hasOwn(page.nodes, a.nodeId)) {
+      const shared = host.pageEvidence || host.deviceSections?.sharedLinks ? sharedRoots(state, page) : [];
+      const match = shared.filter((s) => s.nodeId === a.nodeId);
+      if (match.length === 1) {
+        const owner = { kind: 'shell' as const, id: match[0].part };
+        const tree = state.site.shell[owner.id];
+        const node = compactNode(state, tree, a.nodeId, 0, owner);
+        const content = {
+          revision: host.revision(),
+          owner,
+          node,
+          ...insideLock(state, tree, a.nodeId),
+          ...(host.deviceSections?.sharedLinks
+            ? {
+                pageId: page.id,
+                note: 'Shared across pages. Only existing page links can change. Set the link field to a page route, with item starting at 1 for links.link.'
+              }
+            : {})
+        };
+        const linked = { ...content, node: withPageLinks(state, tree, a.nodeId, node) };
+        if (host.deviceSections?.sharedLinks) {
+          const ordered = { ...linked, node: withItemOrder(state, tree, a.nodeId, linked.node) };
+          if (fitsPageRead(ordered)) return { ok: true, content: ordered };
+        }
+        return { ok: true, content: fitsPageRead(linked) ? linked : content };
       }
+      const hint = shared.length
+        ? ' Shared sections on this page: ' +
+          shared
+            .slice(0, 8)
+            .map((s) => s.part + ' nodeId ' + s.nodeId)
+            .join(', ') +
+          '.'
+        : '';
+      return toolError('INVALID_ARGUMENT', missingNodeMessage(page, { kind: 'page', id: page.id }, a.nodeId) + hint);
+    }
+    const content = {
+      revision: host.revision(),
+      owner: detail.owner,
+      node: compactNode(state, page, a.nodeId, 0, { kind: 'page', id: page.id }),
+      ...insideLock(state, page, a.nodeId)
     };
+    if (host.deviceSections || host.pageEvidence) {
+      const node = host.deviceSections ? withPageLinks(state, page, a.nodeId, content.node) : content.node;
+      const placement = page.nodes[a.nodeId];
+      const peers =
+        host.deviceSections && placement?.kind === 'instance'
+          ? page.rootIds.filter((id) => {
+              const other = page.nodes[id];
+              return other?.kind === 'instance' && other.definitionId === placement.definitionId;
+            })
+          : [];
+      const position = peers.indexOf(a.nodeId) + 1;
+      const sameComponent =
+        position && peers.length > 1
+          ? { position, count: peers.length, note: 'Count from 1. Use read_page with pageId alone to compare these sections.' }
+          : undefined;
+      for (const options of [{ expand: true }, { expand: true, names: false }, { names: false }]) {
+        const expanded = { ...content, node: withItemOrder(state, page, a.nodeId, node, options) };
+        if (sameComponent && fitsPageRead({ ...expanded, sameComponent })) return { ok: true, content: { ...expanded, sameComponent } };
+        if (fitsPageRead(expanded)) return { ok: true, content: expanded };
+      }
+      if (fitsPageRead({ ...content, node })) return { ok: true, content: { ...content, node } };
+    }
+    return { ok: true, content };
   }
-  return { ok: true, content: { revision: host.revision(), ...detail } };
+  const revision = host.revision();
+  const page = state.pages[detail.id];
+  const ordered = (data: { sections: Record<string, unknown>[] }) => {
+    const result = { ...data, sections: data.sections.map((s, i) => withItemOrder(state, page, page.rootIds[i], s)) };
+    return { ok: true as const, content: fitsPageRead(result) ? result : data };
+  };
+  // Keep the body, measurements and positions ahead of the optional shared IDs.
+  const withShared = (data: ReturnType<typeof ordered>) => {
+    const sharedSections = sharedRoots(state, page);
+    if (!sharedSections.length || sharedSections.length > 8) return data;
+    const content = {
+      ...data.content,
+      sharedSections,
+      sharedRead: 'For shared settings call read_page with this pageId and the shared nodeId.'
+    };
+    return fitsPageRead(content) ? { ok: true as const, content } : data;
+  };
+  if (host.pageEvidence) {
+    const preview = await pageEvidence(state, page, host, revision);
+    if (host.revision() !== revision) return toolError('STALE_REVISION', 'The page changed during the preview. Read it again.');
+    const sections = detail.sections.map((section, i) => {
+      const id = page.rootIds[i];
+      const assignments = imageAssignments(state, page, id);
+      return {
+        ...section,
+        ...(assignments ? { imageFiles: assignments } : {}),
+        desktopHTML: Object.hasOwn(preview.sections, id) ? preview.sections[id] : 'not measured'
+      };
+    });
+    const content = { revision, ...detail, sections, ...(preview.siteNameLink ? { headerSiteNameLink: preview.siteNameLink } : {}) };
+    // SEO overrides alone cannot tell an author what the generator will publish.
+    const { title, description, descriptionSource } = pageSharing(state, page);
+    const sharing = { ...content, publishedMetadata: { title, description, descriptionSource } };
+    // The small model can keep opening Inspector fields for individual rows
+    // even when the page already answered the question. Distinguish the
+    // measured page from the stored copy, without displacing either.
+    const guided = {
+      ...sharing,
+      note: 'Answer from this page if you can. desktopHTML counts rendered elements. Alt text alone does not show an image. headerSiteNameLink is the site brand. Use locate_field only for missing values or requested directions.'
+    };
+    // A page title, first heading and label on the final section are distinct.
+    // Mark the ends of a complete body only. Never displace preview or shared data.
+    const withPositions = (data: ReturnType<typeof ordered>) => {
+      const result = withShared(data);
+      const body = result.content.sections;
+      if (body.length < 2 || body.length !== page.rootIds.length || body.some((section, i) => section.id !== page.rootIds[i]))
+        return result;
+      const sections = body.map((section, i) =>
+        i === 0 ? { ...section, position: 'first' } : i === body.length - 1 ? { ...section, position: 'last' } : section
+      );
+      const content = { ...result.content, sections };
+      return fitsPageRead(content) ? { ok: true as const, content } : result;
+    };
+    if (fitsPageRead(guided)) {
+      const data = ordered(guided);
+      if (!preview.headingTags.size) return withPositions(data);
+      // Never trade a position or existing preview evidence for optional tag labels.
+      const tagged = {
+        ...data.content,
+        sections: data.content.sections.map((section, i) => {
+          const headingTags = preview.headingTags.get(page.rootIds[i]);
+          return headingTags ? { ...section, headingTags } : section;
+        })
+      };
+      return withPositions(fitsPageRead(tagged) ? { ok: true as const, content: tagged } : data);
+    }
+    if (fitsPageRead(sharing)) return withShared(ordered(sharing));
+    // Optional labels must never displace measured preview evidence.
+    if (fitsPageRead(content)) return withShared(ordered(content));
+  }
+  if (host.deviceSections) {
+    const sections = detail.sections.map((s, i) => withPageLinks(state, page, page.rootIds[i], s));
+    const content = { revision, ...detail, sections };
+    if (fitsPageRead(content)) {
+      const data = ordered(content);
+      if (host.deviceSections.sharedLinks) return withShared(data);
+      return data;
+    }
+  }
+  const content = { revision, ...detail };
+  if (host.deviceSections || host.pageEvidence) return ordered(content);
+  return { ok: true, content };
 }
 
 /** inspect_element: one node with its full props, or one long field of it, a part at a time. */
@@ -415,11 +685,11 @@ export function inspectElement(
       // Full props, with a table too large to show whole given every row ID and its cells shortened.
       node:
         n.kind === 'instance'
-          ? { ...n, props: agentProps(state.components[n.definitionId], n.props, state.pages, true) }
+          ? { ...n, props: placementProps(state.components[n.definitionId], n, state.pages, true) }
           : { ...withoutStartStyles(n) },
       // Props shown from the component's default, which follow it when it changes (instance.resetProp restores that).
-      ...(n.kind === 'instance' && inheritedProps(state.components[n.definitionId], n.props).length
-        ? { inheritsDefault: inheritedProps(state.components[n.definitionId], n.props) }
+      ...(n.kind === 'instance' && inheritedProps(state.components[n.definitionId], n.props, n.listSources).length
+        ? { inheritsDefault: inheritedProps(state.components[n.definitionId], n.props, n.listSources) }
         : {}),
       displayName: displayName(state, n),
       // The entrance it gets as the website shows it, and from where (its own, its design's or the site's).

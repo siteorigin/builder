@@ -62,6 +62,9 @@ import {
   type ModelPickerRow
 } from '../lib/modelPicker';
 import { defaultChatModel, sameChatModel } from '../lib/chatModel';
+import { localStudentName, STUDIO_ONE } from '@shared/ai-students';
+import { useEditorModels } from '../lib/editor-models';
+import { EditorModels } from './EditorModels';
 import { DialogHandoff, dialogOpener, Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
 import { DisclosureMark } from '../components/Disclosure';
 import { aiFeaturesOn } from '../lib/ai-features';
@@ -299,6 +302,8 @@ export function SettingsModal() {
   // With AI features off main answers no question about the server, so nothing is asked, and what was known is dropped:
   // turned back on, the server is asked afresh rather than showing an answer from before, or the refusal (#3769).
   const aiOnNow = aiFeaturesOn({ settings });
+  const editorModels = useEditorModels(!!settings && aiOnNow && (tab === 'ai' || tab === 'downloads'), true);
+  const inChat = useStore((s) => !!s.runStatus || Object.keys(s.aiRuns ?? {}).length > 0);
   // What Write with AI sends of a picture as the saved Settings stand (#4265): the chat's model may not be the one.
   const describerNow = useDescriberChoice(!!settings && aiOnNow && tab === 'ai');
   // Said only of the Settings as saved: while a change is being saved, the old answer is out of date.
@@ -344,7 +349,7 @@ export function SettingsModal() {
     if (localConfigured && (localListing.state !== 'listed' || listingAnswered.current !== listingAsked.current)) return;
     landed.current = true;
     if (!setUpRows(modelPickerRows(providers, settings.ai, localListing), settings.ai.provider).length)
-      setViewed(defaultChatModel(settings.ai).provider);
+      setViewed(settings.ai.editorModel ? settings.ai.provider : defaultChatModel(settings.ai).provider);
   }, [settings, tab, providers, localConfigured, localListing]);
   // A test still running when Settings closes describes nothing on screen, and must not switch Chat when it answers.
   useEffect(
@@ -504,12 +509,14 @@ export function SettingsModal() {
   const update = updateSettings;
   /** Makes `p` the provider Chat uses, saying so if that could not be saved. */
   const chooseProvider = (p: ProviderId) =>
-    update({ ai: { provider: p } }).catch((e: unknown) => toast(`Chat couldn’t switch to ${nameOf(p)}: ${errorText(e)}`, 'error'));
+    update({ ai: { provider: p, editorModel: null } }).catch((e: unknown) =>
+      toast(`Chat couldn’t switch to ${nameOf(p)}: ${errorText(e)}`, 'error')
+    );
   // A provider set up while the one in use can't take a message becomes the one in use (#1855). Two set up at once
   // leave the choice to the author. Read from the store, which already has what the setup just saved.
   const activateSetUp = (candidates: readonly ProviderId[]) => {
     const now = getState();
-    if (!now.settings) return;
+    if (!now.settings || now.settings.ai.editorModel) return;
     const active = now.settings.ai.provider;
     // A local default whose server can't take a message, or no longer lists the model, gives way like a provider with no
     // key (#1855).
@@ -1312,7 +1319,9 @@ export function SettingsModal() {
   // Nothing set up yet, the Default model row follows the providers (#3772); otherwise it leads them. The free tier is
   // offered to everyone, so it alone isn't a provider set up (#3865).
   const keysLocked = providers.some((p) => p.keysProblem);
-  const firstVisit = !setUpRows(pickerRows, settings.ai.provider).length && !keysLocked;
+  const onDeviceDefault = settings.ai.editorModel;
+  const holdOfflineDefault = !!onDeviceDefault && !!editorModels?.active && inChat;
+  const firstVisit = !onDeviceDefault && !setUpRows(pickerRows, settings.ai.provider).length && !keysLocked;
   const where = firstVisit ? 'above' : 'below';
   const localDown =
     defaultModel.provider === 'local' && defaultStatus?.configured && localListing.state === 'listed'
@@ -1344,7 +1353,7 @@ export function SettingsModal() {
     .filter((g) => g.rows.length || unlistedDefault?.provider === g.provider.id);
   // Nothing set up yet is a first visit, not a fault: the default is named, and the next step is in the providers.
   // No model to choose at all: the menu waits for one. The free tier is always there to choose, so this is rare.
-  const noneReady = !pickerRows.length;
+  const noneReady = !pickerRows.length && !onDeviceDefault;
   const setUpWord = (p: ProviderId) => (p === 'local' ? `once ${nameOf(p)} is set up` : `once ${nameOf(p)} has a key`);
   const defaultName =
     unlistedDefault?.label ?? pickerRows.find((r) => sameChatModel({ provider: r.provider, id: r.id }, defaultModel))?.label;
@@ -1362,7 +1371,7 @@ export function SettingsModal() {
   const routedHint =
     'Routine edits go to SiteOrigin AI or your fine-tuned local model, bigger work to the frontier model. Choosing one model turns routing off.';
   const defaultError =
-    !defaultBroken || routingOn
+    !defaultBroken || routingOn || onDeviceDefault
       ? null
       : (localDown ??
         keyTrouble ??
@@ -1372,9 +1381,13 @@ export function SettingsModal() {
             ? null
             : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`));
   const chooseDefault = (key: string) => {
+    if (onDeviceDefault && key === onDeviceDefault) return saveRouting({ ai: { routing: 'fixed' } });
     if (key === AUTOMATIC_ROUTING) return saveRouting({ ai: { routing: 'automatic' } });
     const row = pickerRows.find((r) => optionKey(r) === key);
-    const patch = row && routingOn ? { ...row.patch, ai: { ...row.patch.ai, routing: 'fixed' as const } } : row?.patch;
+    const patch =
+      row && (routingOn || onDeviceDefault)
+        ? { ...row.patch, ai: { ...row.patch.ai, routing: 'fixed' as const, editorModel: null } }
+        : row?.patch;
     if (patch) void update(patch).catch((e: unknown) => toast(`The default model couldn’t be changed: ${errorText(e)}`, 'error'));
   };
   const defaultRow = (
@@ -1382,7 +1395,17 @@ export function SettingsModal() {
       id="settings-default-model"
       controlId="settings-default-model-select"
       label="Default model"
-      hint={routingOn ? routedHint : defaultHint}
+      hint={
+        holdOfflineDefault
+          ? 'Wait for the current request to finish before changing the default model.'
+          : routingOn
+            ? routedHint
+            : onDeviceDefault
+              ? editorModels?.active === onDeviceDefault
+                ? 'New editor chats run on this computer, even when you are offline.'
+                : 'New editor chats will wait for ' + localStudentName(onDeviceDefault) + ' to be ready on this computer.'
+              : defaultHint
+      }
       error={defaultError}
       live
     >
@@ -1391,8 +1414,8 @@ export function SettingsModal() {
         className="select settings-model-select"
         aria-describedby="settings-default-model-note"
         aria-invalid={defaultError ? true : undefined}
-        disabled={noneReady}
-        value={noneReady ? '' : routingOn ? AUTOMATIC_ROUTING : optionKey(defaultModel)}
+        disabled={noneReady || holdOfflineDefault}
+        value={noneReady ? '' : routingOn ? AUTOMATIC_ROUTING : (onDeviceDefault ?? optionKey(defaultModel))}
         onChange={(e) => chooseDefault(e.target.value)}
       >
         {noneReady ? (
@@ -1401,6 +1424,7 @@ export function SettingsModal() {
           <>
             {/* Automatic routing (#3866) is the first choice for new chats, as it is in a chat's own model menu. */}
             <option value={AUTOMATIC_ROUTING}>Automatic routing</option>
+            {onDeviceDefault && <option value={onDeviceDefault}>{STUDIO_ONE}</option>}
             {groups.map((g) => (
               <optgroup key={g.provider.id} label={g.provider.label}>
                 {unlistedDefault && unlistedDefault.provider === g.provider.id && (
@@ -2199,6 +2223,7 @@ export function SettingsModal() {
               icon: <Download aria-hidden="true" />,
               panel: () => (
                 <SettingsPage id="downloads" title={t('tabs.downloads')} lede={t('lede.downloads')}>
+                  {aiOn && <EditorModels status={editorModels} />}
                   <Suspense fallback={<Spinner decorative />}>
                     <Downloads
                       onManage={() => {
@@ -2230,6 +2255,7 @@ export function SettingsModal() {
                   </div>
                   {aiOn && (
                     <>
+                      <EditorModels status={editorModels} />
                       {/* Nothing set up yet, there is no model to choose: the providers come first (#3772). The list
                           keeps its place either way, so connecting one leaves its open setup where it is. */}
                       {!firstVisit && (

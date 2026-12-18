@@ -1,0 +1,231 @@
+{
+  "release": "qwen35-studio-2",
+  "block": 67108864,
+  "shared": [
+    {
+      "name": "tokenizer.json",
+      "bytes": 12807982,
+      "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42"
+    },
+    {
+      "name": "NOTICES.txt",
+      "bytes": 63834,
+      "sha256": "61b17a9c96de9896d58b689fbce78856c433f0775b392acd0d253898c33f3cda"
+    }
+  ],
+  "engines": {
+    "darwin-arm64": [
+      {
+        "name": "studio-mlx",
+        "bytes": 22095760,
+        "sha256": "fb02e1d3bb9b05fd4f9d78a96c69f46df77dce4315f1b936eeb30826e53ffe51"
+      },
+      {
+        "name": "default.metallib",
+        "bytes": 5469872,
+        "sha256": "1959fc4fd7be3f349e100226d433672702d11b3bb94759210f70ab9d5ddc19a0"
+      }
+    ],
+    "win32-x64": [
+      {
+        "name": "studio-gguf.exe",
+        "bytes": 376320,
+        "sha256": "c186cb5672ae5ccba7dfcfedd2f8d3fc89a8eef8f8c13f5748047d6aa30712fb"
+      },
+      {
+        "name": "ggml.dll",
+        "bytes": 79872,
+        "sha256": "2dc74873c47a09294431af997f7d5c31bdbc0eafc49c2c30ea03b7331c1a5c3c"
+      },
+      {
+        "name": "ggml-base.dll",
+        "bytes": 803328,
+        "sha256": "19b7666b4cd7dc01e219e247783ffd1979694d6f1635bbf3209ae5fa0fc169c0"
+      },
+      {
+        "name": "ggml-cpu-x64.dll",
+        "bytes": 908288,
+        "sha256": "b1089f3ad0cc1363519c3583b033648cf471297bdd5482e72c71dcf5c5cb0765"
+      },
+      {
+        "name": "ggml-cpu-haswell.dll",
+        "bytes": 1439232,
+        "sha256": "8022a1d17a56f537b956683a484dc1a0f95ab4b01e95b4c57d53bb1e6c3e529f"
+      },
+      {
+        "name": "ggml-vulkan.dll",
+        "bytes": 45305344,
+        "sha256": "a5d8b5b0f48d6aa240551c53ba8d7ea43516066d30e23ece6e5152731925b502"
+      },
+      {
+        "name": "llama.dll",
+        "bytes": 3311616,
+        "sha256": "48d2b52f4d6b2d7db2ca4698edbb95ecb4511b792396c566e1340668b6415a71"
+      },
+      {
+        "name": "libomp.dll",
+        "bytes": 768000,
+        "sha256": "a12116ba72d1d6820407cf30be23da04ce79d6bb8a71a5ee71759c5a1faa6f1c"
+      }
+    ],
+    "linux-x64": [
+      {
+        "name": "studio-gguf",
+        "bytes": 149824,
+        "sha256": "a63795928e9eeecf92eeae88673a0f2ee18f8021139dc6e362469f4f0c6ec3b5"
+      },
+      {
+        "name": "libllama.so.0",
+        "bytes": 4160920,
+        "sha256": "4015898ac7a32d8c68194556708890697a30a807796ebcc6f16bc75df07d5ce3"
+      },
+      {
+        "name": "libggml.so.0",
+        "bytes": 51944,
+        "sha256": "e5f1745fad66de82d05ce63e48819441e7683ca826a1df294889470bdce5db18"
+      },
+      {
+        "name": "libggml-base.so.0",
+        "bytes": 867192,
+        "sha256": "495674e8fbcf52af7c545e759066bf6f176ada89e559ff14459cf9840d736cf2"
+      },
+      {
+        "name": "libggml-cpu-x64.so",
+        "bytes": 923888,
+        "sha256": "0749ecd01aa31eaa4854b8bb2a5343d6cfaeeeeded14e1801f34211e28f5123e"
+      },
+      {
+        "name": "libggml-cpu-haswell.so",
+        "bytes": 1333360,
+        "sha256": "3811d347d4d372fd7aaf5da31dc06f25a042a2410bc3864d89aa7c1fad3a73c5"
+      }
+    ]
+  },
+  "targets": {
+    "local-0.8b": {
+      "version": "qwen35-08b-s1",
+      "sectionEdits": true,
+      "pageEvidence": true,
+      "sectionInserts": true,
+      "mlx": [
+        {
+          "name": "config.json",
+          "bytes": 2630,
+          "sha256": "7323ad61d8ac6a2c8a6891f5e1296aef07534ab0b2aac038355569b50f2592ac"
+        },
+        {
+          "name": "model.safetensors",
+          "bytes": 612000588,
+          "sha256": "a091a6ffff3310c02d343da3e7dd917e393ee967666e2681775a99b7687e6f80",
+          "parts": [
+            "73a866a5b1891c37e5b6c841343f7fce76ca3a12ffbc86cbf9b968ac02ce2f19",
+            "59a2054110158b7f21f5d9c92b85fdd0ef6c8f805a6afad498db46f8c44ceabc",
+            "e211ecc87da8db58898baee1753a3cc7e4e310f1865a9d60ecabbfd22808d036",
+            "df263b16971b4385bb07d6ecb2b53843d047f206e46ac34533dd9819bc890b73",
+            "11d1f5a28396e0eb8d2b1834bfa4270fe047e11c0ec7d0fc1eca46faec26bf57",
+            "a5289dbd1e4fc940953b020112dd53eed6a60c253b9c11c34e13a2d7137d6be8",
+            "7edc5a99568613379332168de2e817c8f0cb906de9a288b7a0e35a0f3644c586",
+            "f0f916c9e5a684c9668fa673f4fa9b16da3e6679c21908430802b467f87c8eb1",
+            "2732febaaf70cbc54436c4f895c9f1397655be8350e036c0dcea42969c5f72f5",
+            "62f220d2d1dddd086dd9340c092fb3eca29ab129a44aabb5c24e7e8c23be5225"
+          ]
+        }
+      ],
+      "gguf": [
+        {
+          "name": "model.gguf",
+          "bytes": 629743680,
+          "sha256": "006620c247ead239a2f959ff7b6fde8c4c8730bf96f7a60c9b40f0160809f176",
+          "parts": [
+            "15dcd21a80fbd5a717c9bdf6589d520a52c225face7e5d987ec86096465ea85e",
+            "e967f6703fb5b206a149e8dcb33d4befd59df0bdf567b61fb28a55e4800f6db7",
+            "70ff5532f484c6001fd58a3f416a4c312a60587be244357696af744a02e546ce",
+            "7ef052de80642f47da61e9bb7fecf499d6d60336d169f57770a4715077de151b",
+            "50d6e3f69f577d8b26883fc1056f8287189e48eff4581357999c3fe3ab5abc73",
+            "3cb6e456e2de605bd216307afb0798c7ecbd64ca28d69b28f3d7913f64733c6c",
+            "d7112c5e014919ed3db7f230623735021962b442792a3ef3881f940e302e9ba9",
+            "38fa13e10cd65c8f93f96a3111756e4fac83dc7c06ccb1a51cdeda9020de9a5a",
+            "4665bc6290cf28c5ad06ec8b60a0fbef54e87c420385f7713d31ddd88235d0e0",
+            "2477809970c072bc13192ec09f03b5d1af408adb7ce98f85ca1782518bfeda8f"
+          ]
+        }
+      ]
+    },
+    "local-2b": {
+      "version": "qwen35-2b-s2",
+      "sectionEdits": true,
+      "pageEvidence": true,
+      "sectionInserts": true,
+      "mlx": [
+        {
+          "name": "config.json",
+          "bytes": 2630,
+          "sha256": "a61e321bb549d0f8dda0743ce70406c84098671f24c2805bcea1d272a65712c5"
+        },
+        {
+          "name": "model.safetensors",
+          "bytes": 1529724291,
+          "sha256": "7be5a097154b500fc62c01695f676bce05d660e6167bbce006dd864538195061",
+          "parts": [
+            "13003801d8c4faeff8a7c57d647ad2ffdd5b7611b92ad4f8bf12c5acbd73a1e3",
+            "525c62ff6e5ac9d349174e7147250d0d2803789757648c7341b159ab01d5ce56",
+            "74cec72df0b24dc581ca298099332639b68b32746645b7d749ab48f666869796",
+            "32278d47675e385d605dfd44db90c24e4d07109d52c519d6c4afe5152c2fb3cb",
+            "c505def3bb26410224fb1ddee590d44c3b0b18ca81f39a8b286ad0f38045a741",
+            "f212e014cac0f89bd524e9ee2f684b4e332967605d649285e3783640d1c20e22",
+            "0a3d1e4d65a7f9fa647182594b69e55bac7255ef19bec5e04c40300072eeb3ce",
+            "453b4195fbedd096b554cccb7d8988c56034e5fcea7eaf13f2db8c8f66803ccc",
+            "8d950645b5ed7a58678fa9cb3f21fcd464c3b2fed7b339e963b5c38e0c460ac0",
+            "ad7eb0964ac335370023bc854b4e43cfa8a8bcb9c8bab11b93005faa0d506842",
+            "0945fcb5fc6b74096004aaa30b406c373b1c377f8efdd5f051b6f64b88e1520e",
+            "5f2f08087865cb30f4cff1e32b0ef7d9232eb767f359e67ac79177c6419330ee",
+            "9dec99632afad77d247c24c7896b960d3e7c1f129ca45bc2a4e18c3a871b7b79",
+            "36c7e77b9abffdaeda86f1bb7fab0a9264a798b205878b13a6f74034d8b20723",
+            "f12e55f23dc1c8883ce6ae9e9e723d245ce3fbc98aac7679cc1610883f030517",
+            "85422acde25f2fdcf84c75349644310eb7b00bcc23602a62b17ad61dd638eebb",
+            "e9756c43b885d399b79fc0ae4a65cfcf0683bfc343c20796e0c7c0e42beefec8",
+            "c474e8223e3f1461ab67262da5bcaa6a79cb70ff6a0d8077fd1fbdc39778efaa",
+            "46ab2fb4d6bffb7bded389fda0bb97902581745797feba75669c2a70c814fe35",
+            "2def743d2359fde481936d6623b3082a3e2704ba5bd7b5d69ba58c0a120a9e8b",
+            "437245d9b0e091275cd537353a0f8bd9ab8c0ab4758dbb7aa819fc5dc881a64c",
+            "0f0a0faeb1f214eb72adfab7867a7c0cd4c87af8d8589df89f1808e974a56457",
+            "bb266589ab5e05f26622f30171b5d868be3a57708e835e25c1b54127696d2351"
+          ]
+        }
+      ],
+      "gguf": [
+        {
+          "name": "model.gguf",
+          "bytes": 1556390464,
+          "sha256": "a9dc2232ad884dccd3247a782c2e7557003e5ca2705c37d94213b60ebac31637",
+          "parts": [
+            "f1c9bc970177e0863d8a4666b2a08267c9af59398a707493c30f798c98597bc8",
+            "d83e302aed742dcedd6ad057e5f5584bc0a22887e418a4fc3ad51b0f16d67a39",
+            "4f1e034ed8d9ac7bd2ff7f13e5af78e45a7298eebb880c60d68af0e67f8759ec",
+            "423ec1ca06cc093483dc11de889cce8b268ba641c3f1d24d5d8930c1588cb9d7",
+            "24c767f24105a2788f56b9ccd1a2feb16b2e5605983297fe79cf8da36172e0ad",
+            "757e791d6b66193e14520a8d687a5ad283d182323b4135616265fb62baecbd65",
+            "3a602034cf3443c9b7e87c4258c1b6c867e4ee0ce2d1d12f71c2662acb524489",
+            "32dc386777209881d8107b1b4029756037685232b176a0ec06574d0a66f4c52a",
+            "31165613e4f199c9ceca132319b48a9528c60ef118d4dd7c4d9c542d2809857f",
+            "0fbcb2f38cfd4e548ebead67e1c3ba90ec53fabf0f1964c1ab3bc02128967fc9",
+            "887fc3e33230756e9bfaca855f0739e45fe826da109f4a9070f439b4c888cc5e",
+            "c4cb37427e212899be5b353a70ae2f6022f56902d0c6aafaac5ee9ed5fac147b",
+            "230dc7d5b163948127a19b7b8ea4b08b24063705a652b6eb4df3eadd87def570",
+            "334d8009f851e7ea874be577a929ee6c2a4a01929cbb79297afec6484446adbd",
+            "0411163d29e26afd4c99774410fc6065ea2ec1060dd94c3cf8e8f71da6c83a63",
+            "c82ff63d4eebaf7f4a11b3b8edaf8a6cd82097d5bd01f2d65efc86e7b21b0d2a",
+            "d7154e7304f24dd5f2fef5c115eb22a66d2f0f0986369c66f2d647325cc63291",
+            "4cf99b7a5f4f3bb790a4ce2c8fb804d1f1a15c50f63e2bc25fa996d7fa2eb9dc",
+            "3d6398e901f60d807ce4bfd5b13b2d0ec5b89c5f792cfc1132d0da34b5597919",
+            "bd5801bcdbdc5918695cfba6654732b8d2b656003816c33c5aa21ce4e6212e71",
+            "df1815994e2cb52b7cca32bf8f07dbf717d8fd73b405535fc72864c60a5002f1",
+            "1b7dbaeada411a138dcdb51680aaf3bfbc0f1f38cb738d7af6ce7dd28e4cde02",
+            "ddd4aa07935a4fd10b061b00ac26b68f355659c4cf277b90864b2abeb39d2c2b",
+            "02d4dfd4e4b2c800a7bf652ddaf8e4c07c11b2fa56155ce2b5bee157ee540f60"
+          ]
+        }
+      ]
+    }
+  }
+}

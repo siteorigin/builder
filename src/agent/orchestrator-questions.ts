@@ -28,7 +28,7 @@ export function askUser(
   images?: ChatImageRef[],
   resume: RunStatus = 'running',
   routing?: FormRoutingPrompt,
-  own?: { detail?: string },
+  own?: { detail?: string; preview?: string },
   descriptions?: (string | null)[]
 ) {
   const { run, msg, signal, session, ask, webPages, requestText, ctx, indent, requestItem, owner } = attempt;
@@ -53,6 +53,7 @@ export function askUser(
     const id = newId('q');
     run.pendingQuestion = {
       id,
+      ...(!widen && own?.preview ? { preview: own.preview } : {}),
       // Once the run let go of the project to restore a saved version (#1947), there is no run for a held edit to be saved into;
       // the app's own question (#1964, #1974) holds no edits of the author's to save: it allows exactly what it describes.
       saveable: !routing && !attempt.restored && !own,

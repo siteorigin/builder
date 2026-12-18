@@ -71,6 +71,7 @@ import {
   type UPSERT_ENTRY_ARGS
 } from './collection-tools';
 import { runManagedComponent } from './managed-component';
+import { addSection, editSection, moveSection } from './section-edit';
 import { runSelectionTool, type SELECTION_ARGS } from './selection';
 import { runDefinitionTool, type DefinitionToolName } from './definition';
 import { builderHelp } from './builder-help';
@@ -323,6 +324,12 @@ async function runTool(
       return placeAttachedComponent(args as z.infer<(typeof TOOL_ARGS)['place_attached_component']>, state, host, callId);
     case 'request_clarification':
       return requestClarification(args as z.infer<(typeof TOOL_ARGS)['request_clarification']>, state, host);
+    case 'move_section':
+      return moveSection(args as z.infer<(typeof TOOL_ARGS)['move_section']>, host, callId);
+    case 'add_section':
+      return addSection(args as z.infer<(typeof TOOL_ARGS)['add_section']>, host, callId);
+    case 'edit_section':
+      return editSection(args as z.infer<(typeof TOOL_ARGS)['edit_section']>, host, callId);
     case 'upsert_page_with_sections':
       return runUpsert(args as z.infer<typeof UPSERT_ARGS>, host, callId, (host.macros ??= newMacroMemory()));
     case 'upsert_managed_component':

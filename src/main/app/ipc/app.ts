@@ -2,6 +2,7 @@
  * The editor's requests about the app itself: its themes, Help, settings, dictation, native dialogs and Figma.
  */
 import { app, shell, dialog } from 'electron';
+import { editorModels, followEditorModel } from '../editor-models';
 import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { perf } from '../../perf';
@@ -266,6 +267,8 @@ export function registerAppRequests() {
   });
   // Settings → Themes: load the development theme folders again after a rebuild (#3781), queued with installs and removals.
   handle('packs:reloadDev', () => themeChanges(reloadDevThemes));
+  handle('app:editorModels', async () => (await editorModels((await loadSettings()).settings.ai)).status());
+  handle('app:changeEditorModel', async (target, action) => (await editorModels((await loadSettings()).settings.ai)).act(target, action));
   // The language as it is on disk, never one still being written (#4565).
   handle('app:getSettings', async () => ({ ...(await loadSettings()).settings, language: committedLanguage() }));
   // Asked before Welcome's first paint, so it never waits for the theme packs.
@@ -306,6 +309,11 @@ export function registerAppRequests() {
     askedShortcut(patch);
     const before = (await loadSettings()).settings.ai;
     const aiBefore = aiFeaturesOn;
+    const nextSize = patch.ai?.editorModel;
+    if (before.enabled && patch.ai?.enabled !== false && before.editorModel && nextSize !== undefined && nextSize !== before.editorModel) {
+      // A hosted default clears the loaded size. Guard that unload before saving, just like a size change.
+      if (!(await (await editorModels(before)).switchSize(nextSize))) return (await loadSettings()).settings;
+    }
     // Turning AI features off (#3385) closes admission first, then ends whatever was under way: nothing more goes to
     // any provider, from this computer or for a collaborator.
     const aiOff = before.enabled && patch.ai?.enabled === false;
@@ -362,7 +370,9 @@ export function registerAppRequests() {
     } finally {
       // AI features as main holds them now: a write that failed keeps the change in memory, as the renderer reads back.
       // View > AI Assistant and collaborators' access to this computer's AI come and go with them.
-      setAiFeaturesOn((await loadSettings()).settings.ai.enabled);
+      const committedAi = (await loadSettings()).settings.ai;
+      setAiFeaturesOn(committedAi.enabled);
+      if (patch.ai && ('editorModel' in patch.ai || 'enabled' in patch.ai)) await followEditorModel(committedAi);
       if (aiFeaturesOn !== aiBefore) {
         rebuildMenu = true;
         controller.live.aiAvailable(aiFeaturesOn ? hostAi : null);

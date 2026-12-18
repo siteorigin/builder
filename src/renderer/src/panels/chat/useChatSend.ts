@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { codeModeOff, type ChatContext } from '@shared/api';
+import type { Recipient } from '@shared/turn-model';
+import { contentModeOn } from '@shared/content-mode';
 import { api, getState, sendPicksAhead, setState, toast, toastWithId, dismissToast, errorText, switchingIn } from '../../store';
 import { afterSendMessage, afterSendScreenshots, afterSendTextFiles, screenshotsFor } from '../../lib/chatDrafts';
 import { CAPTURING, isCapturingScreenshot } from '../../lib/canvas-capture';
@@ -66,6 +68,41 @@ export function useChatSend(chat: {
   const { st, workspace, scope, draftContext } = chat.target;
   const { openSettings } = chat.models;
   const { changedTarget } = chat.requests;
+
+  // A new, direct Edit only. Never put the choice on ChatContext (history, queue, Continue and Try again
+  // all reuse it), or remember it across a change of project, target, chat, model or network.
+  const offerAdvice =
+    !!conversation &&
+    chat.model.installed &&
+    configured &&
+    !chat.model.offline &&
+    !askMode &&
+    !running &&
+    !snap.readOnly &&
+    !chat.state.chatVariations &&
+    !chat.requests.command &&
+    !contentModeOn(st) &&
+    !chat.target.toSelection &&
+    !scope.post &&
+    !scope.template &&
+    workspace !== 'seo';
+  const savedKey = chat.state.providers.find((p) => p.id === 'openai' && p.configured && p.source === 'stored');
+  const adviceId =
+    offerAdvice && savedKey
+      ? JSON.stringify([
+          snap.workspaceKey,
+          conversation?.id,
+          chat.model.pinned,
+          chat.target.chosen,
+          scope.page?.id,
+          scope.component?.id,
+          savedKey.keyHint
+        ])
+      : null;
+  type Level = NonNullable<Recipient['deviceAdvice']> | 'off';
+  const [choice, setChoice] = useState<Level>('off');
+  useEffect(() => setChoice('off'), [adviceId]);
+  const advice = offerAdvice ? { saved: !!savedKey, level: adviceId ? choice : 'off', choose: setChoice } : null;
 
   /**
    * Compact the open conversation (#4543): its older messages reach the model as a summary from the next request on,
@@ -233,7 +270,10 @@ export function useChatSend(chat: {
     // The editor as it was when the variations were asked for: the stage never covers a view opened while they were made.
     const asked = getState();
     try {
-      const recipient = composerRecipient();
+      const recipient: Recipient | undefined = composerRecipient();
+      if (!context && !opts?.variations && recipient?.onDevice && adviceId && choice !== 'off' && ctx.mode !== 'ask')
+        recipient.deviceAdvice = choice;
+      setChoice('off');
       r = opts?.variations
         ? await api.ai.tryVariations(text.trim(), ctx, opts.variations, conversationId, recipient)
         : await api.ai.send(text.trim(), ctx, conversationId, recipient);
@@ -323,7 +363,7 @@ export function useChatSend(chat: {
     return true;
   };
 
-  return { compactConversation, hasShots, send };
+  return { compactConversation, hasShots, send, advice };
 }
 
 export type ChatDelivery = ReturnType<typeof useChatSend>;

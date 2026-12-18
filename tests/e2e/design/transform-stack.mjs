@@ -24,7 +24,6 @@ mkdirSync(OUT, { recursive: true });
 const { WORK, cleanup } = scratch('design-transform-stack');
 const BOTH = ['light', 'dark'];
 const LIGHT = ['light'];
-const DARK = ['dark'];
 const HEADING = 'Watercolour weekend';
 const TEXT = 'Two days of loose washes and wet-on-wet skies in the studio by the river, for painters starting out.';
 

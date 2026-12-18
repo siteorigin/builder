@@ -787,6 +787,7 @@ export function installCommands() {
                 gaps: m.payload.gaps === true,
                 page,
                 ...(targets ? { targets } : {}),
+                ...(m.payload.markup === true && targets ? { markup: true } : {}),
                 ...(focus ? { focus } : {})
               });
               // The device setting the page read while it was measured: on a site with a dark palette, the palette it showed

@@ -107,6 +107,14 @@ export interface RunTools {
    * looks up how SiteOrigin Studio works (read_builder_help) rather than being told (orchestrator-prompts.ts).
    */
   lookup?: boolean;
+  /** Whole-page reads include measured tags and the resolved title and description. */
+  pageEvidence?: boolean;
+  /** A whole-site request can address an existing link via an explicit header or footer read. */
+  sharedLinks?: boolean;
+  /** A local edit just made the same successful lookup twice without a change. */
+  repeatedRead?: boolean;
+  /** Only schema and component validation fit this request. Do not suggest a project audit. */
+  documentValidationOnly?: boolean;
   operationGroups?: Readonly<Record<string, ToolGroup>>;
   /** selection: the selected element's tools. page: the page tool for one page. site: page and brand tools. definition: a component's own design, on a small model. source: a code component's own source, on any model. general: a selection they cannot cover, or a design on a larger model. ask: reading only. entry: one post, open in the Posts workspace. layout: one collection layout, open on the canvas. */
   mode: ToolMode;
@@ -116,6 +124,7 @@ export interface RunTools {
   task?: 'component' | 'rebuild';
   /** The run may consult a frontier model (frontier-consult.ts), this much: its guidance says so. */
   consult?: FrontierLevel;
+  adviceStep?: string;
   /** Make it my own (#3478): the theme component the run rebuilds, and the original as its instructions give it. */
   rebuild?: RebuildBrief;
   /** The request asks how to stop or recover (asksAboutStopping): a focused run is told only then. */
@@ -144,9 +153,8 @@ export interface RunTools {
 }
 
 /**
- * The tools a run is offered. A small model keeps validation's two document profiles: the preview and project profiles,
- * narrowing and paging through long lists would cost a window that small more than they give it (a 12,288-token one
- * has no room left for them).
+ * A focused edit keeps the two document checks. A read-only question with enough room may
+ * also page through the site's launch checks. Phone measurements stay in inspect_layout.
  */
 export function toolsForRun(
   opts: Parameters<typeof runTools>[0] & {
@@ -314,16 +322,37 @@ export function toolsForRun(
     ...(opts.delegated ? {} : { developerMode: opts.codeEnabled !== false })
   };
   if (!run.focused || !run.tools.some((t) => t.name === 'validate_project')) return run;
-  const schema = z.toJSONSchema(z.object({ profile: VALIDATE_ARGS.shape.profile.unwrap().extract(['schema', 'component']).optional() }), {
-    unrepresentable: 'any',
-    io: 'input'
-  }) as Record<string, unknown>;
+  // A forced reduction after a context refusal cannot rely on the advertised window.
+  const audit =
+    run.mode === 'ask' &&
+    !opts.focused &&
+    !opts.delegated &&
+    opts.capabilities.toolCalling === 'native' &&
+    opts.capabilities.contextWindowTokens >= 20_480;
+  const description = audit
+    ? VALIDATE_FOCUSED_BRIEF +
+      ' Use "project" for a launch review. Use warningCountsByCode for totals. For details follow nextOffset with list and offset.'
+    : VALIDATE_FOCUSED_BRIEF;
+  const schema = z.toJSONSchema(
+    z.object(
+      audit
+        ? {
+            profile: VALIDATE_ARGS.shape.profile.unwrap().extract(['schema', 'component', 'project']).optional(),
+            list: VALIDATE_ARGS.shape.list.unwrap().exclude(['pages']).optional(),
+            offset: VALIDATE_ARGS.shape.offset
+          }
+        : { profile: VALIDATE_ARGS.shape.profile.unwrap().extract(['schema', 'component']).optional() }
+    ),
+    {
+      unrepresentable: 'any',
+      io: 'input'
+    }
+  ) as Record<string, unknown>;
   delete schema.$schema;
   return {
     ...run,
-    tools: run.tools.map((t) =>
-      t.name === 'validate_project' ? { ...t, description: VALIDATE_FOCUSED_BRIEF, brief: VALIDATE_FOCUSED_BRIEF, parameters: schema } : t
-    )
+    documentValidationOnly: !audit,
+    tools: run.tools.map((t) => (t.name === 'validate_project' ? { ...t, description, brief: description, parameters: schema } : t))
   };
 }
 

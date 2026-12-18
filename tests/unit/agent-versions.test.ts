@@ -1116,6 +1116,50 @@ describe('telling a path through the editor from any arrow (#1949)', () => {
 });
 
 describe('an edit request whose reply claims a change it never made (#2762)', () => {
+  it('flags a new placement claim in a local edit reply without flagging the existing layout or a question', () => {
+    const claim = 'The FAQ now sits directly beneath “Walking to the ridge”. Its content is unchanged.';
+    for (const wording of [
+      'The footer menu’s “Projects” link now points to Work. Its label is unchanged.',
+      'The button now opens Contact.',
+      'The “Call” menu item now goes to the booking page.',
+      'تم التأكد من التغيير: الزر يشير الآن إلى صفحة الحجز بدلًا من وجهته الحالية.',
+      'رابط القائمة يفتح الآن صفحة الحجز.',
+      'تم التغيير دون تعديل أي نص آخر في القسم: الرابط يفتح الآن صفحة الحجز، وهو ما كان موجودًا بالفعل.'
+    ]) {
+      expect(claimsEdit(wording, true)).toBe(true);
+      expect(claimsEdit(wording, false)).toBe(false);
+    }
+    expect(claimsEdit('تم التغيير دون تعديل أي نص آخر في القسم. كان هذا الرابط موجودًا بالفعل.', true)).toBe(true);
+    expect(claimsEdit('تم التغيير دون تعديل أي نص آخر في القسم. كان هذا الرابط موجودًا بالفعل.', false)).toBe(true);
+    expect(claimsEdit(claim, true)).toBe(true);
+    expect(claimsEdit('The footer is now above the map.', true)).toBe(true);
+    expect(claimsEdit('The opening paragraph now comes after the heading.', true)).toBe(true);
+    expect(claimsEdit(claim, false)).toBe(false);
+    for (const text of [
+      'Is the FAQ now above the second group?',
+      'The link now goes to Work, as before.',
+      'Does the button now open Contact?',
+      'هل الزر يشير الآن إلى صفحة الحجز؟',
+      'الزر يشير الآن إلى صفحة الحجز كما كان من قبل.',
+      'إذا كان الزر يشير الآن إلى صفحة الحجز، فيمكنك تركه.',
+      'الرابط لا يشير الآن إلى صفحة الحجز.',
+      'المعرض يفتح الآن في الساعة التاسعة.',
+      'هل تم التغيير دون تعديل العنوان؟',
+      'تم التغيير في الطلب السابق دون تعديل العنوان.',
+      'The button already linked there and still points to About.',
+      'A link that now points to the old page could be broken.',
+      'The gallery now opens at noon.',
+      'The FAQ already sits directly beneath the map.',
+      'The FAQ is now above the map, as before.',
+      'It would now sit beneath the map.',
+      'Use “The FAQ now sits beneath the map” as a title.',
+      'Nothing changed. The FAQ now sits below the map, as it did before.',
+      'The FAQ about visiting is now available.',
+      'The FAQ was moved to the top last week.'
+    ])
+      expect(claimsEdit(text, true), text).toBe(false);
+  });
+
   const CLAIM = 'I split the opening paragraph before “See the preparation guide.” The wording, links, quote, and list are unchanged.';
   const lastUserText = (req: CanonicalModelRequest) => (req.items.filter((i) => i.kind === 'user').at(-1) as { text: string }).text;
 
@@ -1245,6 +1289,16 @@ describe('an edit request whose reply claims a change it never made (#2762)', ()
     'The opening paragraph was split.',
     "I've rewritten the introduction.",
     'I built the pricing section.',
+    'تم التعديل في صفحة الحجز.',
+    'تم تحديث رابط الزر.',
+    'تم تحديث الرابط لفتح صفحة الحجز بدلاً من الوجهة السابقة.',
+    'تم التعديل في صفحة المتجر: الزر يفتح العربة بدلا من وجهته السابقة.',
+    'لقد قمت بتغيير ترتيب الأقسام.',
+    'He actualizado el título de la página.',
+    'J’ai modifié le titre.',
+    'Ich habe die Überschrift geändert.',
+    'Ik heb de kop aangepast.',
+    '已将联系按钮移至页面底部。',
     "I didn't touch the links, but I split the opening paragraph.",
     'I moved the button to the footer.',
     'I linked to the pricing page from the hero.',
@@ -1264,6 +1318,21 @@ describe('an edit request whose reply claims a change it never made (#2762)', ()
   it.each([
     'The About page is open.',
     'The heading already reads “Heading changed to Shorter”.',
+    'هل تم التعديل؟',
+    'تم التعديل سابقًا.',
+    'تم التعديل في الطلب السابق بدلًا من اليوم.',
+    'هل تم التعديل في القائمة بدلاً من الصفحة السابقة؟',
+    'لم أعدل العنوان.',
+    'يمكنك تعديل النص في المحرر.',
+    'الزر يفتح صفحة التواصل بالفعل.',
+    'لم يتغير شيء. تم التعديل في الطلب السابق.',
+    '«تم التعديل» هو عنوان الصفحة.',
+    'No he actualizado nada.',
+    'He cambiado de página.',
+    'Je n’ai rien modifié.',
+    'Ich habe die Überschrift nicht geändert.',
+    'Ik heb de kop niet aangepast.',
+    '已将联系按钮移至页面底部吗？',
     'The heading changed in the previous request.',
     'The button set to primary would stand out more.',
     'A heading changed by the author stays in place.',
@@ -1886,11 +1955,13 @@ describe('read-only questions (#203)', () => {
     expect(session.revision).toBe(asked);
   });
 
-  it("offers every model's question both checks, a small model's for whole pages and the two document profiles (#1409)", () => {
+  it('offers whole-page checks in focused Ask and a paginated launch review on capable native models (#1409)', () => {
     const state = createStarterState('business', 'Test', false);
     for (const [capabilities, focused] of [
       [{ toolCalling: 'native' as const, contextWindowTokens: 400_000 }, false],
       [{ toolCalling: 'native' as const, contextWindowTokens: 32_000 }, true],
+      [{ toolCalling: 'native' as const, contextWindowTokens: 20_480 }, true],
+      [{ toolCalling: 'native' as const, contextWindowTokens: 20_479 }, true],
       [{ toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 }, true],
       [{ toolCalling: 'constrained-json' as const, contextWindowTokens: 200_000 }, true]
     ] as const) {
@@ -1904,8 +1975,14 @@ describe('read-only questions (#203)', () => {
         expect(props('inspect_layout'), label).toEqual(['pageId', 'scheme', 'viewport']);
         // Whichever a model reads, signature brief or native description, it never says to pass refs.
         for (const text of [tool('inspect_layout').brief, tool('inspect_layout').description]) expect(text, label).not.toMatch(/refs/);
-        expect(props('validate_project'), label).toEqual(['profile']);
-        expect(profiles, label).toEqual(['schema', 'component']);
+        if (capabilities.toolCalling === 'native' && capabilities.contextWindowTokens >= 20_480) {
+          expect(props('validate_project'), label).toEqual(['list', 'offset', 'profile']);
+          expect(profiles, label).toEqual(['schema', 'component', 'project']);
+          expect(tool('validate_project').brief, label).toContain('nextOffset');
+        } else {
+          expect(props('validate_project'), label).toEqual(['profile']);
+          expect(profiles, label).toEqual(['schema', 'component']);
+        }
       } else {
         expect(props('inspect_layout'), label).toEqual(['pageId', 'refs', 'scheme', 'viewport']);
         expect([...profiles].sort(), label).toEqual(['component', 'preview', 'project', 'schema']);

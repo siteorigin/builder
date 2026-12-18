@@ -1,8 +1,11 @@
-import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
+import { isUntouchedStarterPage } from '@catalogue/starters';
+import { launchDiagnostics } from '@generator/launch-checks';
+import { applyHealthRules, healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { z } from 'zod';
 import { splitRedirectTarget } from '@shared/redirects';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import type { Diagnostic } from '@pipeline/validate';
+import { exportBlockers } from './export-blockers';
 import { isReusabilityWarning } from '@engine/reusability';
 import { isSampleFinding } from '@pipeline/sample-content';
 import { allTrees, instancesOf, subtreeIds, templateTrees } from '@engine/tree';
@@ -34,10 +37,10 @@ export const VALIDATE_ARGS = z
 export type ValidateArgs = z.infer<typeof VALIDATE_ARGS>;
 
 export const VALIDATE_DESCRIPTION =
-  'Validate the current revision. Profiles: "schema" (default) checks types, IDs, references, nesting, token cycles and routes; "component" also compiles every Svelte component; "preview" measures pages in the live preview at phone width (390px): whether it shows the current revision, runtime errors and geometry (overflow, overlaps, cut-off text, small tap targets, use inspect_layout for contrast), for the pages named in pageIds (or showing nodeIds or componentIds), or else the pages that show this request’s changes, 3 a call; "project" does everything "component" does, plus image files missing from the project folder, site and page images the library does not have, and the route inventory. pageIds, nodeIds and componentIds (any mix) narrow the result to the problems owned by or located in them (compile results: only the named components); outsideNarrowing then counts the rest, so a narrowed clean result never means a clean project. A capped list says how many it left out and how to see them (more): call again with the list and offset nextOffset names, or narrow by ID.';
+  'Validate the current revision. Profiles: "schema" (default) checks types, IDs, references, nesting, token cycles and routes; "component" also compiles every Svelte component; "preview" measures pages in the live preview at phone width (390px): whether it shows the current revision, runtime errors and geometry (overflow, overlaps, cut-off text, small tap targets, use inspect_layout for contrast), for the pages named in pageIds (or showing nodeIds or componentIds), or else the pages that show this request’s changes, 3 a call; "project" does everything "component" does, plus image files missing from the project folder, site and page images the library does not have, unreviewed starter contacts, expired notices and routes. Use this for a launch review. pageIds, nodeIds and componentIds (any mix) narrow the result to the problems owned by or located in them (compile results: only the named components); outsideNarrowing then counts the rest, so a narrowed clean result never means a clean project. A capped list says how many it left out and how to see them (more): call again with the list and offset nextOffset names, or narrow by ID.';
 
 export const VALIDATE_BRIEF =
-  '"schema" (default) structure and references; "component" compiles; "preview" phone runtime and geometry of named or changed pages (inspect_layout for contrast); "project" adds missing images and routes. pageIds, nodeIds, componentIds narrow it; outsideNarrowing counts the rest. More: list and offset from nextOffset.';
+  '"schema" (default) structure and references; "component" compiles; "preview" phone runtime and geometry of named or changed pages (inspect_layout for contrast); "project" adds missing images, starter contacts, expired notices and routes before launch. pageIds, nodeIds, componentIds narrow it; outsideNarrowing counts the rest. More: list and offset from nextOffset.';
 
 /** What a small model reads of it, as description and brief: it is offered the schema and component profiles alone. */
 export const VALIDATE_FOCUSED_BRIEF = '"schema" checks references, routes and structure; "component" also compiles every component.';
@@ -56,6 +59,10 @@ const GEOMETRY_KINDS = new Set(['horizontal-overflow', 'element-overflow', 'text
 
 /** What validate_project needs from the run. */
 export interface ValidationHost {
+  /** A reduced menu can omit filters and sometimes paging. Absent for the full tool. */
+  readonly validationMenu?: 'summary' | 'paged';
+  /** A local read-only assistant working in a small window. */
+  readonly pageEvidence?: boolean;
   state(): ProjectState;
   revision(): number;
   diagnostics(): Diagnostic[];
@@ -66,6 +73,8 @@ export interface ValidationHost {
   changedPageIds?(): string[];
   /** Problems with the project's files on disk, such as image files missing from the project folder, looked for again. */
   fileDiagnostics?(): Promise<Diagnostic[]>;
+  /** Starter contact values deliberately kept by the author in this workspace. */
+  keptSampleContacts?(): readonly string[];
   /** Aborted when the run is stopped: no further page is measured, and one being measured is not waited for. */
   signal?: AbortSignal;
 }
@@ -154,13 +163,48 @@ function inNarrowing(state: ProjectState, n: Narrowing, d: Diagnostic): boolean 
   return n.nodes.some((x) => x.ids.has(d.nodeId!) && (!o || (o.kind === x.owner.kind && o.id === x.owner.id)));
 }
 
+/** Count owners across the entire warning list in scope. A shared or unattributed
+ * warning can affect many pages and must never be charged to one arbitrary page. */
+function warningOwners(state: ProjectState, warnings: Diagnostic[]) {
+  const pages = new Map<string, number>(),
+    shared = new Map<string, number>();
+  let other = 0;
+  for (const { owner } of warnings) {
+    if (owner?.kind === 'page') {
+      const route = Object.hasOwn(state.pages, owner.id) && state.pages[owner.id].route;
+      if (!route) return;
+      pages.set(route, (pages.get(route) ?? 0) + 1);
+      if (pages.size > 64) return;
+    } else if (owner?.kind === 'shell') {
+      shared.set(owner.id, (shared.get(owner.id) ?? 0) + 1);
+    } else other++;
+  }
+  // Never combine the counts for two pages that have an invalid duplicate address.
+  const seen = new Set<string>();
+  for (const { route } of Object.values(state.pages)) {
+    if (!pages.has(route)) continue;
+    if (seen.has(route)) return;
+    seen.add(route);
+  }
+  const result = { pagesByRoute: Object.fromEntries(pages), shared: Object.fromEntries(shared), other };
+  if (JSON.stringify(result).length <= 768) return result;
+}
+
 /** The site's addresses, each once: pages, old addresses kept working, collections, entries and archive pages. */
 function routeInventory(state: ProjectState) {
   const draftPage = (id: string) => state.pages[id]?.draft === true && id !== state.site.homePageId;
   const entries = new Map(siteEntries(state).map((e) => [e.entry.id, e.entry]));
   const out: Array<Record<string, unknown> & { route: string; pageId?: string }> = [];
   for (const r of routeOwners(state)) {
-    if (r.kind === 'page') out.push({ route: r.route, kind: 'page', pageId: r.pageId, ...(draftPage(r.pageId) ? { draft: true } : {}) });
+    if (r.kind === 'page')
+      out.push({
+        route: r.route,
+        kind: 'page',
+        pageId: r.pageId,
+        title: state.pages[r.pageId]?.title,
+        ...(isUntouchedStarterPage(state, r.pageId) ? { unchangedFromStarter: true } : {}),
+        ...(draftPage(r.pageId) ? { draft: true } : {})
+      });
     else if (r.kind === 'redirect') {
       // A redirect to an address names the page there, when one has it.
       const to = r.to !== undefined ? pageIdFor(state, splitRedirectTarget(r.to).path) : null;
@@ -530,7 +574,14 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
     if (!host.signal?.aborted) throw e;
   }
   if (host.signal?.aborted) return toolError('CANCELLED', 'Stopped before validation finished.');
-  const extra = profile === 'project' ? [...danglingAssetReferences(state), ...files] : [];
+  const extra =
+    profile === 'project'
+      ? [
+          ...danglingAssetReferences(state),
+          ...files,
+          ...applyHealthRules(launchDiagnostics(state, host.keptSampleContacts?.() ?? []), healthRulesOf(state.manifest))
+        ]
+      : [];
   // Never a check the team turned off in Project health (#4553): the AI is not sent after what the project chose to ignore.
   const all = withoutTurnedOff([...host.diagnostics(), ...compiled, ...extra], healthRulesOf(state.manifest)).filter(
     (d) => d.severity === 'error' || d.severity === 'warning'
@@ -538,11 +589,23 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
   const narrowed = isNarrowed(scope);
   const kept = narrowed ? all.filter((d) => inNarrowing(state, scope, d)) : all;
   const errorList = kept.filter((d) => d.severity === 'error');
+  const blocked = narrowed ? undefined : exportBlockers(errorList);
   // Sample content still to replace comes after every other warning, so it never crowds them out of the list.
   const warned = kept.filter((d) => d.severity === 'warning' && !isReusabilityWarning(d));
   const warningList = [...warned.filter((d) => !isSampleFinding(d)), ...warned.filter(isSampleFinding)];
   const reusableList = kept.filter((d) => isReusabilityWarning(d) && d.owner?.kind === 'component');
   const routesAll = profile === 'project' ? routeInventory(state) : null;
+  const compactLaunch = !!host.pageEvidence && !!routesAll && !narrowed;
+  if (compactLaunch && routesAll) {
+    // Count every flagged field, including those below the fold. A match alone doesn't make a page disposable.
+    const samples = new Map<string, number>();
+    for (const d of warningList) {
+      if (d.owner?.kind === 'page' && isSampleFinding(d)) samples.set(d.owner.id, 1 + (samples.get(d.owner.id) ?? 0));
+    }
+    for (const r of routesAll) {
+      if (r.kind === 'page' && r.pageId && samples.has(r.pageId)) r.sampleWarnings = samples.get(r.pageId);
+    }
+  }
   const routesKept =
     routesAll && narrowed ? routesAll.filter((r) => r.pageId !== undefined && scope.pageIds.includes(r.pageId)) : routesAll;
   const outsideErrors = all.filter((d) => d.severity === 'error').length - errorList.length;
@@ -552,7 +615,9 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
   const build = (scale: number) => {
     const limit = (list: ListName) => Math.max(1, Math.floor(LIST_LIMITS[list] * scale));
     const errors = windowOf(errorList, 'errors', a, limit('errors'));
-    const warnings = windowOf(warningList, 'warnings', a, limit('warnings'));
+    // Give the device a short first view. Explicit requests for more read the original list in order.
+    const summary = compactLaunch && a.list === undefined && !a.offset;
+    const warnings = windowOf(warningList, 'warnings', a, summary ? Math.min(10, limit('warnings')) : limit('warnings'));
     const reusable = windowOf(reusableList, 'componentWarnings', a, limit('componentWarnings'));
     const routes = routesKept ? windowOf(routesKept, 'routes', a, limit('routes')) : null;
     const pagesShown = measured.map((p) =>
@@ -569,13 +634,22 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
     const more: string[] = [];
     const note = (list: ListName, w: Window, word: string, narrow: string) => {
       if (!w.omitted) return;
-      if (w.next !== undefined) nexts.push({ list, offset: w.next });
+      const next = host.validationMenu === 'summary' ? undefined : w.next;
+      if (next !== undefined) nexts.push({ list, offset: next });
       const at = w.shown.length
         ? `these are ${w.offset + 1}–${w.offset + w.shown.length} of ${w.total}`
         : `offset ${w.offset} is past the last of ${w.total}`;
-      more.push(
-        `${plural(w.omitted, word)} not listed (${at}): ${w.next !== undefined ? `call again with list "${list}" and offset ${w.next}, or ` : ''}${narrow}.`
-      );
+      // A compact editor can mistake the number omitted for the site's total.
+      // Lead with the complete count in both the data and its pagination hint.
+      const count =
+        (compactLaunch || host.validationMenu) && (list === 'warnings' || list === 'errors')
+          ? `${plural(w.total, word)} in total`
+          : `${plural(w.omitted, word)} not listed`;
+      // Never suggest a follow-up that the model's actual schema cannot accept.
+      const options = [];
+      if (next !== undefined) options.push(`call again with list "${list}" and offset ${next}`);
+      if (!host.validationMenu) options.push(narrow);
+      more.push(`${count} (${at})${options.length ? `: ${options.join(', or ')}` : ''}.`);
     };
     note('errors', errors, 'error', 'narrow with pageIds, nodeIds or componentIds');
     note('warnings', warnings, 'warning', 'narrow with pageIds, nodeIds or componentIds');
@@ -607,6 +681,8 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
             }
           }
         : {}),
+      ...(blocked ? { exportBlocked: blocked } : {}),
+      ...(compactLaunch ? { projectTotals: { errors: errors.total, warnings: warnings.total } } : {}),
       errors: errors.shown.map(shown),
       ...(errors.omitted ? { omittedErrors: errors.omitted } : {}),
       warnings: warnings.shown.map(shown),
@@ -615,6 +691,11 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
       ...(reusable.omitted ? { omittedComponentWarnings: reusable.omitted } : {}),
       ...(routes
         ? {
+            launchReview:
+              (compactLaunch
+                ? 'Use projectTotals for the site. warningCountsByCode breaks down warnings. Each page’s sampleWarnings counts flagged sample fields. Read more examples only if needed. '
+                : '') +
+              'unchangedFromStarter means only the saved page still matches its starter. Ask the author which pages to retain, draft or retire. Check links and redirects before removal. Also review search previews, phone and desktop layouts, forms and contact destinations. State what you could not verify.',
             routes: routes.shown,
             ...(routes.omitted ? { omittedRoutes: routes.omitted } : {}),
             ...(narrowed ? { routesOutsideNarrowing: routesAll!.length - routesKept!.length } : {})
@@ -644,7 +725,14 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
     const counts = new Map<string, number>();
     for (const { code } of warningList) counts.set(code, (counts.get(code) ?? 0) + 1);
     const withCounts = { ...content, warningCountsByCode: Object.fromEntries(counts) };
-    if (JSON.stringify(withCounts).length <= RESULT_ROOM) content = withCounts;
+    if (JSON.stringify(withCounts).length <= RESULT_ROOM) {
+      content = withCounts;
+      const owners = warningOwners(state, warningList);
+      if (owners) {
+        const located = { ...withCounts, warningCountsByOwner: owners };
+        if (JSON.stringify(located).length <= RESULT_ROOM) content = located;
+      }
+    }
   }
   if (previewFailed) {
     // What was found is still given, as the failure's details: each page's own error says why it could not be measured.

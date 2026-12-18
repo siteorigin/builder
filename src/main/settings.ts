@@ -24,6 +24,7 @@ import {
 } from '@shared/siteorigin-ai';
 import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-session';
 import { PROVIDER_LABELS } from '@shared/turn-model';
+import { isLocalStudent } from '@shared/ai-students';
 import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
 import { isAutoCompactSetting, type AutoCompactSetting } from '@shared/context-usage';
 import { autoAltRoute, sameRoute } from '@shared/auto-alt';
@@ -96,6 +97,8 @@ const DEFAULTS: SettingsFile = {
       // Nothing changes until the author turns automatic routing on, and no request goes to a paid frontier model on its
       // own until they choose one for it (#3866).
       routing: 'fixed',
+      editorModel: null,
+      editorThinking: true,
       frontier: null,
       sendOnEnter: true,
       setupAcknowledged: false,
@@ -256,6 +259,8 @@ export async function loadSettings(): Promise<SettingsFile> {
     // A hand-edited file can hold any value; one that is not a usable size means automatic.
     cache.settings.ai.local.contextWindow = localContextWindow(cache.settings.ai.local.contextWindow);
     // Routing that is not one of its values is the default; a frontier that is not a frontier provider is none (#3866).
+    if (!isLocalStudent(cache.settings.ai.editorModel)) cache.settings.ai.editorModel = null;
+    cache.settings.ai.editorThinking = cache.settings.ai.editorThinking !== false;
     if (!isRouting(cache.settings.ai.routing)) cache.settings.ai.routing = DEFAULTS.settings.ai.routing;
     if (!isFrontierProvider(cache.settings.ai.frontier)) cache.settings.ai.frontier = null;
     // A share of the window that is not one Settings offers is no choice: a small window compacts at its default (#5306).
@@ -386,6 +391,8 @@ export function settingsPatch(raw: unknown): SettingsPatch {
     take(raw.ai, ai, 'enabled', bool);
     take(raw.ai, ai, 'provider', isProviderId);
     take(raw.ai, ai, 'routing', isRouting);
+    take(raw.ai, ai, 'editorModel', (v) => v === null || isLocalStudent(v));
+    take(raw.ai, ai, 'editorThinking', bool);
     take(raw.ai, ai, 'frontier', (v) => v === null || isFrontierProvider(v));
     take(raw.ai, ai, 'sendOnEnter', bool);
     take(raw.ai, ai, 'setupAcknowledged', bool);

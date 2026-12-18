@@ -218,6 +218,7 @@ export class Orchestrator extends ConversationStore {
       inspectLayout: d.inspectLayout ? (pageId, width, opts) => d.inspectLayout!(pageId, width, opts) : async () => ({ issues: [] }),
       controlPreview: d.controlPreview,
       fileDiagnostics: d.fileDiagnostics,
+      keptSampleContacts: d.keptSampleContacts,
       performance: d.performance,
       inspectComponent: d.inspectComponent,
       checkMotion: d.checkMotion,
@@ -298,7 +299,7 @@ export class Orchestrator extends ConversationStore {
       runId: run.id,
       conversationId: run.conversationId,
       kind: 'message',
-      message: structuredClone(m),
+      message: structuredClone(this.messageForDisplay(run, m)),
       ...(title !== undefined ? { title } : {})
     });
   }

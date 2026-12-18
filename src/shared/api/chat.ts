@@ -354,6 +354,8 @@ export interface TokenUsage {
   outputTokens: number;
   cachedInputTokens?: number;
   cacheWriteTokens?: number;
+  /** Private generation included in outputTokens. Never contains the generated text. */
+  reasoningTokens?: number;
 }
 
 export interface ChatMessage {

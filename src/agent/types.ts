@@ -23,6 +23,12 @@ export interface ModelCapabilities {
    * The hosted and frontier models can open full operation groups on demand.
    */
   toolSelection?: ToolSelection;
+  /** Allow a single field or list edit using the last page read. */
+  sectionEdits?: boolean;
+  /** Offer a separate insert action that cannot overwrite a matching placement. */
+  sectionInserts?: boolean;
+  /** Answer page questions with measured HTML alongside the saved content. */
+  pageEvidence?: boolean;
 }
 
 /**

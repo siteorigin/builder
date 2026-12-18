@@ -1,5 +1,13 @@
 /** The tools an attempt offers the model: which groups its request opens, and the tools those bring (#2342, #3863). */
 import { CONTINUE } from '@shared/chat-route';
+import { designStep } from './device-advice';
+import { itemPositionHint } from './local-items';
+import { quotedLabels } from './local-buttons';
+import { projectReadWindow, repeatedProjectReads } from './read-guard';
+import { latestSectionRead, sectionEditProperties, sharedPageHint } from './section-edit';
+import { plainTool } from './tool-definitions';
+import { SECTION_READ_HINT } from './device-prompt';
+import { SHARED_LINK_EDIT } from './tool-descriptions';
 import { updateBriefTool } from './brief-tools';
 import { definitionTarget } from './definition';
 import { recordedEditorContext } from './editor-message';
@@ -39,6 +47,7 @@ import {
   wireOrder
 } from './tools';
 import type { ToolDefinition } from './types';
+import { redirectsToPage } from '@shared/redirects';
 import { draftTools } from './variations';
 import type { RunAttempt } from './orchestrator-attempt';
 
@@ -185,13 +194,16 @@ function firstSections(attempt: RunAttempt) {
 }
 
 /**
- * The groups the author's words open from the first step. None in a teacher's run (#4919, #5498): its recordings teach
- * the student to choose every group itself, through request_tools, whatever words or language a request uses.
+ * Hosted teaching asks the student to choose its groups with request_tools (#4919, #5498). A local recording
+ * must present the device's actual menu, including any groups already opened by the author's words.
  */
 export function wordsOpen(attempt: RunAttempt, g: ToolGroup): boolean {
   const { teacher, groupAsked } = attempt;
+  if (g === 'page_manage' && attempt.removalTarget) return true;
 
-  return !teacher && groupAsked[g] && !(DOMAIN_GROUPS.has(g) && (smallRun(attempt) || attempt.toolCaps.prompt === 'minimal'));
+  return (
+    teacher !== 'siteorigin' && groupAsked[g] && !(DOMAIN_GROUPS.has(g) && (smallRun(attempt) || attempt.toolCaps.prompt === 'minimal'))
+  );
 }
 
 export function branchOpen(attempt: RunAttempt, g: ToolGroup): boolean {
@@ -326,7 +338,7 @@ function buildTools(attempt: RunAttempt, open: (g: ToolGroup) => boolean): RunTo
     deps
   } = attempt;
 
-  return (run.target === 'draft' ? draftTools : (t: RunTools) => t)(
+  const available = (run.target === 'draft' ? draftTools : (t: RunTools) => t)(
     contentModeRun(
       withLibraryTools(
         attempt,
@@ -360,7 +372,7 @@ function buildTools(attempt: RunAttempt, open: (g: ToolGroup) => boolean): RunTo
             ...(open('components') || (attempt.authority.kind === 'site' && !!userMsg.context?.component)
               ? { componentRequest: true }
               : {}),
-            ...(svelteAsked && !teacher ? { svelteRequest: true } : {}),
+            ...(svelteAsked && teacher !== 'siteorigin' ? { svelteRequest: true } : {}),
             ...(open('collection_entries') ? { collectionEntriesRequest: true } : {}),
             ...(open('collection_schema') ? { collectionSchemaRequest: true } : {}),
             ...(open('collection_layouts') ? { collectionLayoutRequest: true } : {}),
@@ -423,6 +435,42 @@ function buildTools(attempt: RunAttempt, open: (g: ToolGroup) => boolean): RunTo
       session.state
     )
   );
+  // These actions come from read_page, not request_tools. Keep the hint
+  // identical in the current menu and in each group probe so read_page stays
+  // in the stable prefix when a group opens.
+  if (
+    sectionEditAuthority(attempt) &&
+    attempt.toolCaps.sectionInserts &&
+    (available.mode === 'site' || available.mode === 'page') &&
+    available.tools.some((t) => t.name === 'upsert_page_with_sections')
+  ) {
+    available.tools = available.tools.map((tool) =>
+      tool.name === 'read_page'
+        ? {
+            ...tool,
+            description: tool.description + ' ' + SECTION_READ_HINT,
+            brief: (tool.brief ?? tool.description) + ' ' + SECTION_READ_HINT
+          }
+        : tool
+    );
+  }
+  const page = attempt.removalTarget && session.state.pages[attempt.removalTarget];
+  if (!page || page.id === session.state.site.homePageId) return available;
+  // Replacing Home with an empty page is a different operation from sending
+  // visitors to Home. Show only the options for removing the named page.
+  const tools = available.tools.map((tool) => {
+    if (tool.name !== 'delete_page') return tool;
+    const properties = { ...(tool.parameters.properties as Record<string, unknown>) };
+    properties.pageId = { type: 'string', enum: [page.id, page.route] };
+    delete properties.newHome;
+    const legacy = redirectsToPage(session.state, page.id).length > 0;
+    if (!legacy) delete properties.retireOldAddresses;
+    const description =
+      'Delete this page after confirmation. Set replacementPageId to the destination ID or route for links ("/" for Home). Set keepAddress true to redirect the deleted page’s address there.' +
+      (legacy ? ' Existing redirects go there too unless retireOldAddresses is true.' : '');
+    return { ...tool, description, brief: description, parameters: { ...tool.parameters, properties } };
+  });
+  return { ...available, tools };
 }
 
 /**
@@ -483,17 +531,133 @@ export function describeFirstMenu(attempt: RunAttempt, before: RunTools, initial
   return { initialMenu, initialGroupTools };
 }
 
+function sectionEditAuthority(attempt: RunAttempt) {
+  const { authority } = attempt;
+  return attempt.toolCaps.sectionEdits &&
+    !attempt.ask &&
+    !attempt.delegation &&
+    !attempt.rebuild &&
+    attempt.run.target !== 'draft' &&
+    (authority.kind === 'site' || authority.kind === 'page')
+    ? authority
+    : undefined;
+}
+
+/** A section is only addressable from the current request's most recent page read.
+ * This runs before there is any history on the first turn, and again when the tool runs. */
+export function sectionRead(attempt: RunAttempt) {
+  const authority = sectionEditAuthority(attempt);
+  if (!authority) return;
+  const read = latestSectionRead(attempt.items ?? [], authority.kind === 'site' ? attempt.userMsg.text : undefined);
+  if (read && (authority.kind === 'site' || (!read.shared && read.pageId === authority.pageId))) return read;
+}
+
+/** An on-device editor can spend the whole context opening unrelated groups
+ * while looking for a tool that does not exist. After three discovery-only
+ * turns let it use what it has, ask for clarification or finish. A read or
+ * edit makes any remaining groups available again. */
+function discoveryOnly(attempt: RunAttempt) {
+  if (!attempt.toolCaps.sectionEdits) return false;
+  const items = attempt.items ?? [];
+  let count = 0;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item.kind === 'user') break;
+    if (item.kind !== 'assistant') continue;
+    if (!item.toolCalls.length || item.toolCalls.some((call) => call.name !== 'request_tools')) break;
+    if (++count === 3) return true;
+  }
+  return false;
+}
+
 /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through, and the model can ask for more. */
 export function runTools(attempt: RunAttempt): RunTools {
   const { constrainedJson, minimal } = attempt;
 
   const actual = buildTools(attempt, (g) => groupOpen(attempt, g));
+  // The guard keeps the original read receipts even when the prompt budget
+  // has shortened one. Only the next local request needs this reminder.
+  const last = attempt.items?.at(-1);
+  if (
+    attempt.toolCaps.sectionEdits &&
+    !attempt.ask &&
+    !attempt.delegation &&
+    last?.kind === 'tool_result' &&
+    !last.isError &&
+    attempt.recentReadResults.size >= 2 &&
+    repeatedProjectReads(projectReadWindow(attempt.items, new Map(attempt.recentReadResults))) >= 2
+  )
+    actual.repeatedRead = true;
+  if (
+    attempt.toolCaps.pageEvidence &&
+    attempt.ask &&
+    !attempt.delegation &&
+    attempt.run.target !== 'draft' &&
+    actual.tools.some((t) => t.name === 'read_page')
+  )
+    actual.pageEvidence = true;
   // Make it my own (#3478) keeps to its own tools, whatever the request's words or the run's reach would add.
   // Its prompt names no describer either: describe_image is not among them.
   if (attempt.rebuild) {
     const { describer: _describer, ...kept } = actual;
     return { ...kept, tools: actual.tools.filter((t) => REBUILD_TOOLS.includes(t.name as ToolName)), rebuild: attempt.rebuild };
   }
+  if ((actual.mode === 'site' || actual.mode === 'page') && actual.tools.some((t) => t.name === 'upsert_page_with_sections')) {
+    if (sectionEditAuthority(attempt)?.kind === 'site') actual.sharedLinks = true;
+    const read = sectionRead(attempt);
+    if (read && read.revision === attempt.session.revision) {
+      if (read.props.size) {
+        const tool = plainTool('edit_section');
+        const properties = tool.parameters.properties as Record<string, unknown>;
+        const parameters = {
+          ...tool.parameters,
+          properties: sectionEditProperties(read, properties, attempt.session.state),
+          ...(read.shared ? { required: ['nodeId', 'action', 'field', 'text'] } : {})
+        };
+        const full = read.shared ? SHARED_LINK_EDIT : tool.description;
+        const brief = read.shared ? SHARED_LINK_EDIT : tool.brief;
+        const links = read.namedSections?.map((s) => s.route + '#' + s.nodeId);
+        const sectionHint = links?.length
+          ? ' For a link to the quoted section set text to ' + links.join(' or ') + '. Studio creates or reuses its public anchor.'
+          : '';
+        const names = read.shared ? sharedPageHint : itemPositionHint;
+        const hint = sectionHint + names(attempt.session.state, read, attempt.userMsg.text);
+        actual.tools = [...actual.tools, { ...tool, description: full + hint, ...(brief ? { brief: brief + hint } : {}), parameters }];
+      }
+      if (attempt.toolCaps.sectionInserts && read.wholePage) {
+        const insert = plainTool('add_section');
+        if ([...quotedLabels(attempt.userMsg.text)].some((text) => text.length >= 32)) {
+          const hint = ' For one paragraph, put the entire quote in body. Leave heading and eyebrow empty unless requested.';
+          insert.description += hint;
+          if (insert.brief) insert.brief += hint;
+        }
+        const fields = { ...(insert.parameters.properties as Record<string, unknown>) };
+        const after = { type: 'string', enum: ['start', 'end', ...read.props.keys()] };
+        // "start" and "end" alone cannot distinguish a reference from the destination.
+        // Keep a single page as simple as before. A move already names a specific node.
+        if (!read.confirmRoute) delete fields.route;
+        const parameters: Record<string, unknown> = { ...insert.parameters, properties: { ...fields, after } };
+        if (read.confirmRoute) {
+          const hint = ' Confirm the destination with route. Read that whole page last.';
+          insert.description += hint;
+          if (insert.brief) insert.brief += hint;
+          parameters.required = [...(insert.parameters.required as string[]), 'route'];
+        }
+        actual.tools = [...actual.tools, { ...insert, parameters }];
+        if (read.props.size > 1) {
+          const move = plainTool('move_section');
+          const nodeId = { type: 'string', enum: [...read.props.keys()] };
+          actual.tools.push({ ...move, parameters: { ...move.parameters, properties: { nodeId, after } } });
+        }
+      }
+    }
+  }
+  const step = designStep(attempt, actual);
+  if (step) return step;
+  if (attempt.run?.deviceAdvice?.component && last?.kind === 'tool_result' && last.name === 'consult_frontier' && !last.isError)
+    actual.adviceStep =
+      'Use the reference for style only. Choose a section with the requested fields. Check all copy and prices against the saved page. Say which options are missing.';
+  if (discoveryOnly(attempt)) return actual;
   const { menu, probe } = groupMenu(attempt, actual);
   if (!menu.length || !probe) return actual;
   // The tools the run has that a group on the menu would change, directly or through what it brings (#5497): they go

@@ -73,6 +73,7 @@ describe('what the editor’s page evaluates to show Welcome', () => {
     expect(settings.filter((f) => f.startsWith('src/renderer/src/panels/')).sort()).toEqual([
       'src/renderer/src/panels/DictationSettings.tsx',
       'src/renderer/src/panels/DictationWords.tsx',
+      'src/renderer/src/panels/EditorModels.tsx',
       'src/renderer/src/panels/HostingSettings.tsx',
       'src/renderer/src/panels/LocalModelSettings.tsx',
       'src/renderer/src/panels/MyThemes.tsx',

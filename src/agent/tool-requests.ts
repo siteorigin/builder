@@ -12,6 +12,29 @@ const SEARCH_METADATA = /\bsearch\s+(?:settings|titles?|descriptions?|results?|e
 export const asksForSeo = (text: string): boolean =>
   !!text.match(SEARCH_METADATA) || /\b(?:seo|meta (?:titles?|descriptions?)|redirects?|sitemap)\b/i.test(text);
 
+/** A direct deletion of a named page can expose delete_page to the local
+ * editor. This grants no permission. The page review still checks the actual
+ * operations and waits for confirmation before making a complete backup. */
+export function namedPageRemoval(text: string, state: ProjectState): string | undefined {
+  const tidy = (s: string) =>
+    s
+      .replace(/["“”«»]/gu, '')
+      .replace(/\s+/gu, ' ')
+      .trim()
+      .toLowerCase();
+  const request = tidy(text);
+  const remove =
+    /^(?:(?:could|can|would|will) you )?(?:please )?(?:delete|remove) (?:the |our |my )?([^.!?,;:]+?)(?=[.!?,;:]|$| (?:and|then)\b)/u.exec(
+      request
+    );
+  if (!remove || /\b(?:draft|unpublish|instead of|rather than)\b/u.test(request)) return;
+  const matches = Object.values(state.pages).filter((page) => {
+    const title = tidy(page.title);
+    return title && (remove[1] === title + ' page' || remove[1] === 'page ' + title);
+  });
+  if (matches.length === 1) return matches[0].id;
+}
+
 /** Offer page management for a page-level action. Editing something *on* the home page is an ordinary edit. */
 export function asksToManagePages(text: string): boolean {
   if (/\b(?:header menu|change the route|(?:switch|change|set) (?:the |our |my )?home\s?page to)\b/i.test(text)) return true;
@@ -328,4 +351,5 @@ export function asksForBlocks(text: string, state?: ProjectState): boolean {
 }
 
 /** Whether a request typed into the chat asks for a component, which a small site run then builds whole. */
-export const asksForComponent = (text: string): boolean => /\b(?:components?|reusable|re-usable)\b/i.test(text);
+export const asksForComponent = (text: string): boolean =>
+  /\b(?:components?|re-?usable|composants?|componentes?|réutilisables?|reutilizables?)\b/iu.test(text.normalize('NFKC'));

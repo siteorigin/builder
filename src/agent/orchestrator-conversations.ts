@@ -3,6 +3,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import {
   type ChatGeneratedFile,
+  type ChatMessage,
   type CompactedConversation,
   type Conversation,
   type ConversationCheckout,
@@ -200,6 +201,20 @@ export abstract class ConversationStore {
 
   constructor(protected deps: OrchestratorDeps) {}
 
+  /** While the author reviews a proposed send, show the exact outgoing files in the live editor only.
+   * Reopening the thread must show the same review. The transcript and recordings keep the file list alone. */
+  protected messageForDisplay(run: ActiveRun, message: ChatMessage): ChatMessage {
+    const pending = run.pendingQuestion;
+    if (!pending?.preview || message.id !== run.message.id) return message;
+    const questions = message.questions?.map((q) => (q.id === pending.id ? { ...q, detail: pending.preview } : q));
+    return { ...message, questions };
+  }
+
+  private conversationForDisplay(c: Conversation): Conversation {
+    const run = this.openingRuns().find((r) => r.conversationId === c.id && r.pendingQuestion?.preview);
+    return run ? { ...c, messages: c.messages.map((m) => this.messageForDisplay(run, m)) } : c;
+  }
+
   // -------------------------------------------------------------------------
   // Conversations (stored locally per project, never exported)
   // -------------------------------------------------------------------------
@@ -320,7 +335,13 @@ export abstract class ConversationStore {
         this.provisional = true;
       }
     }
-    return { active: this.conversation!, list: summaries, organization, revision, ...(this.provisional ? { picked: true as const } : {}) };
+    return {
+      active: this.conversationForDisplay(this.conversation!),
+      list: summaries,
+      organization,
+      revision,
+      ...(this.provisional ? { picked: true as const } : {})
+    };
   }
 
   /**
@@ -510,7 +531,7 @@ export abstract class ConversationStore {
    * site as it is instead, while the open one is still the one picked without being asked for.
    */
   openConversation(id: string, opts: { adopt?: boolean; keepSite?: boolean } = {}): Promise<Conversation> {
-    return this.moved(this.openNow(id, opts));
+    return this.moved(this.openNow(id, opts)).then((c) => this.conversationForDisplay(c));
   }
 
   /** `move`, counted among the moves under way until it is done (shownConversation). */
@@ -530,7 +551,7 @@ export abstract class ConversationStore {
     const going = () => [...this.moving].flatMap(([move, opening]) => (opening === this.opening ? [move] : []));
     for (let now = going(); now.length; now = going()) await Promise.allSettled(now);
     // With why the site is not its design, should the editor never have shown the open's own answer (#5403).
-    return this.conversation && this.withCheckout(this.read(this.conversation));
+    return this.conversation && this.conversationForDisplay(this.withCheckout(this.read(this.conversation)));
   }
 
   private async openNow(id: string, opts: { adopt?: boolean; keepSite?: boolean }): Promise<Conversation> {
@@ -727,12 +748,12 @@ export abstract class ConversationStore {
    * memory, its newest turn included (a new conversation has no file until its first request ends), with where that
    * request is; any other conversation is read from its file, in turn with the changes queued before it.
    */
-  async readConversation(id: unknown): Promise<ConversationState> {
+  async readConversation(id: unknown, opts?: { forDisplay: true }): Promise<ConversationState> {
     const session = this.deps.session();
     const dir = this.chatDir();
     if (!session || !dir) throw new Error('No project open');
     if (typeof id !== 'string' || !/^c_[a-z0-9]+$/.test(id) || this.gone(id)) throw new Error('Unknown conversation.');
-    const live = this.liveConversation(id);
+    const live = this.liveConversation(id, opts?.forDisplay);
     if (live) return live;
     const opening = this.opening;
     const changed = () => this.deps.session() !== session || this.opening !== opening;
@@ -745,7 +766,11 @@ export abstract class ConversationStore {
     if (this.gone(id)) throw new Error('That conversation was deleted.');
     // A request may have been filed in it, or it opened, while the file was read: that copy is newer.
     return (
-      this.liveConversation(id) ?? { conversation: c, runs: this.runsGoing(), ...(this.unread.has(id) ? { unread: true as const } : {}) }
+      this.liveConversation(id, opts?.forDisplay) ?? {
+        conversation: c,
+        runs: this.runsGoing(),
+        ...(this.unread.has(id) ? { unread: true as const } : {})
+      }
     );
   }
 
@@ -771,10 +796,15 @@ export abstract class ConversationStore {
   }
 
   /** Conversation `id` as this opening holds it in memory, copied: a request's thread, or the open one. */
-  private liveConversation(id: string): ConversationState | null {
+  private liveConversation(id: string, forDisplay = false): ConversationState | null {
     const conv = this.runThread(id) ?? (this.conversation?.id === id ? this.conversation : null);
     return conv
-      ? { conversation: structuredClone(conv), runs: this.runsGoing(), ...(this.unread.has(id) ? { unread: true as const } : {}) }
+      ? {
+          // An assistant reading another branch, for example, never gets a review payload.
+          conversation: structuredClone(forDisplay ? this.conversationForDisplay(conv) : conv),
+          runs: this.runsGoing(),
+          ...(this.unread.has(id) ? { unread: true as const } : {})
+        }
       : null;
   }
 

@@ -28,6 +28,14 @@ Select the **Contact form** on the page. In the Inspector open **Content**, then
 
 Select the **Contact form** and open **Content**, then **Fields**. Check for **Phone** first. The default Foundation form includes an optional phone field. If it is missing, choose **Add field**, set **Label** to **Phone** and **Type** to **Telephone**. Turn on **Required** only if visitors must provide a number. Try the form in Preview with that field empty to check the result.
 
+## Add a file upload and choose where attachments go {#files}
+
+Select the Foundation **Contact form**. In the Inspector, open **Content**, then **Fields**. Choose **Add field** and set **Type** to **File upload**. Give it a **Label** such as “Floor plan”. To suggest file types in the file picker, enter extensions such as `.pdf,.jpg` in **Accepted files**.
+
+Where do uploaded files go? The form sends each file attachment with the message to the [Form service](help:editing.contact-form#sending) you choose under **Sending**. The built-in form handler can’t accept files. Choose a service and plan that support attachments, or a site API endpoint set up to receive them.
+
+Check the size limit, allowed file types, storage and access with the service or the person who runs your endpoint. The file picker only guides the visitor. The receiving service needs to check each file. [Test delivery](help:editing.contact-form#test) with a small sample file and check that you can open it.
+
 ## Test a submission and check missing email {#test}
 
 In **Preview**, an ordinary send is practice. Open **Show form practice** if the panel is folded. Set **Next practice reply** to **Success** or **Error**, then fill in the form and send it to check the response. Practice leaves your inbox empty.

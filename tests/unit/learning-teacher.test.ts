@@ -15,7 +15,8 @@ import { siteOriginCapabilities } from '@agent/siteorigin';
 import { DEEPSEEK_FLASH_FIREWORKS, KIMI_FIREWORKS, teacherServerKey } from '@shared/teacher-endpoints';
 import { wireTools } from '@agent/student-wire';
 import { exportTeacher } from '@agent/learning-export';
-import { repeatedProjectReads, repeatedStyleEdits, teacherRunbook, TEACHER_RUNBOOK } from '@agent/teacher-runbook';
+import { repeatedProjectReads } from '@agent/read-guard';
+import { repeatedStyleEdits, teacherRunbook, TEACHER_RUNBOOK } from '@agent/teacher-runbook';
 import { applyContextBudget, estimateRequestTokens } from '@agent/budget';
 import {
   studentModel,

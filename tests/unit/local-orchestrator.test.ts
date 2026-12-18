@@ -922,6 +922,10 @@ describe('the loaded context window', () => {
       [true, false]
     );
     expect(fn(second, 'validate_project').profile.enum).toEqual(['schema', 'component']);
+    expect(Object.keys(fn(second, 'validate_project'))).toEqual(['profile']);
+    const prompts = chatPosts().map((post) => (post.body.messages as Array<{ content: string }>)[0].content);
+    expect(prompts[0]).toContain('profile "project"');
+    expect(prompts[1]).not.toContain('profile "project"');
   });
 
   it('keeps the tools a run started with when the server reports a smaller window part way through', async () => {

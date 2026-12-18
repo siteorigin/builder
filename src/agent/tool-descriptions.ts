@@ -177,6 +177,12 @@ export const DESCRIPTIONS: Record<ToolName, string> = {
     "List the project's client review editions, newest first: each one's ID, when it was captured, the author's name for the round when it has one, its pages and widths, and how many of its pictures were taken. Use it when the author asks which review editions there are. It changes nothing.",
   capture_review_edition:
     'Capture a new client review edition (#1984): pictures of the pages at routes, at each of widths, kept in the project for a client to approve, which the author can save as one HTML review sheet. Use it only when the author asks for a review edition, client review or sign-off snapshots. It is captured after your reply, once every change this request makes is kept, and the card then offers "Save HTML review sheet…". One edition per request. Call it once with every page and width, and never say it was captured: say it will be once your changes are kept.',
+  edit_section:
+    'Prefer this for one text field or one list item in a section shown by the last read_page. Count from 1. Use set with field and text. For a simple button link, text is an existing page ID or exact route. For an image, text is a library asset ID. Replacing a photo preserves its alt text. Read the section again and set image.alt to change just that placement’s alt text. Set heading for the title of the whole section. Include item for one card in items.title or one point in points.text. To remove or move give the list name as field and the original item position. For move give the final position as to. Append text to a single-field list with field like points.text. To insert one row, use insert with the list name in field, all its fields except id in values and an optional final position in to. The editor preserves the other values and item IDs. Read again before another change.',
+  move_section:
+    'Move one existing section within the page just read. Use its nodeId and a different section ID as after, or start or end. All content and other sections stay intact. Read the whole page again before another move.',
+  add_section:
+    'Insert a new section on the page you just read, even when that design is already in use. Keep all existing sections. Use search_components and read_component for unfamiliar fields. Use after for an earlier position. Read the page again before another insertion.',
   upsert_page_with_sections: UPSERT_DESCRIPTION,
   update_site_brand: BRAND_DESCRIPTION,
   update_page_seo: PAGE_SEO_DESCRIPTION,
@@ -298,6 +304,10 @@ export const BRIEFS: Partial<Record<ToolName, string>> = {
     'Place a saved component (savedId, digest) on a page, among its sections or inside parentId (slot, index). Code asks the author first.',
   place_attached_component:
     'Place the attached component on a page: by nodeId (as Insert with it selected), at index among sections, or where Insert would.',
+  edit_section:
+    'Set heading for the section, items.title with item for one card. For links set text to the page route. For images use the asset ID. Set image.alt for alt text. Move or remove from items. Count item and to from 1. Append points.text. Insert into items with values (all fields except id), optionally to a position.',
+  move_section: 'Move the existing section to start, end or after another section ID. Keep its content.',
+  add_section: 'Insert a new section on the page just read. Existing sections stay. Default at end. Use after for a section ID or start.',
   upsert_page_with_sections: UPSERT_BRIEF,
   update_site_brand: BRAND_BRIEF,
   update_page_seo: PAGE_SEO_BRIEF,
@@ -360,6 +370,10 @@ export const BRIEFS: Partial<Record<ToolName, string>> = {
   ...SELECTION_BRIEFS,
   ...DEFINITION_BRIEFS
 };
+
+/** A shared read never grants the page tool's text, insert, remove or reorder actions. */
+export const SHARED_LINK_EDIT =
+  'Set one shared header or footer link. Use action set and text with the exact destination route. For a button use its link field without a dot and omit item. Only menu fields contain a dot and take an item number starting at 1.';
 
 /** A tool's description, with its brief when it has one. */
 export const describe = (name: ToolName) => ({

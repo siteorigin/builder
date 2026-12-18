@@ -100,6 +100,7 @@ export const LIMITS = {
    */
   finalCheckMs: 60_000,
   repeatedFailures: 2,
+  deviceWriteFailures: 3,
   /** How many times a question may ask again for a read it already has before it is told to answer (#2858). */
   repeatedReads: 2,
   providerRetries: 3,
@@ -161,13 +162,14 @@ export type RunUsage = TokenUsage & { turns: Array<TokenUsage | null> };
  */
 export function addUsage(run: RunUsage, turn: TokenUsage | null | undefined): RunUsage {
   if (!turn) return { ...run, turns: [...run.turns, null] };
-  const sum = (k: 'cachedInputTokens' | 'cacheWriteTokens') =>
+  const sum = (k: 'cachedInputTokens' | 'cacheWriteTokens' | 'reasoningTokens') =>
     run[k] === undefined && turn[k] === undefined ? {} : { [k]: (run[k] ?? 0) + (turn[k] ?? 0) };
   return {
     inputTokens: run.inputTokens + turn.inputTokens,
     outputTokens: run.outputTokens + turn.outputTokens,
     ...sum('cachedInputTokens'),
     ...sum('cacheWriteTokens'),
+    ...sum('reasoningTokens'),
     turns: [...run.turns, { ...turn }]
   };
 }
@@ -472,6 +474,12 @@ export interface OpenedAdapter {
   teacher?: TeacherEndpointId;
 }
 
+/** Bound to this editor model and one saved key, both rechecked just before a confirmed send. */
+export interface DeviceAdviser {
+  available(): Promise<boolean>;
+  open(signal: AbortSignal): Promise<{ adapter: AgentModelAdapter; provider: 'openai'; model: typeof ASTRA.model } | { error: string }>;
+}
+
 export interface OrchestratorDeps {
   /** Starts a timing span (src/main/perf.ts) while timing marks are on; absent otherwise. */
   perfSpan?: (name: string) => () => void;
@@ -510,6 +518,8 @@ export interface OrchestratorDeps {
    * consult_frontier sends with a question (frontier-consult.ts). Absent: no file can be sent.
    */
   projectFiles?(state: ProjectState): ReadonlyMap<string, string>;
+  /** An installed editor model may propose a design question for review. Independent of teaching and routing. */
+  deviceAdviser?(device: OpenedAdapter): Promise<DeviceAdviser | null>;
   /**
    * Teacher mode with frontier access (frontier-consult.ts): the designated adviser in
    * this launch's runs, opened for one question (`signal` ends the opening), or why it cannot be. Absent: the launch
@@ -556,6 +566,8 @@ export interface OrchestratorDeps {
   controlPreview?(settings: PreviewControlSettings, signal?: AbortSignal): Promise<PreviewControlResult>;
   /** Problems with the project's files on disk (image files missing from the project folder), looked for again, for validate_project. */
   fileDiagnostics?(): Promise<Diagnostic[]>;
+  /** Starter contact values deliberately kept by the author in this workspace. */
+  keptSampleContacts?(): readonly string[];
   /** What the last website export measured of each page's first visit (#1488), for audit_performance; without it the tool says nothing is measured. */
   performance?(): PerformanceStatus | null;
   /** Show and measure a component in isolated previews (see inspect_component); without it the tool says it cannot run. */
@@ -667,6 +679,7 @@ export interface RunHost extends Pick<
   OrchestratorDeps,
   | 'controlPreview'
   | 'fileDiagnostics'
+  | 'keptSampleContacts'
   | 'performance'
   | 'inspectComponent'
   | 'checkMotion'
@@ -815,6 +828,8 @@ export interface ActiveRun {
    * as learning mode had it when the run was admitted.
    */
   teacherFrontier?: FrontierLevel;
+  /** Local advice is opt-in for this send alone. All attempts share the count and a refusal closes it. */
+  deviceAdvice?: { client: DeviceAdviser; level: FrontierLevel; component: boolean; questions: Set<string>; closed: boolean };
   /** Capturing the client review edition it asked for (#1984), its changes already kept: Stop then stops only the capture. */
   capturing?: boolean;
   /**
@@ -842,6 +857,8 @@ export interface ActiveRun {
 
 interface PendingQuestion {
   id: string;
+  /** Full outbound data for a pending review only. Never part of the saved ChatMessage. */
+  preview?: string;
   resolve: (answer: string) => void;
   /**
    * The author's held edits can be saved while it waits (#1281): a question the model asked. Never the app's own about

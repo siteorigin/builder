@@ -43,6 +43,7 @@ import {
 } from './collection-tools';
 import { PROJECT_SECTIONS } from './budget';
 import { MANAGED_COMPONENT_ARGS } from './managed-component';
+import { ADD_SECTION_ARGS, EDIT_SECTION_ARGS, MOVE_SECTION_ARGS } from './section-edit';
 import { SELECTION_ARGS } from './selection';
 import { DEFINITION_ARGS } from './definition';
 import { TOOL_GROUPS } from './tool-groups';
@@ -446,6 +447,9 @@ export const TOOL_ARGS = {
         "Instead of nodeId: its position among the page's sections (0 is first). An element goes in a new section of its own there."
       )
   }),
+  edit_section: EDIT_SECTION_ARGS,
+  add_section: ADD_SECTION_ARGS,
+  move_section: MOVE_SECTION_ARGS,
   upsert_page_with_sections: UPSERT_ARGS,
   update_site_brand: BRAND_ARGS,
   update_page_seo: PAGE_SEO_ARGS,

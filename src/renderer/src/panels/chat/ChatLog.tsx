@@ -189,7 +189,7 @@ export function ChatLog(chat: {
           // a draft written before a provider is connected.
           <div className={`chat-empty${configured || draftFirst ? ' composing' : ''}`}>
             {settingUp ? (
-              // Nothing connected yet (#6137): two ways to start and nothing else. Billing, undo, examples and turning AI
+              // Nothing connected yet (#6137). Billing, undo, examples and turning AI
               // off are App settings' and the first reply's to say; what the free tier receives is said in its confirm step.
               <AiSetup
                 ref={aiSetup}
@@ -204,6 +204,7 @@ export function ChatLog(chat: {
                 primary
                 onUseFree={useFreeTier}
                 onOwnKey={openSettings}
+                onOffline={chat.model.offlineAvailable && !askOnly ? openSettings : undefined}
                 resetKey={conversation?.id}
                 after={
                   hasDraft &&
@@ -258,6 +259,12 @@ export function ChatLog(chat: {
                   <div className="chat-connect-start">
                     {/* Another provider is set up already: switching to it is the way on, and leads; Settings follows. */}
                     {connectedModelButton(true)}
+                    {waitingForDevice && chat.model.offlineAvailable && (
+                      <button className="btn" onClick={openSettings}>
+                        <Settings2 />
+                        Manage offline models
+                      </button>
+                    )}
                     {!waitingForDevice && (
                       <button className="btn" onClick={openSettings}>
                         <KeyRound /> Connect a provider
