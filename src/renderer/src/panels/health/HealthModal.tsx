@@ -2542,7 +2542,7 @@ export function HealthModal() {
           <RepairFolders folders={snap.repairFolders ?? []} dir={snap.dir} />
           {/* Whether the editable project has a copy off this computer (#5514): this computer's own, never a guest's. */}
           {snap.backup && !snap.backup.checking && !role && (
-            <HealthGroup title="Backup" tone={backupTone(snap.backup)} anchor="backup">
+            <HealthGroup title="Backups" tone={backupTone(snap.backup)} anchor="backup">
               <li className="health-row backup-row">
                 <BackupStatusLine status={snap.backup} onOpenSettings={() => setState({ modal: null })} />
               </li>
