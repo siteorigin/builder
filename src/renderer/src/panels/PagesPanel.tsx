@@ -2072,7 +2072,7 @@ export const PagesPanel = memo(function PagesPanel() {
       {showFind && (
         // The band reserves the list's scrollbar gutter, so the field's box is the rows' box at every width. It keeps the
         // chevron lane whenever the site has subpages, never only while they show, so it holds still as a find narrows.
-        <div className={`pages-find-band${hasSubpages ? ' lane' : ''}`}>
+        <div className="pages-find-band">
           <div className={`search pages-find${query ? ' has-query' : ''}`}>
             <Search aria-hidden="true" />
             <input

@@ -1996,7 +1996,8 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-    padding: 6px 6px 16px;
+    padding-block: 6px 16px;
+    padding-inline: 14px 8px;
   }
   .posts-scope-group {
     display: flex;
@@ -2054,7 +2055,7 @@
     color: var(--text-3);
   }
   .posts-note {
-    margin: 4px 12px;
+    margin: 4px 14px;
     font-size: 12px;
     color: var(--text-3);
   }
@@ -2063,10 +2064,10 @@
     flex: none;
     padding: 2px 0 6px;
   }
-  /* Find and the filters share the rows' 6px box edge on both sides. Find keeps 8px under it, so its focus ring clears
-     the tray. */
+  /* Find and the filters share the rows' box edge on both sides, the panel's 14px one (#6827). Find keeps 8px under it,
+     so its focus ring clears the tray. */
   .posts-panel .posts-find {
-    margin: 0 6px 8px;
+    margin: 0 14px 8px;
   }
   /* Once the list is scrolled under the collection's title (and its tools), a hairline says rows run on underneath (as
      Pages does under Find); its edge is always there, transparent at rest, so nothing shifts. */
@@ -2076,8 +2077,8 @@
   .posts-panel:not(.posts-index) > .panel-body.scrolled {
     border-top-color: var(--border);
   }
-  /* The list's scrollbar is a 6px thumb in a 6px gutter, and the list keeps no right padding of its own, so a row's box
-     sits 6px in from both sides of the sidebar, scrolling or not, with Find and the filters on the same edges. */
+  /* The list's scrollbar is a 6px thumb in a 6px gutter, and the list keeps 8px of right padding beside it, so a row's
+     box sits 14px in from both sides of the sidebar, scrolling or not, with Find and the filters on the same edges. */
   .posts-panel > .panel-body {
     scrollbar-width: auto;
     scrollbar-color: auto;
@@ -2095,7 +2096,7 @@
     background: var(--border-control) padding-box;
   }
   .posts-panel :is(.posts-list, .content-collections).list {
-    padding-inline-end: 0;
+    padding-inline: 14px 8px;
   }
   /* A category filter takes its own line when the status filter leaves it too little room. */
   .posts-filters {
@@ -2103,7 +2104,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 6px;
-    padding: 0 6px;
+    padding: 0 14px;
   }
   /* The tray never runs past the sidebar: should its options not fit even with their counts under their labels (larger
      text spacing), whole options go to a second line of the same tray. */

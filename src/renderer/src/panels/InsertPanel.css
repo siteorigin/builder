@@ -331,8 +331,11 @@
   }
   .insert-body {
     padding-top: 2px;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid transparent;
     scrollbar-gutter: stable;
+  }
+  .insert-body[data-scrolled] {
+    border-top-color: var(--border);
   }
   /* The search and destination line are pinned outside this scroll area, so a focused tile only needs a little room. */
   .insert-body.panel-body :is(button) {

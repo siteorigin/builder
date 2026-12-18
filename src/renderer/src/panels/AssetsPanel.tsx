@@ -1862,6 +1862,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     watch.observe(bar);
     return () => watch.disconnect();
   }, [counted, !!snap, sel?.id, replacing, shownSource]);
+  // A kind's list scrolled under its search and filter: the divider under them shows (#6827). Scroll events don't
+  // bubble, so the host listens for them on the way down; an image's details beside the grid scroll on their own.
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const mark = (e: Event) => {
+      const body = e.target;
+      if (!(body instanceof HTMLElement) || !body.classList.contains('panel-body') || body.classList.contains('asset-inspector-body')) return;
+      (body.closest('.asset-section') ?? host).toggleAttribute('data-scrolled', body.scrollTop > 0);
+    };
+    host.addEventListener('scroll', mark, true);
+    return () => host.removeEventListener('scroll', mark, true);
+  }, [!!snap, shownSource]);
   // AI's alt text still to check (#4263): whether the open image's is, and whether any image's is.
   const toCheck = !!sel && altUnchecked(sel);
   const anyToCheck = assets.some(altUnchecked);

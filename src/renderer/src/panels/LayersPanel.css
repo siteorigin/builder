@@ -629,6 +629,10 @@
   .layers-tree {
     container: layers / inline-size;
   }
+  /* The rows' boxes start and end on the panel's 14px edge, the title's and Find's (#6827). */
+  .layers-tree .list {
+    padding-inline: 14px;
+  }
   /* The disclosure chevron is small and --text-3: a firmer stroke keeps it legible at rest. */
   .layers-tree .tree-toggle svg {
     stroke-width: 2.5;
@@ -639,7 +643,6 @@
       --layers-indent: 9px;
       --layers-indent-deep: 6px;
       --layers-cap: 3;
-      padding-inline: 4px;
     }
     .layers-tree .layer-row {
       gap: 4px;
@@ -661,10 +664,6 @@
     }
     .layers-tree .layers-empty {
       padding-inline-start: 24px;
-    }
-    /* The rows start 4px further out: the group labels keep their glyphs over the rows' chevrons. */
-    .layers-tree .list-section {
-      padding-inline: 10px;
     }
     .layers-tree .layer-eye.with-sizes {
       padding: 0 5px;
@@ -719,7 +718,7 @@
   /* Layers or the page's heading outline. */
   .layers-views {
     padding-block: 0 8px;
-    padding-inline: 14px 10px;
+    padding-inline: 14px;
     flex: none;
     border-bottom: 1px solid transparent;
   }
@@ -865,18 +864,18 @@
   .outline-view {
     container: outline / inline-size;
     padding-block: 0 12px;
-    padding-inline: 10px 0;
+    padding-inline: 14px 0;
   }
   .outline-summary {
     padding-block: 0 8px;
-    padding-inline: 4px 0;
+    padding-inline: 0;
   }
   .outline-summary:empty {
     padding: 0;
   }
   .outline-held {
     margin-block: 0 8px;
-    margin-inline: 4px 0;
+    margin-inline: 0;
   }
   /* The summary's one action: a small button the width of its words, on a line of its own under them. */
   .outline-summary-action {
@@ -1243,6 +1242,9 @@
   .layers-find-band {
     flex: none;
     border-bottom: 1px solid transparent;
+  }
+  .layers-find-band > .search {
+    margin-inline: 14px;
   }
   .layers-find-band:has(~ .layers-tree[data-scrolled]:not([hidden])) {
     border-bottom-color: var(--border);

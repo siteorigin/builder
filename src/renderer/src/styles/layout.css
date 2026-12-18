@@ -282,7 +282,7 @@
   }
   .panel-head h3 {
     margin: 0;
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 600;
     flex: 1;
     white-space: nowrap;
@@ -403,7 +403,7 @@
   }
   .col-title {
     margin: 0;
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 600;
     color: var(--text);
     white-space: nowrap;

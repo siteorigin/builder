@@ -292,11 +292,11 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 0 8px 12px;
+    padding: 0 14px 12px;
     overflow-y: auto;
   }
   .ssg-kind-head {
-    margin: 0 6px 4px;
+    margin: 0 0 4px;
     font-size: 11px;
     font-weight: 600;
     line-height: 16px;

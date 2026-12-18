@@ -227,6 +227,61 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     });
   }
 
+  // #6827: the title, the first tab's word, the search and the tiles start on one 14px edge, the title is 15px, and the
+  // tabs' rule is the panel's one line at its top until the grid scrolls under the search.
+  for (const [width, narrow] of [
+    [260, false],
+    [200, true]
+  ] as const) {
+    it(`lines the head, tabs, search and grid up on the 14px edge at ${width}px, under one line`, async () => {
+      const { page, close } = await open(width, narrow);
+      try {
+        const geometry = () =>
+          page.evaluate(() => {
+            const side = document.querySelector('.side-panel')!.getBoundingClientRect().left;
+            /** Where an element's first letter starts. */
+            const word = (el: Element) => {
+              const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent!.trim() ? 1 : 3) });
+              const node = walk.nextNode()!;
+              const range = document.createRange();
+              const at = node.textContent!.length - node.textContent!.trimStart().length;
+              range.setStart(node, at);
+              range.setEnd(node, at + 1);
+              return range.getBoundingClientRect().left - side;
+            };
+            const head = document.querySelector('.panel-head')!;
+            const title = head.querySelector('h3')!;
+            const ruled = (el: Element | null) => !!el && getComputedStyle(el).borderBottomColor !== 'rgba(0, 0, 0, 0)';
+            return {
+              size: getComputedStyle(title).fontSize,
+              title: word(title),
+              tab: word(document.querySelector('#asset-section-tab-images')!),
+              search: document.querySelector('.asset-tools .search .input')!.getBoundingClientRect().left - side,
+              tile: document.querySelector('[data-asset]')!.getBoundingClientRect().left - side,
+              lines: [head, document.querySelector('.asset-sections'), document.querySelector('.asset-tools')].map(ruled)
+            };
+          });
+        const at = await geometry();
+        expect(at.size).toBe('15px');
+        for (const edge of ['title', 'tab', 'search', 'tile'] as const) expect(Math.abs(at[edge] - 14), `${edge} at ${at[edge]}`).toBeLessThanOrEqual(1);
+        expect(at.lines).toEqual([false, true, false]);
+        // Scrolled under the search, the grid shows its edge there; back at the top, it goes again.
+        const body = page.locator('#asset-section-panel-images .panel-body').first();
+        await page.evaluate(() => {
+          const tiles = document.querySelector<HTMLElement>('#asset-section-panel-images .panel-body')!;
+          tiles.style.height = '120px';
+          tiles.style.flex = 'none';
+        });
+        await body.evaluate((el) => (el.scrollTop = 40));
+        await expect.poll(async () => (await geometry()).lines).toEqual([false, true, true]);
+        await body.evaluate((el) => (el.scrollTop = 0));
+        await expect.poll(async () => (await geometry()).lines).toEqual([false, true, false]);
+      } finally {
+        await close();
+      }
+    });
+  }
+
   // #3125: the Fonts head holds Font library and Add fonts; "Add fonts" was clipped at the right edge of the default sidebar.
   for (const [width, narrow] of [
     [260, false],
@@ -393,8 +448,8 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         expect(box.x + box.width, 'Add is clipped').toBeLessThanOrEqual(panel.x + panel.width);
         const top = (await head.boundingBox())!;
         expect(box.y + box.height, 'Add falls out of the head').toBeLessThanOrEqual(top.y + top.height);
-        // On whichever line it sits, Add ends on the head's right edge.
-        expect(top.x + top.width - (box.x + box.width)).toBeCloseTo(8, 0);
+        // On whichever line it sits, Add ends on the head's 10px right edge, the one every panel's head keeps for its buttons.
+        expect(top.x + top.width - (box.x + box.width)).toBeCloseTo(10, 0);
       } finally {
         await close();
       }

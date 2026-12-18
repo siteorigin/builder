@@ -16,7 +16,8 @@
   /* The head holds one labelled Add for every kind, empty or not (and, on Fonts, the Font library icon before it). Its
      words stay at every width: the kind it adds is what tells one tab's Add from another's. The title stays whole too, so
      the head is one line, closed up to fit it at the default width, and where the sidebar or the system's type leaves no
-     room Add takes a second line, on the same edge. The tabs below are the head's toolbar, so no gap between. */
+     room Add takes a second line, on the same edge. The tabs below are the head's toolbar, so no gap between, and the
+     panel's one line is under them rather than under the title (#6827); a host's toolbar takes that line the same way. */
   .side-panel .panel-head.asset-head {
     flex-wrap: wrap;
     gap: 4px 2px;
@@ -24,7 +25,9 @@
     min-height: 44px;
     margin-bottom: 0;
     padding-block: 6px;
-    padding-inline-end: 8px;
+  }
+  .side-panel .panel-head.asset-head:has(~ .asset-host > .asset-sections, ~ .asset-host .mh-tools) {
+    border-bottom-color: transparent;
   }
   .panel-head .asset-add {
     flex: none;
@@ -48,10 +51,6 @@
   .panel-head .asset-lib {
     flex: none;
   }
-  /* A narrow sidebar gives the head's words more of the line. */
-  .side-panel.narrow .panel-head.asset-head {
-    padding-inline-start: 12px;
-  }
   .side-panel.narrow .panel-head.asset-head > .asset-lib {
     width: 24px;
   }
@@ -62,15 +61,16 @@
     min-width: 0;
   }
   /* Images, Videos, Audio, Documents and Fonts, each its own view: a long grid never buries the others. All five are
-     whole at every width, down to the sidebar's narrowest: the tabs spread across the bar, their faces on the toolbar's
-     10px edge (the words on the head's 14px one), and close up and drop to 12px as the bar narrows. The longest word
-     gives way to its short form below 300px; the form not drawn is display:none, so the name is the word on screen. */
-  /* The bar's inset follows the sidebar's width (1px at its narrowest, 6px from about 220px), so wider system fonts
-     (Linux's) still fit all five at 200px. */
+     whole at every width, down to the sidebar's narrowest: the tabs spread across the bar, the first one's word on the
+     panel's 14px edge, the title's (#6827), and close up and drop to 12px as the bar narrows. The longest word gives way
+     to its short form below 300px; the form not drawn is display:none, so the name is the word on screen. */
+  /* The bar's end inset follows the sidebar's width (1px at its narrowest, 10px from about 236px, so the last word ends
+     on the 14px edge too), so wider system fonts (Linux's) still fit all five at 200px. */
   .asset-sections.dock-tabs {
     height: 36px;
     gap: 0;
-    padding: 0 clamp(1px, calc((100% - 200px) / 4 + 1px), 6px);
+    padding-block: 0;
+    padding-inline: 10px clamp(1px, calc((100% - 200px) / 4 + 1px), 10px);
     justify-content: space-between;
     container-type: inline-size;
     overflow-x: auto;
@@ -88,6 +88,13 @@
     left: 4px;
     right: 4px;
     bottom: -4px;
+  }
+  /* The first tab keeps its 4px start at every width, so its word stays on the 14px edge as the others close up. */
+  .asset-sections .dock-tab:first-child {
+    padding-inline-start: 4px;
+  }
+  .asset-sections .dock-tab:first-child[aria-selected='true']::after {
+    left: 4px;
   }
   /* The bar can scroll (a last resort), so it clips: focus is drawn 2px in, as in any clipping container (tokens.css). */
   .asset-sections .dock-tab:focus-visible {
@@ -169,18 +176,22 @@
     line-height: 1.5;
     color: var(--text-2);
   }
-  /* Search and the filter stay put above the scrolling grid (as in Insert), aligned with it past the gutter, with a
-     divider so rows scrolled under them read as cut off rather than as stray captions. */
+  /* Search and the filter stay put above the scrolling grid (as in Insert), on the panel's 14px edge and aligned with the
+     grid past the gutter. Once the grid is scrolled a divider shows under them, so rows scrolled under them read as cut
+     off rather than as stray captions; at rest the tabs' rule is the panel's one line (#6827). */
   .asset-tools {
     flex: none;
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--border);
+    padding: 6px 14px;
+    border-bottom: 1px solid transparent;
     overflow: hidden;
     scrollbar-gutter: stable;
     scrollbar-width: thin;
+  }
+  :is(.asset-section, .asset-host)[data-scrolled] .asset-tools {
+    border-bottom-color: var(--border);
   }
   .asset-replace-top .asset-tools {
     padding-top: 0;
@@ -455,12 +466,13 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
     gap: 12px 8px;
-    padding: 10px 10px 16px;
+    padding: 10px 14px 16px;
   }
   /* Smaller thumbnails: three to a row at the default width, pictures only (names are in each tile's tooltip). */
-  /* 75px is the narrowest a tile gets: wide enough for its widest short chip ("Original") whole. */
+  /* 72px is the narrowest a tile gets: wide enough for its widest short chip ("Original") whole, and three to a row
+     between the panel's 14px edges at the default width. */
   .asset-grid.compact {
-    grid-template-columns: repeat(auto-fill, minmax(75px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
     gap: 6px;
   }
   /* List (#4637): a row an image, every row one fixed height, so the windowed grid's estimate for rows not yet drawn is
@@ -468,7 +480,7 @@
   .asset-grid.list {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px 12px;
-    padding: 8px 8px 16px;
+    padding: 8px 14px 16px;
   }
   .side-panel.assets-wide .asset-grid.list {
     grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
@@ -930,7 +942,7 @@
    * The family carries what is shared (its name, whether the site uses it and where); each file carries what
    * tells it apart (style and alphabet, drawn in itself) and the corrections that apply to it alone. */
   .font-list {
-    margin: 10px 10px 16px;
+    margin: 10px 14px 16px;
     container-type: inline-size;
   }
   .font-list-note {
@@ -1812,7 +1824,7 @@
   /* ---------- Documents: a row a document (name, kind and size, whether the site links to it), opening to its name,
    * where it is linked from, and what can be done with it. Notes and usage rows are the image details' own. */
   .doc-list {
-    margin: 10px 10px 16px;
+    margin: 10px 14px 16px;
   }
   .doc-list > .doc-empty {
     padding: 0;
@@ -2058,7 +2070,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 10px 10px 16px;
+    padding: 10px 14px 16px;
   }
   .asset-empty > p {
     margin: 0 4px;
