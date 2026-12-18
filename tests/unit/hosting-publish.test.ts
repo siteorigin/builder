@@ -7319,6 +7319,7 @@ describe('a preview before the live site (#3882)', () => {
     const second = await preview(c, binding.id, 'pv2');
     if (!second.ok || !('preview' in second)) throw new Error(JSON.stringify(second));
     expect(shown()?.preview).toEqual({ url: second.preview.url, createdAt: second.preview.createdAt });
+    expect(told()).toEqual({ url: second.preview.url, createdAt: second.preview.createdAt });
     // Beside the live site's own address once published live.
     const live = await publish(c, 'p1');
     if (!live.ok) throw new Error(live.message);

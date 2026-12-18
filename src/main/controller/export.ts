@@ -4333,16 +4333,18 @@ export class ExportCoordinator {
     const authored = asked ? await s.authoredDigest(this.authoredHashes) : null;
     authoring();
     if (this.context.session !== s) return;
-    // Published another way since the read began (#6991), or the records written again meanwhile (a publish began
-    // sending, say): what was read is older than what is shown, so it is read again in place rather than shown; a few
-    // times, then by the next refresh.
-    if (writes !== this.publishWrites || runsOnNode(s.state.site) !== full) {
+    // The records were written again while the files were read (a publish began sending, say): what was read is older
+    // than what is shown, so it is read again in place rather than shown; a few times, then by the next refresh.
+    if (writes !== this.publishWrites) {
       if (overtaken < 3) return this.readPublishingNow(s, overtaken + 1);
       return void this.publishingNext(s);
     }
     const before = JSON.stringify(this.publishStatusOf(s));
     this.publishState = { session: s, targets, records, authored, destinations, full };
     if (JSON.stringify(this.publishStatusOf(s)) !== before) this.context.broadcast();
+    // Published another way since the read began (#6991): kept as read for the way it was (whose preview isn't shown
+    // meanwhile, publishStatusOf), and the target the other way is read next.
+    if (runsOnNode(s.state.site) !== full) this.publishingNext(s);
   }
 
   /** Read the publishing state again once the read under way has finished. */
