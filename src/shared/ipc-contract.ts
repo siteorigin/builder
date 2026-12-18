@@ -909,7 +909,7 @@ export const IPC = {
     'project.exportSource',
     opt(oneOf('folder', 'zip')),
     opt(shape({ workspaceKey: str, brief: bool, tasks: bool })),
-    opt(shape({ publishedOnly: opt(bool) }))
+    opt(shape({ publishedOnly: opt(bool), lockDesign: opt(bool) }))
   ),
   'project:exportStatic': ch(
     'project.exportStatic',

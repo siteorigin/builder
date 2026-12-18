@@ -375,6 +375,8 @@ const PUBLISHED_ONLY_LEFT_OUT =
 /** How an editable project is exported: with `publishedOnly`, only what the website publishes (#2140). */
 export interface SourceExportOptions {
   publishedOnly?: boolean;
+  /** The copy opens in Content mode (#6992), its design locked, whatever the open project's own mode. */
+  lockDesign?: boolean;
   /** The snapshot's designPuts as it was asked for (#5406). */
   designSeen?: number;
 }
@@ -387,10 +389,15 @@ export const BAD_SOURCE_EXPORT_OPTIONS =
 export function sourceExportOptions(value: unknown): SourceExportOptions | null {
   if (value === undefined || value === null) return {};
   if (typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return null;
-  const { publishedOnly, designSeen: seen, ...rest } = value as Record<string, unknown>;
-  if (Object.keys(rest).length || (publishedOnly !== undefined && typeof publishedOnly !== 'boolean')) return null;
+  const { publishedOnly, lockDesign, designSeen: seen, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length) return null;
+  if ([publishedOnly, lockDesign].some((v) => v !== undefined && typeof v !== 'boolean')) return null;
   if (seen !== undefined && designSeen(seen) === -1) return null;
-  return { ...(publishedOnly ? { publishedOnly: true } : {}), ...(seen !== undefined ? { designSeen: seen as number } : {}) };
+  return {
+    ...(publishedOnly ? { publishedOnly: true } : {}),
+    ...(lockDesign ? { lockDesign: true } : {}),
+    ...(seen !== undefined ? { designSeen: seen as number } : {})
+  };
 }
 
 /** The automatic versions a delivered export is listed as (#1156). */
@@ -1327,7 +1334,7 @@ export class ExportCoordinator {
       // The state the handed-over project's documents hold.
       const handed = clean?.state ?? snap.state;
       // Named after the site as it is called now, however it began (#2755).
-      await nameExportedProject(folder, handed);
+      await nameExportedProject(folder, handed, { lockDesign: options.lockDesign });
       // The exported source is the published site; its drafts are kept to edit but not built.
       const live = publishedState(snap.state);
       // The project handed over knows the addresses this export publishes, as this one does once it records them: added
