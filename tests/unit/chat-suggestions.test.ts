@@ -7,7 +7,7 @@ import type { AssetRecord, ElementRef, GraphNode, InstanceNode, LinkNode, PageDo
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
-import { headerMenu, shellMenu } from '@engine/tree';
+import { childLists, headerMenu, shellMenu } from '@engine/tree';
 import { assetUsages } from '@pipeline/apply';
 import { chatSuggestions, countChatStarters, quoted, type ChatSuggestion, type SuggestionInput } from '@shared/chatSuggestions';
 import type { SeoFinding } from '@shared/seo';
@@ -1408,6 +1408,32 @@ describe('Studio One, chosen for the chat, is offered one small edit to what the
     expect(focused(business, bHome, { selection: { owner: { kind: 'page', id: bHome }, instancePath: [], nodeId: hero.id } })).toEqual([
       { kind: 'selection', text: 'Shorten the text in the Split hero so it is easier to scan, keeping its facts' }
     ]);
+  });
+
+  it('leaves a selected heading alone when another part of its design shows the same property', () => {
+    const { state, second } = lighthouse();
+    managedFoundation(state, ['hero.split']);
+    const def = state.components[installComponent(state, 'hero.split')];
+    expect(def.kind).toBe('managed');
+    const inst = makeInstance(def, { heading: 'Hello there' });
+    state.pages[second].nodes[inst.id] = inst;
+    state.pages[second].rootIds.push(inst.id);
+    const nodeId = def.parts.heading.nodeId;
+    const ref: ElementRef = { owner: { kind: 'page', id: second }, instancePath: [inst.id], nodeId, partId: 'heading' };
+    expect(texts(focused(state, second, { selection: ref }))).toEqual([
+      'Shorten the Heading so it is easier to scan, keeping its facts',
+      'Fix any spelling or grammar mistakes in the Heading'
+    ]);
+    // A second text showing the heading's property: a change to it would change both.
+    const tree = def.tree!;
+    const parent = Object.values(tree.nodes).find((n) => childLists(n).some((l) => l.ids.includes(nodeId)))!;
+    tree.nodes.n_echo = { id: 'n_echo', kind: 'text', tag: 'p', text: { $prop: 'heading' } } as GraphNode;
+    childLists(parent)
+      .find((l) => l.ids.includes(nodeId))!
+      .ids.push('n_echo');
+    expect(focused(state, second, { selection: ref })).toEqual([]);
+    // Other models' starters are as before.
+    expect(texts(starters(state, second, { selection: ref }))[0]).toBe('Rewrite the Heading to be specific to my business');
   });
 
   it('reads a section’s object field as its own words', () => {

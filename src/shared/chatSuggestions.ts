@@ -20,8 +20,6 @@ import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { isParkedRedirect } from '@shared/redirects';
 import { cellWords } from '@shared/table-cells';
 import { childLists, headerMenuRoom } from '@engine/tree';
-import { hasLocks, lockedAt, parentMap } from '@engine/locks';
-import { bindingSites } from '@engine/schema';
 import { codePartTags, codePartTextPaths, codeTextValue, itemImageLabels } from '@shared/code-text';
 import { codeImageList, renderedContentKnown, soImageReads, unfilledImages, walkRendered } from '@generator/checks';
 import { rendersAsShipped } from '@engine/shipped-copy';
@@ -770,14 +768,7 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
   if (n.kind === 'text') {
     const t = resolved(r, ref, n.text);
     // Studio One's edit stays with the selected text: a property it shows that another part shows too is not its own.
-    const shared =
-      focused &&
-      isBinding(n.text) &&
-      '$prop' in n.text &&
-      !!r.def &&
-      bindingSites(r.def).some(
-        (site) => '$prop' in site.binding && site.binding.$prop === (n.text as { $prop: string }).$prop && site.node.id !== n.id
-      );
+    const shared = focused && isBinding(n.text) && '$prop' in n.text && !!r.def && bindsElsewhere(r.def, n.id, n.text.$prop);
     if (writable(n.text) && !shared) out.push(...textStarters(the + where, t.known && !plainOf(t.value).trim(), focused));
   } else if (n.kind === 'link') {
     const link = resolved(r, ref, n.link);
@@ -938,10 +929,34 @@ function focusedStarters(state: ProjectState, page: PageDoc, locked: boolean): C
  * design, read only by a custom component's code, shown from a list's entries or a table, or shown only while a form
  * cannot work; nor a locked node's, nor a field Content mode keeps (writableProp).
  */
+/** Each node's parent, when any node of the tree is locked (engine/locks reads locks the same way); else none. */
+function lockParents(tree: NodeTree): Map<string, string> | null {
+  if (!Object.values(tree.nodes).some((n) => n.locked === true)) return null;
+  const up = new Map<string, string>();
+  for (const n of Object.values(tree.nodes)) for (const list of childLists(n)) for (const id of list.ids) if (!up.has(id)) up.set(id, n.id);
+  return up;
+}
+
+/** Whether the node, or one it sits inside, is locked. */
+function lockedAt(tree: NodeTree, nodeId: string, up: Map<string, string>): boolean {
+  const seen = new Set<string>();
+  for (let id: string | undefined = nodeId; id && !seen.has(id); id = up.get(id)) {
+    seen.add(id);
+    if (own(tree.nodes, id)?.locked === true) return true;
+  }
+  return false;
+}
+
+/** Whether another node of a design reads this property, to show it or to decide what shows. */
+function bindsElsewhere(def: ComponentDefinition, nodeId: string, prop: string): boolean {
+  const needle = JSON.stringify({ $prop: prop }).slice(1, -1);
+  return Object.values(def.tree?.nodes ?? {}).some((n) => n.id !== nodeId && JSON.stringify(n).includes(needle));
+}
+
 function focusPieces(state: ProjectState, page: PageDoc): Array<{ text: string; editable: boolean }> {
   const { content, known } = renderedContentKnown(state, page);
   // A locked node, or one inside a locked node, is the author's to unlock first.
-  const up = hasLocks(page) ? parentMap(page) : null;
+  const up = lockParents(page);
   const editable = (c: (typeof content)[number]): boolean => {
     if (!known.has(c) || c.custom || c.computed || c.inTable || !c.source) return false;
     if (up && lockedAt(page, c.nodeId, up)) return false;
