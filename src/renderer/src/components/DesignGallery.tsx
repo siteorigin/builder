@@ -947,7 +947,7 @@ export function DesignGallery({
                 query={query}
                 onQuery={onQuery}
                 suggestions={suggestions}
-                placeholder="Try bakery, plumber or wedding"
+                placeholder="Search designs"
                 controls={`${uid}-designs`}
                 searchRef={searchRef}
               />

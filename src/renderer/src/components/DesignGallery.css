@@ -23,8 +23,7 @@
     align-items: center;
     gap: 8px;
   }
-  /* Never narrower than its example words: a cut-off example teaches nothing. A line too narrow for that moves the
-     filters down instead. The floor is a length, not a share of the line, so the filters never lie over it. It grows
+  /* Never narrower than a floor its words are read in. A line too narrow for that moves the filters down instead. The floor is a length, not a share of the line, so the filters never lie over it. It grows
      into the line's spare room, so the finding line ends on the cards' end edge at a laptop's width, up to a length
      past which a longer field only spaces its words from the filters on a wide monitor. Only the narrowest tools
      (below) let it give way to the pane. */
@@ -44,7 +43,7 @@
     max-width: 100%;
   }
   /* Its own clear button stands in for Chromium's, whose hidden mark would otherwise keep its room at the end of an
-     empty field and cut the example short. */
+     empty field and cut its words short. */
   .np-search .input::-webkit-search-cancel-button {
     display: none;
   }
