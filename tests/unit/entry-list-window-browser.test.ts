@@ -506,12 +506,13 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     /** The first row's spacing in px, and where every drawn row's text starts. */
     const spacing = () =>
       page.locator('[role="listbox"]').evaluate((list) => {
-        type El = { getBoundingClientRect(): { left: number; right: number } };
+        type El = { getBoundingClientRect(): { left: number; right: number; width: number; height: number } };
         const root = list as unknown as { querySelector(s: string): El; querySelectorAll(s: string): Iterable<El> };
         const box = (s: string) => root.querySelector(`[role="option"] ${s}`).getBoundingClientRect();
         const row = root.querySelector('[role="option"]').getBoundingClientRect();
         const [check, pick, thumb, text] = ['.entry-list-check', '.entry-list-pick', '.entry-list-thumb', '.entry-list-text'].map(box);
         return {
+          target: [pick.width, pick.height],
           checkStart: check.left - row.left,
           checkToThumb: thumb.left - check.right,
           thumbToText: text.left - thumb.right,
@@ -520,6 +521,7 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
         };
       });
     const spaced = (gap: number, pad: number) => ({
+      target: [24, 24],
       checkStart: pad,
       checkToThumb: gap,
       thumbToText: gap,
