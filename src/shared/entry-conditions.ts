@@ -72,22 +72,50 @@ export function canShowTogether(a: readonly EntryCondition[] = [], b: readonly E
   return !all.some((x, i) => all.slice(i + 1).some((y) => contradict(x, y)));
 }
 
-/** How many ways canLeaveNone tries before it takes it that some entry may be left with none. */
-const TRIES = 5000;
+/** How many ways canLeaveNone tries, for one question, before it gives the answer its caller takes when it cannot tell. */
+export const TRIES = 5000;
+
+/** How many of the rest canLeaveNone keeps from showing at once, one within another, before it stops: past them, the stack could run out. */
+const DEPTH = 1000;
+
+/** How canLeaveNone answers a question it cannot settle, and how long it may try. */
+export interface LeaveNoneLimits {
+  /** The answer once the ways to try run out: by default, that some entry may be left with none. */
+  unsure?: boolean;
+  /** Tries shared by every question asked with it, each taking one; a question still stops at TRIES of its own. */
+  budget?: { left: number };
+}
+
+/** Whether a condition holds for every entry: every entry has its title. */
+const always = (c: EntryCondition) => c.test === 'present' && c.key.slice(c.key.indexOf(':') + 1) === 'title';
 
 /**
  * Whether some entry that shows one of `gone` may show none of `rest`, each given as the conditions it shows under:
- * without any, it always shows.
+ * without any, or with only ones every entry meets, it always shows.
  */
-export function canLeaveNone(gone: ReadonlyArray<readonly EntryCondition[]>, rest: ReadonlyArray<readonly EntryCondition[]>): boolean {
-  if (rest.some((r) => !r.length)) return false;
+export function canLeaveNone(
+  gone: ReadonlyArray<readonly EntryCondition[]>,
+  rest: ReadonlyArray<readonly EntryCondition[]>,
+  { unsure = true, budget }: LeaveNoneLimits = {}
+): boolean {
+  if (rest.some((r) => r.every(always))) return false;
   // Headings showing under the same conditions are one case; those with the fewest ways to fail are settled first.
-  const cases = [...new Map(rest.map((r) => [JSON.stringify(r), r])).values()].sort((a, b) => a.length - b.length);
+  const cases = [...new Map(rest.map((r) => [JSON.stringify(r), r.filter((c) => !always(c))])).values()].sort(
+    (a, b) => a.length - b.length
+  );
   let tries = 0;
-  // Each of the rest is kept from showing by one of its conditions failing, none of which may contradict another.
-  const without = (held: readonly EntryCondition[], i: number): boolean =>
-    i === cases.length ||
-    ++tries > TRIES ||
-    cases[i].some((c) => !held.some((x) => contradict(x, opposite(c))) && without([...held, opposite(c)], i + 1));
-  return gone.some((g) => canShowTogether(g) && without(g, 0));
+  let out = false;
+  // Each of the rest is kept from showing by one of its conditions failing, none of which may contradict another. Once
+  // the tries run out, nothing more is tried.
+  const without = (held: readonly EntryCondition[], i: number): boolean => {
+    if (i === cases.length) return true;
+    if (tries >= TRIES || i >= DEPTH || (budget && budget.left <= 0)) {
+      out = true;
+      return false;
+    }
+    tries++;
+    if (budget) budget.left--;
+    return cases[i].some((c) => !out && !held.some((x) => contradict(x, opposite(c))) && without([...held, opposite(c)], i + 1));
+  };
+  return gone.some((g) => !out && canShowTogether(g) && without(g, 0)) || (out && unsure);
 }
