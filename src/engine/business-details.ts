@@ -735,6 +735,17 @@ function asFollowed(spot: Spot, kept: ReadonlySet<string>, site: Texts): Spot {
   return whole || (spot.linkAt && kept.has(keepKey('telephone', spot.linkAt.key))) ? { ...spot, link: undefined } : spot;
 }
 
+/**
+ * A button's words that still show the old number beside a link the author already gave the new one, read with the link as
+ * it was, so they follow the number as they would have with it. Any other spot is read as it is.
+ */
+function besideMoved(s: DetailSwap, spot: Spot): Spot {
+  const { link } = spot;
+  if (s.detail !== 'telephone' || !isLink(link) || !opens('telephone', link, s.to)) return spot;
+  const was = s.from.map((f) => ({ f, link: { ...link, target: dials(f) } })).find((w) => numberIn(spot.value, w.link, w.f));
+  return was ? { ...spot, link: was.link } : spot;
+}
+
 /** A planned change: the writes, and the detail values each placement keeps after it. */
 interface Plan {
   writes: Write[];
@@ -850,20 +861,20 @@ function planSwaps(
         const whole =
           swaps.some((s) => [...s.from, s.to].some((f) => shows(s.detail, found.kind, found.value, f))) ||
           wholes.some(({ d, v }) => shows(d, found.kind, found.value, v));
-        const spot =
+        const read =
           whole || (found.linkAt && keptLinks.has(keepKey('telephone', found.linkAt.key))) ? { ...found, link: undefined } : found;
         for (const d of gone) {
-          if ((spot.kind === 'link' && !linkable(d)) || kept.has(keepKey(d, spot.key))) continue;
-          if (shows(d, spot.kind, spot.value, was[d]!, spot.link)) {
-            kept.add(leftKey(d, spot.key));
+          if ((read.kind === 'link' && !linkable(d)) || kept.has(keepKey(d, read.key))) continue;
+          if (shows(d, read.kind, read.value, was[d]!, read.link)) {
+            kept.add(leftKey(d, read.key));
             keepsChanged = true;
             return undefined;
           }
           // Another number or address, the author's own, stays theirs even when the site takes that one next. The site's
           // number written for home is no other: it goes with the link beside it.
-          const same = spot.kind === 'text' && typeof spot.value === 'string' && sameDetail(d, spot.value, was[d]!);
-          if (!same && !kept.has(leftKey(d, spot.key)) && showsAnother(d, spot)) {
-            kept.add(keepKey(d, spot.key));
+          const same = read.kind === 'text' && typeof read.value === 'string' && sameDetail(d, read.value, was[d]!);
+          if (!same && !kept.has(leftKey(d, read.key)) && showsAnother(d, read)) {
+            kept.add(keepKey(d, read.key));
             keepsChanged = true;
           }
         }
@@ -875,6 +886,7 @@ function planSwaps(
           return opened !== undefined && shown !== undefined && sameDetail(d, shown, opened);
         };
         for (const swap of swaps) {
+          const spot = read.linkAt && adopted.has(placeId({ owner, nodeId: node.id, key: read.linkAt.key })) ? besideMoved(swap, read) : read;
           if (spot.kind === 'link' && !linkable(swap.detail)) continue;
           const k = keepKey(swap.detail, spot.key);
           const left = leftKey(swap.detail, spot.key);
@@ -1527,8 +1539,14 @@ function detailGiven(detail: DetailDeparture['detail'], spot: Spot): string | nu
   const whole = usable(spot.value);
   if (whole || detail === 'email' || !isLink(spot.link)) return whole;
   // The number among a call button's words that its link dials, as the author wrote it.
-  const at = numberIn(spot.value, spot.link, spot.link.target);
-  return at && usable(spot.value.slice(at.start, at.end));
+  // Read from the words first, which may write a zero the link leaves out ("+44 (0)20 …"), then by the link's digits.
+  const numbers = numbersInText(spot.value);
+  const written = numbers.length === 1 ? [spot.value.slice(numbers[0].start, numbers[0].end)] : [];
+  for (const number of [...written, spot.link.target]) {
+    const at = numberIn(spot.value, spot.link, number);
+    if (at) return usable(spot.value.slice(at.start, at.end));
+  }
+  return null;
 }
 
 /** Whether a text reads as an address or number not finished yet ("repairs@", "+27 21"), rather than as a label. */
@@ -1558,11 +1576,15 @@ export function detailOffer(state: ProjectState, { detail, from, spots }: Detail
   });
   const others = left.length ? detailPlaces(state).filter((p) => p.detail === detail && p.shows === 'site' && !p.kept) : [];
   if (!others.length) return null;
-  // A link beside words still being typed opens what they said before, which is no longer what the author means.
+  // A link beside words still being typed opens what they said before, which is no longer what the author means. One
+  // changed after its words comes before them (noteDepartures), and is the author's answer: words such as “Email” stay.
+  const order = new Map(left.map(({ place }, i) => [placeId(place), i]));
   const behind = new Set(
-    left.flatMap(({ place, spot }) =>
-      spot.linkAt && !detailGiven(detail, spot) && halfTyped(detail, spot) ? [placeId({ ...place, key: spot.linkAt.key })] : []
-    )
+    left.flatMap(({ place, spot }, i) => {
+      if (!spot.linkAt || detailGiven(detail, spot) || !halfTyped(detail, spot)) return [];
+      const link = placeId({ ...place, key: spot.linkAt.key });
+      return (order.get(link) ?? -1) > i ? [link] : [];
+    })
   );
   const source = left.find(({ place, spot }) => !behind.has(placeId(place)) && detailGiven(detail, spot));
   const to = source ? detailGiven(detail, source.spot) : null;

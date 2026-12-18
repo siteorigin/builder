@@ -1646,6 +1646,7 @@ describe('a contact detail the author changes in one place on a page (#6839)', (
     let s = apply(edit.after, ...detailOffer(edit.after, edit.departed[0])!.operations);
     expect(details(s)[1]).toEqual(['020 7946 0020', { type: 'tel', target: '+442079460020' }]);
     expect(footerRows(s)[1][0]).toBe('020 7946 0020');
+    expect(details(apply(s, identity({ telephone: '020 7946 0033' })))[1][0]).toBe('020 7946 0033');
 
     // Words given to a button that already dialled the new number stay.
     const florist = site();
@@ -1670,7 +1671,60 @@ describe('a contact detail the author changes in one place on a page (#6839)', (
     const start = apply(business(), identity({ telephone: '116 000' }));
     const before = apply(start, ...callAction(start, 'Call 116 000', '116000'));
     const { after, departed } = edited(before, ...callAction(before, 'Call 116 117', '116117'));
-    expect(detailOffer(after, departed[0])!.to).toBe('116 117');
+    const offer = detailOffer(after, departed[0])!;
+    expect(offer.to).toBe('116 117');
+    const s = apply(after, ...offer.operations);
+    expect(action(s)[0]).toBe('Call 116 117');
+    expect(action(apply(s, identity({ telephone: '116 000' })))).toEqual(['Call 116 000', { type: 'tel', target: '116000' }]);
+  });
+
+  it('takes a number with a bracketed zero from a button’s words, which its link leaves out', () => {
+    const start = site();
+    const before = apply(start, ...callAction(start, 'Call +27 21 555 0199', '+27215550199'));
+    const { after, departed } = edited(before, ...callAction(before, 'Call +44 (0)20 7946 0020', '+442079460020'));
+    const offer = detailOffer(after, departed[0])!;
+    expect(offer.to).toBe('+44 (0)20 7946 0020');
+    const s = apply(after, ...offer.operations);
+    expect(action(s)).toEqual(['Call +44 (0)20 7946 0020', { type: 'tel', target: '+442079460020' }]);
+    expect(action(apply(s, identity({ telephone: '+27 21 555 0122' })))).toEqual([
+      'Call +27 21 555 0122',
+      { type: 'tel', target: '+27215550122' }
+    ]);
+  });
+
+  it('brings a button’s words along when only its link was given the new number', () => {
+    const start = site();
+    const before = apply(start, ...callAction(start, 'Call +27 21 555 0199 today', '+27215550199'));
+    const { after, departed } = edited(before, callAction(before, '', '+27215550111')[1]);
+    expect(action(after)[0]).toBe('Call +27 21 555 0199 today');
+    const offer = detailOffer(after, departed[0])!;
+    const s = apply(after, ...offer.operations);
+    expect(action(s)).toEqual([`Call ${offer.to} today`, { type: 'tel', target: '+27215550111' }]);
+    expect(action(apply(s, identity({ telephone: '+27 21 555 0122' })))[0]).toBe('Call +27 21 555 0122 today');
+  });
+
+  it('offers the address a link was given after its words became a label', () => {
+    const before = site();
+    const words = edited(before, row(before, 0, 'Email'));
+    expect(detailOffer(words.after, words.departed[0])!.to).toBeNull();
+    const link = edited(words.after, {
+      ...row(words.after, 0, ''),
+      field: 'link',
+      value: mail('repairs@fernfield.co.za')
+    } as EditOperation);
+    // As the store joins them: the latest edit's places first.
+    const joined = { ...words.departed[0], spots: [...link.departed[0].spots, ...words.departed[0].spots] };
+    const offer = detailOffer(link.after, joined)!;
+    expect(offer.to).toBe('repairs@fernfield.co.za');
+    expect(details(apply(link.after, ...offer.operations))[0]).toEqual(['Email', mail('repairs@fernfield.co.za')]);
+  });
+
+  it('notices a value put back to a design default that shows another address', () => {
+    const before = structuredClone(site());
+    const node = contactSection(before);
+    before.components[node.definitionId].properties.actionLink.default = mail('default@fernfield.co.za') as never;
+    const { departed } = edited(before, { type: 'instance.resetProp', ...contact(before), prop: 'actionLink' });
+    expect(departed).toEqual([{ detail: 'email', from: FLORIST.email, spots: [{ ...contact(before), key: 'actionLink' }] }]);
   });
 
   it('reads a number among a button’s words as a change of Site details would', () => {
@@ -1712,7 +1766,7 @@ describe('a contact detail the author changes in one place on a page (#6839)', (
     expect(detailOffer(half, departed[0])).toMatchObject({ to: null, operations: [] });
     // Nor the address typed before it, which the link beside it still opens.
     const whole = edited(before, row(before, 0, 'first@fernfield.co.za'));
-    const again = apply(whole.after, row(whole.after, 0, 'second@'));
+    const again = apply(whole.after, row(whole.after, 0, 'second'));
     expect(details(again)[0][1]).toEqual(mail('first@fernfield.co.za'));
     expect(detailOffer(again, whole.departed[0])).toMatchObject({ to: null, operations: [] });
     const next = edited(half, row(half, 0, 'repairs@fernfield.co.za'));
