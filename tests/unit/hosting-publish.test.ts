@@ -148,7 +148,7 @@ const { readDeployBinding, writeDeployBinding } = await import('../../src/main/h
 const { deployBuilt, deployDigest, PREVIEW_CHANGED, secretInFile } = await import('../../src/main/hosting/publish');
 const { applyOperations } = await import('@pipeline/apply');
 const { hostRulesStop } = await import('../../src/main/export');
-const { websitePrint } = await import('../../src/main/later-edits');
+const { changedParts, websitePrint } = await import('../../src/main/later-edits');
 const { printDigest } = await import('../../src/main/editorial/deploy');
 type EditorialDeployGuard = import('../../src/main/editorial/deploy').EditorialDeployGuard;
 type JudgedBaseline = import('../../src/main/editorial/deploy').JudgedBaseline;
@@ -7503,8 +7503,11 @@ describe('a preview before the live site (#3882)', () => {
       await vi.waitFor(() => expect(since(c)).toBeUndefined(), { timeout: 5_000 });
       await way('static');
       await vi.waitFor(() => expect(since(c)?.deployId).toBe(id), { timeout: 5_000 });
-      // The switch there and back left the website as it was previewed.
+      // The switch there and back left the website as it was previewed, which one with a server isn’t.
       expect(since(c)?.state).toBe('same');
+      const state = createStarterState('business', 'Bookshop', false);
+      const withServer = { ...state, site: { ...state.site, deployTarget: 'node' as const } };
+      expect(changedParts(websitePrint(state), websitePrint(withServer))).toEqual(['site']);
     });
 
     it('is not changed by a scheduled post whose time has come since, which publishing it live leaves out', async () => {
