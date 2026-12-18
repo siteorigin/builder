@@ -1,9 +1,10 @@
 // Issue #5986: a link that downloads a recording or a video is not one of its players. Assets says which of each there
-// are before the file is replaced or removed, and after.
+// are before the file is replaced or removed, and after. Issue #6872: switching them to another file says which
+// places switch, to what, and that this file stays.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations, assetUsages, mediaUses } from '@pipeline/apply';
-import type { AssetRecord, EntryDoc, ProjectState } from '@shared/types';
+import type { AssetRecord, EntryDoc, GraphNode, ProjectState } from '@shared/types';
 import { mediaUsesPhrase, type MediaUses } from '@shared/media-uses';
 
 vi.stubGlobal('window', {
@@ -14,6 +15,7 @@ vi.stubGlobal('window', {
 
 interface Place {
   where: string;
+  what?: string;
   count: number;
   links: number;
   go?: () => void;
@@ -23,7 +25,11 @@ interface Words {
   howOften(u: MediaUses): string;
   restore(u: MediaUses): string;
   replaced(u: MediaUses): string;
-  moveTo(u: MediaUses): string;
+  switchHint(u: MediaUses): string;
+  legend(u: MediaUses): string;
+  choose(u: MediaUses): string;
+  switching(u: MediaUses): string;
+  commit(u: MediaUses): string;
   moved(u: MediaUses, from: string, to: string): string;
   noMove(name: string, u: MediaUses): string;
   keep(u: MediaUses, others: boolean, editable: boolean): string;
@@ -130,7 +136,11 @@ describe('the uses of a recording or a video', () => {
         words.howOften(linked),
         words.restore(linked),
         words.replaced(linked),
-        words.moveTo(linked),
+        words.switchHint(linked),
+        words.legend(linked),
+        words.choose(linked),
+        words.switching(linked),
+        words.commit(linked),
         words.moved(linked, 'kiln', 'interview'),
         words.noMove('interview', linked),
         words.keep(linked, true, true),
@@ -147,21 +157,63 @@ describe('the uses of a recording or a video', () => {
     for (const links of [1, 4]) {
       const uses: MediaUses = { players: 0, links };
       for (const words of [FILE_WORDS.document, FILE_WORDS.audio, FILE_WORDS.video])
-        expect(words.replaced(uses)).toBe(links === 1 ? 'Its link goes to the new file.' : 'All 4 links go to the new file.');
+        expect(words.replaced(uses)).toBe(
+          `A new file from your computer takes this one’s place, and ${links === 1 ? 'its link goes' : 'all 4 links go'} to it.`
+        );
     }
   });
 
-  it('say both where a player and a link use the file, and leave players alone as they were', () => {
-    const both: MediaUses = { players: 1, links: 1 };
+  // #6872: a new file of its own takes this one's place; switching moves the uses to another file, and this one stays.
+  it('tell a new file of its own from a switch to another, and say both where a player and a link use the file', () => {
+    const one: MediaUses = { players: 1, links: 0 };
     const two: MediaUses = { players: 2, links: 0 };
+    const both: MediaUses = { players: 1, links: 1 };
+    const many: MediaUses = { players: 3, links: 1 };
     const audio = FILE_WORDS.audio;
-    expect(audio.howOften(both)).toBe('in 1 player and 1 link');
-    expect(audio.moveTo(both)).toBe('Use another recording in 1 player and 1 link');
-    expect(audio.moved(both, 'kiln', 'interview')).toBe('interview replaced kiln in 1 player and 1 link.');
-    expect(audio.keep(both, true, true)).toBe('To remove this recording, replace it in its player and link, or change them above first.');
+    expect(audio.replaced(two)).toBe('A new file from your computer takes this one’s place in both players.');
+    expect(audio.switchHint(two)).toBe('Choose another recording in Assets for both players. This one stays.');
+    expect(audio.replaced(one)).toBe('A new file from your computer takes this one’s place in its player.');
+    expect([audio.switching(one), audio.legend(one), audio.commit(one)]).toEqual([
+      'Player that switches',
+      'Play instead',
+      'Switch the player'
+    ]);
+    expect(audio.moved(one, 'kiln', 'interview')).toBe('The player now plays interview.');
+    expect(audio.choose(two)).toBe('Choose the recording for both players.');
+    expect(audio.commit(two)).toBe('Switch both players');
+    expect(audio.moved(two, 'kiln', 'interview')).toBe('Both players now play interview.');
     expect(audio.howOften(two)).toBe('2 times');
-    expect(audio.moveTo(two)).toBe('Play another recording in all 2 players');
-    expect(audio.moved(two, 'kiln', 'interview')).toBe('All 2 players of kiln now play interview.');
+    expect(audio.howOften(both)).toBe('in 1 player and 1 link');
+    expect([audio.switching(both), audio.legend(both), audio.commit(both)]).toEqual([
+      'Player and link that switch',
+      'Use instead',
+      'Switch the player and link'
+    ]);
+    expect(audio.moved(both, 'kiln', 'interview')).toBe('The player and link now use interview.');
+    expect(audio.commit(many)).toBe('Switch the 3 players and 1 link');
+    expect(audio.keep(both, true, true)).toBe('This recording can be removed once nothing plays or links to it.');
+    expect(audio.keep(both, false, true)).toBe('To remove this recording, change its player and link above first.');
+    expect(FILE_WORDS.video.switchHint(both)).toBe('Choose another video in Assets for the player and link. This one stays.');
+    const docs = FILE_WORDS.document;
+    expect([docs.commit({ players: 0, links: 1 }), docs.commit({ players: 0, links: 2 })]).toEqual(['Move the link', 'Move both links']);
+    expect(docs.moved({ players: 0, links: 2 }, 'menu', 'prices')).toBe('Both links to menu now go to prices.');
+  });
+
+  it('number elements on a page that share a name, by their order there, so the places stay told apart', () => {
+    const s = site('audio', 0, 0);
+    const page = s.pages[s.site.homePageId];
+    const add = (id: string, name: string, plays: boolean) => {
+      page.nodes[id] = { id, kind: 'element', tag: 'div', name, children: [], ...(plays ? { clip: { assetId: 'a_kiln' } } : {}) } as never as GraphNode;
+      page.rootIds.push(id);
+    };
+    add('n_first', 'Clip', true);
+    add('n_between', 'Clip', false);
+    add('n_last', 'Clip', true);
+    add('n_own', 'Intro', true);
+    const what = placesOf(s, 'a_kiln')
+      .map((p) => p.what)
+      .sort();
+    expect(what).toEqual(['Clip 1', 'Clip 3', 'Intro']);
   });
 
   it('are named where removing the file is refused, and both move on replacing it', () => {

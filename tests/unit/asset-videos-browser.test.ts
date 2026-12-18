@@ -375,12 +375,12 @@ describe.skipIf(!browserInstalled)('videos in Assets (#4642)', { timeout: 30_000
       await page.evaluate(() => (0, eval)('window.usage = { kiln: 2 }'));
       await so(page, 'receive', linked);
       const kiln = row(page, 'kiln');
-      await expect.poll(() => kiln.locator('.doc-state').textContent()).toBe('Used in 1 player and 1 link');
+      await expect.poll(() => kiln.locator('.doc-state').textContent()).toBe('Used in 1\u00a0player and 1\u00a0link');
       await kiln.locator('.doc-toggle').click();
       const text = () => kiln.locator('.doc-body').innerText();
-      await expect.poll(text).toContain('1 player and 1 link use the new file.');
-      expect(await text()).toContain('Use another video in 1 player and 1 link');
-      expect(await text()).toContain('This changes what plays and where its links go.');
+      await expect.poll(text).toContain('A new file from your computer takes this one’s place in its player and link.');
+      expect(await text()).toContain('Switch to another video…');
+      expect(await text()).toContain('Choose another video in Assets for the player and link. This one stays.');
       expect(await kiln.locator('.doc-places .times').allTextContents()).toEqual(expect.arrayContaining(['Player', 'Link']));
       if (process.env.ASSET_SHOT) await page.locator('.side-panel').screenshot({ path: process.env.ASSET_SHOT });
     } finally {

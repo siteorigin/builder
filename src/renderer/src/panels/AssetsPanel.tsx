@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ArrowLeft,
@@ -42,11 +42,11 @@ import {
   Upload,
   X
 } from 'lucide-react';
-import { allTrees, displayName } from '@engine/tree';
+import { allTrees, childLists, displayName } from '@engine/tree';
 import { collectionAssetValues, documentRedirects, isDocumentLink, mediaUseCounts } from '@pipeline/apply';
 import { orderedEntries } from '@shared/collections';
 import { articleProblem } from '@shared/richtext';
-import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
+import type { AltReview, AssetRecord, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import {
   api,
   applyOps,
@@ -85,7 +85,7 @@ import { AssetSortFilter, narrowedTo, shortName, useAssetGroup, useAssetSeries }
 import { GroupEditor, GroupTools, ImageGroups } from '../components/AssetGroups';
 import { AssetPrimary } from '../components/AssetPrimary';
 import { Picture, Thumb } from '../components/AssetPicture';
-import { VideoPlayer, VideoThumb } from '../components/VideoPreview';
+import { AudioPlayer, VideoPlayer, VideoThumb } from '../components/VideoPreview';
 import { gridMeasures, WindowedGrid, type WindowedGridApi } from '../components/WindowedGrid';
 import { openSiteSettings } from '../lib/site-settings';
 import { isSiteDetailsField } from '@shared/site-settings';
@@ -448,35 +448,97 @@ function itsUses({ players, links }: MediaUses): string {
   return `its ${played && linked ? `${played} and ${linked}` : played || linked}`;
 }
 
+/** "its player", "both players", "all 3 players": every one of a file's uses of one kind, by how many there are. */
+function every(n: number, one: string, many: string): string {
+  return n === 1 ? `its ${one}` : n === 2 ? `both ${many}` : `all ${n} ${many}`;
+}
+
+/** "the player", "both players", "all 3 players": the same uses, as what a switch changes and a heading lists. */
+function the(n: number, one: string, many: string): string {
+  return n === 1 ? `the ${one}` : n === 2 ? `both ${many}` : `all ${n} ${many}`;
+}
+
+/** The sentence under Replace file…: a file from the computer takes this one's place, and where. */
+const newFile = (after: string) => `A new file from your computer takes this one’s place${after}.`;
+
 /**
- * What a video's or a recording's row says once a link goes to it (#5986): its players and its links are named for
- * what they are, and replacing the file changes both. With players only, each kind keeps its own words.
+ * What a video's or a recording's row says (#1899). It plays in players and can be linked to (#5986), and each use is
+ * named for what it is: "both players", "its link", "its player and link". Videos and recordings say the same things,
+ * each with its own noun.
  */
-function linkedMediaWords(noun: 'video' | 'recording', uses: MediaUses) {
-  const { players, links } = uses;
-  const it = players + links === 1 ? 'it' : 'them';
+function mediaWords(noun: 'video' | 'recording') {
+  // Every use, as what a switch changes: "the player", "both players", "the player and link", "the 2 players and 1 link".
+  const scope = (u: MediaUses) =>
+    u.players && u.links
+      ? u.players === 1 && u.links === 1
+        ? 'the player and link'
+        : `the ${mediaUsesPhrase(u)}`
+      : u.players
+        ? the(u.players, 'player', 'players')
+        : the(u.links, 'link', 'links');
+  // The same uses as this file's own, for what a new file of its own changes: "its player", "both players".
+  const its = (u: MediaUses) =>
+    u.players && u.links ? itsUses(u) : u.players ? every(u.players, 'player', 'players') : every(u.links, 'link', 'links');
+  // What nothing may do any more before the file can be removed.
+  const uses = (u: MediaUses) => (u.players && u.links ? 'plays or links to' : u.players ? 'plays' : 'links to');
   return {
-    used: `in ${mediaUsesPhrase(uses)}`,
-    replaced: players
-      ? `${mediaUsesPhrase(uses)} use the new file.`
-      : links === 1
-        ? 'Its link goes to the new file.'
-        : `All ${links} links go to the new file.`,
-    moveTo: `Use another ${noun} in ${players ? mediaUsesPhrase(uses) : links === 1 ? 'its link' : `all ${links} links`}`,
-    moved: (from: string, to: string) => (players ? `${to} replaced ${from} in ${mediaUsesPhrase(uses)}.` : linksNow(links, from, to)),
-    noMove: (name: string) => `${name} has a missing file, so it can’t be used there instead.`,
-    keep: (others: boolean, editable: boolean) => {
-      if (others) return `To remove this ${noun}, replace it in ${itsUses(uses)}${editable ? `, or change ${it} above` : ''} first.`;
+    used: 'used',
+    unused: 'not used',
+    file: 'Added from',
+    places: ({ links }: MediaUses) => (links ? 'Used in' : 'Plays in'),
+    nowhere: 'Nothing on the site plays or links to it.',
+    howOften: (u: MediaUses) => (u.links ? `in ${mediaUsesPhrase(u)}` : timesUsed(u.players)),
+    inPlace: (u: MediaUses, file: MediaUses) => placeUses(u, file),
+    restore: (u: MediaUses) => `restore ${its(u)}`,
+    replaced: (u: MediaUses) => newFile(u.players ? ` in ${its(u)}` : `, and ${its(u)} ${u.links === 1 ? 'goes' : 'go'} to it`),
+    switchOpen: `Switch to another ${noun}…`,
+    switchHint: (u: MediaUses) => `Choose another ${noun} in Assets for ${scope(u)}. This one stays.`,
+    legend: (u: MediaUses) => (u.players ? (u.links ? 'Use instead' : 'Play instead') : 'Link to instead'),
+    choose: (u: MediaUses) => `Choose the ${noun} for ${scope(u)}.`,
+    willUse: (u: MediaUses, to: ReactNode) => (
+      <>
+        {capitalize(scope(u))} will {u.players ? (u.links ? 'use' : 'play') : 'go to'} <b>{to}</b>.
+      </>
+    ),
+    switching: ({ players, links }: MediaUses) =>
+      players && links
+        ? `${players === 1 ? 'Player' : 'Players'} and ${links === 1 ? 'link' : 'links'} that switch`
+        : players
+          ? players === 1
+            ? 'Player that switches'
+            : 'Players that switch'
+          : links === 1
+            ? 'Link that switches'
+            : 'Links that switch',
+    commit: (u: MediaUses) => `Switch ${scope(u)}`,
+    moveStep: (name: string) => `Switch from ${name}`,
+    moved: (u: MediaUses, from: string, to: string) =>
+      u.players
+        ? `${capitalize(scope(u))} now ${u.links ? 'use' : u.players === 1 ? 'plays' : 'play'} ${to}.`
+        : linksNow(u.links, from, to),
+    noMove: (name: string, u: MediaUses) =>
+      `${name} has a missing file, so it can’t ${u.players ? 'play there' : 'be linked to'} instead.`,
+    keep: (u: MediaUses, others: boolean, editable: boolean) => {
+      // With Switch to another… just above it, the fact alone: that button is the way to free it.
+      if (others) return `This ${noun} can be removed once nothing ${uses(u)} it.`;
       return editable
-        ? `To remove this ${noun}, change ${itsUses(uses)} above first.`
-        : `To remove this ${noun}, add another and use it in ${itsUses(uses)} first.`;
+        ? `To remove this ${noun}, change ${itsUses(u)} above first.`
+        : `To remove this ${noun}, add another and ${u.players ? 'play it there' : 'link to it'} instead first.`;
     }
   };
 }
 
+/** More files than this to choose from in Switch to another… and a field narrows them by name. */
+const FIND_AFTER = 6;
+
 /**
  * What the list of library files says, for documents (linked to) and videos and recordings (played, #1899, and
- * downloaded, #5986). A document's uses are all links.
+ * linked to, #5986). A document's uses are all links.
+ *
+ * Two changes are offered for a used file, and they are told apart in words and in where they sit (#6872): Replace
+ * file… (with the file, under its player) brings a new file from the computer in to take this one's place, so every
+ * use follows and this file is gone; Switch to another… (with its uses, under where it plays) moves every use to
+ * another file already in Assets, and this one stays.
  */
 export const FILE_WORDS = {
   document: {
@@ -488,25 +550,31 @@ export const FILE_WORDS = {
     used: 'linked',
     unused: 'not linked',
     file: 'Downloads as',
-    places: () => 'Linked from',
-    nowhere: 'Nothing on the site links to it yet.',
+    places: (_uses: MediaUses) => 'Linked from',
+    nowhere: 'Nothing on the site links to it.',
     howOften: ({ links }: MediaUses) => timesUsed(links),
     inPlace: ({ links }: MediaUses, _file: MediaUses) => (links > 1 ? `${links} links` : ''),
     restore: ({ links }: MediaUses) => (links === 1 ? 'restore its link' : 'restore its links'),
-    replaced: ({ links }: MediaUses) => (links === 1 ? 'Its link goes to the new file.' : `All ${links} links go to the new file.`),
-    moveTo: ({ links }: MediaUses) => (links === 1 ? 'Move its link to' : `Move all ${links} links to`),
-    move: 'Move',
+    replaced: ({ links }: MediaUses) => newFile(`, and ${every(links, 'link', 'links')} ${links === 1 ? 'goes' : 'go'} to it`),
+    switchOpen: 'Move to another document…',
+    switchHint: ({ links }: MediaUses) => `Choose another document in Assets for ${the(links, 'link', 'links')}. This one stays.`,
+    legend: (_uses: MediaUses) => 'Link to instead',
+    choose: ({ links }: MediaUses) => `Choose the document for ${the(links, 'link', 'links')}.`,
+    willUse: ({ links }: MediaUses, to: ReactNode) => (
+      <>
+        {capitalize(the(links, 'link', 'links'))} will go to <b>{to}</b>.
+      </>
+    ),
+    switching: ({ links }: MediaUses) => (links === 1 ? 'Link that moves' : 'Links that move'),
+    commit: ({ links }: MediaUses) => `Move ${the(links, 'link', 'links')}`,
     moveStep: (name: string) => `Move links from ${name}`,
-    moved: ({ links }: MediaUses, from: string, to: string) =>
-      `${links === 1 ? 'The link' : `All ${links} links`} to ${from} now go${links === 1 ? 'es' : ''} to ${to}.`,
+    moved: ({ links }: MediaUses, from: string, to: string) => linksNow(links, from, to),
     noMove: (name: string, _uses: MediaUses) => `${name} has a missing file, so links can’t move to it.`,
     keep: ({ links }: MediaUses, others: boolean, editable: boolean) => {
-      const them = links === 1 ? 'its link' : 'its links';
-      if (others)
-        return `To remove this document, move ${them} to another one${editable ? `, or change ${links === 1 ? 'it' : 'them'} above` : ' first'}.`;
+      if (others) return 'This document can be removed once nothing links to it.';
       return editable
         ? `To remove this document, change ${links === 1 ? 'the link' : 'the links'} above first.`
-        : `To remove this document, add another and move ${them} to it first.`;
+        : `To remove this document, add another and move ${links === 1 ? 'its link' : 'its links'} to it first.`;
     }
   },
   video: {
@@ -516,42 +584,7 @@ export const FILE_WORDS = {
     formats: 'MP4 or WebM, up to 25 MB',
     intro:
       'Clips your site plays in its own player, such as a product demo or a looping showcase. To show one, choose it as a Video section’s video.',
-    used: 'used',
-    unused: 'not used',
-    file: 'Added from',
-    places: ({ links }: MediaUses) => (links ? 'Used in' : 'Plays in'),
-    nowhere: 'Nothing on the site plays or links to it yet.',
-    howOften: (u: MediaUses) => (u.links ? linkedMediaWords('video', u).used : timesUsed(u.players)),
-    inPlace: (u: MediaUses, file: MediaUses) => placeUses(u, file),
-    restore: (u: MediaUses) => (u.links ? `restore ${itsUses(u)}` : 'play it again'),
-    replaced: (u: MediaUses) =>
-      u.links
-        ? linkedMediaWords('video', u).replaced
-        : u.players === 1
-          ? 'It plays the new file where it is used.'
-          : `All ${u.players} places play the new file.`,
-    moveTo: (u: MediaUses) =>
-      u.links
-        ? linkedMediaWords('video', u).moveTo
-        : u.players === 1
-          ? 'Play another video there instead'
-          : `Play another video in all ${u.players} places`,
-    move: 'Replace',
-    moveStep: (name: string) => `Replace ${name}`,
-    moved: (u: MediaUses, from: string, to: string) =>
-      u.links
-        ? linkedMediaWords('video', u).moved(from, to)
-        : `${to} now plays ${u.players === 1 ? 'where' : `in all ${u.players} places`} ${from} played.`,
-    noMove: (name: string, u: MediaUses) =>
-      u.links ? linkedMediaWords('video', u).noMove(name) : `${name} has a missing file, so it can’t play there instead.`,
-    keep: (u: MediaUses, others: boolean, editable: boolean) => {
-      if (u.links) return linkedMediaWords('video', u).keep(others, editable);
-      const places = u.players === 1 ? 'the place that plays it' : 'the places that play it';
-      if (others) return `To remove this video, play another one there instead${editable ? `, or change ${places} above` : ' first'}.`;
-      return editable
-        ? `To remove this video, change ${places} above first.`
-        : `To remove this video, add another and play it there instead first.`;
-    }
+    ...mediaWords('video')
   },
   audio: {
     list: 'Audio',
@@ -560,42 +593,7 @@ export const FILE_WORDS = {
     formats: 'MP3, M4A, Ogg, Opus or WAV, up to 25 MB',
     intro:
       'Recordings visitors play on your site, such as a podcast episode or a song preview. To play one, add an Audio player section and choose it there.',
-    used: 'used',
-    unused: 'not used',
-    file: 'Added from',
-    places: ({ links }: MediaUses) => (links ? 'Used in' : 'Played in'),
-    nowhere: 'Nothing on the site plays or links to it yet.',
-    howOften: (u: MediaUses) => (u.links ? linkedMediaWords('recording', u).used : timesUsed(u.players)),
-    inPlace: (u: MediaUses, file: MediaUses) => placeUses(u, file),
-    restore: (u: MediaUses) => (u.links ? `restore ${itsUses(u)}` : u.players === 1 ? 'restore its player' : 'restore its players'),
-    replaced: (u: MediaUses) =>
-      u.links
-        ? linkedMediaWords('recording', u).replaced
-        : u.players === 1
-          ? 'Its player plays the new file.'
-          : `All ${u.players} players play the new file.`,
-    moveTo: (u: MediaUses) =>
-      u.links
-        ? linkedMediaWords('recording', u).moveTo
-        : u.players === 1
-          ? 'Play another recording there instead'
-          : `Play another recording in all ${u.players} players`,
-    move: 'Replace',
-    moveStep: (name: string) => `Replace ${name}`,
-    moved: (u: MediaUses, from: string, to: string) =>
-      u.links
-        ? linkedMediaWords('recording', u).moved(from, to)
-        : `${u.players === 1 ? 'The player' : `All ${u.players} players`} of ${from} now play${u.players === 1 ? 's' : ''} ${to}.`,
-    noMove: (name: string, u: MediaUses) =>
-      u.links ? linkedMediaWords('recording', u).noMove(name) : `${name} has a missing file, so it can’t play there instead.`,
-    keep: (u: MediaUses, others: boolean, editable: boolean) => {
-      if (u.links) return linkedMediaWords('recording', u).keep(others, editable);
-      const players = u.players === 1 ? 'the player that plays it' : 'the players that play it';
-      if (others) return `To remove this recording, play another one there instead${editable ? `, or change ${players} above` : ' first'}.`;
-      return editable
-        ? `To remove this recording, change ${players} above first.`
-        : `To remove this recording, add another and play it there instead first.`;
-    }
+    ...mediaWords('recording')
   }
 } as const;
 
@@ -656,18 +654,32 @@ function FileList({
   const video = kind === 'video';
   const nameOf = video ? videoName : kind === 'audio' ? audioName : documentName;
   const labels = documentLabels(docs, nameOf);
-  // The rows shown. Labels, move targets and everything done to a file go by every file of the kind.
+  // The open row switching its uses to another file (Switch to another…): which row, the file chosen, the words
+  // narrowing a long list of files to choose from, and a chosen file that went missing meanwhile. Closing the row or
+  // cancelling drops the choice.
+  const [switching, setSwitching] = useState<{ id: string; to: string; find: string; toName?: string; lost?: string } | null>(
+    null
+  );
+  // The rows shown. Labels, move targets and everything done to a file go by every file of the kind. A row switching its
+  // uses stays while the tab's search changes, so the decision under way never vanishes.
   const terms = searchTerms(view.q);
   const listed = sortAssets(
-    docs.filter((d) => matchesSearch(d, terms)),
+    docs.filter((d) => d.id === switching?.id || matchesSearch(d, terms)),
     view.sort
   );
   // Each video's picture size, once its file has been read, by the file it was read from: a new version is read anew.
   const [sizes, setSizes] = useState<Record<string, VideoSize>>({});
   const versionOf = (a: AssetRecord) => `${a.file}\n${a.hash}`;
   const sized = (key: string) => (size: VideoSize) =>
-    setSizes((all) => (all[key]?.width === size.width && all[key].height === size.height ? all : { ...all, [key]: size }));
-  const facts = video ? (a: AssetRecord) => videoFacts(a, sizes[versionOf(a)]) : kind === 'audio' ? audioFacts : documentFacts;
+    setSizes((all) =>
+      all[key]?.width === size.width && all[key].height === size.height && all[key].duration === size.duration ? all : { ...all, [key]: size }
+    );
+  // Each fact whole: a narrow row wraps between "640 × 360" and "1014 KB", never inside one (docs/ui-copy.md).
+  const facts = (a: AssetRecord) =>
+    (video ? videoFacts(a, sizes[versionOf(a)]) : kind === 'audio' ? audioFacts(a) : documentFacts(a))
+      .split(', ')
+      .map((f) => f.replace(/ /g, '\u00a0'))
+      .join(', ');
   const Icon = kind === 'audio' ? AudioLines : FileDown;
   // Each empty kind has its own file glyph, so the empty tabs are told apart at a glance.
   const EmptyIcon = video ? FileVideo : kind === 'audio' ? AudioLines : FileText;
@@ -676,15 +688,138 @@ function FileList({
   // Which of a video's or a recording's uses are players and which links: a document is only ever linked.
   const counts = useMemo(() => (kind === 'document' ? null : mediaUseCounts(state)), [kind, state]);
   const usesOf = (id: string): MediaUses => (counts ? (counts.get(id) ?? { players: 0, links: 0 }) : { players: 0, links: usage[id] ?? 0 });
-  // Where each document's links would move to, chosen before Move links.
-  const [moveTo, setMoveTo] = useState<Record<string, string>>({});
   const toggles = useRef(new Map<string, HTMLButtonElement>());
+  /**
+   * "Used 2 times", "Not used": the last line of a file's row, and of each file offered in its place. Each count stays
+   * with its noun when the line wraps: "1 player", never "1" above "player".
+   */
+  const useLine = (d: AssetRecord) => {
+    const n = usage[d.id] ?? 0;
+    return n ? `${capitalize(words.used)} ${words.howOften(usesOf(d.id))}`.replace(/(\d) /g, '$1\u00a0') : capitalize(words.unused);
+  };
+  const toggleRow = (id: string, expanded: boolean) => {
+    setSwitching(null);
+    setOpen(expanded ? null : id);
+  };
+  /**
+   * Shows the whole switching row when the list has room for it, so nothing of the decision hides under its foot.
+   * Otherwise it shows `fallback` (the chosen file, kept clear of the foot by its scroll margin). Says whether it fit.
+   */
+  const showSwitch = (id: string, fallback?: Element | null) => {
+    const row = document.querySelector<HTMLElement>(`[data-document="${id}"]`);
+    const list = row?.closest('.panel-body');
+    if (!row || !list) return false;
+    // The foot as it is now, not as last measured: choosing rewrites its sentence, which can wrap to more lines, and
+    // the observer that keeps the measure only hears of it after this frame.
+    const foot = row.querySelector<HTMLElement>('.doc-switch-foot');
+    if (foot) row.style.setProperty('--doc-foot', `${foot.offsetHeight}px`);
+    const fits = row.offsetHeight <= list.clientHeight;
+    if (fits) row.scrollIntoView({ block: 'nearest' });
+    else fallback?.scrollIntoView({ block: 'nearest' });
+    return fits;
+  };
+  const startSwitch = (a: AssetRecord) => {
+    setSwitching({ id: a.id, to: '', find: '' });
+    // The button that opened the choice goes with it: focus lands on the field that narrows a long list, or the first file.
+    requestAnimationFrame(() => {
+      const row = document.querySelector(`[data-document="${a.id}"]`);
+      const first =
+        row?.querySelector<HTMLElement>('.doc-choices-find input') ?? row?.querySelector<HTMLElement>(".doc-choices input[type='radio']");
+      first?.focus({ preventScroll: showSwitch(a.id) });
+    });
+  };
+  const choose = (a: AssetRecord, to: string) => {
+    setSwitching((s) => s && { id: s.id, to, find: s.find, toName: labels.get(to) });
+    // The chosen file opens its player, then the row is shown whole if it fits, or the chosen file above the foot.
+    requestAnimationFrame(() => showSwitch(a.id, document.querySelector(`[data-document="${a.id}"] .doc-choice.on`)));
+  };
+  // The foot's height, kept on the row as it changes (a narrower sidebar wraps it taller), so a file brought into view
+  // by choosing it, or by moving focus to it, stops clear of the foot.
+  useLayoutEffect(() => {
+    const id = switching?.id;
+    const row = id ? document.querySelector<HTMLElement>(`[data-document="${id}"]`) : null;
+    const foot = row?.querySelector<HTMLElement>('.doc-switch-foot');
+    if (!row || !foot) return;
+    const measure = () => row.style.setProperty('--doc-foot', `${foot.offsetHeight}px`);
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(foot);
+    return () => seen.disconnect();
+  }, [switching?.id, open]);
+  // A chosen file whose own file goes missing, or that is removed, is no longer the choice: the foot says so (the row
+  // itself, when it was the last file to switch to), and focus that went with its card goes to the first file still
+  // offered, else the row.
+  useEffect(() => {
+    if (!switching?.to) return;
+    const gone = missingOf.get(switching.to)?.original || !docs.some((d) => d.id === switching.to);
+    if (!gone) return;
+    const name = switching.toName ?? `That ${words.noun}`;
+    const why = docs.some((d) => d.id === switching.to)
+      ? `${name} can’t be used now: its file is missing.`
+      : `${name} is no longer in Assets.`;
+    setSwitching({ id: switching.id, to: '', find: switching.find, lost: why });
+    requestAnimationFrame(() => {
+      if (!lost()) return;
+      const row = document.querySelector(`[data-document="${switching.id}"]`);
+      (
+        row?.querySelector<HTMLElement>('.doc-choices-find input') ??
+        row?.querySelector<HTMLElement>(".doc-choices input[type='radio']") ??
+        row?.querySelector<HTMLElement>('.doc-toggle')
+      )?.focus();
+    });
+  }, [switching, missingOf, docs, words.noun]);
+  // Focus goes back to the button that opened the choice, or to the tab's search when that hides the row now.
+  const stopSwitch = (a: AssetRecord) => {
+    setSwitching(null);
+    requestAnimationFrame(() =>
+      (
+        document.querySelector<HTMLElement>(`[data-document="${a.id}"] .doc-switch-open`) ??
+        document.querySelector<HTMLElement>('.file-find input')
+      )?.focus()
+    );
+  };
+  // A row opened for the author (a switch followed there or back) is shown once it has its open height.
+  const showOpened = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const id = showOpened.current;
+    if (!id || open !== id) return;
+    showOpened.current = null;
+    toggles.current.get(id)?.closest('li')?.scrollIntoView({ block: 'nearest' });
+  }, [open, listed.length]);
+  // A switch is followed to the file that has its uses now (#6872), and back again when it is undone, from the toast
+  // or with Cmd+Z: once both files are used as they were before the switch, while the target's row is still the open
+  // one, the source's row opens again (a search hiding it is cleared, as on the way there).
+  const followed = useRef<{ from: string; to: string; before: [number, number]; moved: boolean } | null>(null);
+  useEffect(() => {
+    const f = followed.current;
+    if (!f) return;
+    if (open !== f.to) {
+      followed.current = null;
+      return;
+    }
+    const back = (usage[f.from] ?? 0) === f.before[0] && (usage[f.to] ?? 0) === f.before[1];
+    if (!f.moved) {
+      f.moved = !back;
+      return;
+    }
+    if (!back) return;
+    followed.current = null;
+    const was = document.activeElement;
+    const source = docs.find((d) => d.id === f.from);
+    if (source && view.q && !matchesSearch(source, terms)) onView({ ...view, q: '' });
+    showOpened.current = f.from;
+    setOpen(f.from);
+    requestAnimationFrame(() => {
+      if (lost() || was === toggles.current.get(f.to)) toggles.current.get(f.from)?.focus({ preventScroll: true });
+    });
+  }, [usage, open]);
   // "Open in Assets" for a document opens its row once: the request is used up here. Focus follows on the next
   // frame, which only leaving the list cancels (using up the request re-renders before then).
   const focusFrame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
   useEffect(() => {
     if (!reveal) return;
+    setSwitching(null);
     setOpen(reveal);
     onRevealed();
     cancelAnimationFrame(focusFrame.current);
@@ -714,10 +849,18 @@ function FileList({
     if (missingOf.get(a.id)?.original) repaired.current = a.id;
     // The button is disabled while the chooser is open, which drops its focus: it gets it back once enabled, if it is still there.
     const from = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const workspaceKey = getState().snapshot?.workspaceKey;
     try {
-      const r = await api.project.locateAsset(a.id).catch((e: Error) => ({ ok: false, message: e.message }));
+      const r = await api.project
+        .locateAsset(a.id)
+        .catch((e: Error): { ok: boolean; message?: string; entryId?: string; revision?: number } => ({ ok: false, message: e.message }));
       if (!r.ok && repaired.current === a.id) repaired.current = null;
-      if (r.message) toast(r.message, r.ok ? 'info' : 'error');
+      // A new file in this one's place is one step to undo, from its toast as on images.
+      const undo =
+        r.ok && r.entryId && r.revision !== undefined && workspaceKey
+          ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey })
+          : undefined;
+      if (r.message) toast(r.message, r.ok ? 'info' : 'error', undo);
     } finally {
       setBusy(false);
       requestAnimationFrame(() => {
@@ -728,13 +871,21 @@ function FileList({
   const moveLinks = async (a: AssetRecord, to: string) => {
     const target = state.assets.assets[to];
     const uses = usesOf(a.id);
-    if (missingOf.get(to)?.original) return toast(words.noMove(target ? nameOf(target) : `That ${words.noun}`, uses), 'error');
-    const r = await commitOps([{ type: 'asset.replace', assetId: a.id, withAssetId: to }], words.moveStep(nameOf(a)));
+    // Named as the list names them, so two files with one name stay told apart here too.
+    const from = labels.get(a.id) ?? nameOf(a);
+    const into = target ? (labels.get(to) ?? nameOf(target)) : null;
+    if (missingOf.get(to)?.original) return toast(words.noMove(into ?? `That ${words.noun}`, uses), 'error');
+    const r = await commitOps([{ type: 'asset.replace', assetId: a.id, withAssetId: to }], words.moveStep(from));
     if (r) {
-      setMoveTo(({ [a.id]: _, ...rest }) => rest);
-      toast(words.moved(uses, nameOf(a), target ? nameOf(target) : `the other ${words.noun}`), 'info', undoAction(r));
-      // The move group goes with the links: focus returns to the document's row, which now reads Not linked.
-      requestAnimationFrame(() => toggles.current.get(a.id)?.focus());
+      setSwitching(null);
+      // The uses are followed to the file that has them now (#6872): its row opens in their place, showing where it
+      // plays, and takes focus. A search that would hide it is cleared first. This file's row closes to Not used.
+      if (!listed.some((d) => d.id === to) && view.q) onView({ ...view, q: '' });
+      showOpened.current = to;
+      setOpen(to);
+      followed.current = { from: a.id, to, before: [usage[a.id] ?? 0, usage[to] ?? 0], moved: false };
+      toast(words.moved(uses, from, into ?? `the other ${words.noun}`), 'info', undoAction(r));
+      requestAnimationFrame(() => toggles.current.get(to)?.focus({ preventScroll: true }));
     }
   };
   const remove = async (a: AssetRecord) => {
@@ -780,9 +931,25 @@ function FileList({
             const expanded = open === a.id;
             // A video's file on the preview server, while there is one to show.
             const clip = video && !gone && typeof a.file === 'string' ? assetUrl(devUrl, a.file) : null;
-            // Links never move to a document whose own file is missing: they would go nowhere too.
-            const others = expanded ? docs.filter((d) => d.id !== a.id && !missingOf.get(d.id)?.original) : [];
+            // Uses never move to a file whose own file is missing: they would play or go nowhere too. Offered in the
+            // list's own order, searched for or not.
+            const others = expanded
+              ? sortAssets(
+                  docs.filter((d) => d.id !== a.id && !missingOf.get(d.id)?.original),
+                  view.sort
+                )
+              : [];
             const { editable, synced } = linkChanges(expanded && used > 0 ? placesOf(state, a.id) : []);
+            const canSwitch = used > 0 && others.length > 0 && !synced;
+            const inSwitch = expanded && canSwitch && switching?.id === a.id;
+            const chosen = inSwitch ? others.find((d) => d.id === switching.to) : undefined;
+            // A long list of files to choose from can be narrowed by name; the chosen one stays in it.
+            const findable = inSwitch && others.length > FIND_AFTER;
+            const findTerms = findable ? searchTerms(switching.find) : [];
+            // What the words find; the chosen file stays listed first when they don't find it, as the choice it still is.
+            const found = findTerms.length ? others.filter((d) => matchesSearch(d, findTerms)) : others;
+            const offered = chosen && !found.includes(chosen) ? [chosen, ...found] : found;
+            const total = uses.players + uses.links;
             return (
               <li key={a.id} className={`doc-item${expanded ? ' open' : ''}`} data-document={a.id}>
                 <button
@@ -792,7 +959,7 @@ function FileList({
                     else toggles.current.delete(a.id);
                   }}
                   aria-expanded={expanded}
-                  onClick={() => setOpen(expanded ? null : a.id)}
+                  onClick={() => toggleRow(a.id, expanded)}
                 >
                   <DisclosureMark />
                   {video ? (
@@ -810,17 +977,15 @@ function FileList({
                           <TriangleAlert aria-hidden="true" />
                           {/* A comma, not a dot: a narrow row breaks after it, and no line starts or ends on a separator. */}
                           <span className="doc-state-alert">File missing</span>,{' '}
-                          {used ? `${words.used} ${words.howOften(uses)}` : words.unused}
+                          {used ? `${words.used} ${words.howOften(uses)}`.replace(/(\d) /g, '$1\u00a0') : words.unused}
                         </>
-                      ) : used ? (
-                        `${capitalize(words.used)} ${words.howOften(uses)}`
                       ) : (
-                        capitalize(words.unused)
+                        useLine(a)
                       )}
                     </span>
                   </span>
                 </button>
-                {expanded && (
+                {expanded && !inSwitch && (
                   <div className="doc-body">
                     {gone && (
                       <div className="asset-note asset-missing" role="note">
@@ -838,6 +1003,7 @@ function FileList({
                         </div>
                       </div>
                     )}
+                    {/* The file itself: its name, a listen or a look, and a new file in its place. */}
                     <Field
                       label="Name"
                       hint={
@@ -858,91 +1024,202 @@ function FileList({
                       />
                     </Field>
                     {clip && (
-                      <VideoPlayer key={`${versionOf(a)}\n${clip}`} src={clip} name={nameOf(a)} away={busy} onSize={sized(versionOf(a))} />
+                      <VideoPlayer
+                        key={`${versionOf(a)}\n${clip}`}
+                        src={clip}
+                        name={nameOf(a)}
+                        away={busy || adding}
+                        onSize={sized(versionOf(a))}
+                      />
                     )}
                     {/* A recording can be heard before it is placed, from the preview's own copy of the site's files. */}
                     {kind === 'audio' && !gone && devUrl && typeof a.file === 'string' && (
-                      <audio
-                        className="doc-audio"
-                        controls
-                        preload="none"
-                        src={assetUrl(devUrl, a.file) ?? undefined}
-                        aria-label={`Play ${nameOf(a)}`}
-                      />
+                      <AudioPlayer key={assetUrl(devUrl, a.file)} src={assetUrl(devUrl, a.file) ?? ''} name={nameOf(a)} away={busy || adding} />
                     )}
-                    <DocumentPlaces state={state} assetId={a.id} headingId={`doc-places-${a.id}`} words={words} />
-                    <div className="doc-actions">
-                      {/* A missing file is located from its note; a present one gets a new version here, and every link follows. */}
-                      {!gone && (
+                    {/* A missing file is located from its note; a present one gets a new version here, and every use follows. */}
+                    {!gone && (
+                      <div className="doc-action">
+                        <button
+                          className="btn btn-sm"
+                          disabled={busy}
+                          onClick={() => void replaceFile(a)}
+                          aria-describedby={used ? `doc-replace-${a.id}` : undefined}
+                        >
+                          <FileUp /> Replace file…
+                        </button>
+                        {used > 0 && (
+                          <p className="asset-why" id={`doc-replace-${a.id}`}>
+                            {words.replaced(uses)}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {/* Its uses, past a divider: where it plays, another file to play there instead, and taking it away. */}
+                    <div className="doc-uses">
+                      <DocumentPlaces state={state} assetId={a.id} headingId={`doc-places-${a.id}`} words={words} />
+                      {/* The file chosen to switch to went missing or was removed, and it was the last one there was. */}
+                      {!canSwitch && switching?.id === a.id && switching.lost && (
+                        <p className="asset-why" role="status">
+                          {switching.lost} There’s no other {words.noun} in Assets to switch to.
+                        </p>
+                      )}
+                      {canSwitch && (
                         <div className="doc-action">
                           <button
-                            className="btn btn-sm"
-                            disabled={busy}
-                            onClick={() => void replaceFile(a)}
-                            aria-describedby={used ? `doc-replace-${a.id}` : undefined}
+                            className="btn btn-sm doc-switch-open"
+                            onClick={() => startSwitch(a)}
+                            aria-describedby={`doc-switch-hint-${a.id}`}
                           >
-                            <FileUp /> Replace file…
+                            <Replace /> {words.switchOpen}
                           </button>
-                          {used > 0 && (
-                            <p className="asset-why" id={`doc-replace-${a.id}`}>
-                              {words.replaced(uses)}
-                            </p>
-                          )}
+                          <p className="asset-why" id={`doc-switch-hint-${a.id}`}>
+                            {words.switchHint(uses)}
+                          </p>
                         </div>
                       )}
-                      {used > 0 && others.length > 0 && !synced && (
-                        <div className="doc-move" role="group" aria-labelledby={`doc-move-label-${a.id}`}>
-                          <label className="field-label" id={`doc-move-label-${a.id}`} htmlFor={`doc-move-${a.id}`}>
-                            {words.moveTo(uses)}
-                          </label>
-                          <div className="doc-move-row">
-                            <select
-                              id={`doc-move-${a.id}`}
-                              className="select sm"
-                              value={others.some((d) => d.id === moveTo[a.id]) ? moveTo[a.id] : ''}
-                              onChange={(e) => setMoveTo((m) => ({ ...m, [a.id]: e.target.value }))}
-                            >
-                              <option value="" disabled id={`doc-move-choose-${a.id}`}>
-                                Choose a {words.noun}…
-                              </option>
-                              {others.map((d) => (
-                                <option key={d.id} value={d.id}>
-                                  {labels.get(d.id)}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              className="btn btn-sm"
-                              disabled={!others.some((d) => d.id === moveTo[a.id])}
-                              aria-describedby={others.some((d) => d.id === moveTo[a.id]) ? undefined : `doc-move-choose-${a.id}`}
-                              onClick={() => void moveLinks(a, moveTo[a.id])}
-                            >
-                              {words.move}
-                            </button>
-                          </div>
-                          {/* Keeping one download while changing what plays is done place by place (#5986). */}
-                          {uses.players > 0 && uses.links > 0 && editable && (
-                            <p className="asset-why">
-                              This changes what plays and where its links go. To change only one of them, open it from the list above.
-                            </p>
-                          )}
-                        </div>
-                      )}
-                      {/* A linked document is never removed, so no link is left going nowhere: no dead button, just the way to free it. */}
-                      {used ? (
-                        <p className="asset-why">
-                          {synced
-                            ? `A synced entry uses this ${words.noun}. To remove it, change that entry at its source, or detach the collection first.`
-                            : words.keep(uses, others.length > 0, editable)}
-                        </p>
-                      ) : (
-                        // Apart from the rest, past its own divider: the one action that takes the document away.
-                        <div className="doc-remove">
+                      {/* Taking the file away, apart from the rest past its own divider. A used file is never removed, so
+                          nothing is left playing or going nowhere: no dead button there, just when it can be. */}
+                      <div className="doc-remove">
+                        {used ? (
+                          <p className="asset-why">
+                            {synced
+                              ? `A synced entry uses this ${words.noun}. To remove it, change that entry at its source, or detach the collection first.`
+                              : words.keep(uses, canSwitch, editable)}
+                          </p>
+                        ) : (
                           <button className="btn btn-sm btn-danger" onClick={() => void remove(a)}>
                             <Trash2 /> Remove {words.noun}
                           </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {inSwitch && (
+                  // One decision (#6872): the places that switch, the file to use there instead, heard or seen before it
+                  // is chosen, and the switch itself. The row's own line above says which file they switch from.
+                  <div
+                    className="doc-body doc-switch"
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Escape') return;
+                      // Escape in the Find field with words in it clears them first, as a search field does.
+                      if (e.target instanceof HTMLInputElement && e.target.type === 'search' && e.target.value) return;
+                      e.stopPropagation();
+                      stopSwitch(a);
+                    }}
+                  >
+                    {/* First what switches: the uses of the file named just above, and how to change only one of them
+                        (the images' Choose places…, here a place at a time). Then what they switch to. */}
+                    <div className="doc-switch-scope">
+                      <DocumentPlaces
+                        state={state}
+                        assetId={a.id}
+                        headingId={`doc-switch-places-${a.id}`}
+                        words={words}
+                        heading={words.switching(uses)}
+                      />
+                      {total > 1 && editable && (
+                        <p className="asset-why">
+                          {total === 2 ? 'Both' : `All ${total}`} {kind === 'document' ? 'move' : 'switch'} together. To change only
+                          one, open it from this list.
+                        </p>
+                      )}
+                    </div>
+                    <fieldset className="doc-choices">
+                      <legend>
+                        {words.legend(uses)}
+                        <span className="sr-only"> of {nameOf(a)}</span>
+                      </legend>
+                      {findable && (
+                        <div className={`search doc-choices-find${switching.find ? ' has-query' : ''}`}>
+                          <Search />
+                          <input
+                            className="input"
+                            type="search"
+                            placeholder={`Find a ${words.noun}`}
+                            value={switching.find}
+                            onChange={(e) => {
+                              const find = e.target.value;
+                              setSwitching((sw) => sw && { ...sw, find });
+                            }}
+                            aria-label={`Find a ${words.noun} by name or file name`}
+                          />
                         </div>
                       )}
+                      {findTerms.length > 0 && found.length === 0 && (
+                        <p className="asset-why" role="status">
+                          No {chosen ? `other ${words.noun}` : words.noun} matches “{switching.find.trim()}”.
+                        </p>
+                      )}
+                      <ul>
+                        {offered.map((d) => {
+                          const on = chosen?.id === d.id;
+                          const src = kind !== 'document' && typeof d.file === 'string' ? assetUrl(devUrl, d.file) : null;
+                          return (
+                            <li key={d.id} className={`doc-choice${on ? ' on' : ''}`}>
+                              <label>
+                                <input
+                                  type="radio"
+                                  name={`doc-switch-${a.id}`}
+                                  value={d.id}
+                                  checked={on}
+                                  onChange={() => choose(a, d.id)}
+                                />
+                                {video ? (
+                                  <VideoThumb key={`${versionOf(d)}\n${src}`} src={src} onSize={sized(versionOf(d))} />
+                                ) : (
+                                  <Icon aria-hidden="true" />
+                                )}
+                                <span className="doc-title">
+                                  <b>{labels.get(d.id)}</b>
+                                  <span className="doc-meta">{facts(d)}</span>
+                                  <span className={`doc-state${usage[d.id] ? '' : ' unlinked'}`}>{useLine(d)}</span>
+                                </span>
+                              </label>
+                              {/* The chosen one plays here, so it is heard or seen before anything switches. */}
+                              {on && video && src && (
+                                <VideoPlayer
+                                  key={`${versionOf(d)}\n${src}`}
+                                  src={src}
+                                  name={nameOf(d)}
+                                  away={busy || adding}
+                                  onSize={sized(versionOf(d))}
+                                />
+                              )}
+                              {on && kind === 'audio' && src && <AudioPlayer key={src} src={src} name={nameOf(d)} away={busy || adding} />}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </fieldset>
+                    {/* What will happen and the switch stay in view at the bottom however long the list above, as the image
+                        picker's foot does: both files named, the one that plays now and the one that stays. */}
+                    <div className="doc-switch-foot">
+                      <p className="asset-why doc-switch-sum" id={`doc-switch-sum-${a.id}`} role="status">
+                        {chosen ? (
+                          <>
+                            {words.willUse(uses, labels.get(chosen.id))} <span className="doc-from">{labels.get(a.id)}</span> stays
+                            in Assets.
+                          </>
+                        ) : switching.lost ? (
+                          `${switching.lost} ${words.choose(uses)}`
+                        ) : (
+                          words.choose(uses)
+                        )}
+                      </p>
+                      <div className="doc-switch-actions">
+                        <button
+                          className="btn btn-sm btn-primary"
+                          disabled={!chosen}
+                          aria-describedby={`doc-switch-sum-${a.id}`}
+                          onClick={() => chosen && void moveLinks(a, chosen.id)}
+                        >
+                          <Replace /> {words.commit(uses)}
+                        </button>
+                        <button className="btn btn-sm btn-ghost" onClick={() => stopSwitch(a)}>
+                          Cancel
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -963,18 +1240,21 @@ function DocumentPlaces({
   state,
   assetId,
   headingId,
-  words
+  words,
+  heading
 }: {
   state: ProjectState;
   assetId: string;
   headingId: string;
   words: (typeof FILE_WORDS)[keyof typeof FILE_WORDS];
+  /** Its own heading in place of where the file is used, as the places that will switch to another file. */
+  heading?: string;
 }) {
   const places = placesOf(state, assetId);
   const file = places.reduce((n, p) => ({ players: n.players + p.count - p.links, links: n.links + p.links }), { players: 0, links: 0 });
   return (
     <section className="doc-places" aria-labelledby={headingId}>
-      <h5 id={headingId}>{words.places(file)}</h5>
+      <h5 id={headingId}>{heading ?? words.places(file)}</h5>
       {places.length ? (
         <ul>
           {places.map((p) => {
@@ -1071,6 +1351,35 @@ const revealUse =
 
 /** Frames to wait for the Inspector to show what a component's starting value opened, before giving up quietly. */
 const OVERVIEW_FRAMES = 60;
+
+/**
+ * Names for elements that share one in a place: "Audio player 1", "Audio player 2", by their order on the page (#6872).
+ * The number is counted over every element there, not only those using one file, so a player keeps it before and after
+ * its recording is switched, and two players listed for one file are told apart. An element is numbered only when
+ * another on its page goes by the same name, its own or its kind's.
+ */
+function sameNamedApart(state: ProjectState, tree: NodeTree): Map<string, string> {
+  const order = new Set<string>();
+  const walk = (id: string) => {
+    const n = tree.nodes[id];
+    if (!n || order.has(id)) return;
+    order.add(id);
+    for (const list of childLists(n)) list.ids.forEach(walk);
+  };
+  tree.rootIds.forEach(walk);
+  const named = [...order].map((id) => ({ id, name: displayName(state, tree.nodes[id]) }));
+  const counts = new Map<string, number>();
+  for (const { name } of named) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  const out = new Map<string, string>();
+  for (const { id, name } of named) {
+    if ((counts.get(name) ?? 0) < 2) continue;
+    const k = (seen.get(name) ?? 0) + 1;
+    seen.set(name, k);
+    out.set(id, `${name} ${k}`);
+  }
+  return out;
+}
 
 /**
  * Where a component's starting image or link is changed, in Component Studio: the element of its design whose image
@@ -1182,10 +1491,13 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
   const word = kind === 'document' ? 'link' : kind === 'video' ? 'video' : kind === 'audio' ? 'recording' : 'image';
   const out: Place[] = [];
   for (const t of allTrees(state)) {
+    // Read once a tree uses the file: the names that tell its same-named elements apart.
+    let apart: Map<string, string> | null = null;
     for (const n of Object.values(t.tree.nodes)) {
       const c = count(n);
       if (!c) continue;
-      const what = displayName(state, n);
+      apart ??= sameNamedApart(state, t.tree);
+      const what = apart.get(n.id) ?? displayName(state, n);
       const links = linksIn(n);
       const key = `${t.owner.kind}/${t.owner.id}/${n.id}`;
       if (t.owner.kind === 'page') out.push({ key, icon: 'page', where: t.label, what, count: c, links, go: revealUse(t.owner, n.id) });

@@ -1,5 +1,6 @@
 /** Videos in the library (#1899), as a video field and Assets show and import them. */
 import type { AssetRecord, ProjectState } from '@shared/types';
+import { formatDuration } from '@shared/audio-files';
 import { videoTypeLabel } from '@shared/video-files';
 import { documentFileName, documentLabels } from './documents';
 import { formatBytes } from './storage';
@@ -19,16 +20,21 @@ export function libraryVideos(state: ProjectState): AssetRecord[] {
     .sort((a, b) => videoName(a).localeCompare(videoName(b)) || created(a).localeCompare(created(b)));
 }
 
-/** A video's picture, in pixels, as the browser reads it from the file. */
+/** A video's picture, in pixels, and how long it plays in seconds, as the browser reads them from the file. */
 export interface VideoSize {
   width: number;
   height: number;
+  duration?: number;
 }
 
-/** "MP4 video, 1920 × 1080, 4.2 MB": what kind of file it is and how big, for a list where the name already says which. */
+/**
+ * "MP4 video, 0:12, 1920 × 1080, 4.2 MB": what kind of file it is, how long it plays and how big, for a list where the
+ * name already says which. The length leads the picture size: two cuts of one video share their size, not their length.
+ */
 export function videoFacts(a: AssetRecord, size?: VideoSize): string {
   return [
     videoTypeLabel(typeof a.mime === 'string' ? a.mime : '', typeof a.file === 'string' ? a.file : ''),
+    formatDuration(size?.duration),
     size ? `${size.width} × ${size.height}` : '',
     typeof a.bytes === 'number' ? formatBytes(a.bytes) : ''
   ]
