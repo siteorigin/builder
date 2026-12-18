@@ -1020,7 +1020,7 @@ export function StyleControls({
     pendingFocus.current = null;
   });
   const focusNext = (...selectors: string[]) => {
-    if (root.current?.contains(document.activeElement)) pendingFocus.current = { selectors, still: false };
+    if (root.current?.contains(document.activeElement)) pendingFocus.current = { selectors, least: false };
   };
   // The same, where the list is to move no further than shows the control's row: focus alone would centre it.
   const focusNear = (selector: string) => {
