@@ -70,6 +70,20 @@ describe('searching the installed Help by meaning', () => {
     for (const text of ['backup quarterback', 'when is my tax return due']) expect(await refs(text), text).toEqual([]);
   });
 
+  it('puts the first publish first for someone with neither a domain nor a host (#6863)', async () => {
+    const { refs } = await engineAt(install());
+    for (const text of [
+      'Do I need a domain?',
+      'free hosting',
+      'publish for free',
+      'How do I get a web address?',
+      'How do I get my website online?'
+    ])
+      expect((await refs(text))[0], text).toBe('editing.publishing#first-publish');
+    expect(await refs('Do I need a domain?')).toContain('editing.publishing#handoff');
+    expect(await refs('How do I get a web address?')).toContain('editing.links#website');
+  });
+
   it('holds a query in another language of the Latin script to the same evidence, in the words it shares with English', async () => {
     const { search, refs, reads } = await engineAt(install());
     expect(await refs('importer un blog WordPress')).toContain('importing.wordpress#existing-project');
