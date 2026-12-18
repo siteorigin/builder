@@ -47,6 +47,8 @@ const BRIDGE = `
     apply: (_, __, args) => {
       window.calls.push(path);
       if (path === 'project.editorialReviewList' && window.__inbox) return Promise.resolve({ ok: true, value: window.__inbox });
+      // No picture of a layout's section: the form shows its sketch.
+      if (path === 'app.packPreview') return Promise.resolve(null);
       if (path !== 'project.apply') return any('');
       window.edits.push(args[0].operations);
       window.batches.push(args[0]);

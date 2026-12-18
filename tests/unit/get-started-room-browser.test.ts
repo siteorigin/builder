@@ -61,6 +61,8 @@ const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
+      // No picture of a layout's section: the form shows its sketch.
+      if (path === 'app.packPreview') return Promise.resolve(null);
       if (path !== 'project.apply') return any('');
       window.edits.push(args[0].operations);
       return Promise.resolve({ ok: true, revision: 2, results: [{}] });
@@ -604,7 +606,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       await page.waitForTimeout(150);
       expect(await page.evaluate(`document.activeElement?.closest('#pages-add-form') !== null`)).toBe(true);
       // The title field the caret is in, Add page and Cancel, all at once; and the card keeps its heading.
-      const fields = '#pages-add-form > input, #pages-add-form .pages-add-actions button';
+      const fields = '#pages-add-form > input, #pages-add-form .pages-add-actions > button';
       expect(await inView(page, fields)).toEqual([true, true, true]);
       expect((await measure(page)).cardHead).toBe(true);
       // A Find count coming in over the list, with a titled form waiting: the card gives way to it.
