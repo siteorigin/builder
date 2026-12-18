@@ -40,6 +40,8 @@ export default {
   'view.zoomOut': '縮小',
   'view.zoomFit': '符合視窗',
   'view.zoom100': '縮放至 100%',
+  'view.sizeNarrower': '較窄的預覽尺寸',
+  'view.sizeWider': '較寬的預覽尺寸',
   'view.appZoomReset': '重設 App 縮放',
   'view.appZoomIn': '放大 App',
   'view.appZoomOut': '縮小 App',

@@ -193,6 +193,7 @@ import { backToAuthor, viewAsRole } from '../lib/view-as';
 import { guestCanSend } from '@shared/seoHandoff';
 import { Tooltip } from '../components/Tooltip';
 import { WideMonitor } from '../components/WideMonitor';
+import { designVariationsShown } from '../lib/design-variations';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 
 /**
@@ -1443,6 +1444,30 @@ export function CommandMenu() {
       },
       { id: 'tablet', label: 'Preview at tablet width', group: 'View', icon: <Tablet />, run: () => previewSize('tablet') },
       { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => previewSize('phone') },
+      // The next size down or up (#6985), after the named ones so a search for a size opens that size first. Design
+      // Variations picks its own width, so they are not offered over it.
+      ...(designVariationsShown(useStore.getState())
+        ? []
+        : [
+            {
+              id: 'size-narrower',
+              shortcut: 'sizeNarrower' as const,
+              label: 'Preview at the next narrower size',
+              keywords: 'canvas preview width screen size smaller step',
+              group: 'View',
+              icon: <Smartphone />,
+              run: () => void runCanvasCommand('size-narrower')
+            },
+            {
+              id: 'size-wider',
+              shortcut: 'sizeWider' as const,
+              label: 'Preview at the next wider size',
+              keywords: 'canvas preview width screen size bigger larger step',
+              group: 'View',
+              icon: <WideMonitor />,
+              run: () => void runCanvasCommand('size-wider')
+            }
+          ]),
       {
         id: 'export',
         shortcut: 'publish',

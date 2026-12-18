@@ -69,6 +69,11 @@ describe('the canvas’s keys', () => {
     expect(canvasCommandKey(chord({ key: 'P', code: 'KeyP' }), true)).toBe('switch-mode');
     expect(canvasCommandKey(chord({ key: '&', code: 'Digit7' }), true)).toBe('column-grid');
     // AZERTY types the number itself with Shift held; German puts "=" on Shift+0.
+    expect(canvasCommandKey(chord({ key: 'H', code: 'KeyH' }), true)).toBe('size-narrower');
+    expect(canvasCommandKey(chord({ key: 'O', code: 'KeyO', meta: false, ctrl: true }), false)).toBe('size-wider');
+    // Without Shift, O is Open Project's and H is nothing of the canvas's.
+    expect(canvasCommandKey(chord({ key: 'o', code: 'KeyO', shift: false }), true)).toBeNull();
+    expect(canvasCommandKey(chord({ key: 'h', code: 'KeyH', shift: false }), true)).toBeNull();
     expect(canvasCommandKey(chord({ key: '9', code: 'Digit9' }), true)).toBe('zoom-in');
     expect(canvasCommandKey(chord({ key: '=', code: 'Digit0' }), true)).toBe('zoom-100');
     expect(canvasCommandKey(chord({ key: '7', code: 'Digit7' }), true)).toBe('column-grid');
@@ -247,6 +252,35 @@ describe('a canvas command', () => {
     expect(saveLocalState).not.toHaveBeenCalled();
   });
 
+  it('steps the preview one size per press, styling what the toolbar’s preset would, and stops at either end (#6985)', () => {
+    setState({ viewport: 1000, styleScope: 'base', selection: { nodeId: 'n1' }, showSelection: 0 });
+    // A width between two presets goes to the nearest in that direction.
+    expect(runCanvasCommand('size-narrower')).toBe(true);
+    expect(getState()).toMatchObject({ viewport: 834, styleScope: 'tablet', showSelection: 1 });
+    setState({ viewport: 1000, styleScope: 'base' });
+    expect(runCanvasCommand('size-wider')).toBe(true);
+    expect(getState()).toMatchObject({ viewport: 1280, styleScope: 'base' });
+    // A held key steps no further, and is still the command's.
+    expect(runCanvasCommand('size-wider', true)).toBe(true);
+    expect(getState().viewport).toBe(1280);
+    const walk = (command: CanvasCommand) => (runCanvasCommand(command), getState().viewport);
+    expect([walk('size-narrower'), walk('size-narrower'), walk('size-narrower')]).toEqual([834, 390, 390]);
+    expect([walk('size-wider'), walk('size-wider'), walk('size-wider')]).toEqual([834, 1280, 1920]);
+    // Past the widest and the narrowest, nothing is saved and what is styled stays.
+    for (const [viewport, command, styleScope] of [
+      [1920, 'size-wider', 'base'],
+      [390, 'size-narrower', 'base'],
+      [2400, 'size-wider', 'base'],
+      [320, 'size-narrower', 'base']
+    ] as const) {
+      setState({ viewport, styleScope });
+      saveLocalState.mockClear();
+      expect(runCanvasCommand(command), `${viewport} ${command}`).toBe(true);
+      expect(getState(), `${viewport} ${command}`).toMatchObject({ viewport, styleScope });
+      expect(saveLocalState).not.toHaveBeenCalled();
+    }
+  });
+
   it('does nothing while another workspace covers the canvas, or the project is being left, and lets the key go on', () => {
     setState({ leftTab: 'seo' });
     for (const c of Object.keys(CANVAS_SHORTCUTS) as CanvasCommand[]) expect(runCanvasCommand(c), c).toBe(false);
@@ -329,7 +363,9 @@ describe('the canvas’s keys in the reference and on controls', () => {
       { action: 'Zoom to 100%', keys: ['⇧⌘0'], join: 'or' },
       { action: 'Hide sidebar and fit page', keys: ['⇧⌘2'], join: 'or' },
       { action: 'Switch between Edit and Preview', keys: ['⇧⌘P'], join: 'or' },
-      { action: 'Show or hide the column grid', keys: ['⇧⌘7'], join: 'or' }
+      { action: 'Show or hide the column grid', keys: ['⇧⌘7'], join: 'or' },
+      { action: 'Preview at the next narrower size', keys: ['⇧⌘H'], join: 'or' },
+      { action: 'Preview at the next wider size', keys: ['⇧⌘O'], join: 'or' }
     ]);
     expect(rows('win32')?.map((r) => r.keys)).toEqual([
       ['Ctrl+Shift+9', 'Ctrl+Shift+8'],
@@ -337,7 +373,9 @@ describe('the canvas’s keys in the reference and on controls', () => {
       ['Ctrl+Shift+0'],
       ['Ctrl+Shift+2'],
       ['Ctrl+Shift+P'],
-      ['Ctrl+Shift+7']
+      ['Ctrl+Shift+7'],
+      ['Ctrl+Shift+H'],
+      ['Ctrl+Shift+O']
     ]);
     expect(rows('linux')?.map((r) => r.keys)).toEqual([
       ['Ctrl+Shift+9', 'Ctrl+Shift+8'],
@@ -345,7 +383,9 @@ describe('the canvas’s keys in the reference and on controls', () => {
       ['Ctrl+Shift+0'],
       ['Ctrl+Shift+2'],
       ['Ctrl+Shift+P'],
-      ['Ctrl+Shift+7']
+      ['Ctrl+Shift+7'],
+      ['Ctrl+Shift+H'],
+      ['Ctrl+Shift+O']
     ]);
   });
 
@@ -357,6 +397,8 @@ describe('the canvas’s keys in the reference and on controls', () => {
     expect(controlShortcut('zoomFit', 'linux', 'Mod+J')).toMatchObject({ keys: ['Ctrl+Shift+1'], aria: 'Control+Shift+1' });
     expect(controlShortcut('zoom100', 'darwin', 'Mod+J')).toMatchObject({ keys: ['⇧⌘0'], aria: 'Meta+Shift+0' });
     expect(controlShortcut('columnGrid', 'win32', 'Mod+J')).toMatchObject({ keys: ['Ctrl+Shift+7'], aria: 'Control+Shift+7' });
+    expect(controlShortcut('sizeNarrower', 'darwin', 'Mod+J')).toMatchObject({ keys: ['⇧⌘H'], aria: 'Meta+Shift+H' });
+    expect(controlShortcut('sizeWider', 'linux', 'Mod+J')).toMatchObject({ keys: ['Ctrl+Shift+O'], aria: 'Control+Shift+O' });
   });
 });
 

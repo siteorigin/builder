@@ -252,11 +252,13 @@ export function runViewMenuAction(action: ViewMenuAction, target: string): boole
       if (pageCanvasCovered(s)) return false;
       if (s.mode !== action) setMode(action);
       return true;
-    // The canvas's zoom (#4198), as its keys and the toolbar's Zoom menu set it.
+    // The canvas's zoom (#4198) and preview size (#6985), as their keys and the toolbar set them.
     case 'zoom-in':
     case 'zoom-out':
     case 'zoom-fit':
     case 'zoom-100':
+    case 'size-narrower':
+    case 'size-wider':
       return runCanvasCommand(action);
   }
 }

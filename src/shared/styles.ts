@@ -3707,6 +3707,15 @@ export function presetForWidth(width: number): ViewportPreset | null {
   return (Object.keys(VIEWPORT_PRESETS) as ViewportPreset[]).find((p) => VIEWPORT_PRESETS[p] === width) ?? null;
 }
 
+/** The nearest preset narrower or wider than `width`, a custom one too, or null past the narrowest or widest. */
+export function neighbourPreset(width: number, direction: 'narrower' | 'wider'): ViewportPreset | null {
+  // VIEWPORT_PRESETS is written widest first.
+  const sizes = Object.keys(VIEWPORT_PRESETS) as ViewportPreset[];
+  return (
+    (direction === 'narrower' ? sizes.find((p) => VIEWPORT_PRESETS[p] < width) : sizes.findLast((p) => VIEWPORT_PRESETS[p] > width)) ?? null
+  );
+}
+
 // ---------------------------------------------------------------------------
 // The cascade the generated CSS gives one element
 // ---------------------------------------------------------------------------
