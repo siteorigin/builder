@@ -16,6 +16,7 @@ import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import type { EditOperation } from '@shared/ops';
 import { applyOperations } from '@pipeline/apply';
+import { clearedDetailNotes } from '@engine/business-details';
 // The panels reach the page through the bundle alone: imported here too, so a change to one runs this file.
 import '../../src/renderer/src/panels/SiteSettings.tsx?raw';
 import '../../src/renderer/src/panels/SiteDetails.tsx?raw';
@@ -265,22 +266,24 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await noteField.fill('');
     await noteField.press('Tab');
     await land();
-    await expect.poll(() => warning.allTextContents()).toEqual([expect.stringMatching(/^“Contact” still says “By appointment only/)]);
+    await expect.poll(() => warning.allTextContents()).toEqual([expect.stringMatching(/^“By appointment only.*is still in “Contact”\./)]);
 
-    // Still said once the new hours are saved, which Contact doesn't show.
+    // Still said once the new hours are saved, which Contact doesn't show, with the way to have it show them.
     const hours = page.locator('#site-identity-hours');
     await hours.fill('Mon-Fri 9am-5pm');
     await hours.press('Tab');
     await land();
     await expect
       .poll(() => warning.allTextContents())
-      .toEqual([expect.stringContaining('Change that text to “Monday to Friday, 9am – 5pm” there')]);
+      .toEqual([expect.stringMatching(/is still in “Contact”\.Use the new opening hours there$/)]);
+    await warning.getByRole('button', { name: 'Use the new opening hours there' }).click();
+    await land();
+    await expect.poll(() => warning.count()).toBe(0);
 
     // The periods cleared and then the note, emptied before the first save lands: warned of as it does, and after both.
     state = applyOperations(createStarterState('business', 'Fold & Field', false), [
       site({ kind: 'LocalBusiness', openingHours: ['Tu-Sa 10:00-16:00'], hoursNote: note })
     ]).state;
-    await page.evaluate('window.__store.setState({ clearedHours: null })');
     await show();
     await expect.poll(() => warning.count()).toBe(0);
     await hours.fill('');
@@ -293,13 +296,117 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       .toEqual([expect.stringMatching(/^“Contact” will go on saying “By appointment only/)]);
     await noteField.press('Tab');
     await land();
-    await expect.poll(() => warning.allTextContents()).toEqual([expect.stringMatching(/^“Contact” still says “By appointment only/)]);
+    await expect.poll(() => warning.allTextContents()).toEqual([expect.stringMatching(/^“By appointment only.*is still in “Contact”\./)]);
 
     // Another kind of publisher has no hours fields: said beside Published by.
     await page.locator('#site-identity-kind').selectOption('Organization');
     await land();
     await expect.poll(() => hours.count()).toBe(0);
     await expect.poll(() => warning.allTextContents()).toEqual([expect.stringContaining('Edit the text there if it is out of date.')]);
+  });
+
+  it('names the places that keep a contact detail as it is cleared, opens each, and gives them the new one (#6841)', async () => {
+    const OLD = { telephone: '+27 21 555 0148', email: 'me@home.test', address: '9 Home Road, Cape Town' };
+    const NEW = { telephone: '+27 21 555 0166', email: 'shop@fold.test', address: '4 Bree Street, Cape Town' };
+    const names = { telephone: 'telephone number', email: 'email address', address: 'address' };
+    // This page stacks the list of groups above the fields: tall enough to show the last of them.
+    await page.setViewportSize({ width: 1200, height: 1200 });
+    let state = applyOperations(createStarterState('business', 'Fold & Field', false), [
+      { type: 'site.update', identity: OLD } as EditOperation
+    ]).state;
+    const typedOver = applyOperations(state, [{ type: 'site.update', identity: NEW } as EditOperation]).state;
+    let revision = 10;
+    const show = () =>
+      page.evaluate(
+        `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, revision: ${++revision}, state: ${JSON.stringify(state)} } }))`
+      );
+    let done = 0;
+    const sent = () => page.evaluate('window.calls.flatMap((c) => c.operations ?? [])') as Promise<EditOperation[]>;
+    const land = async () => {
+      await expect.poll(async () => (await sent()).length).toBeGreaterThan(done);
+      const all = await sent();
+      state = applyOperations(state, all.slice(done)).state;
+      done = all.length;
+      await show();
+    };
+    await show();
+    await page.evaluate("window.open('identity')");
+    await landed('site-identity-kind');
+    const warning = page.locator('.ssv-card .field-warning');
+    const said = page.locator('.ssv-card > [role="status"]');
+    for (const key of ['telephone', 'email', 'address'] as const) {
+      const field = page.locator(`#site-identity-${key}`);
+      await field.fill('');
+      // Before the field is left, described by the warning.
+      await expect
+        .poll(() => warning.allTextContents())
+        .toEqual([expect.stringContaining(`The footer and “Contact” will go on using “${OLD[key]}”`)]);
+      const ids = (await field.getAttribute('aria-describedby'))!.split(' ');
+      expect(await page.locator(ids.map((id) => `[id="${id}"] .field-warning`).join(', ')).count()).toBe(1);
+      // Said from a region that is there before its words, and nothing is saved while the field is being typed in.
+      await expect.poll(() => said.textContent()).toContain(`will go on using “${OLD[key]}”`);
+      expect(await sent()).toHaveLength(done);
+      await field.press('Escape');
+      await expect.poll(() => warning.count()).toBe(0);
+      expect(await field.inputValue()).toBe(OLD[key]);
+      expect(await said.textContent()).toBe('');
+      await field.fill('');
+      await field.press('Tab');
+      await land();
+      await expect
+        .poll(() => warning.allTextContents())
+        .toEqual([expect.stringMatching(/^“.*” is still in the footer and “Contact”\. Remove it there, or enter the new/)]);
+      expect(await warning.getByRole('button').allTextContents()).toEqual(['the footer', '“Contact”']);
+      await expect.poll(() => said.textContent()).toContain(`“${OLD[key]}” is still in the footer`);
+      if (key !== 'address') {
+        // Text the field can't take says why beside what the pages still show, never in its place.
+        await field.fill('not one');
+        await field.press('Tab');
+        await expect.poll(() => page.locator('.ssv-card .field-error').textContent()).toContain('Not saved.');
+        expect(await warning.allTextContents()).toEqual([expect.stringContaining(`“${OLD[key]}” is still in`)]);
+      }
+      await field.fill(NEW[key]);
+      await field.press('Tab');
+      await land();
+      await warning.getByRole('button', { name: `Use the new ${names[key]} there` }).press('Enter');
+      await land();
+      await expect.poll(() => warning.count()).toBe(0);
+      // The button went with the note: its field has the focus.
+      await expect.poll(async () => (await now()).focused).toBe(`site-identity-${key}`);
+    }
+    // As if each had been typed over the old one.
+    expect(state).toEqual(typedOver);
+
+    // Each place named opens at the field that shows it.
+    state = applyOperations(state, [{ type: 'site.update', identity: { telephone: null } } as EditOperation]).state;
+    await show();
+    const contact = Object.values(state.pages).find((p) => p.route === '/contact/')!;
+    for (const { words, place } of clearedDetailNotes(state).telephone!.places) {
+      await page.evaluate("window.open('identity')");
+      await warning.getByRole('button', { name: words }).click();
+      await expect
+        .poll(() =>
+          page.evaluate('(({ inspectorFocus: f }) => [f?.owner.id, f?.nodeId, f?.prop, f?.itemId, f?.field])(window.__store.getState())')
+        )
+        .toEqual([place.owner.id, place.node.id, place.prop, place.itemId, place.field]);
+    }
+    expect(await page.evaluate('window.__store.getState().pageId')).toBe(contact.id);
+
+    // Two pages of one title are two places, each opened by its own words. A guest is offered no change to the site's details.
+    state = applyOperations(state, [
+      { type: 'page.duplicate', pageId: contact.id, title: contact.title } as EditOperation,
+      { type: 'site.update', identity: { telephone: OLD.telephone } } as EditOperation
+    ]).state;
+    await show();
+    await page.evaluate("window.open('identity')");
+    expect(await warning.getByRole('button').allTextContents()).toEqual([
+      'the footer',
+      '“Contact”',
+      '“Contact”',
+      'Use the new telephone number there'
+    ]);
+    await page.evaluate("window.guest('collaborator')");
+    await expect.poll(() => warning.getByRole('button').allTextContents()).toEqual(['the footer', '“Contact”', '“Contact”']);
   });
 
   it('shows the site’s language by name in a searchable list, and takes a code that is not on it (#4943)', async () => {

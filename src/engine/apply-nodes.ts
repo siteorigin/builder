@@ -133,7 +133,7 @@ import {
 } from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, repeatedPartList, placementItems } from '@shared/item-styles';
-import { fillBusinessDetails } from './business-details';
+import { fillBusinessDetails, watchSwapKeeps } from './business-details';
 import { installComponent, makeInstance, clone, placedItemIndex } from './install';
 import { isSvgIconAsset } from '@shared/asset-icons';
 import { iconProblem, normalizeRichText, normalizePlacedProp, normalizeProp, normalizeImage, storedAlt, normalizeLink } from './values';
@@ -670,6 +670,7 @@ export function instanceSwap(state: ProjectState, op: Op<'instance.swapComponent
       new Set(),
       formDefaults(target)
     );
+  const carryKeeps = watchSwapKeeps(state, op.owner, node);
   node.definitionId = target.id;
   node.props = plan.props;
   if (plan.anchor) node.anchor = plan.anchor;
@@ -695,7 +696,10 @@ export function instanceSwap(state: ProjectState, op: Op<'instance.swapComponent
   if (!takesChoiceSources(target) || isBinding(node.props.fields)) delete node.choiceSources;
   else pruneChoiceSources(node, Array.isArray(node.props.fields) ? (node.props.fields as ListItem[]) : []);
   // Text kept through a site rename or a change of its details names the old design's fields: the new one follows.
+  // What was left behind when a detail was cleared, and the author's own beside it, stay so wherever the new design
+  // shows them (#6841).
   delete node.keepsText;
+  carryKeeps(plan.sources);
   // Prices made up as placeholders follow their text to where the new design shows it (#3961).
   carrySamplePrices(node, state.components[node.definitionId]);
   return {

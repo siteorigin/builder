@@ -288,6 +288,97 @@ try {
   assert.equal((withoutAddress.match(/class="[^"]*contact__method/g) ?? []).length, 3, 'nor an empty card in its place');
   await closeDialog(exportDialog);
 
+  step('details cleared and entered again are said to be left on the pages, and one button each gives them the new one (#6841)');
+  const OLD = { telephone: '+27 21 555 0199', email: 'me@home.test', address: '9 Home Road, Cape Town' };
+  const NEW = { telephone: '+27 21 555 0166', email: 'shop@kloof.example', address: '4 Bree Street, Cape Town' };
+  const names = { telephone: 'telephone number', email: 'email address', address: 'address' };
+  const left = win.locator('.ssv-card .field-warning');
+  const given = (key) => win.locator(`#site-identity-${key}`);
+  const enter = async (key, value) => {
+    await given(key).fill(value);
+    await win.keyboard.press('Tab');
+    await eventually(async () => assert.equal((await snapshot()).state.site.identity?.[key], value || undefined));
+  };
+  // The address rows removed above, put back for the new address to show in.
+  assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true);
+  await eventually(async () => assert.deepEqual(await contactDetails(), before));
+  await enter('email', OLD.email);
+  await enter('address', OLD.address);
+  await given('telephone').fill('');
+  await eventually(async () =>
+    assert.match(await left.innerText(), /^The footer and “Contact” will go on using “\+27 21 555 0199”/, 'said before the field is left')
+  );
+  for (const key of Object.keys(OLD)) await enter(key, '');
+  const still = (key) => left.filter({ hasText: `“${OLD[key]}” is still in the footer and “Contact”.` });
+  for (const key of Object.keys(OLD)) await still(key).waitFor();
+  // Remembered with the project: still said once it is opened again.
+  await win.evaluate(() => window.builder.projects.close());
+  await win.waitForSelector('.welcome');
+  const again = await win.evaluate((d) => window.builder.projects.open(d), join(WORK, 'sites', 'kloof-studio'));
+  assert.ok(again.ok, `the project reopens: ${JSON.stringify(again)}`);
+  await win.waitForSelector('.editor');
+  // The project opens where it was left, in Site details.
+  await eventually(async () => {
+    if (!(await win.locator('.site-settings-view').isVisible())) await win.locator('.rail [data-rail="site"]').click();
+    assert.ok(await given('telephone').isVisible(), 'Site details shows the Telephone field');
+  });
+  for (const key of Object.keys(OLD)) {
+    await still(key).waitFor();
+    await enter(key, NEW[key]);
+  }
+  await given('telephone').scrollIntoViewIfNeeded();
+  await win.locator('.site-settings-view').screenshot({ path: join(SHOTS, 'site-details-number-left.png') });
+  for (const key of Object.keys(OLD)) {
+    await left.getByRole('button', { name: `Use the new ${names[key]} there`, exact: true }).click();
+    await still(key).waitFor({ state: 'detached' });
+  }
+  // A step of its own: Undo puts the old address back on the pages, with the note, and leaves the site's new one alone.
+  assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true);
+  await still('address').waitFor();
+  const undone = (await snapshot()).state;
+  assert.equal(undone.site.identity.address, NEW.address, 'Site details keeps the new address');
+  assert.ok(JSON.stringify(undone.pages).includes(OLD.address), 'the page has the old address again');
+  assert.equal((await win.evaluate(() => window.builder.project.redo())).ok, true);
+  await still('address').waitFor({ state: 'detached' });
+
+  /** What each exported page shows and opens of the contact details: these, and none of the ones before. */
+  const shows = (folder, now, before) => {
+    for (const [file, rows] of [
+      ['index.html', 1],
+      ['about/index.html', 1],
+      ['contact/index.html', 2]
+    ]) {
+      const html = readFileSync(join(folder, file), 'utf8');
+      const opened = (scheme) =>
+        [...html.matchAll(new RegExp(`<a\\b[^>]*href="${scheme}:([^"]*)"[^>]*>([\\s\\S]*?)</a>`, 'g'))].map((m) => [
+          m[1],
+          m[2].replace(/<[^>]*>/g, '').trim()
+        ]);
+      const dial = (number) => number.replace(/ /g, '');
+      assert.deepEqual(opened('tel'), Array(rows).fill([dial(now.telephone), now.telephone]), `${file} shows and dials the number`);
+      const mail = opened('mailto');
+      assert.equal(mail.length, rows === 2 ? 3 : 1, `${file} has its email links, the Contact page’s button with them`);
+      assert.ok(
+        mail.every(([to]) => to === now.email),
+        `${file} sends mail to ${now.email}`
+      );
+      assert.equal(mail.filter(([, words]) => words === now.email).length, rows, `${file} shows the email address`);
+      assert.equal(html.split(`>${now.address}<`).length - 1, rows, `${file} shows the address`);
+      for (const old of [before.telephone, dial(before.telephone), before.email, before.address])
+        assert.ok(!html.includes(old), `${file} has nothing of ${old}`);
+    }
+  };
+  await openExport();
+  shows(await exportWebsite('renumbered'), NEW, OLD);
+  await closeDialog(exportDialog);
+
+  step('details typed over the ones before, with no blank between, change everywhere they show (#6841)');
+  for (const key of Object.keys(OLD)) await enter(key, OLD[key]);
+  assert.equal(await left.count(), 0, 'nothing is left behind');
+  await openExport();
+  shows(await exportWebsite('typed-over'), OLD, NEW);
+  await closeDialog(exportDialog);
+
   step('Blank: Home starts empty, and only the editor says how to begin');
   await win.evaluate(() => window.builder.projects.close());
   await win.waitForSelector('.welcome');

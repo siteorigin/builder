@@ -1389,6 +1389,33 @@ describe('update_site_brand', () => {
     expect(r.warnings).toBeUndefined();
   });
 
+  it('says which pages still show an email cleared before, which the new one leaves alone (#6841)', async () => {
+    const { session, adapter, run } = await setup(
+      [
+        () => [call('b1', 'update_site_brand', { contactEmail: 'office@kloof.example' })],
+        () => [call('b2', 'update_site_brand', { contactEmail: 'office@kloof.example' })],
+        () => finish()
+      ],
+      {},
+      'business',
+      (s) => {
+        const set = (email: string | null) => ({ type: 'site.update', identity: { email } }) as EditOperation;
+        Object.assign(s, applyOperations(s, [set('me@home.example'), set(null)]).state);
+      }
+    );
+    await run('Our email is office@kloof.example');
+    const contact = shellProps(session.state, 'footer').contact as Array<{ label: string; link: LinkValue }>;
+    expect(contact[0]).toMatchObject({ label: 'me@home.example', link: { type: 'email', target: 'me@home.example' } });
+    expect(session.state.site.identity).toMatchObject({ email: 'office@kloof.example' });
+    // Said again when the same email is sent again, which changes nothing by itself.
+    for (const request of [1, 2]) {
+      const r = JSON.parse((adapter.requests[request].items.at(-1) as { content: string }).content);
+      expect(r.warnings).toEqual([
+        'The email cleared from the site\'s details before is still on the footer and “Contact”. Send site.update with reconnectDetails ["email"] if they should show the new one.'
+      ]);
+    }
+  });
+
   it('follows a footer the design gives its rows, adding none beside them', async () => {
     const { session, run } = await setup(
       [() => [call('b1', 'update_site_brand', { contactEmail: 'bookings@kloof.example' })], () => finish()],

@@ -296,7 +296,6 @@ const live = create<State>((set) => ({
   altReviews: [],
   carriedAlts: [],
   sampleKeep: null,
-  clearedHours: null,
   healthRuleReceipt: null,
   sampleReview: null,
   healthResume: null,

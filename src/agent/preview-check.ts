@@ -488,14 +488,14 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, chan
             op.identity,
             (id) => Object.hasOwn(before.assets.assets, id) && before.assets.assets[id].kind === 'image'
           );
-    if ((op.identity !== undefined || op.language !== undefined) && identity?.ok !== false) {
+    if ((op.identity !== undefined || op.language !== undefined || op.reconnectDetails?.length) && identity?.ok !== false) {
       const site = {
         ...before.site,
         ...(op.language !== undefined ? { language: op.language } : {}),
         ...(identity ? { identity: identity.value } : {})
       };
       const named = namedDetails(op.identity);
-      for (const owner of changedDetailOwners(before, site, named)) {
+      for (const owner of changedDetailOwners(before, site, named, op.reconnectDetails)) {
         if (owner.kind === 'page') reach.pages.add(owner.id);
         else {
           // A design shows wherever it is placed; the header, footer and layouts on many pages.

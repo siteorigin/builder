@@ -109,6 +109,22 @@ function clientSite() {
 }
 
 describe('a new site from a project (#2133)', () => {
+  it('leaves out a contact detail the first client cleared, which their pages still show (#6841)', () => {
+    let s = createStarterState('business', 'Fern & Field', false);
+    const set = (telephone: string | null) => ({ type: 'site.update', identity: { telephone } }) as EditOperation;
+    s = applyOperations(s, [set('+27 21 555 0148'), set(null)]).state;
+    expect(rows(contactSection(s), 'items')[1].value).toBe('+27 21 555 0148');
+    expect(s.site.identity?.telephone).toBeUndefined();
+    expect(JSON.stringify(contactSection(s).keepsText)).toContain('cleared:telephone');
+    expect(startFreshSite(s, 'Harbor Bakery')).toBeNull();
+    expect(JSON.stringify([s.pages, s.site])).not.toMatch(/555 ?0148/);
+    expect(rows(contactSection(s), 'items')[1]).toMatchObject({
+      value: SAMPLE_CONTACT.phone,
+      link: { type: 'tel', target: SAMPLE_CONTACT.phoneDial }
+    });
+    expect(contactSection(s).keepsText).toBeUndefined();
+  });
+
   it('keeps the pages, designs and styles and leaves out every detail of the first client', () => {
     const { state: original, owner, sales, web3, band, placed } = clientSite();
     const before = JSON.stringify(original);

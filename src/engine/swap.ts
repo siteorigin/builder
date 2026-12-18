@@ -65,6 +65,8 @@ export interface SwapPlan {
   keepAppear: boolean;
   /** The anchor its old design gave it, which the placement now keeps itself so in-page links still find it. */
   anchor?: string;
+  /** Where each value carried came from: the new design's property, or a list's item field (`items.value`), to the old one's. */
+  sources: Map<string, string>;
   /** Content that carries over. */
   kept: SwapCarry[];
   /** Content that would be lost. The change is refused unless it is allowed to drop it. */
@@ -402,7 +404,8 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
   const dropped: SwapLoss[] = [];
   const restyled: string[] = [];
   const props: Record<string, unknown> = {};
-  const plan: SwapPlan = { target, props, keepAppear: false, kept, dropped, restyled, problems };
+  const sources = new Map<string, string>();
+  const plan: SwapPlan = { target, props, sources, keepAppear: false, kept, dropped, restyled, problems };
   if (!source) {
     problems.push(`Its component "${node.definitionId}" is missing.`);
     return plan;
@@ -450,6 +453,7 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
       props[key] = r.items;
       carried.add(from);
       listTo.set(from, key);
+      for (const [to, field] of fields) sources.set(`${key}.${to}`, `${from}.${field}`);
       if (r.carried) kept.push({ from: fromSchema.label, to: schema.label, items: r.carried });
       dropped.push(...r.dropped.map((d) => ({ ...d, label: `${fromSchema.label}${d.label ? ` → ${d.label}` : ''}` })));
       continue;
@@ -467,6 +471,7 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
     carried.add(from);
     if ('value' in r) {
       props[key] = r.value;
+      sources.set(key, from);
       if (content) kept.push({ from: fromSchema.label, to: schema.label });
     } else {
       startAt(key, schema);

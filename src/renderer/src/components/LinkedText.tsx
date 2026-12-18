@@ -12,24 +12,31 @@ import { openSiteSettings, siteSettingsGroupShown } from '../lib/site-settings';
 /** Words in a sentence to make a button of, and what the button does. */
 export interface TextLink {
   words: string;
-  run: () => void;
+  /** Left out where it can't be followed: its words stay text, and the next link with the same words takes the next ones. */
+  run?: () => void;
   /** Opens a page in the browser: marked as leaving the app. */
   external?: boolean;
 }
 
 /**
- * `text` with the first time each link's words occur made a button, in the order they occur; words that aren't in
- * the text, or that fall inside another link's, stay as they are.
+ * `text` with the first time each link's words occur made a button, in the order they occur; a second link with the
+ * same words (two pages of one title) takes the next time they do. Words that aren't in the text, or that fall inside
+ * another link's, stay as they are.
  */
 export function LinkedText({ text, links }: { text: string; links: readonly TextLink[] }): ReactNode {
+  const past = new Map<string, number>();
   const found = links
-    .map((link) => ({ link, at: text.indexOf(link.words) }))
+    .map((link) => {
+      const at = text.indexOf(link.words, past.get(link.words));
+      past.set(link.words, at < 0 ? text.length : at + link.words.length);
+      return { link, at };
+    })
     .filter((f) => f.at >= 0)
     .sort((a, b) => a.at - b.at);
   const parts: ReactNode[] = [];
   let from = 0;
   for (const { link, at } of found) {
-    if (at < from) continue;
+    if (!link.run || at < from) continue;
     if (at > from) parts.push(text.slice(from, at));
     parts.push(
       <button

@@ -63,7 +63,7 @@ import { isDraftPage } from './published-state';
 import { effectiveTokens } from './effective-tokens';
 import { fail, EngineError } from './tree';
 import { siteNameText, carrySiteName, carrySiteDescription, TAGLINE_PROP } from '@shared/site-name';
-import { detailTexts, namedDetails, carryBusinessDetails } from './business-details';
+import { detailTexts, namedDetails, carryBusinessDetails, reconnectBusinessDetails } from './business-details';
 import { briefText, briefFilled } from '@shared/brief';
 import { projectTasks, MAX_TASKS } from '@shared/tasks';
 import { clone } from './install';
@@ -1145,6 +1145,11 @@ export function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult
   const named = namedDetails(op.identity);
   const problem = carryBusinessDetails(state, details, named);
   if (problem) fail(problem);
+  // Those left behind when a detail was cleared take its new value only when asked to (#6841).
+  if (op.reconnectDetails?.length) {
+    const refused = reconnectBusinessDetails(state, op.reconnectDetails);
+    if (refused) fail(refused);
+  }
   return {};
 }
 

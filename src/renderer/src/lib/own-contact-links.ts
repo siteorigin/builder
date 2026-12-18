@@ -19,6 +19,7 @@ import {
   isRecord,
   keepKey,
   keptOf,
+  leftKey,
   oneLine,
   says,
   shows,
@@ -49,7 +50,8 @@ const NAME_MAX = 40;
  * a number or address other than the site's, or one that only matches it for now, and any link of a button, a linked text
  * or words in rich text, which never follow Site details. A sample the site's detail will replace is not one, nor is a
  * link hidden at every size, one whose words are emptied (which takes its button away) or one in a design nothing places.
- * Entries' own text and tables are not read.
+ * Nor is one left behind when its detail was cleared, which the field names apart (#6841). Entries' own text and tables
+ * are not read.
  */
 export function ownContactLinks(state: ProjectState): OwnContactLink[] {
   const out: OwnContactLink[] = [];
@@ -114,7 +116,10 @@ export function ownContactLinks(state: ProjectState): OwnContactLink[] {
         for (const link of links) {
           const { key, prop, itemId, field, value } = link;
           const moves = (['telephone', 'email'] as const).some(
-            (d) => shows(d, 'link', value, SAMPLES[d]) || (!!site[d] && shows(d, 'link', value, site[d]!) && !kept.has(keepKey(d, key)))
+            (d) =>
+              kept.has(leftKey(d, key)) ||
+              shows(d, 'link', value, SAMPLES[d]) ||
+              (!!site[d] && shows(d, 'link', value, site[d]!) && !kept.has(keepKey(d, key)))
           );
           const words = moves ? undefined : wordsOn(state, node, link, texts);
           if (moves || words === '') continue;

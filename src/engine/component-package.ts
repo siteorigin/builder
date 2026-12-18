@@ -51,6 +51,7 @@ import { CUSTOM_DIR, defFile, defKey } from '@shared/component-paths';
 import { siteTheme } from '@catalogue/index';
 import { directDependencies, nameKey, numberedName } from './definitions';
 import { codeImports } from './code-imports';
+import { dropLeftBehind } from './business-details';
 import { childLists, fail, getTree, instancesOf } from './tree';
 import { FORM_DESTINATIONS, TURNSTILE_PROP, sendsFormMessages } from '@shared/form-contract';
 import { clone, installComponent } from './install';
@@ -375,6 +376,7 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
   if (root.owner !== 'project') fail(`${quoted(root.name)} comes with the theme. Export your own components, or a copy of this one.`);
   const defs = packageClosure(state, rootId).map(clone);
   for (const def of defs) {
+    for (const n of Object.values(def.tree?.nodes ?? {})) if (n.kind === 'instance') dropLeftBehind(n);
     if (def.category === 'shell') fail(`${quoted(def.name)} is part of the shared header or footer, which stays with its site.`);
     // A design's own file converted to code names the classes the design's ID makes, which take new names where the
     // package lands: its styles would not follow it.
