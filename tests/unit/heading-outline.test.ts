@@ -24,7 +24,7 @@ import { makeInstance } from '@engine/install';
 import { blocksSaving, validateState } from '@pipeline/validate';
 import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/definition-hash';
-import { headingOutline, pageHeadings } from '@generator/checks';
+import { entryCases, headingOutline, pageHeadings, type OutlineHeading } from '@generator/checks';
 import { generateProject } from '@generator/index';
 import {
   atSetting,
@@ -2553,7 +2553,9 @@ describe('collection layouts (#2305)', () => {
     const bound = (id: string, tag: 'h1' | 'h2' | 'h3', text: unknown, cond: Partial<GraphNode> = {}) =>
       ({ id, kind: 'text', tag, text, ...cond }) as unknown as GraphNode;
     Object.assign(layout.nodes, {
-      n_with: el('n_with', ['n_title', 'n_role'], { when: ROLE }),
+      // The condition two containers out.
+      n_open: el('n_open', ['n_with'], { when: ROLE }),
+      n_with: el('n_with', ['n_title', 'n_role'], {}),
       n_title: bound('n_title', 'h1', TITLE),
       n_role: bound('n_role', 'h2', ROLE),
       // Without the role: its condition on the heading itself.
@@ -2561,7 +2563,7 @@ describe('collection layouts (#2305)', () => {
       // Shown with the role, after the opening without it: it follows the role's Heading 2.
       n_since: bound('n_since', 'h3', 'Since', { when: ROLE })
     });
-    header_.children.unshift('n_with', 'n_plain', 'n_since');
+    header_.children.unshift('n_open', 'n_plain', 'n_since');
     expect(headingWarnings(s)).toEqual([]);
     const outline = pageOutline(s, template);
     expect(outline.review).toMatchObject({ extraTitles: false, overlaps: [], extra: [], skips: [], missingTitle: false });
@@ -2629,13 +2631,28 @@ describe('collection layouts (#2305)', () => {
     expect(pair({ when: isNot('Architect') }, { unless: is('Designer') })).toEqual([['HEADING_MULTIPLE_H1', 'n_b']]);
     // Every entry has a title: a heading shown only without one never shows.
     expect(pair({ unless: TITLE }, {})).toEqual([]);
+    // A yes/no field compared with `true` holds no other value: every entry with it shows the heading for `true`.
+    const flag = { field: 'field.flag', holds: true };
+    const isTrue = { entryConditions: [{ ...flag, value: 'true' }] } as OutlineHeading;
+    const has = { entryConditions: [flag] } as OutlineHeading;
+    expect(entryCases([isTrue, has]).some((shows) => shows(has) && !shows(isTrue))).toBe(false);
+    // A number's zero may be there (given) or not (left at its default).
+    const zero = { entryConditions: [{ ...flag, field: 'field.seats', value: '0' }] } as OutlineHeading;
+    const seats = { entryConditions: [{ field: 'field.seats', holds: false }] } as OutlineHeading;
+    expect(entryCases([zero, seats]).some((shows) => shows(zero) && shows(seats))).toBe(true);
     // An empty value is no value, as the generated site judges it: shown without a role, and with it empty, together.
     expect(pair({ unless: ROLE }, { when: is('') })).toEqual([['HEADING_MULTIPLE_H1', 'n_b']]);
     expect(pair({ when: ROLE }, { when: is('') })).toEqual([]);
 
     // Entries step from different headings: the level suggested is one below the highest, which settles every entry.
     const steps = pageOutline(layoutOf(h('n_t', 'h1'), h('n_sub', 'h2', { unless: ROLE }), h('n_deep', 'h4')), template);
-    expect(steps.review.skips).toEqual([{ index: 2, after: 1, suggest: 2 }]);
+    expect(steps.review.skips).toEqual([{ index: 2, after: 1, suggest: 2, varies: true }]);
+    // No one level suits both, so none is offered in one step.
+    expect(steps.rows[2].fix).toBeUndefined();
+
+    // However many fields the headings below test, the titles they keep apart stay apart.
+    const many = Array.from({ length: 9 }, (_, i) => h(`n_sub${i}`, 'h2', { when: { $entry: `field.extra${i}` } }));
+    expect(found(layoutOf(h('n_a', 'h1', { when: ROLE }), h('n_b', 'h1', { unless: ROLE }), ...many))).toEqual([]);
 
     // Only the titles one entry shows together are named: the one without a role clashes with neither.
     const named = (id: string, text: string, cond: Partial<GraphNode>) =>

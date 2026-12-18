@@ -346,7 +346,8 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
       })
     );
     if (at.length && at.length < sizes.length) rows[s.index].skip!.at = at;
-    if (fixable(outline[s.index], s.suggest)) rows[s.index].fix = s.suggest;
+    // Entries reaching it from headings of different levels have no one level to change it to.
+    if (!s.varies && fixable(outline[s.index], s.suggest)) rows[s.index].fix = s.suggest;
   }
   // A page with no Heading 1 at all: its first heading, made one. Where only some sizes lack one, which heading should
   // title the page there is the author's to check, so nothing is offered: a heading this outline reads as shown only

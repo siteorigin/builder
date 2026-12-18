@@ -163,8 +163,9 @@ export function entryCases(headings: readonly OutlineHeading[]): Array<(h: Outli
           ]
         : [{ present: entryValuePresent(v), value }];
     });
-    // Every entry has its title.
-    const options = [{ present: false }, { present: true }, ...named].filter((o) => field !== 'title' || o.present);
+    // Every entry has its title. A field compared with `true` (a yes/no field) has no other value to hold.
+    const other = values.has('true') ? [] : [{ present: true }];
+    const options = [{ present: false }, ...other, ...named].filter((o) => field !== 'title' || o.present);
     if (cases.length * options.length > MAX_ENTRY_CASES) return [() => true];
     cases = cases.flatMap((c) => options.map((o) => new Map(c).set(field, o)));
   }
@@ -850,8 +851,11 @@ export interface HeadingReview {
   missingTitle: boolean;
   /** The sizes no Heading 1 shows at, in size order (every size when the page has none), where code that cannot be read shows nothing either. */
   titleGaps: ScreenSize[];
-  /** Headings more than one level below the heading before them, and the level that would follow on from it. */
-  skips: Array<{ index: number; after: number; suggest: number }>;
+  /**
+   * Headings more than one level below the heading before them, and the level that would follow on from it. `varies`:
+   * in an entry layout, entries reach it from headings of different levels, so no one level suits them all.
+   */
+  skips: Array<{ index: number; after: number; suggest: number; varies?: boolean }>;
   /** The website gives these headings' page its Heading 1 above them (a collection's index): every one listed is another. */
   titled?: boolean;
 }
@@ -889,7 +893,8 @@ export function reviewHeadings(
   const skipAt = new Map<number, HeadingReview['skips'][number]>();
   // A break's conditions are read as a heading's: an entry's text only some entries show hides no step for the others.
   const breakAt = (opts.breaks ?? []).map((at, k) => ({ at, as: { entryConditions: opts.breakConditions?.[k] } as OutlineHeading }));
-  for (const shows of entryCases([...own.map(({ h }) => h), ...breakAt.map((b) => b.as)])) {
+  // Titles are read for the entries their own conditions tell apart, which a lower heading's or a break's never change.
+  for (const shows of entryCases(titles.map((i) => outline[i]))) {
     // The titles each size shows so far, the website's own first.
     const count = new Map<ScreenSize, number>(SIZES.map((z) => [z, opts.titled ? 1 : 0]));
     for (const i of titles) {
@@ -900,19 +905,24 @@ export function reviewHeadings(
       for (const z of sizes) count.set(z, count.get(z)! + titleWeight(h));
     }
     for (const z of SIZES) if (count.get(z)! > 1) overlapping.add(z);
+  }
+  const afters = new Map<number, Set<number>>();
+  for (const shows of entryCases([...own.map(({ h }) => h), ...breakAt.map((b) => b.as)])) {
     // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
     let after = opts.titled ? 1 : 0;
     let at = -1;
     for (const { h, index } of own) {
       if (!shows(h)) continue;
       const unknown = breakAt.some((b) => b.at > at && b.at <= index && shows(b.as));
-      // Where entries step from different headings, the one furthest up: the level suggested settles every entry.
+      if (after && !unknown) (afters.get(index) ?? afters.set(index, new Set()).get(index)!).add(after);
       const was = skipAt.get(index);
+      // Where entries step from different headings, the one furthest up names the skip.
       if (after && !unknown && h.level > after + 1 && (!was || after < was.after)) skipAt.set(index, { index, after, suggest: after + 1 });
       after = h.level;
       at = index;
     }
   }
+  for (const [index, skip] of skipAt) if (afters.get(index)!.size > 1) skip.varies = true;
   const overlaps = SIZES.filter((z) => overlapping.has(z));
   // Whether a size has a title at all, whichever entry shows it.
   const titleGaps = SIZES.filter((z) => !opts.titled && !titles.some((i) => headingSizes(outline[i]).includes(z)));
