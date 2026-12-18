@@ -13,7 +13,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
+import type { ElementRef, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { listThemes } from '@catalogue/index';
@@ -223,6 +223,58 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     }>('window.store()');
   const saved = () => page.evaluate<EditOperation[]>('window.saved');
   const area = (name: string) => page.getByRole('region', { name });
+
+  it('opens the collection’s settings at A page for each entry from a list left unlinked without them', async () => {
+    const p = project();
+    const list = p.s.pages[p.owner.id].nodes[p.grid] as InstanceNode;
+    list.listSources!.people.fields.link = 'entryLink';
+    p.s = applyOperations(p.s, [
+      { type: 'collection.update', collectionId: 'team', pages: { detail: false, archive: false } } as EditOperation
+    ]).state;
+    await show(p);
+    const settings = area('Grid').getByRole('button', { name: 'Collection settings of Team' });
+    await settings.click();
+    const dialog = page.getByRole('dialog');
+    const pages = dialog.getByRole('switch', { name: 'A page for each entry' });
+    await pages.waitFor();
+    const focused = () => page.evaluate<string>('document.activeElement?.getAttribute("role") ?? ""');
+    await expect.poll(focused).toBe('switch');
+    expect(await pages.getAttribute('aria-checked')).toBe('false');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Collection settings of Team');
+    expect(await saved()).toEqual([]);
+    // Turned on and saved from there, the collection the list shows gets its pages.
+    await settings.click();
+    await pages.click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(saved).toMatchObject([{ type: 'collection.update', collectionId: 'team', pages: { detail: true } }]);
+  });
+
+  it('gives a list moved to a collection without entry pages no Link to its page', async () => {
+    const p = project();
+    p.s = applyOperations(p.s, [
+      {
+        type: 'collection.create',
+        collectionId: 'work',
+        name: 'Work',
+        kind: 'structured',
+        singularName: 'Mark',
+        route: '/work/',
+        fields: {}
+      },
+      { type: 'collection.update', collectionId: 'work', pages: { detail: false, archive: false } }
+    ] as EditOperation[]).state;
+    (p.s.pages[p.owner.id].nodes[p.grid] as InstanceNode).listSources!.people.fields.link = 'entryLink';
+    await show(p);
+    await area('Grid').getByRole('combobox', { name: 'Collection', exact: true }).selectOption('work');
+    await expect.poll(async () => (await saved()).length).toBe(1);
+    expect((await saved())[0]).toMatchObject({
+      type: 'instance.setListSource',
+      source: { query: { collectionId: 'work' }, fields: { name: 'title' } }
+    });
+    expect(((await saved())[0] as { source: { fields: object } }).source.fields).not.toHaveProperty('link');
+  });
 
   it('names each entry a list finds as a link outside its status, and opens the collection, an entry, or its new-entry form', async () => {
     const p = project();

@@ -34,11 +34,18 @@ import {
   type QueryClause,
   type QueryOperator
 } from '@shared/collection-query';
-import { fieldFitProblem, normalizeConnection, rowFieldSchemas, titleFills } from '@shared/collection-rows';
+import {
+  ENTRY_LINK_FIELD,
+  fieldFitProblem,
+  normalizeConnection,
+  rowFieldSchema,
+  rowFieldSchemas,
+  titleFills
+} from '@shared/collection-rows';
 import { requiredGap, requiredKindFits } from '@shared/required';
 import { entryFieldLabel, isEntryDateField, isShownOnly } from '@shared/entry-fields';
 import { archiveDatesOf } from '@shared/archive-sort';
-import { hasArchivePages } from '@shared/collections';
+import { hasArchivePages, hasDetailPages } from '@shared/collections';
 import { useScheduleTick } from '../lib/schedule-tick';
 import { formatDateFieldValue, isCalendarDateTime, todayDate } from '@shared/dates';
 import { connectionProblem, loopCollection, loopProblem, queryCollectionOf } from '@engine/collection-sources';
@@ -49,6 +56,8 @@ import { applyOps, toast, useStore } from '../store';
 import { Tooltip } from '../components/Tooltip';
 import { ChoiceField, DisclosureMark, DraftInput, Field, RequiredMark, Section, Segmented, SwitchRow } from '../components/ui';
 import { CollectionBrowsing } from './CollectionBrowsing';
+import { CollectionSchemaDialog } from './CollectionSchemaDialog';
+import { collectionDesignOffered } from '../lib/actions';
 import { contentJumpsOffered, entryAddOffered, entryTitle, openEntryFrom, openSourceCollection } from '../lib/collection-jumps';
 import { jumpSection, sectionSources, shownEntryAt } from '../lib/entry-source';
 import { SORT_DIRECTION_WORDS, type SortWordsKind } from '../lib/sort-words';
@@ -1220,6 +1229,9 @@ export function ListSourceSwitch({
   manual: ReactNode;
 }) {
   const id = useId();
+  const designOffered = useStore(collectionDesignOffered);
+  /** The collection whose settings are open from here, to turn its entry pages back on. */
+  const [settings, setSettings] = useState<{ collectionId: string; opener: HTMLElement } | null>(null);
   const connection = node.listSources && Object.hasOwn(node.listSources, prop) ? node.listSources[prop] : undefined;
   const hasCollections = Object.keys(state.collections ?? {}).length > 0;
   if (!hasCollections && !connection) return <>{manual}</>;
@@ -1266,6 +1278,8 @@ export function ListSourceSwitch({
       }}
     />
   );
+  // Settings closed by the list's switch to its own items, or by a role that may not change them, stay closed.
+  if (settings && (!connection || !designOffered)) setSettings(null);
   if (!connection)
     return (
       <div className="cq-source" data-list-source={prop}>
@@ -1285,11 +1299,32 @@ export function ListSourceSwitch({
   const section: ElementRef = { owner, instancePath: [], nodeId: node.id };
   // A menu whose entries all show at its top level shows no more of them than it takes there (#1931).
   const shown = listCap(schema, connection);
+  /**
+   * The map as another collection takes it: one without entry pages is not newly given Link to its page (#3165), except
+   * in an item field that must be filled.
+   */
+  const keptFields = (next: string): Record<string, string> => {
+    const to = Object.hasOwn(state.collections ?? {}, next) ? state.collections[next] : undefined;
+    if (next === query.collectionId || !to || hasDetailPages(to.settings)) return connection.fields;
+    return Object.fromEntries(
+      Object.entries(connection.fields).filter(([name, f]) => f !== ENTRY_LINK_FIELD || schema.fields[name]?.required)
+    );
+  };
+  /**
+   * What an item field can read: the fields offered, and the one it reads already when the collection still has it,
+   * though a new choice of it is not offered. Link to its page is one, while entry pages are off (#6924).
+   */
+  const readable = (name: string) => {
+    const chosen = connection.fields[name];
+    if (!collection || !chosen || sources.some(([f]) => f === chosen)) return sources;
+    const kept = rowFieldSchema(collection, chosen);
+    return kept ? [...sources, [chosen, kept] as (typeof sources)[number]] : sources;
+  };
   /** Whether an item field's entry field is wrong: one it needs and lacks, or one that no longer fits it. */
   const broken = (name: string, target: ListProp['fields'][string]) => {
     const chosen = connection.fields[name];
     if (!chosen) return !!target.required;
-    const s = sources.find(([f]) => f === chosen)?.[1];
+    const s = readable(name).find(([f]) => f === chosen)?.[1];
     return (
       !s || !!fieldFitProblem(s, target) || (!!target.required && (!requiredKindFits(s.type, target.type) || !!requiredGap(s, target)))
     );
@@ -1301,7 +1336,7 @@ export function ListSourceSwitch({
         state={state}
         owner={owner}
         query={query}
-        onChange={(q) => send({ ...connection, query: q }, `Choose which entries the ${label} show`)}
+        onChange={(q) => send({ ...connection, fields: keptFields(q.collectionId), query: q }, `Choose which entries the ${label} show`)}
         max={shown}
         note={
           <FoundEntries
@@ -1320,47 +1355,74 @@ export function ListSourceSwitch({
         <h5 className="cq-head" id={`${id}-map`}>
           Each {item} shows
         </h5>
-        {Object.entries(schema.fields).map(([name, target]) => (
-          <div className="cq-map-row" key={name}>
-            <label htmlFor={`${id}-${name}`}>
-              {target.label}
-              {target.required && <RequiredMark />}
-            </label>
-            <select
-              id={`${id}-${name}`}
-              // A field left unfilled reads as a default, quieter than a field that fills it.
-              className={!connection.fields[name] && !broken(name, target) ? 'select sm inherit' : 'select sm'}
-              value={connection.fields[name] ?? ''}
-              aria-invalid={broken(name, target) || undefined}
-              aria-describedby={broken(name, target) && problem ? `${id}-problem` : undefined}
-              onChange={(e) => {
-                const fields = { ...connection.fields };
-                if (e.target.value) fields[name] = e.target.value;
-                else delete fields[name];
-                send({ ...connection, fields }, `Choose what the ${label} show as ${target.label.toLowerCase()}`);
-              }}
-            >
-              <option value="">{unfilled(target, name === schema.titleField && !!collection && titleFills(collection, target))}</option>
-              {/* A field it read that the collection no longer has: said, rather than a blank select. */}
-              {connection.fields[name] && !sources.some(([f]) => f === connection.fields[name]) && (
-                <option value={connection.fields[name]}>Field no longer available</option>
+        {Object.entries(schema.fields).map(([name, target]) => {
+          const options = readable(name);
+          const unlinked = !!collection && connection.fields[name] === ENTRY_LINK_FIELD && !hasDetailPages(collection.settings);
+          const described = [unlinked && `${id}-${name}-unlinked`, broken(name, target) && problem && `${id}-problem`]
+            .filter(Boolean)
+            .join(' ');
+          return (
+            <div className="cq-map-row" key={name}>
+              <label htmlFor={`${id}-${name}`}>
+                {target.label}
+                {target.required && <RequiredMark />}
+              </label>
+              <select
+                id={`${id}-${name}`}
+                // A field left unfilled reads as a default, quieter than a field that fills it.
+                className={!connection.fields[name] && !broken(name, target) ? 'select sm inherit' : 'select sm'}
+                value={connection.fields[name] ?? ''}
+                aria-invalid={broken(name, target) || undefined}
+                aria-describedby={described || undefined}
+                onChange={(e) => {
+                  const fields = { ...connection.fields };
+                  if (e.target.value) fields[name] = e.target.value;
+                  else delete fields[name];
+                  send({ ...connection, fields }, `Choose what the ${label} show as ${target.label.toLowerCase()}`);
+                }}
+              >
+                <option value="">{unfilled(target, name === schema.titleField && !!collection && titleFills(collection, target))}</option>
+                {/* A field it read that the collection no longer has: said, rather than a blank select. */}
+                {connection.fields[name] && !options.some(([f]) => f === connection.fields[name]) && (
+                  <option value={connection.fields[name]}>Field no longer available</option>
+                )}
+                {options
+                  // The one chosen stays listed, so a connection that no longer fits still says what it reads.
+                  .filter(
+                    ([f, s]) =>
+                      f === connection.fields[name] ||
+                      (!fieldFitProblem(s, target) &&
+                        !(target.required && (!requiredKindFits(s.type, target.type) || requiredGap(s, target))))
+                  )
+                  .map(([f, s]) => (
+                    <option key={f} value={f}>
+                      {s.label}
+                    </option>
+                  ))}
+              </select>
+              {unlinked && (
+                <p className="field-hint cq-map-note">
+                  <span id={`${id}-${name}-unlinked`}>
+                    Each {item} shows unlinked: {collection.settings.name} has no entry pages.
+                  </span>
+                  {designOffered && (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        className="link-btn"
+                        aria-label={`Collection settings of ${collection.settings.name}`}
+                        onClick={(e) => setSettings({ collectionId: collection.settings.id, opener: e.currentTarget })}
+                      >
+                        Collection settings
+                      </button>
+                    </>
+                  )}
+                </p>
               )}
-              {sources
-                // The one chosen stays listed, so a connection that no longer fits still says what it reads.
-                .filter(
-                  ([f, s]) =>
-                    f === connection.fields[name] ||
-                    (!fieldFitProblem(s, target) &&
-                      !(target.required && (!requiredKindFits(s.type, target.type) || requiredGap(s, target))))
-                )
-                .map(([f, s]) => (
-                  <option key={f} value={f}>
-                    {s.label}
-                  </option>
-                ))}
-            </select>
-          </div>
-        ))}
+            </div>
+          );
+        })}
         {problem && (
           <p className="field-error cq-problem" id={`${id}-problem`}>
             {problem}
@@ -1399,6 +1461,15 @@ export function ListSourceSwitch({
               on ? `Let visitors search, filter and sort the ${label}` : `Stop letting visitors search, filter and sort the ${label}`
             )
           }
+        />
+      )}
+      {/* Outside the note that opens it, which goes once entry pages are saved on. */}
+      {settings && (
+        <CollectionSchemaDialog
+          collectionId={settings.collectionId}
+          at="pages"
+          opener={settings.opener}
+          onClose={() => setSettings(null)}
         />
       )}
     </div>

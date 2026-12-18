@@ -153,8 +153,8 @@ export function CollectionSchemaDialog({
   onClose: () => void;
   /** What focus goes back to, when it was captured as the dialog was asked for (a menu it was chosen in has closed since). */
   opener?: HTMLElement;
-  /** Where to open: at its Fields, scrolled to and with Add a field ready. */
-  at?: 'fields';
+  /** Where to open: at its Fields, scrolled to and with Add a field ready, or at A page for each entry. */
+  at?: 'fields' | 'pages';
 }) {
   const snap = useStore((s) => s.snapshot);
   const collection = snap && Object.hasOwn(snap.state.collections, collectionId) ? snap.state.collections[collectionId] : undefined;
@@ -182,10 +182,12 @@ export function CollectionSchemaDialog({
   const addMenu = useMenu();
   const ready = !!(snap && collection && draft && base);
   useEffect(() => {
-    if (at !== 'fields' || !ready) return;
+    if (!at || !ready) return;
     const raf = requestAnimationFrame(() => {
-      const add = document.getElementById(`${uid}-add-field`);
-      add?.scrollIntoView({ block: 'center' });
+      const target = document.getElementById(at === 'fields' ? `${uid}-add-field` : `${uid}-detail`);
+      target?.scrollIntoView({ block: 'center' });
+      // Add a field takes focus as the dialog opens (data-autofocus); the switch takes it here.
+      if (at === 'pages') target?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(raf);
   }, [at, ready, uid]);
@@ -788,6 +790,7 @@ export function CollectionSchemaDialog({
           <h3 id={`${uid}-pages`}>Pages</h3>
           {/* Off and on again keeps the listing as it was: Save turns it off with the entries' pages (schemaUpdateOp). */}
           <SwitchRow
+            id={`${uid}-detail`}
             checked={draft.detail}
             onChange={(detail) => set({ detail })}
             label="A page for each entry"

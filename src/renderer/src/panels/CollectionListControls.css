@@ -319,6 +319,10 @@
   .cq-map > .cq-head {
     margin-bottom: 2px;
   }
+  .cq-map-note {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
   .cq-map-row label {
     display: flex;
     flex-wrap: wrap;
