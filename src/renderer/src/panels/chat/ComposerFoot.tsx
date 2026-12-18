@@ -50,6 +50,7 @@ export function ComposerFoot(chat: {
     logRef,
     dropping,
     attachMenu,
+    setupMenu,
     sending,
     switching,
     clearingHistory,
@@ -60,7 +61,7 @@ export function ComposerFoot(chat: {
   const { dictation, dictationState } = chat.box;
   const { next } = chat.recipient;
   const { forecast, meterOn, meterUsed } = chat.target;
-  const { openSettings, modelButton } = chat.models;
+  const { offersSetup, connectToSend, modelButton } = chat.models;
   const { command, commandLabel, changedTarget } = chat.requests;
   const { attachable, addImages, takesImage, takesNewImage, answerImages, answer } = chat.files;
   const { compactConversation, hasShots, send } = chat.delivery;
@@ -311,7 +312,16 @@ export function ComposerFoot(chat: {
           </button>
         ) : !configured ? (
           // Unfilled: the setup above the box holds the one filled button.
-          <button className="btn btn-sm" onClick={openSettings}>
+          <button
+            className="btn btn-sm"
+            {...(offersSetup ? setupMenu.triggerProps() : {})}
+            onClick={(e) => connectToSend(e.currentTarget)}
+            onKeyDown={(e) => {
+              if (!offersSetup || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+              e.preventDefault();
+              connectToSend(e.currentTarget, e.key === 'ArrowUp');
+            }}
+          >
             <KeyRound /> Connect to send…
           </button>
         ) : (

@@ -88,7 +88,7 @@ export function useConversationMoves(chat: {
     focusLost,
     focusOpened
   } = chat.state;
-  const { chatModel, waitingForDevice, defaultModel, configured, anyConnected, msgs } = chat.model;
+  const { chatModel, defaultModel, configured, settingUp, msgs } = chat.model;
   const { sendingNow } = chat.shortcuts;
   const { openNamedRef, openNamed } = chat.box;
   const { composerRecipient, freshing } = chat.recipient;
@@ -339,8 +339,6 @@ export function useConversationMoves(chat: {
       : blank
         ? 'This conversation is new already.'
         : null;
-  /** Nothing connected and nothing to switch to: the empty chat is where AI is set up (#6137). */
-  const settingUp = !configured && !waitingForDevice && !anyConnected;
   // Before a chat can start, the conversation bar holds nothing to reach: it shows once there is an earlier conversation, a
   // name, or a draft here or in a conversation left unsent, so past chats stay reachable with no provider. Until the list
   // is known it stays away, so a first visit never shows it and then takes it back.
@@ -598,7 +596,6 @@ export function useConversationMoves(chat: {
     recoverDraft,
     askClearHistory,
     newBlocked,
-    settingUp,
     headShown,
     draftLink,
     showChatMenu,

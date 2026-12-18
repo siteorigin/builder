@@ -57,7 +57,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  'window.so = { shots: (list) => useStore.setState({ chatScreenshots: { c_m: list } }), arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, variationsStage: () => useStore.getState().designVariations, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
+  'window.so = { handoff: () => useStore.setState((s) => ({ chatDrafts: {}, chatFocus: { workspaceKey: "w", pageId: s.pageId, at: Date.now() } })), show: (id, messages) => useStore.setState({ conversation: { id, title: "Models", createdAt: time, messages } }), drafted: () => useStore.getState().chatDrafts.c_m, shots: (list) => useStore.setState({ chatScreenshots: { c_m: list } }), arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, variationsStage: () => useStore.getState().designVariations, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
 ].join('\n');
 
 /**
@@ -481,6 +481,111 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');
     await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
     expect((await calls('ai.send'))[0][3]).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a3b' });
+  });
+
+  describe('Connect to send… on a draft written before AI is set up (#6837)', () => {
+    const free: ProviderStatus = {
+      id: 'siteorigin',
+      label: 'SiteOrigin AI',
+      configured: true,
+      source: null,
+      storage: 'local-file',
+      models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }],
+      disclosure: 'SiteOrigin receives your messages.'
+    };
+    const REQUEST = 'Write a page for my bike repair shop';
+    const time = '2026-11-27T00:00:00.000Z';
+    const earlier = [
+      { id: 'm_u', role: 'user', text: 'Which pages are there?', time, runId: 'r_1' },
+      { id: 'm_a', role: 'assistant', text: 'Only Home.', time, runId: 'r_1', activities: [] }
+    ];
+    const box = () => page.getByRole('textbox', { name: 'Message', exact: true });
+    const connect = () => page.getByRole('button', { name: 'Connect to send…', exact: true });
+    const choices = () => page.getByRole('menu', { name: 'Set up AI to send', exact: true });
+    const confirmStep = () => page.getByRole('heading', { name: 'Use free SiteOrigin AI?', exact: true });
+    const hasFocus = (el: Locator) => expect.poll(() => el.and(page.locator(':focus')).count()).toBe(1);
+    const show = (id: string, messages: object[]) =>
+      page.evaluate(([i, m]) => (globalThis as unknown as { so: { show(...a: unknown[]): void } }).so.show(i, m), [id, messages] as const);
+    /** Write with AI's message box, forced open with no provider, with a request typed in it. */
+    const write = async (providers: ProviderStatus[], messages: object[] = []) => {
+      await mount(providers, 'openai');
+      await show('c_m', messages);
+      await page.evaluate('so.handoff()');
+      await hasFocus(box());
+      await box().fill(REQUEST);
+    };
+
+    for (const [where, messages] of [
+      ['an empty chat', []],
+      ['a conversation with messages', earlier]
+    ] as const)
+      it(`offers the setup’s two choices, and keeps the draft through them, in ${where}`, async () => {
+        await write([free, hosted('openai', false), hosted('anthropic', false), local(false)], [...messages]);
+        await connect().click();
+        expect(await choices().getByRole('menuitem').allInnerTexts()).toEqual([
+          'Set up free SiteOrigin AI',
+          'Use your own key or local model'
+        ]);
+        expect(await modal()).toBeNull();
+        // Escape leaves everything as it was.
+        await page.keyboard.press('Escape');
+        await hasFocus(connect());
+        // The free choice is confirmed in the chat, after what it receives; Back returns to the button it came from.
+        await connect().click();
+        await choices().getByRole('menuitem', { name: 'Set up free SiteOrigin AI', exact: true }).click();
+        await hasFocus(confirmStep());
+        await page.getByText('SiteOrigin receives your messages.', { exact: true }).waitFor();
+        expect(await box().inputValue()).toBe(REQUEST);
+        await page.getByRole('button', { name: 'Back', exact: true }).click();
+        await hasFocus(connect());
+        expect(await confirmStep().count()).toBe(0);
+        // Your own provider is as direct as it was.
+        await connect().click();
+        await choices().getByRole('menuitem', { name: 'Use your own key or local model', exact: true }).click();
+        expect(await modal()).toEqual({ kind: 'settings', tab: 'ai' });
+        // From the keyboard, confirmed: the request waits in the box, and only Send sends it.
+        await connect().focus();
+        await page.keyboard.press('ArrowDown');
+        await choices().waitFor();
+        await hasFocus(choices().getByRole('menuitem').first());
+        await page.keyboard.press('Enter');
+        await hasFocus(confirmStep());
+        await page.getByRole('button', { name: 'Use free SiteOrigin AI', exact: true }).click();
+        await hasFocus(box());
+        expect(await box().inputValue()).toBe(REQUEST);
+        for (const path of ['ai.send', 'ai.testProvider', 'app.setSettings']) expect(await calls(path)).toEqual([]);
+        await page.getByRole('button', { name: 'Send', exact: true }).click();
+        await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+        const [sent] = await calls('ai.send');
+        expect(sent[0]).toBe(REQUEST);
+        expect(sent[3]).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a3b' });
+      });
+
+    it('returns to the confirm step already open, and puts it away with the conversation', async () => {
+      await write([free, hosted('openai', false)]);
+      await page.getByRole('button', { name: 'Set up free SiteOrigin AI', exact: true }).click();
+      await box().focus();
+      await connect().click();
+      await choices().getByRole('menuitem', { name: 'Set up free SiteOrigin AI', exact: true }).click();
+      await hasFocus(confirmStep());
+      await show('c_other', []);
+      await expect.poll(() => confirmStep().count()).toBe(0);
+      expect(await page.evaluate('so.drafted()')).toBe(REQUEST);
+    });
+
+    it('opens Settings at once where the free tier isn’t offered, or another provider is set up', async () => {
+      for (const providers of [
+        [hosted('openai', false), hosted('anthropic', false)],
+        [free, hosted('openai', false), hosted('anthropic', true)]
+      ]) {
+        await write(providers);
+        expect(await connect().getAttribute('aria-haspopup')).toBeNull();
+        await connect().click();
+        expect(await modal()).toEqual({ kind: 'settings', tab: 'ai' });
+        expect(await box().inputValue()).toBe(REQUEST);
+        await context.close();
+      }
+    });
   });
 
   it('answers what happens to files and images from Attach files, in the Chat guide’s Context topic (#6137)', async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ChevronDown, Cpu, Settings2 } from 'lucide-react';
+import { ChevronDown, Cpu, KeyRound, Settings2, Sparkles } from 'lucide-react';
 import type { ProviderId } from '@shared/api';
 import { api, getState, refreshProviders, saveSettings, setState, toast } from '../../store';
 import { recipientText } from '../../lib/chatRecipient';
@@ -18,8 +18,8 @@ import type { RunStripParts } from './runStripParts';
 
 /** The menu that picks this conversation’s model, and the buttons that open it. */
 export function useModelMenu(chat: { state: ChatState; model: ChatModelState; recipient: ChatRecipient; strip: RunStripParts }) {
-  const { providers, modelMenu, sending, localListing, setLocalListing, listingSeq, focusComposer } = chat.state;
-  const { chatModel, routed, pinned, device, defaultModel, chatSettings } = chat.model;
+  const { providers, modelMenu, setupMenu, aiSetup, sending, localListing, setLocalListing, listingSeq, focusComposer } = chat.state;
+  const { settingUp, freeTier, chatModel, routed, pinned, device, defaultModel, chatSettings } = chat.model;
   const { inFlight, pending, setServerModel, probeSeq, next, localBaseURL } = chat.recipient;
   const { runModelShown } = chat.strip;
 
@@ -67,6 +67,26 @@ export function useModelMenu(chat: { state: ChatState; model: ChatModelState; re
     setState({ chatModels: { ...now.chatModels, [now.conversation.id]: pick } });
     storePick(now.conversation.id, pick);
     focusComposer();
+  };
+  /** Connect to send offers the setup's own two choices first (#6837), not only Settings, where a key is asked for. */
+  const offersSetup = settingUp && !!freeTier;
+  const connectToSend = (el: HTMLElement, focusLast = false) => {
+    if (!offersSetup) return openSettings();
+    setupMenu.openAt(
+      el,
+      [
+        {
+          label: 'Set up free SiteOrigin AI',
+          icon: <Sparkles />,
+          // Its confirm step, in the setup above or under the conversation. The draft stays, and nothing is sent.
+          // A frame later, once the menu has let go of focus.
+          onSelect: () => requestAnimationFrame(() => aiSetup.current?.confirmFree(el))
+        },
+        { label: 'Use your own key or local model', icon: <KeyRound />, onSelect: openSettings }
+      ],
+      'Set up AI to send',
+      { focusLast, above: true }
+    );
   };
   /** Make this conversation's model the one new chats start with. */
   const makeDefault = async (m: ChatModel, label: string) => {
@@ -279,7 +299,7 @@ export function useModelMenu(chat: { state: ChatState; model: ChatModelState; re
     </Tooltip>
   ) : null;
 
-  return { openSettings, openProviderSettings, useFreeTier, connectedModelButton, modelButton };
+  return { openSettings, openProviderSettings, useFreeTier, offersSetup, connectToSend, connectedModelButton, modelButton };
 }
 
 export type ModelMenu = ReturnType<typeof useModelMenu>;

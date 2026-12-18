@@ -6,6 +6,7 @@ import { previewAddress } from '../../lib/preview-place';
 import { attachedCopyFor } from '../../lib/chatCopiedComponent';
 import { componentCopyHere } from '../../lib/clipboard';
 import { useMenu } from '../../components/ui';
+import type { AiSetupHandle } from './AiSetup';
 import { type TurnActions, requestBefore } from './turn';
 
 /**
@@ -119,6 +120,8 @@ export function useChatState() {
   const draftFirst = draftBox !== null;
   const draftButton = useRef<HTMLButtonElement>(null);
   const setupId = useId();
+  /** The setup on screen, whose confirm step the composer's Connect to send opens (#6837). */
+  const aiSetup = useRef<AiSetupHandle>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   // Image files dragged over the composer from the desktop: it shows it takes them (#679), and how many drops are still
@@ -203,6 +206,7 @@ export function useChatState() {
   const scopeMenu = useMenu();
   const modeMenu = useMenu();
   const modelMenu = useMenu();
+  const setupMenu = useMenu();
   const [sending, setSending] = useState(false);
   // A model chosen in the composer is saved before the next message can go: sent sooner, it would still name the model
   // before, and the main process would refuse it as moved (#954).
@@ -307,6 +311,7 @@ export function useChatState() {
     draftFirst,
     draftButton,
     setupId,
+    aiSetup,
     logRef,
     taRef,
     fileOver,
@@ -350,6 +355,7 @@ export function useChatState() {
     scopeMenu,
     modeMenu,
     modelMenu,
+    setupMenu,
     sending,
     setSending,
     switching,

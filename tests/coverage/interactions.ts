@@ -6755,8 +6755,14 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Have the assistant write an empty page for me',
     start: 'A new Blank page, or a page with only its introduction',
-    routes: ['canvas:Write with AI'],
-    outcome: 'Write with AI opens the AI panel about that page with the message box focused, before a provider is connected too',
+    routes: [
+      'canvas:Write with AI',
+      'chat:Connect to send',
+      'item:useModelMenu:Set up free SiteOrigin AI',
+      'item:useModelMenu:Use your own key or local model'
+    ],
+    outcome:
+      'Write with AI opens the AI panel about that page with the message box focused, before a provider is connected too; Connect to send… then offers the free tier, confirmed in the chat, or your own provider in Settings, keeps the draft, and sends nothing until Send',
     scenario: 'Blank starter · none',
     proof: [
       {
@@ -6769,7 +6775,17 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'with a provider connected, Write with AI focuses the message box about the empty page'
       },
-      { test: 'tests/unit/write-with-ai.test.ts', kind: 'unit' }
+      { test: 'tests/unit/write-with-ai.test.ts', kind: 'unit' },
+      {
+        test: 'tests/unit/chat-model-menu-browser.test.ts',
+        kind: 'unit',
+        step: 'returns to the confirm step already open, and puts it away with the conversation'
+      },
+      {
+        test: 'tests/unit/chat-model-menu-browser.test.ts',
+        kind: 'unit',
+        step: 'offers the setup’s two choices, and keeps the draft through them'
+      }
     ]
   },
   {
