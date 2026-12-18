@@ -13,7 +13,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
+import type { ElementRef, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { listThemes } from '@catalogue/index';
@@ -223,6 +223,25 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     }>('window.store()');
   const saved = () => page.evaluate<EditOperation[]>('window.saved');
   const area = (name: string) => page.getByRole('region', { name });
+
+  it('opens the collection’s settings at A page for each entry from a list left unlinked without them', async () => {
+    const p = project();
+    const list = p.s.pages[p.owner.id].nodes[p.grid] as InstanceNode;
+    list.listSources!.people.fields.link = 'entryLink';
+    p.s.collections.team.settings.pages = { ...p.s.collections.team.settings.pages, detail: false };
+    await show(p);
+    const settings = area('Grid').getByRole('button', { name: 'Collection settings of Team' });
+    await settings.click();
+    const dialog = page.getByRole('dialog');
+    const pages = dialog.getByRole('switch', { name: 'A page for each entry' });
+    await pages.waitFor();
+    await expect.poll(() => pages.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await pages.getAttribute('aria-checked')).toBe('false');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await expect.poll(() => settings.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await saved()).toEqual([]);
+  });
 
   it('names each entry a list finds as a link outside its status, and opens the collection, an entry, or its new-entry form', async () => {
     const p = project();
