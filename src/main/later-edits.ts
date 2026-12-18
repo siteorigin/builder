@@ -31,6 +31,8 @@ export interface PrintedPart {
   c?: string;
   /** A font, which the website's styles offer whether or not anything uses it (shared/fonts). */
   f?: true;
+  /** Said of the site's part: visitors got the holding page (Coming soon or Maintenance) in place of the pages and entries. */
+  held?: true;
 }
 
 /** Digests of documents already worked out, by the document: an edit makes a new one, so unchanged parts are never read twice. */
@@ -131,7 +133,10 @@ function printOf(state: ProjectState): WebsitePrint {
   void _samples;
   print.header = { h: digest(shell.header) };
   print.footer = { h: digest(shell.footer) };
-  print.site = { h: digest(JSON.stringify({ ...site, redirects: state.site.redirects ?? [] })) };
+  print.site = {
+    h: digest(JSON.stringify({ ...site, redirects: state.site.redirects ?? [] })),
+    ...(holdingMode(state.site) ? { held: true as const } : {})
+  };
   print.styles = { h: digest(JSON.stringify({ tokens: live.tokens, themeLock: live.themeLock })) };
   const { assets, ...library } = live.assets;
   print.library = { h: digest(JSON.stringify(library)) };
@@ -260,7 +265,7 @@ export function unexportedChanges(then: WebsitePrint, now: WebsitePrint): Websit
         ...(!has.has(route) ? { removed: true as const } : !had.has(route) ? { added: true as const } : {})
       });
   }
-  return { pages, entries, shared };
+  return { pages, entries, shared, ...(then.site?.held ? { wasHeld: true as const } : {}) };
 }
 
 /**

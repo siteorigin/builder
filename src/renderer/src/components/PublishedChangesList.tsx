@@ -1,18 +1,25 @@
 /**
  * What changed in the website since its last publish (#5310), as the toolbar's Edits waiting and the Publish dialog
  * list it: each page and post, read-only, a click away in the editor; then what their pages share, and the website's
- * own code. Something deleted since is said, and leads nowhere; something made a draft again still opens.
+ * own code. Something deleted since is said, and leads nowhere; something made a draft again or scheduled still opens. How many pages and posts leave the live site is said above the list.
  */
 import './PublishedChangesList.css';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PublishedChanges } from '@shared/api';
-import { findEntry } from '@shared/collections';
-import { changedParts, type ChangedPartTarget } from '../lib/published-changes';
+import { findEntry, isScheduledEntry } from '@shared/collections';
+import { changedParts, removalSummary, type ChangedPartTarget } from '../lib/published-changes';
 import { openTaskTarget } from '../lib/project-tasks';
 import { openSiteSettings } from '../lib/site-settings';
 import { openSiteStyles } from '../lib/actions';
 import { flushOpenPost } from '../lib/post-draft';
 import { getState, toast, useStore } from '../store';
+
+const BADGES = {
+  new: { tone: 'green', word: 'New' },
+  draft: { tone: 'amber', word: 'Draft now' },
+  scheduled: { tone: 'amber', word: 'Scheduled' },
+  removed: { tone: 'red', word: 'Removed' }
+} as const;
 
 /** How many lines show before the rest are a click away. */
 const SHOWN = 6;
@@ -96,7 +103,11 @@ export function PublishedChangesList({
     () =>
       changedParts(changes, {
         page: (id) => !!state && Object.hasOwn(state.pages, id),
-        entry: (id) => !!state && !!findEntry(state, id)
+        entry: (id) => !!state && !!findEntry(state, id),
+        scheduled: (id) => {
+          const entry = state && findEntry(state, id)?.entry;
+          return !!entry && entry.draft === false && isScheduledEntry(entry);
+        }
       }),
     [changes, state]
   );
@@ -104,6 +115,7 @@ export function PublishedChangesList({
   if (!parts.length) return null;
   const shown = all ? parts : parts.slice(0, SHOWN);
   const more = parts.length - shown.length;
+  const removals = removalSummary(parts, changes.wasHeld);
   return (
     <section
       ref={section}
@@ -114,6 +126,11 @@ export function PublishedChangesList({
       <h3 id={`${id}-title`} className="published-changes-title">
         Changed since the last publish <span className="published-changes-count">{parts.length}</span>
       </h3>
+      {removals && (
+        <p className="published-changes-removals" data-testid="published-removals">
+          {removals}
+        </p>
+      )}
       <ul className="published-changes-list" id={`${id}-list`}>
         {shown.map((p) => (
           <li key={p.key} className="published-changes-item" data-change={p.change} data-key={p.key}>
@@ -129,11 +146,7 @@ export function PublishedChangesList({
               <span className="published-changes-name">{p.label}</span>
             )}
             <span className="published-changes-kind">{p.kind}</span>
-            {p.change && (
-              <span className={`badge ${p.change === 'removed' ? 'red' : p.change === 'draft' ? 'amber' : 'green'}`}>
-                {p.change === 'new' ? 'New' : p.change === 'draft' ? 'Draft now' : 'Removed'}
-              </span>
-            )}
+            {p.change && <span className={`badge ${BADGES[p.change].tone}`}>{BADGES[p.change].word}</span>}
           </li>
         ))}
       </ul>

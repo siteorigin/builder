@@ -528,6 +528,31 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await list.count()).toBe(0);
   });
 
+  it('says what leaves the live site before the rest of the list is shown, drafts apart from deletions (#6976)', async () => {
+    const made = JSON.parse(project) as ProjectState;
+    const home = made.pages[made.site.homePageId];
+    made.pages['pulled'] = { ...home, id: 'pulled', title: 'Pulled', route: '/pulled/', draft: true };
+    const edited = Array.from({ length: 6 }, (_, i) => ({ id: home.id + i, title: `Edited ${i}` }));
+    const changes = {
+      pages: [...edited, { id: 'gone', title: 'Old offer', removed: true }, { id: 'pulled', title: 'Pulled', removed: true }],
+      entries: [{ id: 'gone-post', title: 'Old news', collectionId: 'blog', removed: true }],
+      shared: []
+    };
+    await load({ ...BOUND, hostTarget: { ...TARGET, changes } }, JSON.stringify(made).replace(/</g, '\\u003c'));
+    await page.getByTestId('publish-state').click();
+    const list = page.getByTestId('published-changes');
+    await list.waitFor();
+    expect(await list.locator('li').count()).toBe(6);
+    const said = 'Publishing removes from the live site: 1 draft page, 1 deleted page and 1 deleted post.';
+    expect(await list.getByTestId('published-removals').innerText()).toBe(said);
+    await list.getByRole('button', { name: 'Show 3 more' }).click();
+    expect(await list.getByTestId('published-removals').innerText()).toBe(said);
+    expect(await list.getByRole('button', { name: 'Pulled' }).count()).toBe(1);
+    expect((await button().innerText()).trim()).toBe('Publish changes');
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+  });
+
   it('lists Production first, then each named destination with its own state, address and Publish (#4559)', async () => {
     await load({
       ...BOUND,

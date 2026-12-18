@@ -306,6 +306,8 @@ export interface WebsiteChanges {
   pages: Array<{ id: string; title: string; added?: true; removed?: true }>;
   entries: Array<{ id: string; title: string; collectionId: string; added?: true; removed?: true }>;
   shared: UnexportedSharedPart[];
+  /** The delivery compared with served only the holding page (Coming soon or Maintenance), so visitors had no page or post of it (#6976). */
+  wasHeld?: true;
 }
 
 /** A named destination's state (#4559), as the toolbar's Publish menu lists it after Production. */
