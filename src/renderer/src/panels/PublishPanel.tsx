@@ -1396,13 +1396,14 @@ export function PublishPanel({
       setGitChosen(true);
     }
   }, [gitConnected, connections, binding, chosen]);
-  // A target the project turns out to have comes before the destination remembered.
+  // A target the project turns out to have comes before the destination remembered; with one only for the other way, a
+  // connected repository still does too, whichever of them is read first.
   useEffect(() => {
     if (!publishesTo || !restored.current) return;
     restored.current = false;
     setChosen(null);
-    setGitChosen(false);
-  }, [publishesTo]);
+    setGitChosen(!binding && !!gitConnected);
+  }, [publishesTo, binding, gitConnected]);
   useEffect(() => {
     if (!openedWith.key) return;
     const destination = publishesTo || gitConnected ? null : gitChosen ? 'git' : chosen;

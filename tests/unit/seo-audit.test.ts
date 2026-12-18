@@ -152,7 +152,7 @@ describe('baseline rules', () => {
     // Content mode keeps the site's settings as they are, so a publish sets no address either.
     const content = copy(run(state, { type: 'site.update', baseUrl: '' }));
     content.manifest.editingMode = 'content';
-    expect(only(content, 'SEO_BASE_URL_MISSING')[0].explanation).not.toContain('No address yet');
+    expect(only(content, 'SEO_BASE_URL_MISSING')[0].explanation).toMatch(/^Without it the website has no canonical links[^?]*$/);
     const bad = copy(state);
     bad.site.baseUrl = 'ftp://example.com';
     expect(only(bad, 'SEO_BASE_URL_INVALID')[0].explanation).not.toContain('No address yet');

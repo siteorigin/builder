@@ -7875,6 +7875,55 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => destinationSelect(page).innerText()).toBe('Git repository');
     });
 
+    it('settles on where the project publishes whichever is read first, but never under the author’s hand (#6835)', async () => {
+      // Each read answers when the test lets it.
+      const bridge = HOSTING_BRIDGE.replace(
+        "key === 'gitRemoteStatus' ? async () => ({ ok: true, remote: null })",
+        "key === 'gitRemoteStatus' ? async () => (window.__holdGit && (await new Promise((r) => (window.__releaseGit = r))), { ok: true, remote: window.__git ?? null })"
+      ).replace(
+        "key === 'hostingStatus' ? async () =>",
+        "key === 'hostingStatus' ? async () => (window.__holdHosts && (await new Promise((r) => (window.__releaseHosts = r))), 0) ||"
+      );
+      const GIT =
+        "window.__git = { bindingId: 'rb_0123456789abcdef01234567', url: 'https://git.example/team/site.git', branch: 'main', acknowledged: null };";
+      const HELD = 'window.__holdGit = window.__holdHosts = true;';
+      const OTHER = `window.__other = { ...window.__binding, id: 'other', mode: 'full' }; ${FIRST}`;
+      const kept = () => page.evaluate('window.__store.getState().publishChoice');
+      const remembered = () =>
+        page.evaluate(
+          "window.__store.setState({ publishChoice: { workspaceKey: 'w1', destination: 'vercel' } }); window.__releaseGit = window.__releaseHosts = null; window.__reopen()"
+        );
+      const release = async (which: string) => {
+        await expect.poll(() => page.evaluate(`!!window.__release${which}`)).toBe(true);
+        await page.evaluate(`window.__release${which}()`);
+        await page.waitForTimeout(150);
+      };
+      for (const order of [
+        ['Git', 'Hosts'],
+        ['Hosts', 'Git']
+      ]) {
+        await open({ bridge, setup: `${OTHER} ${GIT} ${HELD}` });
+        await remembered();
+        for (const which of order) await release(which);
+        await expect.poll(() => destinationSelect(page).innerText()).toBe('Git repository');
+        await page.context().close();
+      }
+      // The author at the destination's controls as the repository is read: what they are using stays.
+      await open({ bridge, setup: `${FIRST} ${GIT} ${HELD}` });
+      await remembered();
+      await destinationSelect(page).focus();
+      await release('Hosts');
+      await release('Git');
+      expect(await destinationSelect(page).innerText()).toBe('Vercel');
+      await page.context().close();
+      // Chosen before the target is read: shown as chosen, and not remembered once there is a target.
+      await open({ bridge, setup: HELD });
+      await chooseDestination(page, 'Vercel');
+      await expect.poll(kept).toEqual({ workspaceKey: 'w1', destination: 'vercel' });
+      await release('Hosts');
+      await expect.poll(kept).toBeNull();
+    });
+
     it('says where a static site’s built-in forms run', async () => {
       const state = withForm({ provider: 'builtin' });
       await open({ state: { ...state, site: { ...state.site, deployTarget: 'static' } }, setup: FIRST });
