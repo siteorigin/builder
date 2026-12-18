@@ -264,6 +264,9 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     expect(shown.map((x) => x[2]).sort()).toEqual([MEDIA_QUERIES.desktop, MEDIA_QUERIES.tablet, MEDIA_QUERIES.phone].sort());
     for (const [navigationId, decls, , node] of shown)
       expect([navigationId, decls, node]).toEqual(['n1', [['object-position', '30% 60%']], 'pic']);
+    // Each size's page is told the query its own width answers.
+    for (const f of page.frames().filter((f) => f.name().startsWith('so-measure-')))
+      expect(await f.evaluate('matchMedia(window.__styles[0].media).matches')).toBe(true);
     await page.evaluate('window.focusStep(null)');
     await poll(async () => (await told()).map((got) => got.at(-1)?.clear)).toEqual([true, true, true]);
   });

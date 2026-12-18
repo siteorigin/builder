@@ -636,7 +636,17 @@ const sizePages = new Set<SizePage>();
 export function addStylePreviewPage(size: ScreenSize, s: StylePreviewSink): () => void {
   const page = { size, sink: s };
   sizePages.add(page);
-  return () => void sizePages.delete(page);
+  return () => {
+    sizePages.delete(page);
+    // A dragged step still unsaved comes off a page that will hear no more of the drag; a save's pick is handed to it.
+    for (const [id, now] of shownNow) {
+      if (now.forSave || now.sent || !now.on.includes(s)) continue;
+      s.clear(id, now.n);
+      now.on = now.on.filter((at) => at !== s);
+      if (!now.on.length) shownNow.delete(id);
+    }
+    noteStepping();
+  };
 }
 
 /** Where a pick shows: the canvas, whichever sink speaks for it now, or a page beside it. */
@@ -771,9 +781,10 @@ function showOn(id: string, places: Place[], forSave: boolean): ((saved: unknown
     endPick(id);
     return null;
   }
-  // A page that showed the control's last pick and takes none of this one lets that one go.
+  // A page that showed the control's last dragged step and takes none of this one lets that step go. One sent with its
+  // save stays: that save still reaches the page.
   const was = shownNow.get(id);
-  for (const at of was?.on ?? []) if (!on.includes(at)) sinkOf(at)?.clear(id, was!.n);
+  if (was && !was.forSave && !was.sent) for (const at of was.on) if (!on.includes(at)) sinkOf(at)?.clear(id, was.n);
   shownNow.set(id, { n, on, target, props, forSave });
   noteStepping();
   return (saved) => handOver(id, n, on, saved);

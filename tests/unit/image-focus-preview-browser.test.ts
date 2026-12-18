@@ -27,7 +27,7 @@ const ENTRY = [
   'window.sets = [];',
   `const image = { src: ${JSON.stringify(PICTURE)}, width: 40, height: 30, below: [] };`,
   "createRoot(document.getElementById('root')).render(h(StyleControls, { styles: { base: { aspectRatio: '1 / 1' } }, allowed: ['aspectRatio', 'objectPosition'], tokens: window.__theme.tokens, image,",
-  '  onSet: (prop, value) => { window.sets.push([prop, value]); return Promise.resolve({ revision: 2 }); },',
+  '  onSet: (prop, value) => { window.sets.push([prop, value]); return window.holdSaves ? new Promise((r) => (window.release = r)) : Promise.resolve({ revision: 2 }); },',
   '  onPreview: (prop, value) => window.previews.push([prop, value]) }));'
 ].join('\n');
 
@@ -125,9 +125,12 @@ describe.skipIf(!browserInstalled)('Image focus shown before its save (#6935)', 
   it('shows the point as it is dragged, and saves once on release', async () => {
     await drag();
     expect((await previews()).at(-1)).toEqual(['objectPosition', expect.stringMatching(/^\d/)]);
+    const box = (await page.locator('.focus-pad').boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.2);
+    expect((await previews()).at(-1)).toEqual(['objectPosition', '80% 20%']);
     expect(await sets()).toEqual([]);
     await page.mouse.up();
-    await expect.poll(sets).toHaveLength(1);
+    await expect.poll(sets).toEqual([['objectPosition', '80% 20%']]);
   });
 
   it('takes the point off on Escape, saving nothing', async () => {
@@ -141,5 +144,16 @@ describe.skipIf(!browserInstalled)('Image focus shown before its save (#6935)', 
   it('shows an arrow key’s step', async () => {
     await page.getByLabel('Image focus across, percent from the left').press('ArrowUp');
     expect(await previews()).toContainEqual(['objectPosition', '51% 50%']);
+  });
+
+  it('keeps showing the point being dragged as a change that waited is sent', async () => {
+    await page.evaluate('window.holdSaves = true');
+    const across = page.getByLabel('Image focus across, percent from the left');
+    await across.press('ArrowUp');
+    await across.press('ArrowUp');
+    await drag();
+    await page.evaluate('window.release({ revision: 2 })');
+    await expect.poll(sets).toHaveLength(2);
+    expect((await previews()).at(-1)).toEqual(['objectPosition', '30% 60%']);
   });
 });

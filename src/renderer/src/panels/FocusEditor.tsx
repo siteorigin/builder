@@ -295,7 +295,16 @@ export function FocusEditor({
     setBad((b) => (axis ? { ...b, [axis]: undefined } : {}));
     const mine: { text: string; until?: number } = { text: make(latest) };
     setPending(mine);
-    const sent = commits.current!.send(make, onSet, guard);
+    const sent = commits.current!.send(
+      make,
+      (text, expectedRevision) => {
+        const saving = onSet(text, expectedRevision);
+        // A change that waited its turn goes out during a newer drag: the canvas keeps showing the point being dragged.
+        if (gesture.current && stepShown.current !== null) previewRef.current?.(stepShown.current);
+        return saving;
+      },
+      guard
+    );
     sends.current++;
     lastSend.current = sent;
     previewSaved(sent);
