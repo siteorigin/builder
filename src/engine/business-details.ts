@@ -966,7 +966,7 @@ const capitalized = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 /**
  * What each Site details field says about where its detail shows: the places that follow it, the words that match it
  * for now but stay as they are, and, while the site has none, the samples it will replace. A field nothing follows says
- * who reads it. Links with a number or address of their own are named apart (shared/own-contact-links.ts).
+ * who reads it. Links with a number or address of their own are named apart (renderer lib/own-contact-links.ts).
  */
 export function publisherDetailNotes(state: ProjectState): Partial<Record<BusinessDetail, string>> {
   const all = detailPlaces(state);

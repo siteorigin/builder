@@ -20,7 +20,7 @@ import {
   publishesLocalBusiness,
   renameDetailKeeps
 } from '@engine/business-details';
-import { ownContactLinks, ownLinksNote } from '@shared/own-contact-links';
+import { ownContactLinks, ownLinksNote } from '../../src/renderer/src/lib/own-contact-links';
 import { visibleReach } from '@agent/preview-check';
 import { adviceValidation, contactLinkDiagnostics } from '@pipeline/validate';
 import { checkEmail, checkTelephone, openingHoursText } from '@shared/site-identity';
@@ -1360,7 +1360,12 @@ describe('what Telephone and Email say of links with their own number or address
       }
     };
     expect(ownNote(s, 'telephone')).toBeUndefined();
-    Object.assign(def.tree.nodes.n_call, { icon: 'phone' });
+    // An icon on another link, or on one the design may leave out, says nothing of this one.
+    def.tree.nodes.n_other = { ...def.tree.nodes.n_call, id: 'n_other', link: { $prop: 'secondaryLink' }, icon: 'phone' } as GraphNode;
+    expect(ownNote(s, 'telephone')).toBeUndefined();
+    Object.assign(def.tree.nodes.n_call, { icon: 'phone', when: { $prop: 'primaryLabel' } });
+    expect(ownNote(s, 'telephone')).toBeUndefined();
+    delete def.tree.nodes.n_call.when;
     expect(ownNote(s, 'telephone')).toBe('A call link on “Home” dials +27215550146. Changing Telephone here won’t change that link.');
   });
 

@@ -28,7 +28,7 @@ import {
   type Spot
 } from '@engine/business-details';
 import { formDestinationLookup } from '@engine/form-destinations';
-import { allTrees } from '@engine/tree';
+import { allTrees, enclosingRepeatProp } from '@engine/tree';
 
 /** A call or email link that goes to a number or address of its own, whatever Site details says (#6856). */
 export interface OwnContactLink {
@@ -132,12 +132,12 @@ export function ownContactLinks(state: ProjectState): OwnContactLink[] {
   return out;
 }
 
-/** Whether a placement's design draws a link with an icon, which shows it without any words. */
+/** Whether a placement's design always draws a link with an icon of its own, which shows it without any words. */
 function drawnWithIcon(state: ProjectState, node: InstanceNode, prop: string, inList: boolean, field?: string): boolean {
   const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   return Object.values(def?.tree?.nodes ?? {}).some((n) => {
-    if (n.kind !== 'link' || !n.icon || !isBinding(n.link)) return false;
-    if (inList) return '$item' in n.link && n.link.$item === field;
+    if (n.kind !== 'link' || typeof n.icon !== 'string' || !n.icon || n.when || !isBinding(n.link)) return false;
+    if (inList) return '$item' in n.link && n.link.$item === field && enclosingRepeatProp(def!, n.id) === prop;
     return '$prop' in n.link && n.link.$prop === prop && n.link.field === field;
   });
 }

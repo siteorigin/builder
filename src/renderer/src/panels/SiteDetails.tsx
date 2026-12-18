@@ -14,6 +14,7 @@ import { guestReaches, isRemoteShell, viewRole } from '../lib/remote-session';
 import { openSiteStyles } from '../lib/actions';
 import { openEditorDestination } from '../lib/open-destination';
 import { activeWorkspace } from '../lib/workspace';
+import { ownContactLinks, ownLinksNote, type OwnContactLink } from '../lib/own-contact-links';
 import { Disclosure } from '../components/Disclosure';
 import { OptionSelect } from '../components/OptionSelect';
 import { ChoiceField, DraftInput, Field, SwitchRow, useLockedFields, type DraftHandle, type DraftProblem } from '../components/ui';
@@ -27,7 +28,6 @@ import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '
 import { inheritedSiteText, otherSiteLanguages, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { clearedHoursIn, clearedHoursNote, clearingHoursNote, publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
-import { ownContactLinks, ownLinksNote, type OwnContactLink } from '@shared/own-contact-links';
 import {
   ADDRESS_PARTS,
   BUSINESS_TYPES,
