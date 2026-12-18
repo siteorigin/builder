@@ -719,6 +719,7 @@ export function ScopePicker({
     <div className="style-scope" ref={ref}>
       <div className="style-scope-row">
         <Segmented
+          sizes
           label="Edit styles for"
           value={range ? null : (scope as ResponsiveScope)}
           narrowed={!range && scope !== 'base'}

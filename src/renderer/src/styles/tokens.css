@@ -25,7 +25,8 @@
  * which have no face at rest, take --disabled-ink alone on no fill: a tile on them is what pressed, hover and an
  * open menu look like, so an unavailable one never takes one. A segmented control's chosen option is marked by its
  * raised face and its weight within the group's single 3:1 edge, with no ring of its own (#2988, #6809). Its glyph
- * stays an outline in --text, beside the others' in --text-2. A pressed toggle,
+ * stays an outline in --text, beside the others' in --text-2. The two size trays alone take a lighter edge, their
+ * labels and glyphs being what identifies them (#7030). A pressed toggle,
  * which has no group around it, takes the raised face with the --border-control ring. An invalid field takes a red
  * edge plus an error line that starts with the alert glyph.
  * --disabled-ink is the one text token under 4.5:1, by design: inactive controls are exempt (WCAG 1.4.3), so it
@@ -153,12 +154,15 @@
     /* The tray behind a segmented control's options. */
     --track: rgb(28 39 66 / 0.08);
     /* A segmented control (primitives.css .segmented): its tray, opaque so it reads the same on any surface, and the
-       chosen option's face. The tray's border is the control's 3:1 edge; the face stands out of the tray by its step
+       chosen option's face. The tray's border is the control's 3:1 edge (lighter on the size trays, below); the face stands out of the tray by its step
        alone (1.42:1), with no ring of its own. An unavailable option's ink is a step darker than --disabled-ink there, to
        hold 3:1 on the tray (3.46:1). */
     --seg-tray: #d3d9e3;
     --seg-face: #ffffff;
     --seg-disabled-ink: #667188;
+    /* The size trays' lighter edge, and the flat face of an option under the pointer there and in the toolbar. */
+    --seg-sizes-edge: #a9b2c2;
+    --seg-hover: color-mix(in srgb, var(--seg-face) 60%, transparent);
     --plum: #6a45c8;
     --plum-soft: rgb(106 69 200 / 0.1);
     --shadow-sm: 0 1px 2px rgb(28 39 66 / 0.07);
@@ -275,6 +279,8 @@
        3:1 on every surface, with --text at 4.7:1 on it. */
     --seg-tray: rgb(0 0 0 / 0.4);
     --seg-face: #5d697f;
+    --seg-sizes-edge: var(--border-strong);
+    --seg-hover: color-mix(in srgb, var(--seg-face) 60%, transparent);
     --plum: #bca9f7;
     --plum-soft: rgb(188 169 247 / 0.14);
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);

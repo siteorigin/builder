@@ -284,7 +284,7 @@
       color 120ms,
       box-shadow 120ms;
   }
-  /* With the accent, a pencil on the preset styled alone (or after the width field's unit): the cue that does not rest
+  /* A pencil on the preset styled alone (or after the width field's unit, with its accent): the cue that does not rest
      on hue and holds while the Style section is out of view. On the preset it crosses the device's top corner as a
      pen crosses the square in an edit glyph, cut out of the device's outline by a halo in the face's colour (a second
      pencil drawn wide underneath), in the option's ink. */
@@ -317,12 +317,12 @@
   .editor.defining .width-field .narrowed-pencil {
     color: var(--plum);
   }
-  /* An option under the pointer takes the 10% ink tile every frameless control in the bar answers with: the shared
-     --hover is too faint on these trays (on the light tray a step darker than the panel, in dark one sunk below it). */
+  /* An option under the pointer takes a lighter version of the chosen face, lying flat (#7030): the shared --hover is
+     too faint on these trays, and ink on them does not look like the choice it offers. */
   .toolbar
     .segmented
     button:hover:not(:disabled, [aria-disabled='true'], [aria-checked='true'], [aria-selected='true'], [aria-pressed='true']) {
-    background: color-mix(in srgb, var(--text) 10%, transparent);
+    background: var(--seg-hover);
   }
   .toolbar-start,
   .toolbar-end {
@@ -853,8 +853,8 @@
   :where(:root[data-appearance='dark']) .width-field.narrowed .unit {
     color: var(--text-2);
   }
-  /* At a width no preset names, while one size alone is styled (#4139): the field takes the narrowed accent the chosen
-     preset would, the Inspector's for one size. */
+  /* At a width no preset names, while one size alone is styled (#4139): the field takes the accent, as the
+     Style area's menu buttons do for a choice made. */
   .width-field.narrowed {
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 10%, var(--raised));
@@ -1000,6 +1000,10 @@
     width: 14px;
     height: 14px;
     stroke-width: 2.29;
+  }
+  /* Chosen, the heavier line the other glyphs take (primitives.css .segmented.sizes), at its size. */
+  .toolbar .segmented[aria-label='Preview width'] [aria-label='Phone'][aria-checked='true'] svg:not(.narrowed-pencil) {
+    stroke-width: 3.5;
   }
   /* Edit and Preview keep their words at every width: which mode the canvas is in is the first thing the bar answers.
      With less room the one not chosen gives up its glyph instead (#6809). What the chosen one's takes comes from the

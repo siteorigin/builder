@@ -1207,7 +1207,8 @@
      unavailable keeps its knob, drawn off: the --raised face without the lift, in --disabled-ink. A tray with nothing
      available takes the --border-strong edge of an unavailable control. Options are 22px tall; each one's hit area covers the tray's
      padding, so the target is the tray's full 28px (a tray that wraps keeps 6px between rows, so rows' targets
-     never overlap). A label reserves its bold width, so choosing never shifts it. */
+     never overlap). A label reserves its bold width, so choosing never shifts it. The size trays' edge is lighter
+     (.segmented.sizes, below). */
   .segmented {
     display: inline-flex;
     align-self: flex-start;
@@ -1293,18 +1294,20 @@
     background: var(--seg-chosen);
     font-weight: 600;
   }
-  /* A narrowed choice (Segmented's `narrowed`, the Style section's size tray): the chosen option is one size of
-     several rather than all of them, and takes the accent's tint and ink, so it never reads as the neutral default
-     (#4139). No ring of its own, as no chosen option has (#6809): the toolbar's pencil, and the line under the
-     Inspector's tray, are the cues that do not rest on hue. Plum while a component's design is edited, as everything
-     there is. */
-  .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
-    --seg-chosen: color-mix(in srgb, var(--accent) 12%, var(--raised));
-    color: var(--accent-text);
+  /* The size trays (Segmented's `sizes`: the toolbar's Preview width and the Style area's sizes, #7030). Their labels
+     and glyphs identify them, so the edge is a light one rather than the 3:1 edge of the other trays; hover is a
+     lighter version of the chosen face, lying flat. Every chosen size has the one face, a size styled alone included
+     (`narrowed`): the toolbar's pencil and the line under the Inspector's tray say that in more than colour. A chosen
+     glyph takes a heavier line, as a chosen label takes bold; the smaller Phone glyphs set their own beside their size
+     (Toolbar.css, StyleControls.css). */
+  .segmented.sizes {
+    border-color: var(--seg-sizes-edge);
   }
-  .editor.defining .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
-    --seg-chosen: color-mix(in srgb, var(--plum) 12%, var(--raised));
-    color: var(--plum);
+  .segmented.sizes button:hover:not(:disabled, [aria-disabled='true'], [aria-checked='true']) {
+    background: var(--seg-hover);
+  }
+  .segmented.sizes button[aria-checked='true'] svg:not(.narrowed-pencil) {
+    stroke-width: 3;
   }
   .segmented.full {
     display: flex;
@@ -1442,12 +1445,6 @@
     }
     .segmented button:is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']):is(:disabled, [aria-disabled='true']) {
       border: 1px solid GrayText;
-    }
-    /* The narrowed face is more specific than the rules above: the system's colours win over its tint and ink too. */
-    .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']),
-    .editor.defining .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
-      --seg-chosen: SelectedItem;
-      color: SelectedItemText;
     }
   }
 
