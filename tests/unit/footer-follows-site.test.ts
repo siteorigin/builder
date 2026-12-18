@@ -7,6 +7,7 @@ import type { InstanceNode, LinkValue, ProjectState } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { homeIsOnlyPage } from '@engine/home-link';
 import { shellMenu } from '@engine/tree';
 import { followNote, followsSiteDescription, siteDescriptionNote } from '@shared/site-name';
 import { visibleReach } from '@agent/preview-check';
@@ -107,6 +108,20 @@ describe('pages and collections added to the site menus', () => {
     const menu = small.components[footer(small).definitionId].properties.links as { max?: number };
     menu.max = 1;
     expect(labels(run(small, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'footer')).toEqual(['Prices']);
+  });
+
+  it('knows when the website has nothing but Home to link to (#6866)', () => {
+    const s = createStarterState('blank', 'Harbour Bakery', false);
+    expect(homeIsOnlyPage(s)).toBe(true);
+    expect(homeIsOnlyPage(run(s, { type: 'page.create', title: 'Prices', draft: true }))).toBe(true);
+    expect(homeIsOnlyPage(run(s, { type: 'page.create', title: 'Prices' }))).toBe(false);
+    const made = run(s, { type: 'collection.create', collectionId: 'posts' });
+    expect(homeIsOnlyPage(made)).toBe(false);
+    // Posts with pages of their own count without an index; with none published, Home is all there is.
+    const unlisted = run(made, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } });
+    expect(homeIsOnlyPage(unlisted)).toBe(true);
+    const post = run(unlisted, { type: 'entry.create', collectionId: 'posts', title: 'Opening day', draft: false });
+    expect(homeIsOnlyPage(post)).toBe(false);
   });
 
   it('adds a new page’s link once, in the footer column asked for, and leaves the rest alone (#6435)', () => {
