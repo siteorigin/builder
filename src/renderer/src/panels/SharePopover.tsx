@@ -23,7 +23,7 @@ import {
   WifiOff,
   X
 } from 'lucide-react';
-import type { LiveHostState, LiveRun } from '@shared/api';
+import type { LiveHostState, LiveRun, PublishStatus } from '@shared/api';
 import type { GuestRole } from '@shared/live/limits';
 import { SESSION_DURATIONS, type SessionDuration } from '@shared/live/expiry';
 import { LIVE_AI_TURN_LIMITS } from '@shared/live/ai';
@@ -36,7 +36,9 @@ import { openNotes } from '../lib/notes';
 import { refreshNotes } from '../lib/notes-feed';
 import { showProjectNotes } from '../lib/project-tasks';
 import { shareMode, type ShareMode } from '../lib/share-mode';
+import { openPublishDialog } from '../lib/publish-changes';
 import { openContributors } from './ContributorsDialog';
+import { CopiedAddress, useCopyAddress } from './CopyAddress';
 import { livePeers, peerColor } from '../lib/live-marks';
 import { initialsOf } from '../lib/initials';
 import { presenceWhere } from '../lib/remote-view';
@@ -476,7 +478,84 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
           {value === mode && panel(value)}
         </div>
       ))}
+      <PublishedWebsite
+        publish={() => {
+          handOff();
+          openPublishDialog();
+        }}
+      />
     </div>
+  );
+}
+
+/**
+ * The other link someone comes to Share for (#6848): the website's own address, under the ways to share the project.
+ * Only the address the host gave for a publish that reached it, never the Public URL typed in Site details. With none,
+ * a way to Publish; a Git repository published to has an address only its host knows, which is said instead.
+ */
+function PublishedWebsite({ publish }: { publish: () => void }) {
+  const status = useStore((s) => s.snapshot?.publishStatus ?? null);
+  // Opened read-only, where the project publishes to isn't read: nothing is known to say, and nothing can be published.
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  // A preview puts nothing live, so it changes nothing said here.
+  const publishing = useStore((s) => !!s.hostingRun?.busy && !s.hostingRun.preview && s.hostingRun.opening === s.snapshot?.workspaceKey);
+  const titleId = useId();
+  const site = status?.hostTarget;
+  const url = site?.publishedAt ? site.url : undefined;
+  if (!url && readOnly) return null;
+  return (
+    <section className="share-published" aria-labelledby={titleId} data-testid="share-published">
+      <h3 id={titleId}>Published website</h3>
+      {site && url ? (
+        <PublishedAddress key={`${site.bindingId} ${url}`} url={url} said={visitorsSee(site, publishing)} />
+      ) : publishing ? (
+        <p className="share-hint">Your website is being published. Its address shows here once that finishes.</p>
+      ) : status?.by === 'git' && status.state !== 'never' ? (
+        <p className="share-hint">Your host builds this website from a Git repository. Copy its address from your host.</p>
+      ) : (
+        <div className="share-publish-row">
+          <p className="share-hint">For a link that keeps working after you close SiteOrigin Studio, publish your website.</p>
+          <button type="button" className="btn btn-sm" onClick={publish}>
+            Publish…
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What someone sent the published address finds there, as far as the last publish says. */
+function visitorsSee(site: NonNullable<PublishStatus['hostTarget']>, publishing: boolean): string {
+  if (publishing) return 'Your website is being published. Open it once that finishes, before you send the link.';
+  const version =
+    site.state === 'live'
+      ? 'This link keeps working after you close SiteOrigin Studio.'
+      : // Edits known to wait; without them, a publish was never heard to finish, and may or may not have arrived.
+        site.changes
+        ? 'Visitors see the last published version. Your edits since then aren’t live until you publish again.'
+        : 'SiteOrigin Studio can’t tell whether visitors see your latest version. Publish again to be sure.';
+  return site.checkFailed
+    ? `${version} The check after the last publish found a problem, so open the website before you send the link.`
+    : version;
+}
+
+function PublishedAddress({ url, said }: { url: string; said: string }) {
+  const addressId = useId();
+  const saidId = useId();
+  const [copied, copy] = useCopyAddress();
+  return (
+    <>
+      <span className="share-address" id={addressId}>
+        <bdi dir="ltr">{url}</bdi>
+      </span>
+      <p className="share-hint" id={saidId}>
+        {said}
+      </p>
+      <button type="button" className="btn btn-sm" aria-describedby={`${addressId} ${saidId}`} onClick={() => copy(url)}>
+        <Copy aria-hidden="true" /> {copied === 'yes' ? 'Copied' : 'Copy published address'}
+      </button>
+      <CopiedAddress copied={copied} quietSuccess />
+    </>
   );
 }
 

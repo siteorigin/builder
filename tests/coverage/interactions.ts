@@ -5013,7 +5013,9 @@ export const INTERACTIONS: Interaction[] = [
       'dialog:Publish › Publish',
       'dialog:Publish › Cancel publish',
       'dialog:Publish › Open live site',
-      'dialog:Publish › Copy URL'
+      'dialog:Publish › Copy URL',
+      'dialog:Share › Copy published address',
+      'dialog:Share › Publish…'
     ],
     outcome:
       'The dialog opens on Publish to web with the readiness checks above both tabs; a publish says its stages, keeps the tabs while it runs, is called off by Escape with nothing gone live, and once the host has it shows the live address to open in the browser or copy, kept for the next opening; Publish to web picks Static site or Site with server from the site’s own server code, said in one line and with no choice outside Developer mode; in Developer mode it chooses as Site settings › Deployment does (an edit, undone like any other), offers Site with server only at a host that takes one, makes Static site unavailable while an endpoint needs a server, and publishes a site with a server to a target chosen for one, to a receipt',
@@ -5026,6 +5028,12 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a publish says its stages, locks the tabs, and Escape calls it off' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'published, it shows the live address, to open or copy' },
+      {
+        test: 'tests/e2e/publish.mjs',
+        kind: 'e2e',
+        step: 'Share copies the published address, and says visitors see the last published version once edits wait (#6848)'
+      },
+      { test: 'tests/unit/share-same-name-browser.test.ts', kind: 'unit' },
       {
         test: 'tests/e2e/publish.mjs',
         kind: 'e2e',
