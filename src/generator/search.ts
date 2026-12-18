@@ -832,6 +832,30 @@ function originalAt(text, at) {
 	return i;
 }
 
+/**
+ * A line that ends its own sentence or leads into the next (a semicolon is also how Greek asks), whatever closes
+ * after it: quotes, brackets, marks, and the space French puts before a closing quote.
+ */
+const ENDED = /[\\p{Sentence_Terminal}…:：;][\\p{Quotation_Mark}\\p{Pe}\\p{Bidi_Control}\\p{M}\\s]*$/u;
+
+/**
+ * A passage as parts to show. Each line of a page's text is a field of its own, so where a line has no punctuation to
+ * end it (a heading, a button label), a dot keeps it apart from the next. The dot is never marked.
+ */
+function fields(text, words) {
+	const out = [];
+	let run = '';
+	for (const line of text.split('\\n').filter(Boolean)) {
+		if (run && !ENDED.test(run)) {
+			out.push(...highlight(run, words), { text: ' · ', mark: false });
+			run = '';
+		}
+		run += (run ? ' ' : '') + line;
+	}
+	out.push(...highlight(run, words));
+	return out;
+}
+
 /** A passage of the text around a place in its folded form (its start, without one), cut at spaces where it can. */
 function passage(text, words, at) {
 	const center = at >= 0 ? originalAt(text, at) : 0;
@@ -846,7 +870,7 @@ function passage(text, words, at) {
 		const space = Math.max(text.lastIndexOf(' ', end), text.lastIndexOf('\\n', end));
 		end = space > center ? space : settle(text, end);
 	}
-	const out = highlight(text.slice(start, end).replace(/\\n/g, ' '), words);
+	const out = fields(text.slice(start, end), words);
 	if (start > 0) out.unshift({ text: '…', mark: false });
 	if (end < text.length) out.push({ text: '…', mark: false });
 	return out;
