@@ -44,6 +44,7 @@ import {
   HOSTING_DOMAIN_SETTINGS,
   HOSTING_PROVIDER_LABELS,
   hostingDomainName,
+  isOwnHostAddress,
   isCloudHostingProvider,
   type HostingBinding,
   type HostingDnsRecord,
@@ -1973,10 +1974,12 @@ export function PublishDomainsSection({
     if (!name || binding.provider !== 'cloudflare' || binding.kind !== 'pages' || name.startsWith('www.')) return null;
     return hostingDomainName(`www.${name}`) === `www.${name}` ? `www.${name}` : null;
   };
-  const wwwOffered = wwwOf(hostingDomainName(typed));
+  // The free address shown above, typed or pasted back (#6869): the website has it, so there is nothing to add.
+  const ownAddress = isOwnHostAddress(typed, binding.receipt?.url);
+  const wwwOffered = ownAddress ? null : wwwOf(hostingDomainName(typed));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (off || !typed.trim()) return;
+    if (off || !typed.trim() || ownAddress) return;
     const name = hostingDomainName(typed);
     if (!name) return setProblem('Enter a domain you own, like yourbusiness.com or www.yourbusiness.com, without https:// or a path.');
     setProblem('');
@@ -2393,10 +2396,10 @@ export function PublishDomainsSection({
               value={typed}
               readOnly={mutating}
               aria-invalid={!!problem || (!!refusal && ADDRESS_REFUSED.has(refusal.code)) || undefined}
-              aria-describedby={problem ? `${ids}-problem` : refusal ? `${ids}-refusal` : undefined}
+              aria-describedby={ownAddress ? `${ids}-own` : problem ? `${ids}-problem` : refusal ? `${ids}-refusal` : undefined}
               onChange={(e) => (setTyped(e.target.value), setProblem(''), state.dismissFailure())}
             />
-            <button type="submit" className="btn" aria-disabled={off || !typed.trim() || undefined}>
+            <button type="submit" className="btn" aria-disabled={off || !typed.trim() || ownAddress || undefined}>
               {state.adding ? 'Adding…' : 'Add domain'}
             </button>
             {addingAnother && !state.adding && (
@@ -2421,6 +2424,11 @@ export function PublishDomainsSection({
                 <span>Also send {wwwOffered} here</span>
               </label>
             )}
+            {/* Always there while the field is, so it is heard as it fills. */}
+            <p className="publish-domain-hint publish-domain-own" id={`${ids}-own`} role="status" data-testid="publish-domain-own">
+              {ownAddress &&
+                'This is already your website’s address. You can share it now. Only add a domain here if you own a different one.'}
+            </p>
           </form>
         )}
         {problem && (

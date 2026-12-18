@@ -385,6 +385,27 @@ export function hostingDomainName(input: unknown): string | null {
   return /^\d+$/.test(labels[labels.length - 1]) ? null : name;
 }
 
+/** The names the hosts give a website for free, under their own domains. */
+const HOST_ISSUED_NAME = /\.(pages\.dev|workers\.dev|netlify\.app|vercel\.app)$/;
+
+/**
+ * Whether `typed`, a name or an address as pasted (`https://name.pages.dev/about`), is the free address the host gave
+ * the website, `address` being the one it was published at. An address at a domain of the author's own never is.
+ */
+export function isOwnHostAddress(typed: string, address: string | null | undefined): boolean {
+  const text = typed.trim();
+  if (!text || !address) return false;
+  const nameIn = (at: string): string | null => {
+    try {
+      return new URL(at).hostname.replace(/\.$/, '');
+    } catch {
+      return null;
+    }
+  };
+  const own = nameIn(address);
+  return !!own && HOST_ISSUED_NAME.test(own) && nameIn(/^https?:\/\//i.test(text) ? text : `https://${text}`) === own;
+}
+
 /** A provider's account or team, which owns sites. */
 export interface HostingAccount {
   id: string;
