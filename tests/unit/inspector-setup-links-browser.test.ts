@@ -332,18 +332,26 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
           workspace: 'site',
           siteSettingsGroup: 'details'
         }),
-      [s, pageId] as const
+      [s, s.site.homePageId] as const
     );
     const telephone = page.locator('#site-identity-telephone');
     await telephone.waitFor();
-    const hint = page.locator(`[id="${(await telephone.getAttribute('aria-describedby'))!.split(' ')[0]}"]`);
+    const hint = page.locator('.own-links');
     const title = s.pages[pageId].title;
-    expect(await hint.locator('.field-hint-note').textContent()).toBe(
-      `“Call to book” on “${title}” dials +27215550146. Changing Telephone here won’t change that link.`
-    );
+    const says = `“Call to book” on “${title}” dials +27215550146. Changing Telephone here won’t change that link.`;
+    expect(await hint.textContent()).toBe(says);
+    const foot = page.locator('.field-hint', { has: hint });
+    expect((await telephone.getAttribute('aria-describedby'))!.split(' ')).toContain(await foot.getAttribute('id'));
+    // A number the field can't take leaves the note and its shortcut where they are.
+    await telephone.fill('call us');
+    await telephone.blur();
+    await page.getByText('is not a telephone number', { exact: false }).first().waitFor();
+    expect(await hint.textContent()).toBe(says);
     await hint.getByRole('button', { name: `“Call to book” on “${title}”` }).click();
     const selected = () => page.evaluate(() => (globalThis as unknown as { chosen: () => { pageId: string; nodeId?: string } }).chosen());
     await expect.poll(selected).toEqual({ pageId, nodeId });
+    // It lands in the link's own field.
+    await expect.poll(() => page.locator('[data-field="actionLink"]:focus-within').count()).toBe(1);
   });
 
   it('leaves the words plain where Site details is closed to the author, in Content mode', async () => {

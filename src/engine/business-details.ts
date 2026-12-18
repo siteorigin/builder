@@ -37,10 +37,6 @@ import { SAMPLE_CONTACT } from '@shared/sample-contact';
 import { dialString, numberAt } from '@shared/contact-links';
 import { siteLanguage } from '@shared/languages';
 import { isFormContract, sendsFormMessages } from '@shared/form-contract';
-import { isRichBlock, spanRuns } from '@shared/richtext';
-import { SIZES } from '@shared/layer-visibility';
-import { hiddenAncestor, ownVisibility } from '@shared/layers';
-import type { EditorDestination } from '@shared/api/editor';
 import { MAP_PLACE_PROPS, MAX_LAT, coordinateText, isMapContract, parseCoordinate, type MapPlaceProp } from '@shared/map';
 import { formDestinationLookup, type FormDestinationLookup } from './form-destinations';
 import { allTrees, displayName, itemLinkPairs, itemSharedTexts, propLinkPairs } from './tree';
@@ -59,7 +55,7 @@ export const DETAIL_NAMES: Record<BusinessDetail, string> = {
 };
 
 /** What the catalogue's sections show for each detail until the site has its own. */
-const SAMPLES: Record<BusinessDetail, string> = {
+export const SAMPLES: Record<BusinessDetail, string> = {
   email: SAMPLE_CONTACT.email,
   telephone: SAMPLE_CONTACT.phone,
   address: SAMPLE_CONTACT.address,
@@ -103,12 +99,12 @@ export function detailTexts(site: SiteDoc): Texts {
 }
 
 /** Text on one line, as a field shows it. */
-const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
+export const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
 const squash = (t: string) => oneLine(t).toLowerCase();
 /** A number written on its own: digits with a leading +, spaces, brackets, dots, hyphens or slashes. */
 const PHONE_TEXT = /^\+?[\d\s().\-/    ‐‑]+$/;
 /** The number a telephone text or link dials, or '' when it dials none. */
-const dials = (t: string) => {
+export const dials = (t: string) => {
   const d = dialString(t);
   return /\d/.test(d) ? d : '';
 };
@@ -139,9 +135,9 @@ function relinked(detail: BusinessDetail, link: LinkValue, value: string): LinkV
   return target ? { ...link, target } : null;
 }
 
-const isLink = (v: unknown): v is LinkValue =>
+export const isLink = (v: unknown): v is LinkValue =>
   !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * Where a call button's words show `value` among others ("Call +49 30/1234567"), as numberAt finds it, while the link
@@ -153,7 +149,7 @@ function numberIn(text: unknown, link: unknown, value: string): { start: number;
 }
 
 /** Whether `value`, a text or a link, shows `detail` as `as`; a text with a link beside it may show a number among its words. */
-function shows(detail: BusinessDetail, kind: 'text' | 'link', value: unknown, as: string, link?: unknown): boolean {
+export function shows(detail: BusinessDetail, kind: 'text' | 'link', value: unknown, as: string, link?: unknown): boolean {
   if (kind === 'link') return isLink(value) && opens(detail, value, as);
   if (typeof value !== 'string') return false;
   return says(detail, value, as) || (detail === 'telephone' && link !== undefined && !!numberIn(value, link, as));
@@ -192,7 +188,7 @@ export interface DetailPlace {
 }
 
 /** One text or link a node shows, as the walk finds it. */
-interface Spot {
+export interface Spot {
   /** Its name among the placement's kept values. */
   key: string;
   prop: string;
@@ -218,7 +214,7 @@ interface Write {
 
 const KEEP = 'detail:';
 /** A kept value's name: the detail it matched, and the field that shows it (`items[i1].value`, `actionLink`). */
-const keepKey = (detail: BusinessDetail, path: string) => `${KEEP}${detail}:${path}`;
+export const keepKey = (detail: BusinessDetail, path: string) => `${KEEP}${detail}:${path}`;
 /** The field a kept value's name names. */
 const keptPath = (key: string) => key.slice(key.indexOf(':', KEEP.length) + 1);
 /** A list item's field, its ID written so no ID can be read as more of the path. */
@@ -262,7 +258,7 @@ function valueAt(value: unknown, path: string, schema: PropSchema | undefined): 
 }
 
 /** The detail values a placement keeps through changes of the site's details. */
-const keptOf = (node: InstanceNode): Set<string> =>
+export const keptOf = (node: InstanceNode): Set<string> =>
   new Set(Array.isArray(node.keepsText) ? node.keepsText.filter((k): k is string => typeof k === 'string' && k.startsWith(KEEP)) : []);
 
 /** Sets which detail values a placement keeps, leaving what it keeps through renames of the site (shared/site-name.ts). */
@@ -375,7 +371,7 @@ function mapShown(def: ComponentDefinition, node: InstanceNode): Record<MapPlace
   return out;
 }
 
-const blankText = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
+export const blankText = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
 /** The coordinate a map field shows, as a map stores it, or undefined. */
 const coordOf = (v: unknown) => parseCoordinate(v, 180);
 
@@ -448,7 +444,7 @@ function mapWrites(
  * new values, each a copy, and nothing is written.
  */
 /** A design's words and the link each shows them with: its own properties, an object's fields, a list's item fields. */
-interface Pairing {
+export interface Pairing {
   props: Map<string, string>;
   objects: Map<string, Map<string, string>>;
   lists: Map<string, Map<string, string>>;
@@ -478,7 +474,7 @@ function pairingOf(def: ComponentDefinition, cache?: Map<string, Pairing>): Pair
   return out;
 }
 
-function visitNode(
+export function visitNode(
   state: ProjectState,
   owner: OwnerRef,
   node: InstanceNode,
@@ -590,7 +586,7 @@ function visitNode(
  * The trees whose nodes show the site's details to visitors: the pages, the shared header and footer, the
  * collections' layouts, and the project's own designs (a theme's designs are the theme's).
  */
-function trees(state: ProjectState): Array<{ owner: OwnerRef; tree: NodeTree; label: string }> {
+export function trees(state: ProjectState): Array<{ owner: OwnerRef; tree: NodeTree; label: string }> {
   return allTrees(state).filter((t) => t.owner.kind !== 'component' || state.components[t.owner.id]?.owner !== 'theme');
 }
 
@@ -970,7 +966,7 @@ const capitalized = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 /**
  * What each Site details field says about where its detail shows: the places that follow it, the words that match it
  * for now but stay as they are, and, while the site has none, the samples it will replace. A field nothing follows says
- * who reads it. Links with a number or address of their own are named apart (ownLinksNote).
+ * who reads it. Links with a number or address of their own are named apart (engine/own-contact-links.ts).
  */
 export function publisherDetailNotes(state: ProjectState): Partial<Record<BusinessDetail, string>> {
   const all = detailPlaces(state);
@@ -998,178 +994,12 @@ export function publisherDetailNotes(state: ProjectState): Partial<Record<Busine
   return out;
 }
 
-/** Who reads a detail no page takes from Site details. Search engines take an address from its parts once it has any. */
+/** What a detail no page takes from Site details is for. Search engines take an address from its parts once it has any. */
 function readBy(state: ProjectState, detail: BusinessDetail): string {
   const none = `No page takes its ${DETAIL_NAMES[detail]} from here.`;
   return detail === 'address' && sitePublisher(state.site, () => true).postalAddress
-    ? `Search engines and AI answer engines read the address parts below instead. ${none}`
-    : `Search engines and AI answer engines read it in the site’s business data. ${none}`;
-}
-
-/** A call or email link that goes to a number or address of its own, whatever Site details says (#6856). */
-export interface OwnContactLink {
-  detail: 'telephone' | 'email';
-  /** The link and where it is, as a sentence begins: "“Call to book” on “Home”", "A call link in the footer". */
-  name: string;
-  /** The number it dials or the address it writes to, as the link holds it. */
-  opens: string;
-  /** The field that holds the link. */
-  place: Extract<EditorDestination, { kind: 'prop' }>;
-}
-
-/** The most characters of a link's words its name shows. */
-const NAME_MAX = 40;
-
-/**
- * The call and email links a change of the site's details leaves as they are, in the trees' order: a placement's link to
- * a number or address other than the site's, or one that only matches it for now, and any link of a button, a linked text
- * or words in rich text, which never follow Site details. A sample the site's detail will replace is not one, nor is a
- * link hidden at every size or in a design nothing places. Entries' own text is not read.
- */
-export function ownContactLinks(state: ProjectState): OwnContactLink[] {
-  const out: OwnContactLink[] = [];
-  const site = detailTexts(state.site);
-  const routing = formDestinationLookup(state);
-  const pairs = new Map<string, Pairing>();
-  let placed: Set<string> | undefined;
-  for (const { owner, tree, label } of trees(state)) {
-    if (owner.kind === 'component') {
-      placed ??= new Set(
-        allTrees(state).flatMap((t) => Object.values(t.tree.nodes).map((n) => (n?.kind === 'instance' ? n.definitionId : '')))
-      );
-      if (!placed.has(owner.id)) continue;
-    }
-    const where = owner.kind === 'shell' ? `in the ${label.toLowerCase()}` : `${owner.kind === 'page' ? 'on' : 'in'} “${label}”`;
-    for (const node of Object.values(tree.nodes)) {
-      if (!node) continue;
-      const found: OwnContactLink[] = [];
-      const add = (link: unknown, words: unknown, at: { prop: string; itemId?: string; field?: string }) => {
-        const own = isLink(link) ? ownTarget(link) : null;
-        if (!own) return;
-        const text = typeof words === 'string' ? oneLine(words) : '';
-        // Words that are the number or address itself would only say it twice.
-        const named = text && !says(own.detail, text, own.opens);
-        const short = text.length > NAME_MAX ? `${text.slice(0, NAME_MAX - 1).trimEnd()}…` : text;
-        const name = `${named ? `“${short}”` : own.detail === 'telephone' ? 'A call link' : 'An email link'} ${where}`;
-        found.push({ ...own, name, place: { kind: 'prop', owner, nodeId: node.id, ...at } });
-      };
-      const addRich = (value: unknown, at: { prop: string; itemId?: string; field?: string }) => {
-        for (const block of Array.isArray(value) ? value : []) {
-          if (!isRichBlock(block)) continue;
-          for (const run of spanRuns(block)) for (const { link, words } of linkedWords(run)) add(link, words, at);
-        }
-      };
-      if (node.kind === 'link') add(node.link, node.label, { prop: 'link' });
-      else if (node.kind === 'text') {
-        if (node.rich) addRich(node.text, { prop: 'text' });
-        else add(node.link, node.text, { prop: 'link' });
-      } else if (node.kind === 'instance') {
-        const kept = keptOf(node);
-        const links: Spot[] = [];
-        const wordsOf = new Map<string, unknown>();
-        visitNode(
-          state,
-          owner,
-          node,
-          (spot) => {
-            if (spot.kind === 'link') links.push(spot);
-            else if (spot.linkAt) wordsOf.set(spot.linkAt.key, spot.value);
-            return undefined;
-          },
-          routing,
-          pairs
-        );
-        for (const { key, prop, itemId, field, value } of links) {
-          const moves = (['telephone', 'email'] as const).some(
-            (d) => shows(d, 'link', value, SAMPLES[d]) || (!!site[d] && shows(d, 'link', value, site[d]!) && !kept.has(keepKey(d, key)))
-          );
-          if (!moves)
-            add(value, wordsOf.get(key), { prop, ...(itemId !== undefined ? { itemId } : {}), ...(field !== undefined ? { field } : {}) });
-        }
-        for (const { value, ...at } of richValues(state, node)) addRich(value, at);
-      }
-      // Asked only of a node with such a link: whether any size shows it.
-      if (
-        found.length &&
-        SIZES.some((size) => !ownVisibility(state, node).hiddenAt.includes(size) && !hiddenAncestor(state, tree, node.id, size))
-      )
-        out.push(...found);
-    }
-  }
-  return out;
-}
-
-/** The number a link dials or the address it writes to; null for any other link, or one that holds none. */
-function ownTarget(link: LinkValue): Pick<OwnContactLink, 'detail' | 'opens'> | null {
-  if (link.type === 'tel') return dials(link.target) ? { detail: 'telephone', opens: oneLine(link.target) } : null;
-  if (link.type !== 'email') return null;
-  const opens = oneLine(link.target.split('?')[0]);
-  return opens ? { detail: 'email', opens } : null;
-}
-
-/** Each link in a run of rich text with all the words it covers, however they are styled. */
-function linkedWords(run: ReturnType<typeof spanRuns>[number]): Array<{ link: LinkValue; words: string }> {
-  const out: Array<{ link: LinkValue; words: string }> = [];
-  let last: { link: LinkValue; words: string } | undefined;
-  for (const span of Array.isArray(run) ? run : []) {
-    const link = span?.link;
-    if (!isLink(link)) last = undefined;
-    else if (last && last.link.type === link.type && last.link.target === link.target) last.words += span.text;
-    else out.push((last = { link, words: span.text }));
-  }
-  return out;
-}
-
-/** The rich text a placement shows in its properties, its objects' fields and its items' fields, as visitNode reads the rest. */
-function richValues(state: ProjectState, node: InstanceNode): Array<{ prop: string; itemId?: string; field?: string; value: unknown }> {
-  const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
-  const out: Array<{ prop: string; itemId?: string; field?: string; value: unknown }> = [];
-  for (const [prop, schema] of Object.entries(def?.properties ?? {})) {
-    const value = Object.hasOwn(node.props, prop) && node.props[prop] !== undefined ? node.props[prop] : schema.default;
-    if (schema.type === 'richtext') out.push({ prop, value });
-    else if (schema.type === 'object' && isRecord(value) && !isBinding(value)) {
-      const base: Record<string, unknown> = isRecord(schema.default) ? schema.default : {};
-      for (const [field, f] of Object.entries(schema.fields))
-        if (f.type === 'richtext')
-          out.push({ prop, field, value: Object.hasOwn(value, field) ? value[field] : (base[field] ?? f.default) });
-    } else if (schema.type === 'list' && !schema.feed && !Object.hasOwn(node.listSources ?? {}, prop) && Array.isArray(value)) {
-      for (const [field, f] of Object.entries(schema.fields)) {
-        if (f.type !== 'richtext') continue;
-        for (const item of value as ListItem[])
-          if (isRecord(item)) out.push({ prop, itemId: item.id, field, value: Object.hasOwn(item, field) ? item[field] : f.default });
-      }
-    }
-  }
-  return out;
-}
-
-/** What Telephone or Email says of the links that keep their own: each as its name, a way to it, then where it goes. */
-export interface OwnLinksNote {
-  links: Array<OwnContactLink & { says: string }>;
-  /** How many more there are, and that changing the field leaves them all. */
-  closing: string;
-}
-
-/** The note under Telephone or Email on the links a change there leaves as they are; undefined when there is none. */
-export function ownLinksNote(links: readonly OwnContactLink[], detail: 'telephone' | 'email', most = 3): OwnLinksNote | undefined {
-  // The same words going to the same place from one page read as one link.
-  const seen = new Map<string, OwnContactLink>();
-  for (const l of links) {
-    const key = JSON.stringify([l.name, l.opens]);
-    if (l.detail === detail && !seen.has(key)) seen.set(key, l);
-  }
-  const all = [...seen.values()];
-  if (!all.length) return undefined;
-  const call = detail === 'telephone';
-  const more = all.length - most;
-  const rest =
-    more > 0
-      ? `${more} more ${call ? 'call' : 'email'} ${more === 1 ? 'link has' : 'links have'} ${more === 1 ? 'its' : 'their'} own ${call ? 'number' : 'address'}${more === 1 ? '' : call ? 's' : 'es'}. `
-      : '';
-  return {
-    links: all.slice(0, most).map((l) => ({ ...l, says: `${call ? 'dials' : 'writes to'} ${l.opens}.` })),
-    closing: `${rest}Changing ${call ? 'Telephone' : 'Email'} here won’t change ${all.length === 1 ? 'that link' : 'those links'}.`
-  };
+    ? `Search engines and AI answer engines are told the address parts below instead. ${none}`
+    : `Tells search engines and AI answer engines the publisher’s ${DETAIL_NAMES[detail]}. ${none}`;
 }
 
 /**

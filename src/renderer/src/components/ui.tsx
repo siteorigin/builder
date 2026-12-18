@@ -1504,6 +1504,7 @@ export function Field({
   info,
   infoLabel,
   error,
+  footnote,
   extra,
   action,
   controlId: explicitId
@@ -1514,6 +1515,7 @@ export function Field({
   info?: ReactNode;
   /** The info button's name, when the label is not plain text. */ infoLabel?: string;
   error?: ReactNode;
+  /** What stays true under the control whatever it holds: shown after the hint, and beside an error too. */ footnote?: ReactNode;
   extra?: ReactNode;
   /** A control at the end of the label's row, beside the label and never inside it (a field's own AI action). */ action?: ReactNode;
   controlId?: string;
@@ -1522,6 +1524,7 @@ export function Field({
   const id = explicitId ?? generated;
   const noteId = `${id}-note`;
   const infoId = `${id}-info`;
+  const footId = `${id}-foot`;
   const labelable = (t: unknown) => t === 'input' || t === 'select' || t === 'textarea' || t === DraftInput || t === CodeArea;
   const only =
     Children.count(children) === 1 && isValidElement(children) && labelable(children.type)
@@ -1534,14 +1537,15 @@ export function Field({
   // A single control is described by the note (beside any description of its own, in the order it gives when it
   // wires the note itself), then by its explanation, and marked by the error, whether its ID was given or generated.
   const own = ((only?.props['aria-describedby'] as string | undefined) ?? '').split(/\s+/).filter(Boolean);
-  const described = note && !own.includes(noteId) ? [noteId, ...own] : own;
+  const noted = note && !own.includes(noteId) ? [noteId, ...own] : own;
+  const described = footnote ? [...noted, footId] : noted;
   const describedBy = (info && !described.includes(infoId) ? [...described, infoId] : described).join(' ') || undefined;
   const control = only
     ? cloneElement(only, { id: controlId, 'aria-describedby': describedBy, 'aria-invalid': error ? true : only.props['aria-invalid'] })
     : children;
   // A composite child (a segmented control, a row of fields) is named as a group by the label instead.
   const grouped = !controlId && !!label && Children.toArray(children).length > 0;
-  const groupDescribedBy = [note ? noteId : '', info ? infoId : ''].filter(Boolean).join(' ') || undefined;
+  const groupDescribedBy = [note ? noteId : '', footnote ? footId : '', info ? infoId : ''].filter(Boolean).join(' ') || undefined;
   return (
     <div className="field">
       {label &&
@@ -1594,6 +1598,11 @@ export function Field({
           {hint}
         </div>
       ) : null}
+      {footnote && (
+        <div className="field-hint" id={footId}>
+          {footnote}
+        </div>
+      )}
       {info && <InfoText id={infoId}>{info}</InfoText>}
     </div>
   );
