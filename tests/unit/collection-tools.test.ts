@@ -2258,8 +2258,12 @@ describe('posts in an AI turn', () => {
         expect(entry(after, 'en_spring')).toEqual({
           ...entry(before, 'en_spring'),
           title: 'Puncture repairs',
-          slug: 'puncture-repairs'
+          slug: 'puncture-repairs',
+          // Given, so a later title leaves it (#6936).
+          slugSet: true
         });
+        // Where it was, said whether visitors had it or not.
+        expect(content).toContain('"movedFrom":"/blog/spring-open-studio/"');
         expect(after.site.redirects ?? []).toEqual(published ? [{ from: '/blog/spring-open-studio/', entryId: 'en_spring' }] : []);
         // Only that post changed: the other one still links to it, and no page or menu was written.
         expect(entry(after, 'en_winter')).toEqual(entry(before, 'en_winter'));
