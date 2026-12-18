@@ -247,6 +247,87 @@ await eventually(async () => assert.equal(await projectRows.count(), 2));
 await projectRows.filter({ hasText: 'Reed roof' }).click();
 await eventually(async () => assert.equal(await writer.locator('.post-title-input').inputValue(), 'Reed roof'));
 
+step('turning off an index links go to: the settings name them, and send them to a page in one save and one undo (#6929)');
+const index = { type: 'collection', target: 'projects' };
+const header = { kind: 'shell', id: 'header' };
+const menuOf = async () => {
+  const { state } = await snapshot();
+  return Object.values(state.site.shell.header.nodes).find((n) => Array.isArray(n.props?.links));
+};
+const headerMenu = await menuOf();
+await apply(
+  [
+    {
+      type: 'instance.setProp',
+      owner: header,
+      nodeId: headerMenu.id,
+      prop: 'links',
+      itemId: headerMenu.props.links.at(-1).id,
+      field: 'link',
+      value: index
+    },
+    {
+      type: 'entry.update',
+      collectionId: 'projects',
+      entryId: 'en_clay',
+      body: ['See [every project](collection:projects).']
+    }
+  ],
+  'Link to the Projects index'
+);
+const linkedState = (await snapshot()).state;
+await win.locator('.posts-panel').getByRole('button', { name: 'Browse collections' }).click();
+await win.locator('.posts-panel [data-collection="projects"]').click();
+await win.getByTestId('collection-options-projects').click();
+await win.getByRole('menuitem', { name: /^Collection settings/ }).click();
+const settings = win.locator('.modal');
+await settings.getByLabel('One entry is called').fill('Build');
+await settings.getByRole('switch', { name: 'A page listing them all' }).click();
+const held = settings.locator('[data-index-links]');
+assert.deepEqual(
+  await held.locator('.cs-links li').evaluateAll((rows) => rows.map((r) => [...r.children].slice(0, 2).map((c) => c.textContent))),
+  [
+    ['Header', `“${headerMenu.props.links.at(-1).label}”`],
+    ['Clay house (Projects)', '“every project”']
+  ],
+  'both links are named'
+);
+// Turning entry pages off takes the index too, so the links are still in the way.
+await settings.getByRole('switch', { name: 'A page for each entry' }).click();
+assert.equal(await held.locator('.cs-links li').count(), 2, 'still named with entry pages off');
+await settings.getByRole('switch', { name: 'A page for each entry' }).click();
+// Nothing chosen: refused, with nothing typed lost and no link changed.
+await settings.getByTestId('schema-save').click();
+await settings.getByRole('alert').filter({ hasText: '2 links go to the Projects index' }).waitFor();
+assert.deepEqual((await snapshot()).state, linkedState, 'a refused save changes nothing');
+assert.equal(await settings.getByLabel('One entry is called').inputValue(), 'Build');
+await eventually(async () =>
+  assert.equal(
+    await held
+      .getByRole('switch')
+      .first()
+      .evaluate((el) => el === document.activeElement),
+    true,
+    'the choice takes focus'
+  )
+);
+await held.getByRole('switch', { name: 'Point the links at another page' }).click();
+assert.equal(await held.getByLabel('Page they open').inputValue(), home.id, 'Home to begin with');
+await held.getByRole('switch', { name: 'Take the menu item out' }).click();
+assert.deepEqual(await held.locator('.cs-links-then').allInnerTexts(), ['Leaves the menu', 'Will open Home']);
+const other = Object.values(linkedState.pages).find((p) => p.id !== home.id && !p.draft);
+await held.getByLabel('Page they open').selectOption(other.id);
+assert.deepEqual(await held.locator('.cs-links-then').allInnerTexts(), ['Leaves the menu', `Will open ${other.title}`]);
+await settings.getByTestId('schema-save').click();
+await settings.waitFor({ state: 'detached' });
+const turnedOff = (await snapshot()).state;
+assert.equal(turnedOff.collections.projects.settings.pages.archive, false);
+assert.equal(turnedOff.collections.projects.settings.singularName, 'Build');
+assert.match(JSON.stringify(turnedOff.collections.projects.entries.en_clay.body), new RegExp(`"type":"page","target":"${other.id}"`));
+assert.equal((await menuOf()).props.links.length, headerMenu.props.links.length - 1);
+await win.evaluate(() => window.builder.project.undo());
+await eventually(async () => assert.deepEqual((await snapshot()).state, linkedState, 'one undo brings back the index and its links'));
+
 step('Content mode lets the author view the index without offering design actions the project would refuse');
 await apply(
   [{ type: 'collection.create', collectionId: 'clients', name: 'Clients', kind: 'structured', pages: { detail: false, archive: false } }],

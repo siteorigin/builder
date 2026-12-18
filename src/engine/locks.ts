@@ -183,6 +183,15 @@ export function refuseLocked(state: ProjectState, op: EditOperation): void {
   }
 }
 
+/** Refuse a change to each of `nodes` that is locked, or inside a locked node, for a site-wide operation that also edits content. */
+export function refuseLockedNodes(state: ProjectState, nodes: Iterable<{ owner: OwnerRef; nodeId: string }>): void {
+  for (const { owner, nodeId } of nodes) {
+    const tree = lockedTree(state, owner);
+    const lock = tree && Object.hasOwn(tree.nodes, nodeId) ? lockedAt(tree, nodeId) : undefined;
+    if (lock) refuse(state, owner, tree!.nodes[nodeId], lock, 'in');
+  }
+}
+
 /** JSON with every object's keys in order, so the same content always reads the same. */
 function stable(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;

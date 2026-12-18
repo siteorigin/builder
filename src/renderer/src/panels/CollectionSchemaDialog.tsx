@@ -16,7 +16,8 @@
  * A field just added opens, and so does one a refusal is about; a refusal stays said in the footer until the settings
  * are reloaded.
  */
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowDown, ArrowUp, ExternalLink, Info, Library, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import {
   COLLECTION_FIELD_TYPES,
@@ -30,6 +31,7 @@ import {
   type EnumProp,
   type ListFieldCellSchema,
   type ListFieldSchema,
+  type ProjectState,
   type RssContent
 } from '@shared/types';
 import {
@@ -104,6 +106,15 @@ import {
   commentAdapters,
   fillCommentSettings
 } from '@shared/comments';
+import { bulkReplacementChoices } from '../lib/page-removal';
+import {
+  chosenIndexPage,
+  indexLinksChosen,
+  linkPlaces,
+  reviewIndexLinks,
+  type IndexLinkChoice,
+  type IndexLinkReview
+} from '../lib/index-links';
 import { languageName } from './VisitorText';
 import './CollectionSchemaDialog.css';
 
@@ -176,11 +187,19 @@ export function CollectionSchemaDialog({
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   /** A Save was refused for something in the draft: what it is about is marked where it is, until it is put right. */
   const [checked, setChecked] = useState(false);
+  /** What becomes of the links to its index as Save turns it off (#6929): nothing until the author says. */
+  const [indexChoice, setIndexChoice] = useState<IndexLinkChoice | null>(null);
   /** How many rows were added, for each one's key while its name is not settled. */
   const added = useRef(0);
   const uid = useId();
   const addMenu = useMenu();
   const ready = !!(snap && collection && draft && base);
+  /** The links in the way, while the form turns off an index the website has. */
+  const indexOff = !!(collection && draft && hasArchivePages(collection.settings) && !(draft.detail && draft.archive));
+  const indexLinks = useMemo(
+    () => (snap && collection && indexOff ? reviewIndexLinks(snap.state, collectionId) : null),
+    [snap, collection, indexOff, collectionId]
+  );
   useEffect(() => {
     if (!at || !ready) return;
     const raf = requestAnimationFrame(() => {
@@ -253,6 +272,7 @@ export function CollectionSchemaDialog({
     setError(null);
     setAddressRefusal(null);
     setChecked(false);
+    setIndexChoice(null);
     // The Reload button goes with the refusal: editing resumes at the name.
     requestAnimationFrame(() => document.getElementById(`${uid}-name`)?.focus());
   };
@@ -332,6 +352,11 @@ export function CollectionSchemaDialog({
         setBase(at);
       }
     }
+    // With the settings, in the one change: the links go where the author said, read against the links there are now.
+    if (op.pages?.archive === false && hasArchivePages(at.collection.settings)) {
+      const chosen = indexLinksChosen(getState().snapshot!.state, collectionId, indexChoice);
+      if (chosen) op.indexLinks = chosen;
+    }
     setBusy(true);
     let refused: string | null = null;
     // A refusal that names the links in the way is not about a field, whatever words their names hold.
@@ -340,12 +365,14 @@ export function CollectionSchemaDialog({
     const r = await claimRefusals(
       (e) => {
         refused = e.message;
-        linksHold = !!(e.details as { references?: number } | undefined)?.references;
+        const details = e.details as { references?: number; locked?: boolean; synced?: boolean } | undefined;
+        linksHold = !!(details?.references || details?.locked || details?.synced);
         return true;
       },
       () => commitOps([op], `Change ${c.settings.name} settings`, undefined, at.revision)
     );
-    setBusy(false);
+    // At once: a refusal below focuses what it is about, which the form held still (inert) would not let it.
+    flushSync(() => setBusy(false));
     if (r?.ok) return onClose();
     // Set by the sink while the commit ran, which control flow analysis cannot see.
     const said = refused as string | null;
@@ -363,8 +390,17 @@ export function CollectionSchemaDialog({
         if (body && at && (at.top < body.top || at.bottom > body.bottom)) input?.closest('.field')?.scrollIntoView({ block: 'nearest' });
         input?.focus({ preventScroll: true });
       });
-    } else if (said) setError(said);
-    else if (getState().snapshot?.revision !== at.revision && !sameSettings(getState().snapshot?.state.collections[collectionId]))
+    } else if (said) {
+      setError(said);
+      // The links in the way are listed under Pages, with what can become of them.
+      // Save was disabled under the focus that pressed it: the first choice there takes it, or the list of links alone.
+      if (linksHold)
+        requestAnimationFrame(() => {
+          const el = document.getElementById(`${uid}-index-links`);
+          el?.scrollIntoView({ block: 'nearest' });
+          (el?.querySelector<HTMLElement>('[role="switch"]') ?? el)?.focus({ preventScroll: true });
+        });
+    } else if (getState().snapshot?.revision !== at.revision && !sameSettings(getState().snapshot?.state.collections[collectionId]))
       changedMeanwhile();
     else setError('The settings could not be saved.');
   };
@@ -898,6 +934,19 @@ export function CollectionSchemaDialog({
               )}
             </>
           )}
+          {indexLinks && indexLinks.links.length + indexLinks.archives.length > 0 && (
+            <IndexLinks
+              id={`${uid}-index-links`}
+              state={state}
+              name={collection.settings.name}
+              review={indexLinks}
+              choice={indexChoice?.key === indexLinks.key ? indexChoice : null}
+              onChange={(choice) => {
+                setIndexChoice(choice);
+                if (!stale) setError(null);
+              }}
+            />
+          )}
         </section>
         {draft.detail && <CollectionLanguage collection={collection} draft={draft} set={set} uid={uid} />}
         {draft.detail && (
@@ -956,6 +1005,130 @@ export function CollectionSchemaDialog({
         {draft.detail && <SearchEngineSettings collection={collection} draft={draft} set={set} />}
       </div>
     </Modal>
+  );
+}
+
+/**
+ * The links in the way of turning the index off (#6929), under the switch that does: each by its words and where it is,
+ * with what becomes of it, and the two things the author can choose, both off until they do: point the links at a
+ * page, Home to begin with, and take the menu items out of the menus. Links to its terms' and authors' archives, which go
+ * with the index, are listed on their own: they are changed where they are.
+ */
+function IndexLinks({
+  id,
+  state,
+  name,
+  review,
+  choice,
+  onChange
+}: {
+  id: string;
+  state: ProjectState;
+  name: string;
+  review: IndexLinkReview;
+  choice: IndexLinkChoice | null;
+  onChange: (choice: IndexLinkChoice) => void;
+}) {
+  const { links, archives, key } = review;
+  const now = choice ?? { key, point: false, remove: false };
+  const pageId = chosenIndexPage(state, now);
+  const pages = bulkReplacementChoices(state, []);
+  const places = linkPlaces(state, [...links.map((l) => l.use), ...archives]);
+  const menu = links.filter((l) => l.removable).length;
+  const titled = (pid: string) => {
+    // Pages that share a title are told apart by their address.
+    const { title, route } = state.pages[pid];
+    const same = (o: string) => o !== pid && state.pages[o].title.trim().toLowerCase() === title.trim().toLowerCase();
+    return pages.some(same) ? `${title} (${route})` : title;
+  };
+  const count = (n: number) => `${n} link${n === 1 ? '' : 's'}`;
+  const becomes = (removable: boolean) =>
+    now.remove && removable ? 'Leaves the menu' : pageId ? `Will open ${titled(pageId)}` : 'Needs a page to open';
+  const list = (rows: Array<{ where: string; label: string; then?: string }>, labelledBy: string) => (
+    <ul className="cs-links" aria-labelledby={labelledBy} tabIndex={rows.length > 6 ? 0 : undefined}>
+      {rows.map((r, i) => (
+        <li key={i}>
+          <span className="cs-links-where">{r.where}</span>
+          <span className="cs-links-label">“{r.label}”</span>
+          {r.then && <span className="cs-links-then">{r.then}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <div id={id} className="cs-index-links" data-index-links="" tabIndex={-1}>
+      {links.length > 0 && (
+        <>
+          <div>
+            <div className="cs-part-title">Links to the index</div>
+            <p className="cs-note" id={`${id}-to`}>
+              {count(links.length)} {links.length === 1 ? 'goes' : 'go'} to the {name} index. Choose what happens to{' '}
+              {links.length === 1 ? 'it' : 'them'} before turning the index off.
+            </p>
+          </div>
+          {list(
+            links.map(({ use, removable }, i) => ({ where: places[i], label: use.label, then: becomes(removable) })),
+            `${id}-to`
+          )}
+          <SwitchRow
+            checked={now.point}
+            onChange={(point) => onChange({ ...now, point, pageId: now.pageId ?? state.site.homePageId })}
+            label="Point the links at another page"
+            hint="Saving changes them with the settings. Their words stay as they are."
+          />
+          {now.point && (
+            <div className="cs-row">
+              <Field
+                label="Page they open"
+                controlId={`${id}-page`}
+                error={pageId ? undefined : 'The page chosen is no longer published. Choose another.'}
+              >
+                <select
+                  id={`${id}-page`}
+                  className="select"
+                  value={pageId ?? ''}
+                  onChange={(e) => onChange({ ...now, pageId: e.target.value })}
+                >
+                  {!pageId && (
+                    <option value="" disabled>
+                      Choose a page…
+                    </option>
+                  )}
+                  {pages.map((p) => (
+                    <option key={p} value={p}>
+                      {titled(p)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          )}
+          {menu > 0 && (
+            <SwitchRow
+              checked={now.remove}
+              onChange={(remove) => onChange({ ...now, remove })}
+              label={menu === 1 ? 'Take the menu item out' : 'Take the menu items out'}
+              hint={`${menu === 1 ? 'The header or footer menu loses its item' : `The header and footer menus lose ${menu} items`} for the index instead of pointing ${menu === 1 ? 'it' : 'them'} at a page.`}
+            />
+          )}
+        </>
+      )}
+      {archives.length > 0 && (
+        <>
+          <div>
+            <div className="cs-part-title">Links to its archives</div>
+            <p className="cs-note" id={`${id}-archives`}>
+              {count(archives.length)} {archives.length === 1 ? 'goes' : 'go'} to the pages of its terms or authors, which go with the
+              index. Change {archives.length === 1 ? 'it where it is' : 'them where they are'} before turning the index off.
+            </p>
+          </div>
+          {list(
+            archives.map((use, i) => ({ where: places[links.length + i], label: use.label })),
+            `${id}-archives`
+          )}
+        </>
+      )}
+    </div>
   );
 }
 

@@ -523,6 +523,20 @@ describe('links that follow a deletion (#5937)', () => {
     expect(s).toEqual(given);
   });
 
+  it('keeps it when a collection’s index is turned off and its links go to a page (#6929)', () => {
+    const { s, en, fr, de, heir, waiting, queue } = linkedElsewhere();
+    const linked = structuredClone(apply(s, { type: 'collection.create', collectionId: 'work' }));
+    for (const id of [en, fr, de]) (linked.pages[id].nodes.n_write as LinkNode).link = { type: 'collection', target: 'work' };
+    const after = apply(linked, {
+      type: 'collection.update',
+      collectionId: 'work',
+      pages: { detail: true, archive: false },
+      indexLinks: { pageId: heir }
+    });
+    for (const id of [en, fr, de]) expect(writeLink(after, id)).toEqual({ type: 'page', target: heir });
+    expect(queue(after)).toEqual(waiting);
+  });
+
   it('flags nothing when no version waited for review', () => {
     const { s, en, fr, de, old, heir, queue } = linkedElsewhere();
     const alone = structuredClone(s);
