@@ -36,7 +36,8 @@ export function SiteImageField({
   state,
   title,
   plain,
-  describedBy
+  describedBy,
+  blank
 }: {
   value: string | null | undefined;
   onChange: (assetId: string | null) => void;
@@ -44,6 +45,7 @@ export function SiteImageField({
   title: string;
   plain: PlainImage;
   /** The ID of its guidance, read with the card's name. */ describedBy?: string;
+  /** What the frame shows while there is no picture (a person's initials), in place of the image glyph. */ blank?: ReactNode;
 }) {
   return (
     <ImageEditor
@@ -53,6 +55,7 @@ export function SiteImageField({
       title={title}
       plain={plain}
       describedBy={describedBy}
+      blank={blank}
     />
   );
 }
@@ -81,7 +84,8 @@ export function ImageEditor({
   describedBy,
   copyOnly,
   action,
-  undescribed
+  undescribed,
+  blank
 }: {
   value: ImageValue;
   /** `edit`: a change that is its own undo step (a description written with AI), never joined to the field's last edit. */
@@ -101,6 +105,8 @@ export function ImageEditor({
    * picture chosen here asks to check a description it kept. Both keep their values for when it does need one.
    */
   undescribed?: string;
+  /** What the frame shows while there is no picture, in place of the image glyph: a person's initials (a portrait). */
+  blank?: ReactNode;
 }) {
   const runtime = useStore((s) => s.runtime);
   // Locked (a copy editor's editing paused): nothing is chosen, and the description is read-only.
@@ -375,7 +381,9 @@ export function ImageEditor({
     if (recent && (!at || at === document.body)) chooseBtn.current?.focus();
   }, [asset, v.assetId]);
   const thing = title ? title.toLowerCase() : 'image';
-  const emptyName = picture?.none ?? 'No image chosen';
+  // A portrait is of a person: a photo, chosen or not, and the library's name for its file says nothing about them.
+  const portrait = plain === 'portrait';
+  const emptyName = picture?.none ?? (portrait ? 'No photo chosen' : 'No image chosen');
   const name = shownAsset
     ? (labels(state, shownAsset.id) ?? shownAsset.name)
     : gone
@@ -429,7 +437,7 @@ export function ImageEditor({
         <div className="insp-image-top">
           {/* A second way to open the library for a pointer; the button beside it is the one keyboard stop. */}
           <div
-            className={`insp-image-thumb${shownAsset && !fileGone ? '' : ' empty'}`}
+            className={`insp-image-thumb${shownAsset && !fileGone ? '' : blank && !gone && !fileGone ? ' blank' : ' empty'}`}
             data-testid={plain ? `${plain}-preview` : undefined}
             aria-hidden="true"
             onClick={() => !importing && choosable && (browsing ? closeBrowser() : setBrowsing(true))}
@@ -446,11 +454,14 @@ export function ImageEditor({
             ) : gone || fileGone ? (
               <ImageOff />
             ) : (
-              <ImageIcon />
+              (blank ?? <ImageIcon />)
             )}
           </div>
           <div className="insp-image-body">
-            <span className={`insp-image-name${shownAsset || gone ? '' : ' none'}${bare ? ' sr-only' : ''}`} id={`${titleId}-now`}>
+            <span
+              className={`insp-image-name${shownAsset || gone ? '' : ' none'}${bare || (portrait && !gone) ? ' sr-only' : ''}`}
+              id={`${titleId}-now`}
+            >
               {name}
             </span>
             {/* Whose image this is, when it is not the field's own. */}
@@ -483,7 +494,11 @@ export function ImageEditor({
                   disabled={importing || locked}
                 >
                   <ImagePlus />
-                  {importing ? 'Adding…' : asset || gone ? 'Change…' : (fallback && picture?.choose) || 'Choose image…'}
+                  {importing
+                    ? 'Adding…'
+                    : asset || gone
+                      ? 'Change…'
+                      : (fallback && picture?.choose) || (portrait ? 'Choose photo…' : 'Choose image…')}
                 </button>
               )}
               {(asset || gone) && !copyOnly && (

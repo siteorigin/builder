@@ -1,17 +1,18 @@
 import './AuthorsManager.css';
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronRight, Plus, UserRound } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import { redirectedAuthorSlugs } from '@shared/archives';
-import { authorWithSlug, freeAuthorSlug, projectAuthors } from '@shared/authors';
+import { authorWithSlug, creditKey, freeAuthorSlug, newAuthorId, projectAuthors } from '@shared/authors';
 import type { EditOperation } from '@shared/ops';
 import type { AuthorProfile, ProjectState } from '@shared/types';
 import { checkProfileUrl } from '@shared/site-identity';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { validateSegment } from '@shared/routes';
-import { authorUses, offeredAuthors, removeAuthorOps } from '../lib/bylines';
+import { authorLabel, authorUses, offeredAuthors, removeAuthorOps, sharedNames, writtenNameUses } from '../lib/bylines';
 import { claimRefusals, commitOps, getState, inCheckedCommit, useStore } from '../store';
 import { usePanelHidden } from '../lib/hideable';
 import { Field, Modal, SwitchRow } from '../components/ui';
+import { AuthorAvatar } from '../components/AuthorAvatar';
 import { SiteImageField } from './PropEditors';
 import type { ShowAuthor } from '../lib/open-destination';
 
@@ -41,12 +42,19 @@ const save = async (ops: EditOperation[], label: string, revision?: number) => (
 type PortraitSave = { from: number; to: number } | null;
 
 /** How many posts credit an author, in words. */
-const creditedOn = (n: number) => (n ? `credited on ${n} ${n === 1 ? 'post' : 'posts'}` : 'credited on no post');
+const creditedOn = (n: number) => (n ? `credited on ${n} ${n === 1 ? 'post' : 'posts'}` : 'credited on no posts');
 
-/** Text with its first letter a capital, to open a line. */
-const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+/** How many posts credit an author's profile, as the directory's count column says it. */
+const postCount = (n: number) => (n ? `${n} ${n === 1 ? 'post' : 'posts'}` : 'No posts');
 
-type View = { kind: 'list' } | { kind: 'edit'; authorId: string | null } | { kind: 'remove'; authorId: string };
+/**
+ * What the dialog shows: the list (with the author it came back from, whose row takes focus), one author's details
+ * (with the details as they were left, when it comes back from Remove), or removing one.
+ */
+type View =
+  | { kind: 'list'; from?: string }
+  | { kind: 'edit'; authorId: string | null; kept?: KeptDraft }
+  | { kind: 'remove'; authorId: string; kept: KeptDraft };
 
 /**
  * The site's authors (#4331): the public directory posts credit, each with their name, address, role, bio, portrait,
@@ -69,7 +77,8 @@ export function AuthorsManager({ start, onClose }: { start?: ShowAuthor; onClose
   const state = snap.state;
   const readOnly = !!snap.readOnly;
   const authors = projectAuthors(state);
-  const back = () => setView({ kind: 'list' });
+  // Back at the list, focus is on the author it came back from, wherever their row now sorts.
+  const back = (from?: string) => setView({ kind: 'list', from });
   if (view.kind === 'edit' && (view.authorId === null || Object.hasOwn(authors, view.authorId)))
     return (
       <AuthorForm
@@ -77,11 +86,12 @@ export function AuthorsManager({ start, onClose }: { start?: ShowAuthor; onClose
         state={state}
         revision={snap.revision}
         author={view.authorId ? authors[view.authorId] : null}
+        kept={view.kept}
         focus={start && view.authorId === start.authorId ? start.field : undefined}
         readOnly={readOnly}
-        onBack={back}
+        onBack={(id) => back(id ?? view.authorId ?? undefined)}
         onClose={onClose}
-        onRemove={(id) => setView({ kind: 'remove', authorId: id })}
+        onRemove={(id, kept) => setView({ kind: 'remove', authorId: id, kept })}
       />
     );
   if (view.kind === 'remove' && Object.hasOwn(authors, view.authorId))
@@ -92,27 +102,36 @@ export function AuthorsManager({ start, onClose }: { start?: ShowAuthor; onClose
         revision={snap.revision}
         readOnly={readOnly}
         author={authors[view.authorId]}
-        onBack={() => setView({ kind: 'edit', authorId: view.authorId })}
-        onDone={back}
+        // Back from Remove: their details as they were left, unsaved changes and all.
+        onBack={() => setView({ kind: 'edit', authorId: view.authorId, kept: view.kept })}
+        onDone={() => back()}
         onClose={onClose}
       />
     );
   const list = Object.values(authors).sort(
     (a, b) => Number(a.retired) - Number(b.retired) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
   );
+  // With no one to list, adding the first author is what the dialog is for.
+  const first = !list.length && !readOnly;
+  const shared = sharedNames(authors);
+  const from = view.kind === 'list' ? view.from : undefined;
   return (
     <Modal
       title="Authors"
-      subtitle="The people the site’s posts credit. Each can have a page listing their posts."
+      subtitle={
+        list.length
+          ? 'Each author has a page listing their published posts. Counts include drafts.'
+          : 'The people the site’s posts can credit.'
+      }
       onClose={onClose}
       footer={
         <>
           {!readOnly && (
-            <button className="btn" onClick={() => setView({ kind: 'edit', authorId: null })}>
+            <button className={`btn${first ? ' btn-primary' : ''}`} onClick={() => setView({ kind: 'edit', authorId: null })}>
               <Plus aria-hidden="true" /> New author
             </button>
           )}
-          <button className="btn btn-primary" onClick={onClose}>
+          <button className={`btn${first ? '' : ' btn-primary'}`} onClick={onClose}>
             Done
           </button>
         </>
@@ -123,18 +142,43 @@ export function AuthorsManager({ start, onClose }: { start?: ShowAuthor; onClose
           {list.map((a) => {
             const uses = authorUses(state, a.id);
             const n = uses.entries.length + uses.synced.length;
+            // Posts that write their name out instead of crediting this profile: why the count may be lower than expected.
+            const unlinked = writtenNameUses(state, a, shared);
             return (
               <li key={a.id}>
-                <button className="list-item author-row" onClick={() => setView({ kind: 'edit', authorId: a.id })}>
-                  <span className="post-glyph" aria-hidden="true">
-                    <UserRound />
-                  </span>
+                <button
+                  className="list-item author-row"
+                  data-autofocus={a.id === from || undefined}
+                  onClick={() => setView({ kind: 'edit', authorId: a.id })}
+                >
+                  <AuthorAvatar state={state} author={a} name={a.name} size="md" />
                   <span className="post-text">
                     <span className="post-title">
-                      {a.name}
+                      <span className="author-name">{a.name}</span>
                       {a.retired && <span className="badge">Retired</span>}
                     </span>
-                    <span className="post-meta">{a.role ? `${a.role}, ${creditedOn(n)}` : sentence(creditedOn(n))}</span>
+                    {(a.role || shared.has(creditKey(a.name))) && (
+                      <span className="post-meta">
+                        {a.role}
+                        {/* Another author shares the name: their address says which this is. */}
+                        {shared.has(creditKey(a.name)) && (
+                          <>
+                            {a.role && <span className="sr-only">, </span>}
+                            <code className="author-address">{a.slug}</code>
+                          </>
+                        )}
+                      </span>
+                    )}
+                    {unlinked > 0 && (
+                      <span className="post-meta author-unlinked">
+                        {`Written out on ${unlinked} ${unlinked === 1 ? 'post' : 'posts'}, not linked`}
+                      </span>
+                    )}
+                  </span>
+                  {/* Read with the row as “…, credited on 2 posts”: the column alone says only the count. */}
+                  <span className="author-count">
+                    <span aria-hidden="true">{postCount(n)}</span>
+                    <span className="sr-only">, {creditedOn(n)}</span>
                   </span>
                   <ChevronRight className="content-collection-go" aria-hidden="true" />
                 </button>
@@ -143,9 +187,10 @@ export function AuthorsManager({ start, onClose }: { start?: ShowAuthor; onClose
           })}
         </ul>
       ) : (
-        <p className="authors-empty">
-          No authors yet. Add the people who write for the site, so posts can credit them by name and each can have a page of their own.
-        </p>
+        <div className="authors-empty">
+          <p className="authors-empty-title">No authors yet</p>
+          <p>Add the people who write for the site, so posts can credit them and each has a page of their own.</p>
+        </div>
       )}
     </Modal>
   );
@@ -160,6 +205,12 @@ interface AuthorDraft {
   url: string;
   sameAs: string;
   retired: boolean;
+}
+
+/** The details as the form opened with them and as they were left, kept while Remove is reviewed. */
+interface KeptDraft {
+  opened: AuthorDraft;
+  draft: AuthorDraft;
 }
 
 const draftOf = (a: AuthorProfile | null): AuthorDraft => ({
@@ -230,6 +281,7 @@ function AuthorForm({
   state,
   revision,
   author,
+  kept,
   focus,
   readOnly,
   onBack,
@@ -242,17 +294,21 @@ function AuthorForm({
   /** The revision `state` is: the form's check against the author's details holds only for it. */
   revision: number;
   author: AuthorProfile | null;
+  /** The details as they were left on the way to Remove, taken up again on the way back. */
+  kept?: KeptDraft;
   readOnly: boolean;
-  onBack: () => void;
+  /** Back to the list: `authorId`, the author just added, whose row then takes focus. */
+  onBack: (authorId?: string) => void;
   onClose: () => void;
-  onRemove: (authorId: string) => void;
+  onRemove: (authorId: string, kept: KeptDraft) => void;
 }) {
   const uid = useId();
   /** The author's details as the form opened with them: what is changed is what differs from these. */
-  const [opened] = useState<AuthorDraft>(() => draftOf(author));
-  const [draft, setDraft] = useState<AuthorDraft>(opened);
+  const [opened] = useState<AuthorDraft>(() => kept?.opened ?? draftOf(author));
+  const [draft, setDraft] = useState<AuthorDraft>(() => kept?.draft ?? opened);
   const [problem, setProblem] = useState<{ field: keyof AuthorDraft | 'save'; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   // The portrait is saved as it is chosen (below), before the rest of the form (#6447): each of those saves, so the
   // form's own change of portrait is never taken for a change made elsewhere when the rest is saved.
   const portraitSaves = useRef<Array<Promise<PortraitSave>>>([]);
@@ -276,7 +332,16 @@ function AuthorForm({
       for (const p of made) if (p && p.from === at) at = p.to;
     }
     const bad = draftProblem(state, draft, author?.id ?? null);
-    if (bad) return setProblem(bad);
+    if (bad) {
+      setProblem(bad);
+      // The field that needs fixing, wherever the form is scrolled to: focused once its message is drawn.
+      requestAnimationFrame(() => {
+        const field = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+        field?.scrollIntoView({ block: 'nearest' });
+        field?.focus();
+      });
+      return;
+    }
     const was = opened;
     const changed = (Object.keys(FIELD_NAMES) as Array<keyof AuthorDraft>).filter((k) => compared(draft, k) !== compared(was, k));
     // A field changed elsewhere since the form opened (another window, a sync of the project's folder) is never
@@ -304,8 +369,10 @@ function AuthorForm({
       }
     }
     if (author && !Object.keys(fields).length) return onBack();
+    // A new author's ID is chosen here, so their row takes focus once the list is back.
+    const id = author?.id ?? newAuthorId();
     const ops: EditOperation[] = [
-      (author ? { type: 'author.update', authorId: author.id, ...fields } : { type: 'author.create', ...fields }) as EditOperation
+      (author ? { type: 'author.update', authorId: id, ...fields } : { type: 'author.create', authorId: id, ...fields }) as EditOperation
     ];
     // A retired author is offered for no new post: no collection keeps crediting new posts to them.
     if (author && draft.retired && !was.retired)
@@ -317,24 +384,34 @@ function AuthorForm({
     const why = await save(ops, author ? `Change author ${draft.name.trim()}` : `Add author ${draft.name.trim()}`, at);
     setBusy(false);
     if (why) setProblem({ field: 'save', message: why });
-    else onBack();
+    else onBack(id);
   };
 
   const defaults = author ? authorUses(state, author.id).defaults : [];
   return (
     <Modal
-      title={author ? author.name : 'New author'}
+      title={
+        author ? (
+          <span className="author-title">
+            <span className="author-name">{author.name}</span>
+            {/* As the switch below has it, saved or not. */}
+            {draft.retired && <span className="badge">Retired</span>}
+          </span>
+        ) : (
+          'New author'
+        )
+      }
       subtitle={author ? 'Their details as the website shows them.' : 'Someone the site’s posts can credit.'}
       onClose={onClose}
       busy={busy}
       footer={
         <>
           {author && !readOnly && (
-            <button className="btn btn-danger authors-remove" onClick={() => onRemove(author.id)} disabled={busy}>
+            <button className="btn btn-danger authors-remove" onClick={() => onRemove(author.id, { opened, draft })} disabled={busy}>
               Remove author…
             </button>
           )}
-          <button className="btn" onClick={onBack} disabled={busy}>
+          <button className="btn" onClick={() => onBack()} disabled={busy}>
             Back
           </button>
           {!readOnly && (
@@ -346,6 +423,7 @@ function AuthorForm({
       }
     >
       <form
+        ref={formRef}
         className="author-form"
         onSubmit={(e) => {
           e.preventDefault();
@@ -353,33 +431,74 @@ function AuthorForm({
         }}
       >
         <fieldset disabled={readOnly || busy} className="author-fields">
-          <Field label="Name" error={errorFor('name')}>
-            <input
-              className="input"
-              value={draft.name}
-              autoFocus={!focus || focus === 'name'}
-              maxLength={TEXT_LIMITS.authorName}
-              onChange={(e) => set('name', e.target.value)}
-            />
-          </Field>
-          <Field label="Address" hint="The last part of their author page’s address." error={errorFor('slug')}>
-            <input
-              className="input"
-              value={draft.slug}
-              placeholder={suggestedSlug}
-              spellCheck={false}
-              onChange={(e) => set('slug', e.target.value)}
-            />
-          </Field>
-          <Field label="Role" hint="A short title, such as Editor or Staff photographer." error={errorFor('role')}>
-            <input
-              className="input"
-              value={draft.role}
-              autoFocus={focus === 'role'}
-              maxLength={TEXT_LIMITS.authorRole}
-              onChange={(e) => set('role', e.target.value)}
-            />
-          </Field>
+          {/* Who they are, first: their portrait beside their name and role, as the directory and a byline show them. */}
+          <div className="author-field-wide author-identity">
+            <div className="author-portrait">
+              {author ? (
+                <>
+                  {/* Saved as it is chosen, as a post's featured image is: an image imported here is placed as it arrives. */}
+                  <SiteImageField
+                    title="Portrait"
+                    plain="portrait"
+                    state={state}
+                    value={author.avatar}
+                    describedBy={`${uid}-portrait`}
+                    blank={<AuthorAvatar state={state} name={draft.name || author.name} size="lg" />}
+                    onChange={(id) => {
+                      // Chosen here, it is sent at the revision this window has, so a portrait saved meanwhile that this
+                      // window has not heard of is never replaced unseen. An import placed as it lands is checked for the
+                      // portrait field itself, in its turn, at the revision it reports.
+                      const sent = commit(
+                        [{ type: 'author.update', authorId: author.id, avatar: id } as EditOperation],
+                        `Change ${author.name}’s portrait`,
+                        inCheckedCommit() ? undefined : getState().snapshot?.revision
+                      ).then(
+                        ({ why, revision: to, from }): PortraitSave => {
+                          // The same picture again is checked, not written: nothing to say.
+                          if (why && id !== author.avatar) setProblem({ field: 'save', message: why });
+                          return !why && from !== undefined && to !== undefined ? { from, to } : null;
+                        },
+                        () => null
+                      );
+                      portraitSaves.current.push(sent);
+                    }}
+                  />
+                  <p className="field-hint" id={`${uid}-portrait`}>
+                    Saved as soon as you choose it.
+                  </p>
+                </>
+              ) : (
+                // A new author's portrait is added once they are: their initials stand in, as everywhere they are named.
+                <div className="author-portrait-new" role="group" aria-labelledby={`${uid}-portrait-new`}>
+                  <span className="field-label" id={`${uid}-portrait-new`}>
+                    Portrait
+                  </span>
+                  <AuthorAvatar state={state} name={draft.name} size="lg" />
+                  <p className="field-hint">Choose a photo once they’re in the directory.</p>
+                </div>
+              )}
+            </div>
+            <div className="author-identity-fields">
+              <Field label="Name" error={errorFor('name')}>
+                <input
+                  className="input"
+                  value={draft.name}
+                  autoFocus={!focus || focus === 'name'}
+                  maxLength={TEXT_LIMITS.authorName}
+                  onChange={(e) => set('name', e.target.value)}
+                />
+              </Field>
+              <Field label="Role" hint="A short title, such as Editor or Staff photographer." error={errorFor('role')}>
+                <input
+                  className="input"
+                  value={draft.role}
+                  autoFocus={focus === 'role'}
+                  maxLength={TEXT_LIMITS.authorRole}
+                  onChange={(e) => set('role', e.target.value)}
+                />
+              </Field>
+            </div>
+          </div>
           <div className="author-field-wide">
             <Field label="Bio" hint="A few words about them, as plain text." error={errorFor('bio')}>
               <textarea
@@ -392,39 +511,15 @@ function AuthorForm({
               />
             </Field>
           </div>
-          <div className="author-field-wide">
-            {author ? (
-              // Saved as it is chosen, as a post's featured image is: an image imported here is placed as it arrives.
-              <SiteImageField
-                title="Portrait"
-                plain="portrait"
-                state={state}
-                value={author.avatar}
-                onChange={(id) => {
-                  // Chosen here, it is sent at the revision this window has, so a portrait saved meanwhile that this window
-                  // has not heard of is never replaced unseen. An import placed as it lands is checked for the portrait
-                  // field itself, in its turn, at the revision it reports.
-                  const sent = commit(
-                    [{ type: 'author.update', authorId: author.id, avatar: id } as EditOperation],
-                    `Change ${author.name}’s portrait`,
-                    inCheckedCommit() ? undefined : getState().snapshot?.revision
-                  ).then(
-                    ({ why, revision: to, from }): PortraitSave => {
-                      // The same picture again is checked, not written: nothing to say.
-                      if (why && id !== author.avatar) setProblem({ field: 'save', message: why });
-                      return !why && from !== undefined && to !== undefined ? { from, to } : null;
-                    },
-                    () => null
-                  );
-                  portraitSaves.current.push(sent);
-                }}
-              />
-            ) : (
-              <Field label="Portrait">
-                <p className="field-hint">Add a portrait once they’re added.</p>
-              </Field>
-            )}
-          </div>
+          <Field label="Address" hint="The last part of their author page’s address." error={errorFor('slug')}>
+            <input
+              className="input"
+              value={draft.slug}
+              placeholder={suggestedSlug}
+              spellCheck={false}
+              onChange={(e) => set('slug', e.target.value)}
+            />
+          </Field>
           <Field label="Website" hint="Their own site, if they have one." error={errorFor('url')}>
             <input
               className="input"
@@ -457,11 +552,9 @@ function AuthorForm({
               onChange={(v) => set('retired', v)}
               label="Retired"
               hint={
-                draft.retired
-                  ? defaults.length && !author?.retired
-                    ? `Kept on the posts that credit them, and offered for no new post. New posts in ${defaults.map((d) => d.name).join(', ')} will be credited to no one.`
-                    : 'Kept on the posts that credit them, and offered for no new post.'
-                  : 'Writing for the site, so posts can credit them.'
+                draft.retired && defaults.length && !author?.retired
+                  ? `A retired author keeps their credits and can’t be chosen for new posts. New posts in ${defaults.map((d) => d.name).join(', ')} will be credited to no one.`
+                  : 'A retired author keeps their credits and can’t be chosen for new posts.'
               }
             />
           </div>
@@ -530,7 +623,8 @@ function RemoveAuthor({
   ].filter(Boolean);
   return (
     <Modal
-      title={`Remove ${author.name}?`}
+      // Which of two people with one name is going: named by their address too.
+      title={`Remove ${authorLabel(author, sharedNames(projectAuthors(state)))}?`}
       onClose={onClose}
       busy={busy}
       footer={
@@ -573,7 +667,7 @@ function RemoveAuthor({
                   >
                     {others.map((a) => (
                       <option key={a.id} value={a.id}>
-                        {a.name}
+                        {authorLabel(a, sharedNames(projectAuthors(state)))}
                       </option>
                     ))}
                   </select>

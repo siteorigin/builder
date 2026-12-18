@@ -5,12 +5,113 @@
     padding: 0;
     list-style: none;
   }
-  .author-row .post-title .badge {
-    margin-inline-start: 6px;
+  /* One person a row: their mark (AuthorAvatar), their name over their role, and how many posts credit their profile in a
+     column of its own, so the counts line up down the list whatever the role's length. */
+  .author-row.list-item {
+    gap: 12px;
+    min-height: 52px;
+    padding-block: 8px;
+    padding-inline: 10px 8px;
+  }
+  /* A person's whole name and role, however long: wrapped rather than cut, so a Retired badge after a long name always
+     shows, and a long role never runs into the count. */
+  .author-row .post-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    -webkit-line-clamp: none;
+    overflow-wrap: anywhere;
+  }
+  .author-name {
+    min-width: 0;
+  }
+  .author-row .post-meta {
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    padding-inline-end: 0;
+    color: var(--text-2);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* Which of two authors who share a name this is: their address. */
+  .author-address {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  /* Posts that write this author's name out rather than crediting the profile: why their count may be lower. */
+  .author-unlinked.post-meta {
+    margin-top: 2px;
+  }
+  /* The badge's gap is the line's, not a margin of its own, so a badge that wraps under a long name starts at its edge. */
+  .author-row .badge {
+    height: 18px;
+    line-height: 16px;
+  }
+  .author-count {
+    flex: none;
+    min-width: 56px;
+    font-size: 12px;
+    color: var(--text-2);
+    text-align: end;
+    font-variant-numeric: tabular-nums;
   }
   .authors-empty {
-    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 0 8px;
     color: var(--text-2);
+  }
+  .authors-empty p {
+    margin: 0;
+    max-width: 52ch;
+  }
+  .authors-empty .authors-empty-title {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .author-title {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    overflow-wrap: anywhere;
+  }
+  /* The profile opens on the person: their portrait in a column of its own, beside their name and role. */
+  .author-identity {
+    display: flex;
+    align-items: flex-start;
+    gap: 24px;
+    padding-bottom: 4px;
+  }
+  .author-portrait {
+    flex: none;
+    width: 208px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .author-portrait > .field-hint {
+    margin: 0;
+  }
+  .author-portrait-new {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .author-portrait-new .field-hint {
+    margin: 0;
+  }
+  .author-identity-fields {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
   .author-fields {
     display: grid;

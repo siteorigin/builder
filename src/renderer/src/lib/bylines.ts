@@ -100,6 +100,43 @@ export function offeredAuthors(state: Pick<ProjectState, 'authors'>): AuthorProf
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
+/**
+ * The names more than one of the directory's authors share, as creditKey compares them (#6847): where two people go by
+ * one name, the editor names each with their address too, in every place it lists them.
+ */
+export function sharedNames(authors: Readonly<Record<string, Pick<AuthorProfile, 'name'>>>): Set<string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const a of Object.values(authors)) {
+    const k = creditKey(a.name);
+    if (seen.has(k)) shared.add(k);
+    seen.add(k);
+  }
+  return shared;
+}
+
+/** An author as a choice or an action names them: their name, with their address after it when another shares it. */
+export const authorLabel = (a: Pick<AuthorProfile, 'name' | 'slug'>, shared: ReadonlySet<string>): string =>
+  shared.has(creditKey(a.name)) ? `${a.name}, ${a.slug}` : a.name;
+
+/**
+ * How many entries write out an author's name for themselves (#6847): credits that read as them but reach no author
+ * page and count toward no one, so the directory can say why their count is what it is. 0 for a name another author
+ * shares, which a written name cannot be told apart from.
+ */
+export function writtenNameUses(
+  state: Pick<ProjectState, 'collections'>,
+  author: Pick<AuthorProfile, 'name'>,
+  shared: ReadonlySet<string>
+): number {
+  const key = creditKey(author.name);
+  if (shared.has(key)) return 0;
+  let n = 0;
+  for (const c of Object.values(state.collections ?? {}))
+    for (const e of Object.values(c.entries ?? {})) if (creditsOf(e).some((x) => !isProfileCredit(x) && creditKey(x.credit) === key)) n++;
+  return n;
+}
+
 /** What takes an author's place where they are named, once they leave the directory. */
 export type AuthorReplacement = { authorId: string } | { written: true };
 

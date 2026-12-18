@@ -11,6 +11,7 @@ import { applyOperations } from '@pipeline/apply';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import {
   addCreditProblem,
+  authorLabel,
   authorUses,
   creditsOf,
   guestMayCredit,
@@ -19,8 +20,10 @@ import {
   offersAuthors,
   removeAuthorOps,
   renamedCredit,
+  sharedNames,
   withCredit,
-  withoutCredit
+  withoutCredit,
+  writtenNameUses
 } from '../../src/renderer/src/lib/bylines';
 
 const ANA = 'au_ana1';
@@ -138,6 +141,39 @@ describe('byline steps', () => {
 
   it('offers the directory’s authors who still write, by name', () => {
     expect(offeredAuthors(site()).map((a) => a.id)).toEqual([ANA, SAM]);
+  });
+});
+
+describe('telling the directory’s people apart (#6847)', () => {
+  /** The site, with a second Ana Ruiz: another person by the same name, retired. */
+  const twins = () =>
+    applyOperations(site(), [{ type: 'author.create', authorId: 'au_ana2', name: 'ANA  RUIZ', retired: true }] as EditOperation[]).state;
+
+  it('finds the names two authors share, as bylines compare them, retired or not', () => {
+    expect([...sharedNames(site().authors)]).toEqual([]);
+    expect([...sharedNames(twins().authors)]).toEqual(['ana ruiz']);
+  });
+
+  it('names an author with their address only where another shares their name', () => {
+    const state = twins();
+    const shared = sharedNames(state.authors);
+    expect(authorLabel(state.authors[SAM], shared)).toBe('Sam Lee');
+    expect(authorLabel(state.authors[ANA], shared)).toBe(`Ana Ruiz, ${state.authors[ANA].slug}`);
+    expect(authorLabel(state.authors.au_ana2, shared)).toBe(`${state.authors.au_ana2.name}, ${state.authors.au_ana2.slug}`);
+    expect(state.authors[ANA].slug).not.toBe(state.authors.au_ana2.slug);
+  });
+
+  it('counts the posts that write an author’s name out instead of crediting them, once each', () => {
+    const state = site();
+    const shared = sharedNames(state.authors);
+    // “ana ruiz” written out beside her own credit, on one post.
+    expect(writtenNameUses(state, state.authors[ANA], shared)).toBe(1);
+    expect(writtenNameUses(state, state.authors[SAM], shared)).toBe(0);
+  });
+
+  it('counts no written name for a name two authors share, which could be either of them', () => {
+    const state = twins();
+    expect(writtenNameUses(state, state.authors[ANA], sharedNames(state.authors))).toBe(0);
   });
 });
 
