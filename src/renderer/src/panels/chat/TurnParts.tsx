@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, ChevronDown, CircleAlert, CircleHelp, CircleStop, Cpu, FileText, Info, TriangleAlert } from 'lucide-react';
+import { Check, ChevronDown, CircleAlert, CircleHelp, CircleStop, Cpu, FileText, Info, RotateCw, TriangleAlert } from 'lucide-react';
 import { type ChatActivity } from '@shared/api';
 import { api, getState, setState, toast, useStore } from '../../store';
 import { fullModelId, turnByline, type TurnModel } from '@shared/turn-model';
@@ -7,8 +7,17 @@ import { Spinner } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 import { useFindOpens, useRevealOnOpen } from './layout';
 
+/** What a failed step the turn later made after all says in place of its failure (#6941). */
+export const RETRIED = 'The first try was refused, so it was tried again.';
+
+/** Whether a step reads as tried again: a failed change a later step made after all, on a turn that neither failed nor
+ *  was stopped (those keep every failure marked as it was). */
+export const retried = (a: ChatActivity, failed?: boolean, stopped?: boolean) =>
+  a.status === 'error' && !!a.retriedBy && !failed && !stopped;
+
 /** A turn's steps. A step that went wrong is marked in red only on a turn that failed: on any other it is a finding the
- *  turn worked past, said in the quiet ink its checks use. */
+ *  turn worked past, said in the quiet ink its checks use, or, when a later step made the same change, a step tried
+ *  again. */
 export function Steps({
   items,
   waiting,
@@ -29,7 +38,7 @@ export function Steps({
   // Folding a single step saves nothing, so at least two fold or none do.
   const extra = recent && items.length > recent + 1 ? items.length - recent : 0;
   // Find in the transcript shows the earlier steps while one of them holds what it looks for (#4541).
-  const found = useFindOpens(() => items.slice(0, extra).flatMap((a) => [a.label, a.detail]));
+  const found = useFindOpens(() => items.slice(0, extra).flatMap((a) => [a.label, retried(a, failed, stopped) ? RETRIED : a.detail]));
   const hidden = all || found ? 0 : extra;
   return (
     <ul className={`activity-list${failed ? ' failed' : ''}`} aria-label="Steps">
@@ -44,8 +53,12 @@ export function Steps({
       {items.slice(hidden).map((a) => {
         // A step cut short by Stop is not an error, and a pause for your answer is not work in progress.
         const wasStopped = stopped && a.status === 'error' && !a.detail;
+        const again = retried(a, failed, stopped);
+        const detail = again ? RETRIED : a.detail;
         const icon =
-          a.status === 'running' ? (
+          again ? (
+            <RotateCw />
+          ) : a.status === 'running' ? (
             waiting ? (
               <CircleHelp className="ask" />
             ) : (
@@ -61,15 +74,16 @@ export function Steps({
             <TriangleAlert className="bad" />
           );
         return (
-          <li key={a.id} className={`activity ${wasStopped ? 'stopped' : a.status}`}>
+          <li key={a.id} className={`activity ${again ? 'retried' : wasStopped ? 'stopped' : a.status}`}>
             <span className="activity-icon" aria-hidden="true">
               {icon}
             </span>
             <span className="activity-text">
               {a.label}
               {wasStopped && <span className="sr-only"> (stopped)</span>}
-              {a.status === 'error' && !wasStopped && <span className="sr-only"> (failed)</span>}
-              {a.detail && <span className="detail">{a.detail}</span>}
+              {again && <span className="sr-only"> (tried again)</span>}
+              {a.status === 'error' && !wasStopped && !again && <span className="sr-only"> (failed)</span>}
+              {detail && <span className="detail">{detail}</span>}
             </span>
           </li>
         );

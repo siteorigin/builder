@@ -157,7 +157,7 @@ try {
   );
   assert.match(
     asked.run.steps.find((st) => st.status === 'error')?.detail ?? '',
-    /This step did not work\./,
+    /^This was a read-only question, so the change was not made\.$/,
     'a question reports the rejected change without exposing tool internals'
   );
   assert.equal(await siteName(), nameBefore);
@@ -263,7 +263,7 @@ try {
   assert.deepEqual(declined.shown.reply.answers, [{ question: 'May I also rename the site?', answer: 'No, only change the selection' }]);
   assert.match(
     declined.run.steps.find((st) => st.status === 'error')?.detail ?? '',
-    /This step did not work\./,
+    /(None of it was applied|so it was not made)\.$/,
     `the change outside the selection was refused (${JSON.stringify(declined.run.steps)})`
   );
   assert.equal(await siteName(), nameBefore, 'the site keeps its name');

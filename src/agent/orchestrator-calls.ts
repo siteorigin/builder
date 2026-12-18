@@ -53,6 +53,7 @@ import {
   REPEATED_READ,
   RERUN_READS,
   assignmentKeyFor,
+  retryKeyFor,
   sectionInsertKey,
   mutatingCall,
   tasksReadOutside,
@@ -405,6 +406,12 @@ function refusedByOffer(attempt: RunAttempt, batch: CallBatch, asked: AskedCall,
   return outside;
 }
 
+/** What the author reads for a step the run did not offer the model: no tool's wording, and not the model's (#6941). */
+function unofferedStep(ask: boolean, mutating: boolean): string {
+  if (ask && mutating) return 'This was a read-only question, so the change was not made.';
+  return mutating ? 'This change was not available to the assistant here, so it was not made.' : 'This was not available to the assistant here.';
+}
+
 /** Take in what a call came to: the run's account of its changes, the turn's activity and the model's next request. */
 function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Promise<void> | null {
   const { call, args, mutating, assignmentKey, activity, offered, snapshot, repeat, outcome } = ran;
@@ -435,6 +442,12 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   }
   if (signal.aborted) throw new Error('Canceled');
   activity.status = outcome.ok ? 'done' : 'error';
+  // A change refused and then made after all, to the same target, reads as tried again rather than failed (#6941).
+  const retryKey = mutating ? retryKeyFor(call.name, args) : null;
+  if (retryKey && outcome.ok && outcome.mutated) {
+    for (const failed of attempt.failedChanges.get(retryKey) ?? []) failed.retriedBy = activity.id;
+    attempt.failedChanges.delete(retryKey);
+  } else if (retryKey && !outcome.ok) attempt.failedChanges.set(retryKey, [...(attempt.failedChanges.get(retryKey) ?? []), activity]);
   // A page the author asked to go to opens now. The editor moves, the site does not: nothing is recorded as a change.
   // An attempt handed on (#3866) opens nothing the one before it already opened: the author may have moved since.
   if (outcome.ok && outcome.openPage && firstOpening(attempt, { page: outcome.openPage })) {
@@ -478,7 +491,7 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
     if (outcome.mutated || (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined)) attempt.deviceWriteFailures = 0;
   } else {
     // The author is told in their own words where the failure has some; the model's message is the model's.
-    activity.detail = outcome.content.ok ? undefined : (outcome.content.error.author ?? plainFailure(outcome.content.error.code));
+    activity.detail = outcome.content.ok ? undefined : (outcome.content.error.author ?? plainFailure(outcome.content.error.code, mutating));
     // Only a change that keeps failing ends the run; a read or check that fails (a preview that is
     // not running) costs a step but never throws away the work.
     // A tool this step did not offer never ran, so it says nothing about the change itself.
@@ -676,7 +689,8 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
             ? // A question is never offered a change, so none can be made in it; elsewhere one may be offered once the scope widens.
               stamp(
                 toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".${groupHint(tools, call.name)}`, {
-                  recoverable: !(ask && mutating)
+                  recoverable: !(ask && mutating),
+                  author: unofferedStep(ask, mutating)
                 }),
                 readRevision(attempt)
               )

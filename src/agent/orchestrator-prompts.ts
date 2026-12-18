@@ -345,6 +345,48 @@ export function sectionInsertKey(args: string, pageId: string, route: string, co
   }
 }
 
+/** Changes whose later success says nothing about an earlier failure of the same name: each moves the whole site. */
+const NOT_RETRIES = new Set(['step_history', 'restore_version']);
+/** Fields that only say how fresh the read behind a call was: a retry sends them anew for the same change. */
+const FRESHNESS = new Set(['expectedRevision', 'expectedHash', 'expectedPropertiesHash']);
+
+/**
+ * What a value sets, without what it sets it to: an object keeps its keys (a text style's `{ weight }` is not its
+ * `{ size }`), a list its length. A link to a token (`{ token }`) is a value like any other.
+ */
+const valueShape = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(valueShape)
+    : v && typeof v === 'object' && !(Object.keys(v).length === 1 && 'token' in v)
+      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, valueShape(x)]))
+      : '*';
+
+/**
+ * What a change does and where (#6941), to tell a later call that made it after an earlier one was refused: the tool,
+ * every target, field and operation in order, with what the values are set to and the freshness of the read left out, so
+ * a corrected value sent again counts and a call that changes anything else, or less, does not. Null for a call that is
+ * no change, or one that is never the same change twice.
+ */
+export function retryKeyFor(name: string, args: string): string | null {
+  if (NOT_RETRIES.has(name)) return null;
+  try {
+    const parsed = JSON.parse(args) as unknown;
+    const strip = (v: unknown): unknown =>
+      Array.isArray(v)
+        ? v.map(strip)
+        : v && typeof v === 'object'
+          ? Object.fromEntries(
+              Object.entries(v)
+                .filter(([k]) => !FRESHNESS.has(k))
+                .map(([k, x]) => [k, k === 'value' ? valueShape(x) : strip(x)])
+            )
+          : v;
+    return `${name}:${sortedJson(strip(parsed))}`;
+  } catch {
+    return null;
+  }
+}
+
 /** A confirmed assignment or page upsert can be acknowledged twice at the same revision. Inserts can add two items. */
 export function assignmentKeyFor(name: string, args: string, revision: number): string | null {
   if (

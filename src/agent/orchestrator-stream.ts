@@ -131,6 +131,7 @@ export async function streamStep(
           heardSteers(attempt);
           if (retrying) {
             retrying.step.label = providerRecovered(retrying.code);
+            retrying.step.status = 'done';
             retrying = null;
             owner.emitMessage(run, msg);
           }
@@ -161,19 +162,21 @@ export async function streamStep(
       const retries = teacher && err.stalled ? 1 : LIMITS.providerRetries;
       if (!hostLimited && ['rate_limit', 'overloaded', 'network'].includes(err.code) && tries < retries && fits) {
         const wait = asked ?? Math.min(err.retryAfterMs ?? 1000 * 3 ** tries, RETRY_WAIT_CAP_MS);
-        const a = addActivity(
-          attempt,
-          wait > RETRY_WAIT_CAP_MS ? `${err.message} Retrying in ${Math.ceil(wait / 1000)} seconds…` : `${err.message} Retrying…`,
-          'provider'
-        );
+        const label =
+          wait > RETRY_WAIT_CAP_MS ? `${err.message} Retrying in ${Math.ceil(wait / 1000)} seconds…` : `${err.message} Retrying…`;
+        // One step for every retry until the provider answers: it is in progress while the run waits and asks again.
+        if (retrying) {
+          retrying.step.label = label;
+          owner.emitMessage(run, msg);
+        }
+        const a = retrying?.step ?? addActivity(attempt, label, 'provider');
+        retrying = { step: a, code: err.code as ProviderRetryCode };
         await sleep(wait, turn.signal);
         if (signal.aborted) throw new Error('Canceled');
         if (expired || remaining() <= 0) {
           expired = true;
           break;
         }
-        a.status = 'done';
-        retrying = { step: a, code: err.code as ProviderRetryCode };
         continue;
       }
       failed = err;
@@ -183,6 +186,8 @@ export async function streamStep(
     clearTimeout(deadline);
     signal.removeEventListener('abort', forwardStop);
   }
+  // A retry the provider never answered did not work, whatever the run keeps.
+  if (retrying && !done) retrying.step.status = 'error';
   if (expired && !done) {
     // Valid work so far is kept, as at any other limit.
     msg.text = attempt.finalText;

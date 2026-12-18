@@ -736,7 +736,8 @@ describe('a code component part reaches the text its code marks inside it (#1416
       .reverse()
       .find((e) => e.kind === 'message' && e.message?.activities?.length)
       ?.message?.activities?.find((a) => a.tool === 'apply_operations');
-    expect(step).toMatchObject({ status: 'error', detail: plainFailure(refused.error.code) });
+    expect(step).toMatchObject({ status: 'error', detail: plainFailure(refused.error.code, true) });
+    expect(step?.detail).toMatch(/None of it was applied\.$/);
     expect(refused.error.message).toMatch(/notknown/);
     expect(step?.detail).not.toBe(refused.error.message);
     expect(step?.detail).not.toMatch(/notknown|node\.copy|repair|\.\./);

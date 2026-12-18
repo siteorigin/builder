@@ -64,28 +64,38 @@ import { type Recipient } from '@shared/turn-model';
  * reaches one with valid work keeps that work and ends partial (see stopAtLimit) so the user can say "continue".
  */
 
-const GENERIC_FAILURE = 'This step did not work.';
-
-/** The summary of a run that stopped on a repeated failure: it points to the steps only when a step says more than the fallback. */
+/** The summary of a run that stopped on a repeated failure: it points to the steps when a step says what went wrong. */
 export function repeatedFailureSummary(detail: string | undefined): string {
-  return detail && detail !== GENERIC_FAILURE
+  return detail
     ? 'Stopped because the same step failed twice. The details are in the steps.'
     : 'Stopped because the same step failed twice.';
 }
 
-/** What the author reads for a failed step with no wording of its own: the model's message speaks to the model (#1975). */
-export function plainFailure(code: ToolErrorCode): string {
-  switch (code) {
-    case 'STALE_REVISION':
-      return 'The site changed in the meantime, so this was not applied.';
-    case 'SAVE_FAILED':
-      return 'The change could not be saved to the project folder.';
-    case 'CANCELLED':
-      return 'This was canceled.';
-    default:
-      return GENERIC_FAILURE;
-  }
+/**
+ * What the author reads for a failed step with no wording of its own (#6941): what kind of problem it was, from its code,
+ * never the model's message (#1975). A change refused before it ran is all or nothing, so it also says none of it landed.
+ */
+export function plainFailure(code: ToolErrorCode, change = false): string {
+  const said = PLAIN_FAILURES[code];
+  return change && !SAYS_WHAT_LANDED.has(code) ? `${said(true)} None of it was applied.` : said(change);
 }
+
+const PLAIN_FAILURES: Record<ToolErrorCode, (change: boolean) => string> = {
+  INVALID_ARGUMENT: (change) => (change ? 'The change was not asked for in a way that could be made.' : 'This was not asked for in a way that could be used.'),
+  STALE_REVISION: () => 'The site changed in the meantime, so this was not applied.',
+  SCOPE_MISMATCH: (change) => (change ? 'This went beyond what the request may change.' : 'This went beyond what the request may look at.'),
+  PATH_DENIED: () => 'This needed a file the request may not use.',
+  VALIDATION_FAILED: (change) => (change ? 'The change did not pass the site’s checks.' : 'This did not pass the site’s checks.'),
+  CONFLICT: () => 'This clashed with something already on the site.',
+  CANCELLED: () => 'This was canceled.',
+  BUSY: () => 'The project was busy with another change.',
+  ONE_CHANGE_PER_TURN: () => 'Another change was being made at the same time, so this one waited.',
+  UPDATE_HELD: () => 'This needs a theme update the project cannot take yet.',
+  SAVE_FAILED: () => 'The change could not be saved to the project folder.'
+};
+
+/** Codes whose wording already says what came of the change, or for which no more can be said for sure. */
+const SAYS_WHAT_LANDED = new Set<ToolErrorCode>(['STALE_REVISION', 'CANCELLED', 'SAVE_FAILED']);
 
 /** The temporary provider errors a run asks again after. */
 export type ProviderRetryCode = 'rate_limit' | 'overloaded' | 'network';

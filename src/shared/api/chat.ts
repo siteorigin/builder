@@ -240,6 +240,11 @@ export interface ChatActivity {
   status: 'running' | 'done' | 'error';
   detail?: string;
   tool?: string;
+  /**
+   * A failed change the turn later made after all (#6941): the ID of the step that made the same change to the same
+   * target. The failed step then reads as tried again, not as a failure, unless the turn itself failed.
+   */
+  retriedBy?: string;
 }
 
 export interface ChatChange {
