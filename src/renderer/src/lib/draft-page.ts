@@ -33,7 +33,15 @@ export function draftBlockers(state: ProjectState, pageId: string): DraftLink[] 
  * its words, since a link before it that changes can renumber it (as Project health tells them apart, draftLinkSite).
  */
 const linkKey = (l: DraftLink) =>
-  JSON.stringify([l.owner, l.nodeId, ...(l.inText ? [l.key.replace(/:\d+$/, ''), l.label] : [l.key]), l.shownOn ?? null, l.anchor ?? null]);
+  JSON.stringify([
+    l.owner,
+    l.nodeId,
+    ...(l.inText ? [l.key.replace(/:\d+$/, ''), l.label] : [l.key]),
+    l.shownOn ?? null,
+    l.pageId ?? null,
+    l.entryId ?? null,
+    l.anchor ?? null
+  ]);
 
 /** What making page `pageId` a draft with its links pointed at another page does (#6928), as the dialog shows it. */
 export interface DraftLinksPlan {
@@ -43,8 +51,10 @@ export interface DraftLinksPlan {
   moved: DraftLink[];
   /** The page's own header and footer menu items, taken out rather than pointed elsewhere. */
   removed: DraftLink[];
-  /** Links the change can't reach (a typed address, a locked section, a synced entry): they still stop the export. */
+  /** Links to the page the change can't reach (a locked section, a synced entry): they still stop the export. */
   remaining: DraftLink[];
+  /** Links to other drafts the change brings out (a card showing the chosen page's words, say): they stop it too. */
+  exposed: DraftLink[];
   /** Whether the page has header or footer menu items to take out. */
   hasMenuItems: boolean;
 }
@@ -119,13 +129,11 @@ export function planDraftLinks(
     operation,
     removed,
     moved: without(without(blockers, removed), still),
-    remaining: [
-      ...still,
-      ...without(
-        after.filter((l) => l.pageId !== pageId),
-        others
-      )
-    ],
+    remaining: still,
+    exposed: without(
+      after.filter((l) => l.pageId !== pageId),
+      others
+    ),
     hasMenuItems
   };
 }

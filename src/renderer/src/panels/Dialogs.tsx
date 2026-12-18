@@ -3162,6 +3162,27 @@ export function DraftPageModal({ pageId, label, opening }: { pageId: string; lab
           </>
         )
       });
+    if (plan.exposed.length) {
+      const one = plan.exposed.length === 1;
+      details.push({
+        kind: 'risk',
+        icon: <TriangleAlert />,
+        text: (
+          <>
+            <span id="draft-page-exposed">
+              {one ? '1 link' : `${plan.exposed.length} links`} to other drafts will show once its links open “{target!.title}”, so{' '}
+              {one ? 'it stops' : 'they stop'} the website export until {one ? 'it is' : 'they are'} changed or{' '}
+              {one ? 'its draft is' : 'their drafts are'} published.
+            </span>
+            <ScrollList className="page-dialog-list" labelledBy="draft-page-exposed">
+              {plan.exposed.map((l, i) => (
+                <DraftLinkRow key={i} st={st} link={l} />
+              ))}
+            </ScrollList>
+          </>
+        )
+      });
+    }
     if (plan.remaining.length) {
       const one = plan.remaining.length === 1;
       details.push({

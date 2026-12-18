@@ -23,6 +23,7 @@ import { clone } from '@engine/install';
 import type { OpResult } from '@engine/apply-types';
 import { autoRoute, canKeepAddress, claimRoute, dropAddress, keptPublishedAt, own } from '@engine/apply-helpers';
 import { dropNotFoundLinks } from '@engine/apply-site';
+import { settleOldUrls } from '@engine/old-urls';
 
 export function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult {
   const src = own(state.pages, op.pageId) ?? fail(`Page "${op.pageId}" does not exist.`);
@@ -166,12 +167,16 @@ export function pointDraftLinks(state: ProjectState, op: Op<'page.update'>, revi
   if (!dest) return;
   // The page's own address and the old addresses that lead to it, as a typed link on the site's public URL names them,
   // apart from one an archive page or a redirect the website keeps still answers at, as the export reads them.
-  const scan = (s: ProjectState) => {
-    const routes = new Set([redirectKey(page.route), ...redirectsToPage(s, page.id).map((r) => redirectKey(r.from))]);
-    for (const p of archivePages(s)) routes.delete(redirectKey(p.route));
-    for (const r of liveRedirects(publishedState(s))) routes.delete(redirectKey(r.from));
-    return pageLinkUsesInPlace(s, page.id, (v) => v.type === 'url' && routes.has(ownSiteAddress(s, v.target)?.route.toLowerCase() ?? ''));
-  };
+  // The addresses are settled once, on the project: an old address parked behind the page goes back to work once the
+  // batch is applied (settleOldUrls), so it is read as the batch will leave it.
+  const settled: ProjectState = { ...state, site: { ...state.site } };
+  settleOldUrls(settled);
+  const routes = new Set([redirectKey(page.route), ...redirectsToPage(settled, page.id).map((r) => redirectKey(r.from))]);
+  for (const p of archivePages(settled)) routes.delete(redirectKey(p.route));
+  for (const r of liveRedirects(publishedState(settled))) routes.delete(redirectKey(r.from));
+  // The same addresses on the translation review's copy of the project, which holds the pages alone.
+  const scan = (s: ProjectState) =>
+    pageLinkUsesInPlace(s, page.id, (v) => v.type === 'url' && routes.has(ownSiteAddress(state, v.target)?.route.toLowerCase() ?? ''));
   const all = scan(state);
   const editable = all.filter(
     (u) =>

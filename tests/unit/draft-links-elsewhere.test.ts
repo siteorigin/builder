@@ -149,7 +149,13 @@ describe('making a page a draft with its links pointed elsewhere (#6928)', () =>
     const { s: base, about, home } = site();
     const s = apply(base, [
       { type: 'site.update', baseUrl: 'https://example.com' },
-      { type: 'page.create', pageId: 'pg_taken001', title: 'Taken', route: '/so-draft-probe-0/' },
+      // Every address the probes would take in turn, were they given out in order.
+      ...[0, 1, 2, 3, 4, 5, 6, 7].map((n): EditOperation => ({
+        type: 'page.create',
+        pageId: `pg_taken00${n}`,
+        title: `Taken ${n}`,
+        route: `/so-draft-probe-${n}/`
+      })),
       setLink('pg_linker01', 'n_link0001', { type: 'url', target: `https://example.com${base.pages[about].route}#%` })
     ]);
     const after = apply(s, [{ type: 'page.update', pageId: about, draft: true, linksTo: home }]);
@@ -180,6 +186,7 @@ describe('what Make draft lists before pointing the links elsewhere (#6928)', ()
     expect(plan.removed.every((l) => l.owner.kind === 'shell')).toBe(true);
     expect(plan.moved.length + plan.removed.length).toBe(blockers.length);
     expect(plan.remaining).toEqual([]);
+    expect(plan.exposed).toEqual([]);
     // Kept in the menus, they move with the rest.
     const kept = planDraftLinks(s, about, home, false)!;
     expect(kept.operation).toEqual({ type: 'page.update', pageId: about, draft: true, linksTo: home });
