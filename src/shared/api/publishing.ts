@@ -106,6 +106,8 @@ export interface ExportResult {
   pagesWorker?: true;
   /** A static website export of a password protected site or pages whose files check no password (#6840). */
   passwordUnchecked?: true;
+  /** A website export carrying a _worker.js of the project's own, which only Cloudflare Pages runs (#6840). */
+  ownWorker?: true;
   /** The library image the export stopped for, so the author can open it in Assets. */
   assetId?: string;
   /** The page a failed website build was working on, so the author can open it to fix it. */
@@ -117,7 +119,10 @@ export interface ExportResult {
    * collection's index pages: an entry's layout shown on that entry, or the index layout. Absent for a page.
    */
   layout?: ExportLayoutTarget;
-  /** A review build's base path (the site's subfolder, or ''), from the snapshot it was built from: where to serve it. */
+  /**
+   * The base path (the site's subfolder) of the snapshot a build was made from: where to serve a review build ('' at
+   * the root), and the folder an exported website goes into on its host (#6840, absent at the root).
+   */
   basePath?: string;
   /** A review build's pages, with their titles, from the snapshot it was built from: what a review edition can capture. */
   pages?: ReviewPage[];

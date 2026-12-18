@@ -2454,6 +2454,22 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
         folded: true
       },
       {
+        result: { path: '/exports/site', basePath: '/studio' },
+        says: 'or upload what is inside the folder into the studio folder on your web host.',
+        folded: true
+      },
+      {
+        result: { path: '/exports/site', basePath: '/studio', pagesWorker: true },
+        says: 'or upload the website to a Cloudflare Pages project in a studio folder, with its Cloudflare files moved up to the top as the steps below describe.',
+        folded: true
+      },
+      {
+        result: { path: '/exports/site', ownWorker: true },
+        says: 'or upload what is inside the folder to your web host.',
+        adds: ' The website’s own _worker.js runs only on Cloudflare Pages, and another host may send it to anyone as a plain file.',
+        folded: true
+      },
+      {
         result: { path: '/exports/site', passwordUnchecked: true },
         says: 'or upload what is inside the folder to your web host.',
         adds: ' These files check no password, so turn on your host’s own password protection before you upload them.',

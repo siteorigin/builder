@@ -3245,6 +3245,8 @@ export class ExportCoordinator {
     // Called off as it is put in place, it says so; once in place, it is delivered whatever is asked of it since.
     // The files the host or crawlers read only at a root, listed while the built website is still in `out` (#2291).
     const rootFiles = node ? [] : rootOnlyFiles(out);
+    // The author's own _worker.js (in static/), which goes out with the website and runs on Cloudflare Pages alone (#6840).
+    const ownWorker = !pagesWorker && rootFiles.includes(PAGES_GATE_FILE);
     // A website folder is remembered with the files it was given, so exporting into it again updates it (#2300).
     const delivered = format === 'folder' && !opts.review ? await hashSiteFiles(out, () => !!job?.signal.aborted) : null;
     if ((off = calledOff())) return off;
@@ -3393,6 +3395,8 @@ export class ExportCoordinator {
         ...(node ? { nodeServer: true } : {}),
         ...(pagesWorker ? { pagesWorker: true as const } : {}),
         ...(passwordUnchecked ? { passwordUnchecked: true as const } : {}),
+        ...(ownWorker ? { ownWorker: true as const } : {}),
+        ...(basePath(state) ? { basePath: basePath(state) } : {}),
         ...(browserCheck ? { browserCheck } : {}),
         ...later
       };
@@ -3427,6 +3431,8 @@ export class ExportCoordinator {
       ...(node ? { nodeServer: true } : {}),
       ...(pagesWorker ? { pagesWorker: true as const } : {}),
       ...(passwordUnchecked ? { passwordUnchecked: true as const } : {}),
+      ...(ownWorker ? { ownWorker: true as const } : {}),
+      ...(basePath(state) ? { basePath: basePath(state) } : {}),
       ...(browserCheck ? { browserCheck } : {}),
       ...later
     };

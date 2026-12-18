@@ -413,19 +413,34 @@ function finishedAt(iso: string): string {
 }
 
 /** Where a website export is now, and the ways to get a link to it (#6840): the files alone are not online. */
-function onlineLead({ path, nodeServer, pagesWorker, passwordUnchecked }: ExportResult): string {
+function onlineLead({ path, basePath, nodeServer, pagesWorker, passwordUnchecked, ownWorker }: ExportResult): string {
   // Read off the file delivered: the export's history can arrive after its result.
   const zip = !!path?.endsWith('.zip');
   const unzip = zip ? 'extract the ZIP file and ' : '';
+  const inside = `what is inside ${zip ? 'it' : 'the folder'}`;
+  // A site served from a subfolder goes into that folder, and what Cloudflare runs stays at the top (the steps below).
+  let folder = basePath?.slice(1) ?? '';
+  try {
+    folder = decodeURI(folder);
+  } catch {
+    // An address that is not valid UTF-8 is shown as it is written.
+  }
   const yourself = nodeServer
     ? `${unzip}run this server on your own host`
     : pagesWorker
-      ? `${unzip}upload the whole folder to a Cloudflare Pages project, since these files are made for it`
-      : `${unzip}upload what is inside ${zip ? 'it' : 'the folder'} to your web host`;
+      ? folder
+        ? `${unzip}upload the website to a Cloudflare Pages project in a ${folder} folder, with its Cloudflare files moved up to the top as the steps below describe`
+        : `${unzip}upload the whole folder to a Cloudflare Pages project, since these files are made for it`
+      : folder
+        ? `${unzip}upload ${inside} into the ${folder} folder on your web host`
+        : `${unzip}upload ${inside} to your web host`;
   const password = passwordUnchecked
     ? ' These files check no password, so turn on your host’s own password protection before you upload them.'
     : '';
-  return `These files are on your computer. To get a link for customers, use Publish to web, or ${yourself}. Without a web host, Publish to web offers free hosting services.${password}`;
+  const worker = ownWorker
+    ? ' The website’s own _worker.js runs only on Cloudflare Pages, and another host may send it to anyone as a plain file.'
+    : '';
+  return `These files are on your computer. To get a link for customers, use Publish to web, or ${yourself}. Without a web host, Publish to web offers free hosting services.${password}${worker}`;
 }
 
 function PageList({ title, pages }: { title: string; pages: PageDoc[] }) {

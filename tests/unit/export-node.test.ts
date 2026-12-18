@@ -669,6 +669,20 @@ describe('a Password protected static website exported for any host (#2620, #310
   });
 });
 
+describe('what a website export’s result says about where its files can go (#6840)', () => {
+  it('names the subfolder the site is served from, and a _worker.js of the project’s own', async () => {
+    const { c, dir } = await site('static', { base: '/studio' });
+    const plain = await c.buildStaticTo(join(temp('out'), 'site'));
+    expect(plain).toMatchObject({ ok: true, basePath: '/studio' });
+    expect(plain.ownWorker).toBeUndefined();
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/_worker.js'), 'export default { fetch: () => new Response("mine") };\n');
+    const own = await c.buildStaticTo(join(temp('out'), 'site'));
+    expect(own).toMatchObject({ ok: true, ownWorker: true });
+    expect(own.pagesWorker).toBeUndefined();
+  });
+});
+
 describe('a static website with built-in forms exported for Cloudflare Pages (#5509)', () => {
   const ACTION = 'src/lib/siteorigin/runtime/builtin-form.js';
 
