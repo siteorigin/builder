@@ -65,7 +65,7 @@ describe('which later call makes a refused one good', () => {
 
   it('is one call that sets every refused target, no fewer, no more and no other parts of them', () => {
     const refused = ops([style('color', 'nope'), style('background', 'red')]);
-    expect(after(refused, ops([style('background', 'red'), style('color', 'red')]))).toBe(true);
+    expect(after(refused, ops([style('color', 'red'), style('background', 'red')]))).toBe(true);
     expect(after(refused, ops([style('background', 'red')]), ops([style('color', 'red')]))).toBe(false);
     expect(after(refused, ops([style('color', 'red'), style('gap', '1rem'), style('background', 'red')]))).toBe(false);
     const text = (value: object) => ops([{ type: 'token.set', tokenId: 'text.h1', value }]);
@@ -139,31 +139,50 @@ describe('which later call makes a refused one good', () => {
     expect(before.status).toBe('error');
   });
 
-  it('is no repair that puts the component on another page', () => {
-    const placed = (place: string | null, args: object, before: object[], after: object[]) =>
-      asked(
-        'upsert_managed_component',
-        { name: 'Offer', ...(place ? { placeOnPage: { pageId: place } } : {}), ...args },
-        { drafts: { before, after } }
-      );
-    const draft = {};
-    for (const [place, status] of [
-      ['/contact/', 'error'],
-      ['/about/', 'done'],
-      [null, 'done']
-    ] as const) {
+  it('is no repair that leaves out something asked for, or puts it somewhere else', () => {
+    const repaired = (name: string, draft: object, args: object) => {
       const step: ChatActivity = { id: 'a', label: 'Building', status: 'error' };
       const retries = new RetryRecovery();
-      retries.refused(step, placed('/about/', { nodes: [] }, [], [draft]));
-      retries.landed(placed(place, { repair: true, nodes: [] }, [draft], []));
-      expect(step.status).toBe(status);
-    }
+      retries.refused(step, asked(name, {}, { drafts: { before: [], after: [draft] } }));
+      retries.landed(asked(name, { ...args, repair: true }, { drafts: { before: [draft], after: [] } }));
+      return step.status === 'done';
+    };
+    const section = (props: object, componentId = 'features.grid') => ({ componentId, props });
+    const page = {
+      sections: [section({ heading: 'Old' }), { ...section({ heading: 'New', items: [{ icon: 'nope', title: 'Care' }] }), placement: {} }]
+    };
+    const fix = (s: object) => repaired('upsert_page_with_sections', page, { sections: [{ index: 1, ...s }] });
+    expect(fix(section({ heading: 'New', items: [{ icon: 'leaf', title: 'Care' }] }))).toBe(true);
+    expect(fix(section({ items: [{ icon: 'leaf', title: 'Care' }] }))).toBe(false);
+    expect(fix(section({ heading: 'New', items: [{ title: 'Care' }] }))).toBe(false);
+    expect(fix(section({ heading: 'New', items: [{ icon: 'leaf', title: 'Care' }] }, 'features.list'))).toBe(false);
+    const offer = {
+      args: {
+        name: 'Offer',
+        placeOnPage: { pageId: '/about/', index: 0 },
+        nodes: [{ id: 'a', text: 'A', styles: { gap: 'x' } }, { id: 'b' }]
+      }
+    };
+    const node = { id: 'a', text: 'A', styles: { gap: '1rem' } };
+    const build = (args: object) => repaired('upsert_managed_component', offer, args);
+    expect(build({ nodes: [node] })).toBe(true);
+    expect(build({ nodes: [node], placeOnPage: { index: 0, pageId: '/about/' } })).toBe(true);
+    expect(build({ nodes: [node], placeOnPage: { pageId: '/contact/', index: 0 } })).toBe(false);
+    expect(build({ nodes: [node], placeOnPage: { pageId: '/about/', index: 1 } })).toBe(false);
+    expect(build({ nodes: [{ id: 'a', text: 'A' }] })).toBe(false);
+    expect(build({ nodes: [node], removeNodes: ['b'] })).toBe(false);
   });
 
   it('is not one whose target the arguments name by place or by choice, once that may differ', () => {
     const chosen = (variant: string, heading: unknown) => asked('update_selected_props', { variant, props: { heading } });
     expect(after(chosen('inverse', true), chosen('two-columns', 'New'))).toBe(false);
     expect(after(chosen('inverse', true), chosen('inverse', 'New'))).toBe(true);
+    const link = (to: string) => ops([{ type: 'page.update', pageId: 'pg_fr', linkTranslationTo: to }]);
+    expect(after(link('pg_a'), link('pg_b'))).toBe(false);
+    // The order of a batch decides what its later operations find.
+    const hide = { type: 'site.update', noindex: false };
+    const soon = { type: 'site.update', visibility: 'coming-soon' };
+    expect(after(ops([hide, soon]), ops([soon, hide]))).toBe(false);
     const bare = asked('update_selected_props', { props: { heading: 'New' } });
     expect(after(asked('update_selected_props', { variant: null, props: { heading: 'New' } }), bare)).toBe(false);
     const entry = (fields: object) => ops([{ type: 'entry.update', collectionId: 'c', entryId: 'e', ...fields }]);
@@ -281,11 +300,15 @@ describe('a refused change in a run', () => {
         call('c1', 'upsert_page_with_sections', {
           slug: 'about',
           title: 'About',
-          sections: [{ componentId: 'features.grid' }, { componentId: 'features.nope' }]
+          sections: [{ componentId: 'features.grid' }, { componentId: 'features.grid', props: { heading: true } }]
         })
       ],
       () => [
-        call('c2', 'upsert_page_with_sections', { slug: '/about/', repair: true, sections: [{ index: 1, componentId: 'features.grid' }] })
+        call('c2', 'upsert_page_with_sections', {
+          slug: '/about/',
+          repair: true,
+          sections: [{ index: 1, componentId: 'features.grid', props: { heading: 'Care' } }]
+        })
       ],
       () => finish('Built the page.')
     ]);

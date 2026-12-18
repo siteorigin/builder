@@ -39,9 +39,11 @@ const parts = (v: unknown) => (isRecord(v) ? Object.keys(v).sort() : null);
 /** One target for each field given, by its name and the parts of it that are set. */
 const named = (on: unknown, fields: unknown): string[] =>
   Object.entries(isRecord(fields) ? fields : {}).map(([k, v]) => sorted([on, k, parts(v)]));
+/** Fields whose value names another thing the change reaches too: the page or entry a translation is linked to. */
+const REACHES = new Set(['linkTranslationTo']);
 /** One target for each field given, a value with parts of its own whole. */
 const patched = (on: unknown, fields: Args): string[] =>
-  Object.entries(fields).map(([k, v]) => sorted([on, k, v !== null && typeof v === 'object' ? v : null]));
+  Object.entries(fields).map(([k, v]) => sorted([on, k, (v !== null && typeof v === 'object') || REACHES.has(k) ? v : null]));
 
 /** What the operations of a batch set, or null when any of them does something else. */
 function batchTargets(ops: unknown): string[] | null {
@@ -122,11 +124,41 @@ export interface RetryCall {
   drafts?: { before: readonly object[]; after: readonly object[] };
 }
 
-/** A call as it is compared: what it changes, or for a repair of a held draft, where that is to be placed if it says. */
+/** What a row of a page or component is: a corrected one that differs here is another thing in its place. */
+const IDENTITY = new Set(['componentId', 'definitionId', 'packId', 'primitive', 'type', 'id', 'name']);
+/** Whether `sent`, put in the place of `held`, still asks for everything it did: its values may differ, its parts may not go. */
+function covers(held: unknown, sent: unknown): boolean {
+  if (Array.isArray(held)) return Array.isArray(sent) && sent.length >= held.length && held.every((h, i) => covers(h, sent[i]));
+  if (!isRecord(held)) return held === undefined || sent !== undefined;
+  return (
+    isRecord(sent) && Object.entries(held).every(([k, v]) => v === undefined || (IDENTITY.has(k) ? sent[k] === v : covers(v, sent[k])))
+  );
+}
+/** Whether a repair keeps all its draft asked for: each row it sends again replaces the held one whole (macros.ts, managed-component.ts). */
+function keepsAll(draft: object, repair: Args): boolean {
+  const component = 'args' in draft && isRecord(draft.args) ? draft.args : null;
+  const held: Args = component ?? { ...draft };
+  if ([repair.removeNodes, repair.removeProperties].some((r) => Array.isArray(r) && r.length)) return false;
+  // A component put somewhere else is not where it was asked for.
+  if (repair.placeOnPage !== undefined && sorted(repair.placeOnPage) !== sorted(held.placeOnPage ?? null)) return false;
+  return Object.entries(repair).every(([k, sent]) => {
+    const was = held[k];
+    const by = k === 'sections' && !component ? 'index' : k === 'nodes' ? 'id' : k === 'properties' ? 'name' : null;
+    if (!by || !Array.isArray(was) || !Array.isArray(sent)) return covers(was, sent);
+    return sent.every((row) => {
+      if (!isRecord(row)) return false;
+      const old: unknown = by === 'index' ? was[Number(row.index)] : was.find((w) => isRecord(w) && w[by] === row[by]);
+      // Its placement and sample prices stay as the draft held them.
+      return covers(isRecord(old) && by === 'index' ? without(old, 'placement', 'samplePrices') : old, row);
+    });
+  });
+}
+
+/** A call as it is compared: what it changes, and its arguments. */
 interface Asked {
   key: string;
+  args: Args;
   repair: boolean;
-  place: string | null;
 }
 
 /** Null: what the call changes can't be told. */
@@ -138,11 +170,8 @@ function read({ name, args, page = null }: RetryCall): Asked | null {
     if (!isRecord(parsed)) return null;
     const a = without(parsed, ...EXPECTATIONS, ...(REACH_SCOPED.has(name) ? ['scope'] : []));
     const targets = assigned(name, a);
-    return {
-      key: sorted([name, page, targets?.length ? targets.sort() : a]),
-      repair: a.repair === true,
-      place: a.placeOnPage === undefined ? null : sorted(a.placeOnPage)
-    };
+    // In the order given, which decides what a later operation of the batch finds.
+    return { key: sorted([name, page, targets?.length ? targets : a]), args: a, repair: a.repair === true };
   } catch {
     return null;
   }
@@ -153,13 +182,12 @@ interface Refused {
   step: ChatActivity;
   key: string | null;
   draft: object | null;
-  place: string | null;
 }
 
-/** Whether a repair is of the draft a refused change left, and puts it where that change did. */
-function repairs(asked: Asked, { drafts }: RetryCall, w: Refused): boolean {
-  if (!asked.repair || !drafts || !w.draft) return false;
-  return drafts.before.includes(w.draft) && !drafts.after.includes(w.draft) && (asked.place === null || asked.place === w.place);
+/** Whether a repair is of the draft a refused change left, with nothing that change asked for left out. */
+function repairs(asked: Asked, { drafts }: RetryCall, { draft }: Refused): boolean {
+  if (!asked.repair || !drafts || !draft) return false;
+  return drafts.before.includes(draft) && !drafts.after.includes(draft) && keepsAll(draft, asked.args);
 }
 
 /** The refused changes of one attempt at a run, and those a later step made good. */
@@ -181,7 +209,7 @@ export class RetryRecovery {
     // A repair refused in its turn leaves a new draft, which holds what was asked for before it too.
     if (draft) for (const w of this.waiting) if (repairs(asked, call, w)) w.draft = draft;
     // What a repair asks for is in the draft it is of, not in its own words.
-    this.waiting.push({ step, key: asked.repair ? null : asked.key, draft, place: asked.place });
+    this.waiting.push({ step, key: asked.repair ? null : asked.key, draft });
   }
 
   /** A change landed: every refused step that asked for the same one reads as recovered, and the rest wait no longer. */
