@@ -463,6 +463,20 @@ export interface StyleRowGroup {
 }
 
 /**
+ * A text element's rows with Text color among its type rows, after Alignment: recolouring a heading is one of the most
+ * common edits to text, so it shows at rest rather than tucked in Appearance (#6944). In a state that lists no
+ * Alignment, it follows the last type row, or leads where there is none.
+ */
+export function withTextColor(props: StylePropDef[]): StylePropDef[] {
+  const color = props.find((p) => p.id === 'color');
+  if (!color) return props;
+  const rest = props.filter((p) => p !== color);
+  const align = rest.findIndex((p) => p.id === 'textAlign');
+  const at = align >= 0 ? align : rest.findLastIndex((p) => p.group === 'typography');
+  return rest.toSpliced(at + 1, 0, { ...color, group: 'typography' });
+}
+
+/**
  * The inspector's style rows by group, in the order the properties come. A long list shows the common rows of its
  * first two groups, a group of a single row and anything set at any size; the rest are tucked behind their group's heading. A grid item's
  * placement controls always show. Neither they nor Order make a list long or take another group's place among the first two.

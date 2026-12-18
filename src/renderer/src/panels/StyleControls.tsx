@@ -171,7 +171,7 @@ import {
 } from '../lib/measured-default';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
 import { isSpacingRow, showSpacingHint } from '../lib/spacing-hint';
-import { GRID_CHILD_PROPS, styleRowGroups, withChildProps, type GridAround } from '../lib/grid-child';
+import { GRID_CHILD_PROPS, styleRowGroups, withChildProps, withTextColor, type GridAround } from '../lib/grid-child';
 
 // The chip field is built on CodeMirror, whose code loads the first time a value reading a site style shows, so opening
 // the Inspector (or a test rendering these controls outside a browser) never evaluates it. Until then the value stands
@@ -775,6 +775,7 @@ export function StyleControls({
   styles,
   inherited,
   allowed,
+  textElement,
   tokens,
   onSet,
   onSetMany,
@@ -817,6 +818,8 @@ export function StyleControls({
   styles: ResponsiveStyles | undefined;
   inherited: ResponsiveStyles | undefined;
   allowed?: string[];
+  /** The element is a heading, paragraph or other text of its own: Text color joins its type rows. */
+  textElement?: boolean;
   tokens: TokenDef[];
   /**
    * `expectedRevision`: the change applies only to the project as it was then (a drag started there). What it
@@ -2291,7 +2294,8 @@ export function StyleControls({
   // Each group once, in registry order. A group in a long list shows its common rows and anything set at any size;
   // the rest open from its own heading, so every group is a direct way in.
   // The four offsets stay together: one set anywhere keeps the whole box in view.
-  const grouping = textColumnGap ? props.map((p) => (p.id === 'columnGap' ? { ...p, group: 'multicol' as const } : p)) : props;
+  const columned = textColumnGap ? props.map((p) => (p.id === 'columnGap' ? { ...p, group: 'multicol' as const } : p)) : props;
+  const grouping = textElement ? withTextColor(columned) : columned;
   const groupList = styleRowGroups(grouping, {
     relevant,
     setAnywhere: (id) => (isInsetSide(id) ? INSET_SIDES.some(setAnywhere) : setAnywhere(id)),

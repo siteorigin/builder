@@ -607,6 +607,7 @@ export function DefinitionNodeInspector({
                     ? withRadiusCorners(placedDef?.parts.root?.styleControls ?? styleSetFor(node) ?? []).filter((c) => c !== 'parallax')
                     : styleSetFor(node)
                 }
+                textElement={node.kind === 'text'}
                 gridChild={gridChild}
                 gridAreas={gridAreas}
                 gridParent={gridParent}
@@ -743,6 +744,7 @@ export function DefinitionNodeInspector({
               stored={node.styles}
               tokens={tokens}
               allowed={styleSetFor(node)}
+              textElement={node.kind === 'text'}
               ownStates={ownStatesOf(node)}
               gridChild={gridChild}
               gridAreas={gridAreas}
