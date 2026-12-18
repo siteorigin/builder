@@ -539,6 +539,8 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
       const unapplied = mutating && !moved && !outcome.mutated && code !== 'SAVE_FAILED' && !REACHES_OUTSIDE.has(call.name);
       activity.detail = author ?? plainFailure(code, mutating, unapplied);
     }
+    // A font added before its batch was refused, say: what was refused before it was asked of another project.
+    if (moved) attempt.retries.forget();
     if (mutating && offered) attempt.retries.refused(activity, retry);
     // Only a change that keeps failing ends the run; a read or check that fails (a preview that is
     // not running) costs a step but never throws away the work.

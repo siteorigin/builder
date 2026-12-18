@@ -82,19 +82,21 @@ describe('which later call makes a refused one good', () => {
     expect(after(insert('A'), insert('B'))).toBe(false);
     const reset = (value: number) =>
       asked('style_selected_element', { itemId: 'i_1', resetItem: true, scope: 'base', styles: [{ property: 'opacity', value }] });
-    expect(after(reset(2), reset(0.5))).toBe(false);
-    const noindex = ops([{ type: 'site.update', noindex: false }]);
-    expect(after(noindex, ops([{ type: 'site.update', visibility: 'coming-soon' }]), noindex)).toBe(false);
+    const styled = asked('style_selected_element', { itemId: 'i_1', scope: 'base', styles: [{ property: 'opacity', value: 0.5 }] });
+    expect(after(reset(2), reset(0.5))).toBe(true);
+    expect(after(reset(2), styled)).toBe(false);
+    const move = (index: number) => ops([{ type: 'node.move', owner, nodeId: 'n_a', index }]);
+    expect(after(move(0), move(1))).toBe(false);
   });
 
-  it('is not one made after something was added, moved or removed, which names may follow', () => {
-    const part = (value: number) =>
-      asked('style_definition_element', { partId: 'heading', scope: 'base', styles: [{ property: 'opacity', value }] });
-    expect(after(part(2), part(0.5))).toBe(true);
-    expect(after(part(2), asked('remove_definition_node', { nodeId: 'n_a' }), part(0.5))).toBe(false);
-    expect(
-      after(part(2), asked('edit_definition_node', { nodeId: 'n_b', exposeAsPart: { partId: 'heading', label: 'Heading' } }), part(0.5))
-    ).toBe(false);
+  it('is the next change to land: after another one, a name may mean something else', () => {
+    const link = (target: string) => asked('edit_definition_node', { nodeId: 'n_a', content: { link: { type: 'page', target } } });
+    const bind = asked('bind_definition_field', { nodeId: 'n_a', field: 'link', binding: { $prop: 'secondaryLink' } });
+    expect(after(link('/missing/'), link('/about/'))).toBe(true);
+    expect(after(link('/missing/'), bind, link('/about/'))).toBe(false);
+    const noindex = ops([{ type: 'site.update', noindex: false }]);
+    expect(after(noindex, noindex)).toBe(true);
+    expect(after(noindex, ops([{ type: 'site.update', visibility: 'coming-soon' }]), noindex)).toBe(false);
   });
 
   it('is a repair of the draft a refused page left, through the repairs refused on the way and nothing else', () => {
@@ -111,8 +113,6 @@ describe('which later call makes a refused one good', () => {
     // One that left the draft as it was is no part of it.
     retries.refused(metadata, page({ slug: '/about/', socialImage: 'nope' }, [d2], [d2]));
     retries.refused(third, page(repair, [d2], [d3]));
-    // Another page landing in between leaves the draft to be repaired.
-    retries.landed(page({ slug: '/contact/', sections: [] }, [d3], [d3]));
     retries.landed(page(repair, [d3], []));
     expect([first, metadata, second, third].map((s) => s.status)).toEqual(['error', 'error', 'done', 'done']);
   });
@@ -139,10 +139,33 @@ describe('which later call makes a refused one good', () => {
     expect(before.status).toBe('error');
   });
 
+  it('is no repair that puts the component on another page', () => {
+    const placed = (place: string | null, args: object, before: object[], after: object[]) =>
+      asked(
+        'upsert_managed_component',
+        { name: 'Offer', ...(place ? { placeOnPage: { pageId: place } } : {}), ...args },
+        { drafts: { before, after } }
+      );
+    const draft = {};
+    for (const [place, status] of [
+      ['/contact/', 'error'],
+      ['/about/', 'done'],
+      [null, 'done']
+    ] as const) {
+      const step: ChatActivity = { id: 'a', label: 'Building', status: 'error' };
+      const retries = new RetryRecovery();
+      retries.refused(step, placed('/about/', { nodes: [] }, [], [draft]));
+      retries.landed(placed(place, { repair: true, nodes: [] }, [draft], []));
+      expect(step.status).toBe(status);
+    }
+  });
+
   it('is not one whose target the arguments name by place or by choice, once that may differ', () => {
     const chosen = (variant: string, heading: unknown) => asked('update_selected_props', { variant, props: { heading } });
     expect(after(chosen('inverse', true), chosen('two-columns', 'New'))).toBe(false);
     expect(after(chosen('inverse', true), chosen('inverse', 'New'))).toBe(true);
+    const bare = asked('update_selected_props', { props: { heading: 'New' } });
+    expect(after(asked('update_selected_props', { variant: null, props: { heading: 'New' } }), bare)).toBe(false);
     const entry = (fields: object) => ops([{ type: 'entry.update', collectionId: 'c', entryId: 'e', ...fields }]);
     const picture = entry({ bodyPicture: { block: 1, caption: 'The hall' } });
     expect(after(picture, picture)).toBe(true);

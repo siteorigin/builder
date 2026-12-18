@@ -1,10 +1,10 @@
 /**
- * Which refused steps a later step of the same run made good (#6941). A step counts as a retry only when it makes the
- * same change to the same targets, all of them in one call: what a call changes is read from its arguments, its new
- * values left out, since a retry usually corrects the value that was refused. Anything but giving named things new
- * values (adding, moving, removing) depends on what is around it, so there the whole call has to be the same, and once
- * one lands, names read before it may mean something else. A retry missed leaves a step marked as it was, while one
- * wrongly found would hide a missing change. A page or component repaired from its refused draft is told by that draft.
+ * Which refused steps a later step of the same run made good (#6941). A step counts as a retry only when it is the next
+ * change to land, so both calls were made on the same project and every name in them means the same thing, and when it
+ * makes the same change to the same targets: what a call changes is read from its arguments, its new values left out,
+ * since a retry usually corrects the value that was refused. Anything but giving named things new values (adding,
+ * moving, removing) has to be the same whole call. A retry missed leaves a step marked as it was, while one wrongly
+ * found would hide a missing change. A page or component repaired from its refused draft is told by that draft.
  */
 import type { ChatActivity } from '@shared/api';
 
@@ -19,8 +19,6 @@ const EXPECTATIONS = ['expectedRevision', 'expectedHash'];
 const REACH_SCOPED = new Set(['apply_operations', 'apply_source_patch']);
 /** They move the whole project, so they are never the retry of a change. */
 const NEVER = new Set(['step_history', 'restore_version']);
-/** They build one page or component whole, and leave the drafts held for any other as they were. */
-const BUILDS = new Set(['upsert_page_with_sections', 'upsert_managed_component']);
 /** Operations that set any of a thing's fields at once. */
 const PATCHES: Record<string, readonly string[]> = {
   'page.update': ['type', 'pageId'],
@@ -66,10 +64,6 @@ function operationTargets(op: unknown): string[] | null {
       return TABLE_ASSIGNS.has(String(op.action)) ? [sorted(without(op, 'value'))] : null;
   }
   if (!Object.hasOwn(PATCHES, type)) return null;
-  // A picture of an entry's text is named by its place there.
-  if (type === 'entry.update' && 'bodyPicture' in op) return null;
-  // Which robots setting noindex is depends on the site's visibility.
-  if (type === 'site.update' && ('visibility' in op || 'noindex' in op)) return null;
   const ids = PATCHES[type];
   return patched(
     ids.map((k) => op[k]),
@@ -89,29 +83,28 @@ function assigned(name: string, a: Args): string[] | null {
     case 'set_selected_text':
       return [sorted(without(a, 'text'))];
     case 'update_selected_props':
-      // Which axis a variant is on depends on the one chosen.
-      return [...named('prop', a.props), ...patched('field', without(a, 'props', 'variant')), sorted(['variant', a.variant ?? null])];
+      return [
+        ...named('prop', a.props),
+        ...patched('field', without(a, 'props', 'variant')),
+        // Which axis a variant is on depends on the one chosen.
+        ...('variant' in a ? [sorted(['variant', a.variant])] : [])
+      ];
     case 'edit_selected_list':
       return a.action === 'update' && typeof a.itemId === 'string' ? named(without(a, 'fields'), a.fields) : null;
     case 'edit_selected_table':
       return TABLE_ASSIGNS.has(String(a.action)) ? [sorted(without(a, 'value'))] : null;
     case 'style_selected_element':
     case 'style_definition_element': {
-      // A reset takes away what was set before it.
-      if (!Array.isArray(a.styles) || a.resetItem !== undefined) return null;
+      if (!Array.isArray(a.styles)) return null;
       const on = without(a, 'styles');
       return (a.styles as unknown[]).map((s) => sorted([on, isRecord(s) ? without(s, 'value') : s]));
     }
     case 'edit_definition_node':
-      // Exposing an element as a part gives the part's name to it.
-      return a.exposeAsPart === undefined
-        ? [...named([a.nodeId, 'content'], a.content), ...patched(a.nodeId, without(a, 'nodeId', 'content'))]
-        : null;
+      return [...named([a.nodeId, 'content'], a.content), ...patched(a.nodeId, without(a, 'nodeId', 'content'))];
     case 'bind_definition_field':
       return [sorted(without(a, 'binding', 'eq', 'ne'))];
     case 'edit_section':
-      // An item is named by its place in the list, which another change may move.
-      return a.action === 'set' && a.item === undefined ? [sorted(without(a, 'text'))] : null;
+      return a.action === 'set' ? [sorted(without(a, 'text'))] : null;
     case 'update_page_seo':
       return patched(name, without(a, 'pageId'));
     default:
@@ -129,8 +122,15 @@ export interface RetryCall {
   drafts?: { before: readonly object[]; after: readonly object[] };
 }
 
-/** What a call changes, as text to compare, and whether it only gives named things new values. Null: can't be told. */
-function read({ name, args, page = null }: RetryCall): { key: string; assigns: boolean; repair: boolean } | null {
+/** A call as it is compared: what it changes, or for a repair of a held draft, where that is to be placed if it says. */
+interface Asked {
+  key: string;
+  repair: boolean;
+  place: string | null;
+}
+
+/** Null: what the call changes can't be told. */
+function read({ name, args, page = null }: RetryCall): Asked | null {
   if (NEVER.has(name)) return null;
   // Arguments nested too deeply to write out again are the tool's to refuse, never the end of the run.
   try {
@@ -138,8 +138,11 @@ function read({ name, args, page = null }: RetryCall): { key: string; assigns: b
     if (!isRecord(parsed)) return null;
     const a = without(parsed, ...EXPECTATIONS, ...(REACH_SCOPED.has(name) ? ['scope'] : []));
     const targets = assigned(name, a);
-    if (targets && !targets.length) return null;
-    return { key: sorted([name, page, targets?.sort() ?? a]), assigns: !!targets, repair: a.repair === true };
+    return {
+      key: sorted([name, page, targets?.length ? targets.sort() : a]),
+      repair: a.repair === true,
+      place: a.placeOnPage === undefined ? null : sorted(a.placeOnPage)
+    };
   } catch {
     return null;
   }
@@ -149,9 +152,14 @@ function read({ name, args, page = null }: RetryCall): { key: string; assigns: b
 interface Refused {
   step: ChatActivity;
   key: string | null;
-  /** It only gave named things new values. */
-  assigns: boolean;
   draft: object | null;
+  place: string | null;
+}
+
+/** Whether a repair is of the draft a refused change left, and puts it where that change did. */
+function repairs(asked: Asked, { drafts }: RetryCall, w: Refused): boolean {
+  if (!asked.repair || !drafts || !w.draft) return false;
+  return drafts.before.includes(w.draft) && !drafts.after.includes(w.draft) && (asked.place === null || asked.place === w.place);
 }
 
 /** The refused changes of one attempt at a run, and those a later step made good. */
@@ -167,35 +175,29 @@ export class RetryRecovery {
   /** A change was refused: `step` is how the turn shows it. */
   refused(step: ChatActivity, call: RetryCall) {
     const asked = read(call);
+    if (!asked) return;
     const { before, after } = call.drafts ?? { before: [], after: [] };
     const draft = after.find((d) => !before.includes(d)) ?? null;
     // A repair refused in its turn leaves a new draft, which holds what was asked for before it too.
-    if (asked?.repair && draft) for (const w of this.waiting) if (w.draft && this.gone(w.draft, call)) w.draft = draft;
+    if (draft) for (const w of this.waiting) if (repairs(asked, call, w)) w.draft = draft;
     // What a repair asks for is in the draft it is of, not in its own words.
-    const key = asked && !asked.repair ? asked.key : null;
-    if (key || draft) this.waiting.push({ step, key, assigns: !!asked?.assigns, draft });
+    this.waiting.push({ step, key: asked.repair ? null : asked.key, draft, place: asked.place });
   }
 
-  /** A change landed: every refused step that asked for the same one reads as recovered. */
+  /** A change landed: every refused step that asked for the same one reads as recovered, and the rest wait no longer. */
   landed(call: RetryCall) {
     const asked = read(call);
-    this.waiting = this.waiting.filter((w) => {
-      const same = asked && (asked.repair ? w.draft && this.gone(w.draft, call) : w.key === asked.key);
-      if (!same) return true;
-      this.recovered.push({ step: w.step, detail: w.step.detail });
-      w.step.status = 'done';
-      w.step.detail = RECOVERED;
-      return false;
-    });
-    // What anything else refused was about may have moved: only names given new values outlast another such change, and
-    // only a draft outlasts the building of another page or component.
-    const built = BUILDS.has(call.name);
-    this.waiting = this.waiting
-      .filter((w) => (asked?.assigns && w.assigns) || (built && w.draft))
-      .map((w) => (built ? { ...w, key: null } : w));
+    if (asked)
+      for (const w of this.waiting) {
+        if (asked.repair ? !repairs(asked, call, w) : w.key !== asked.key) continue;
+        this.recovered.push({ step: w.step, detail: w.step.detail });
+        w.step.status = 'done';
+        w.step.detail = RECOVERED;
+      }
+    this.forget();
   }
 
-  /** What was refused is no longer what is being worked on: the author said something new, or the project moved under it. */
+  /** What was refused can no longer be matched: the author said something new, or the project is another than it was on. */
   forget() {
     this.waiting = [];
   }
@@ -208,6 +210,4 @@ export class RetryRecovery {
       step.detail = detail;
     }
   }
-
-  private gone = (draft: object, { drafts }: RetryCall) => !!drafts && drafts.before.includes(draft) && !drafts.after.includes(draft);
 }
