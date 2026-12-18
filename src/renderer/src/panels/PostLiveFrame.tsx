@@ -33,7 +33,8 @@ import {
   liveFieldNodes,
   richWords,
   setLiveEditing,
-  type LiveField
+  type LiveField,
+  type LivePress
 } from '../lib/post-live';
 
 /** What the writer does with the page's edits: each says which field, and what the page handed back. */
@@ -72,10 +73,11 @@ export interface LiveWriting {
   /** One of the entry's other fields was pressed (#6932), by its name: the writer brings it forward in the entry's details. */
   detail: (name: string) => void;
   /**
-   * The caret is about to be put in `field` on the page, or its picture offered: anything the writer was still bringing
-   * forward for an earlier press is given up, so it never takes the keyboard from the page.
+   * The page was pressed somewhere other than one of the entry's other fields (a field Live writes, its picture, or
+   * anything else): anything the writer was still bringing forward for an earlier press is given up, so it never takes
+   * the keyboard from the page.
    */
-  pressed: (field: LiveField) => void;
+  pressed: () => void;
   /** Enter or Escape ended an edit on the page, which kept the keyboard: the writer takes it back. */
   leftByKey: () => void;
 }
@@ -315,17 +317,20 @@ export const PostLiveFrame = forwardRef<
    * Begin typing where the page was pressed, when that is a field Live writes; the picture offers the writer's picker,
    * and another field of the entry's is brought forward in its details.
    */
-  const begin = (chain: unknown, hit: unknown, tries = 0, press?: number) => {
+  const begin = (chain: unknown, hit: unknown, tries = 0, held?: { seq: number; at: LivePress }) => {
     if (!Array.isArray(chain) || chain.length > 200) return;
     const { collection: c, entry: e, writing: w } = latest.current;
     // Another post's page shows the same layout's elements: a press there must never write this post.
     if (!onRoute.current) return;
-    const at = liveFieldAt(c, chain);
-    if (!at) return;
-    // A press held to be taken again that another press on a field has followed is the page's past: dropped.
-    const seq = press ?? ++presses.current;
+    // A press held to be taken again that another press has followed is the page's past: dropped.
+    const seq = held?.seq ?? ++presses.current;
     if (seq !== presses.current) return;
-    if (at.field === 'featuredImage') return void (w.pressed(at.field), w.picture());
+    const at = liveFieldAt(c, chain);
+    // Held, and its element shows another field now (its layout changed meanwhile): not what was pressed, so dropped.
+    if (held && (at?.field !== held.at.field || at?.detail !== held.at.detail)) return;
+    if (!held && at?.detail === undefined) w.pressed();
+    if (!at) return;
+    if (at.field === 'featuredImage') return w.picture();
     if (at.field !== undefined) {
       const why = w.refuse(at.field);
       if (why) return w.refused(at.field, why);
@@ -337,13 +342,12 @@ export const PostLiveFrame = forwardRef<
       if (tries >= RETRIES) return;
       const t = setTimeout(() => {
         retries.current.delete(t);
-        begin(chain, hit, tries + 1, seq);
+        begin(chain, hit, tries + 1, { seq, at });
       }, RETRY_MS);
       retries.current.add(t);
       return;
     }
     if (at.detail !== undefined) return w.detail(at.detail);
-    w.pressed(at.field);
     const editId = Math.random().toString(36).slice(2);
     edits.current.set(editId, {
       field: at.field,

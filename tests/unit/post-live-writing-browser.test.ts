@@ -795,6 +795,37 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
       expect(await page.locator('#writer .post-scroll').isVisible()).toBe(true);
     });
 
+    it('waits for a page behind the project, and drops that press once the page is pressed again', async () => {
+      await page.evaluate(() => (globalThis as unknown as { mountInspector(): void }).mountInspector());
+      await goLive();
+      await detailsHead().waitFor({ state: 'attached' });
+      /** A title saved from the page, which the page has not said it shows yet. */
+      const rename = async (title: string) => {
+        await fake('show', nodeOf('title'), (await so<{ title: string }>('entry')).title);
+        await fake('press', ctx, nodeOf('title'));
+        await expect.poll(opened).not.toBeNull();
+        await fake('words', title);
+        await fake('end');
+        await expect.poll(async () => (await so<{ title: string }>('entry')).title).toBe(title);
+      };
+      await rename('Changed');
+      await fake('press', ctx, 'own-scope');
+      await page.waitForTimeout(200);
+      expect(await detailsHead().getAttribute('aria-expanded')).toBe('false');
+      await fake('applied', await so<number>('revision'));
+      await expect.poll(focusedField).toBe('scope textarea');
+      await detailsHead().click();
+      await expect.poll(() => detailsHead().getAttribute('aria-expanded')).toBe('false');
+      // Pressed again elsewhere on the page while it waited: the press it waited with is not taken.
+      await rename('Changed again');
+      await fake('press', ctx, 'own-scope');
+      await fake('press', ctx, 'not-a-field');
+      await fake('applied', await so<number>('revision'));
+      await page.waitForTimeout(400);
+      expect(await detailsHead().getAttribute('aria-expanded')).toBe('false');
+      expect(await focusedField()).toBeNull();
+    });
+
     it('brings nothing forward from a page the site’s own code went to instead of the post’s', async () => {
       await page.evaluate(() => (globalThis as unknown as { mountInspector(): void }).mountInspector());
       await goLive();
