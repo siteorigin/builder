@@ -10,13 +10,24 @@ aliases:
   - hand off a website
 ---
 
-Ordinary saves update your project on this computer. Open **Publish** and choose **Publish to web** to [connect your host](help:editing.publishing#publish). For later updates, **Publish changes** can put all saved changes online at once.
+Ordinary saves update your project on this computer. Open **Publish** and choose **Publish to web** to [connect your host](help:editing.publishing#first-publish). For later updates, **Publish changes** can put all saved changes online at once.
 
 Use **Export files** to [upload website files yourself](help:editing.publishing#website). To let another person continue editing in Studio, choose **Editable project** and [send the ZIP](help:editing.publishing#handoff).
 
-## Publish changes to a live website {#publish}
+## Publish your website online with free hosting and a web address {#first-publish}
 
-To publish a website for the first time, choose **Publish** in the toolbar. In **Publish your website**, open **Publish to web**. Under **Where to publish**, choose your host and connect your account. Create a site or choose an existing one. Check the address and any warning about replacing a site before you choose **Publish**. After it finishes, choose **Open live site** to check the result.
+You do not need to buy a domain or hosting first. With a free hosting plan that suits your website, you can publish for free at a web address from the host.
+
+1. Choose **Publish** in the toolbar. In **Publish your website**, open **Publish to web**.
+2. Under **Where to publish**, choose **Use a free hosting service** if it is offered, then a service from the list. For a business, look for **Recommended for this site.** and check the plan shown for that host. If no host says it is recommended, compare the plans shown. Some free plans are only for personal websites.
+3. Connect your account with that service. If you do not have one, create a free account first. If Studio then says the account needs something more before it can make a site, follow what it says.
+4. Enter a name under **Your website’s address** and choose **Create site**. This makes a place for your website at the host, with a free web address. It publishes nothing yet. If you already have a site there, you can choose it instead. When Studio asks about replacing what is live, check the address before you choose **Replace on next publish**.
+5. Check the address, if one is shown, and any warnings, then choose **Publish**.
+6. When the publish succeeds, choose **Open live site** to check the result. To give customers the link, choose **Copy address**. Later, you can also open **Share** and choose **Copy published address**.
+
+A domain you own can come later. After the first publish, choose **Add a domain** if **Publish** offers it.
+
+## Publish changes to a live website {#publish}
 
 For later updates, **Publish changes** can send all saved changes ready for publication straight to the connected site. To check the destination first, open the site status next to that button and choose **Publish settings**.
 

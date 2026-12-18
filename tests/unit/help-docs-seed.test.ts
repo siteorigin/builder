@@ -225,14 +225,10 @@ describe('the shipped Help source', () => {
   it('keeps publishing distinct from a live session and an editable handoff distinct from website files', () => {
     const help = compileHelp(corpus);
     const first = (text: string) => searchHelp(help, { text, locale: 'en' })[0]?.ref;
-    for (const query of [
-      'publish changes live',
-      'Publish to web',
-      'go live',
-      'publish website go live',
-      'publish live site online hosting'
-    ])
-      expect(first(query), query).toMatch(/^editing\.publishing(?:#publish)?$/);
+    expect(first('publish changes live')).toBe('editing.publishing#publish');
+    expect(first('Publish to web')).toBe('editing.publishing#first-publish');
+    for (const query of ['go live', 'publish website go live', 'publish live site online hosting'])
+      expect(first(query), query).toMatch(/^editing\.publishing(?:#(?:first-)?publish)?$/);
     for (const query of ['export hand off another person', 'hand over project to client transfer ownership'])
       expect(first(query), query).toMatch(/^editing\.publishing(?:#handoff)?$/);
     expect(first('live session')).toBe('editing.sharing#live');
@@ -242,6 +238,35 @@ describe('the shipped Help source', () => {
     const handoff = section('editing.publishing#handoff').text;
     for (const name of ['Export files', 'Editable project', 'ZIP file', 'Open project…', 'Save here']) expect(handoff).toContain(name);
     expect(section('editing.publishing#website').text).toContain('Website files');
+  });
+
+  it('answers a first-time publisher who has neither a domain nor a host (#6863)', () => {
+    const help = compileHelp(corpus);
+    for (const text of [
+      'Do I need a domain?',
+      'free hosting',
+      'publish for free',
+      'How do I get a web address?',
+      'How do I get my website online?'
+    ])
+      expect(searchHelp(help, { text, locale: 'en' })[0]?.ref, text).toBe('editing.publishing#first-publish');
+    const first = section('editing.publishing#first-publish').text;
+    for (const name of [
+      'Publish to web',
+      'Where to publish',
+      'Use a free hosting service',
+      'Recommended for this site.',
+      'Create site',
+      'Replace on next publish',
+      'Open live site',
+      'Copy address',
+      'Copy published address',
+      'Add a domain'
+    ])
+      expect(first).toContain(name);
+    // A site is made, then published to, and its link is given out only once it is live.
+    const steps = ['Create site', 'choose Publish.', 'Open live site', 'Copy address'].map((name) => first.indexOf(name));
+    expect(steps.every((at, i) => at > (steps[i - 1] ?? -1))).toBe(true);
   });
 
   it('finds page assignments, live roles and form delivery by the words used in setup questions', () => {
