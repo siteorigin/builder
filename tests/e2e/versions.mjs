@@ -170,7 +170,7 @@ async function run(mode) {
       await viewed(about.replace(/ \(.*\)$/, ''));
       await eventually(async () => {
         assert.equal(await savedNav.evaluate(() => innerWidth), width);
-        assert.equal(await savedNav.locator('button[aria-expanded]').first().isVisible(), size === 'Phone', `the menu button at ${size}`);
+        assert.equal(await savedNav.locator('summary').first().isVisible(), size === 'Phone', `the menu button at ${size}`);
       });
     }
     assert.equal(

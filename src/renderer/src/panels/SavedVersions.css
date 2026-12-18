@@ -43,6 +43,9 @@
     gap: 8px 16px;
     min-width: 0;
   }
+  .version-head-controls > .segmented {
+    align-self: center;
+  }
   .version-head-facts {
     grid-area: facts;
     justify-self: end;
