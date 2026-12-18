@@ -409,7 +409,7 @@ describe.skipIf(!browserInstalled)('A segmented control’s chosen option', { ti
       expect(
         await page.locator(option).evaluate((el) => {
           const s = getComputedStyle(el);
-          return [el.matches(':hover'), s.backgroundColor, s.color];
+          return [(el as HTMLElement).matches(':hover'), s.backgroundColor, s.color];
         }),
         t.tray
       ).toEqual([true, 'rgba(0, 0, 0, 0)', ink]);
