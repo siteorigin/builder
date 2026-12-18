@@ -54,11 +54,10 @@
   .panel-head .asset-lib {
     flex: none;
   }
-  /* The head's icon buttons are the 24px of every panel head's (Components'), so the 15px title, Expand, Add from the web
-     and Add images share the line at the default width with Linux's wider type too. */
+  /* The head's icon buttons are 24px wide, as a narrow sidebar already drew them, at the head's one 26px height, so the
+     15px title, Expand, Add from the web and Add images share the line at the default width with Linux's wider type too. */
   .side-panel .panel-head.asset-head > .icon-btn {
     width: 24px;
-    height: 24px;
   }
   /* Sized by its words, so the buttons wrap before it is cut. Only a title longer than a whole line (a media host's
      name) is, by the switcher's own label: the heading clips nothing, so the switcher's focus ring shows whole. */

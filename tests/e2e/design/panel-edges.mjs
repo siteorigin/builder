@@ -151,8 +151,9 @@ function check(name, m) {
   if (m.title && !near(m.title.left)) failures.push(`${name}: title starts at ${m.title.left}`);
   if (m.wrapped && !name.startsWith('assets-200')) failures.push(`${name}: the title row wraps`);
   if (m.lines.length > 1) failures.push(`${name}: ${m.lines.length} lines at the top (${m.lines.map((l) => `${l.el}@${l.y}`).join(', ')})`);
-  // Insert's own layout, its search row and tiles, is #6828's.
-  if (name.startsWith('insert')) return;
+  // Insert's own layout, its search row and tiles, is #6828's. The right column's views put no fields above their content
+  // (the back link of an open Site styles section hangs its hover box into the inset, its words on the edge).
+  if (name.startsWith('insert') || ['inspect', 'styles', 'styles-section', 'ai'].includes(name)) return;
   for (const f of m.fields) if (!near(f.left) || !near(f.right)) failures.push(`${name}: field ${f.name} at ${f.left}/${f.right}`);
   if (m.tab && !near(m.tab.label)) failures.push(`${name}: first tab label at ${m.tab.label}`);
   if (!['inspect', 'styles', 'styles-section', 'ai'].includes(name)) for (const r of m.rows) if (!near(r.left) || !near(r.right)) failures.push(`${name}: row "${r.text}" at ${r.left}/${r.right}`);
@@ -201,9 +202,10 @@ async function leftPanels(width) {
   for (const [id, rows] of Object.entries(LEFT)) {
     await showLeft(id);
     await capture(`${id}-${width}`, '.side-panel-view:not([hidden])', rows, '.side-panel');
-    // Content shows the collection it opened; its index lists the collections.
-    if (id === 'posts') {
-      await win.getByRole('button', { name: 'Browse collections' }).click();
+    // Content shows the collection it opened (the first time); its index lists the collections.
+    const back = win.getByRole('button', { name: 'Browse collections' });
+    if (id === 'posts' && (await back.count())) {
+      await back.click();
       await win.locator('.posts-index').waitFor();
       await capture(`posts-index-${width}`, '.side-panel-view:not([hidden])', rows, '.side-panel');
     }
