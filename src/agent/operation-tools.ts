@@ -6,7 +6,7 @@ import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { addressSlug, normalizeRoute } from '@shared/routes';
 import { altUnchecked } from '@shared/asset-alt';
-import { addLibraryFontsFor, fontsourceHint } from './brand';
+import { FONTS_ADDED, addLibraryFontsFor, fontsourceHint } from './brand';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import { scrollMotionRefusal } from './selection';
 import { changedComponents, componentWarnings, introducedReusability } from './reusability';
@@ -253,8 +253,9 @@ export async function applyOperations(
       : (spacingRepair(ops, res.error?.message ?? '') ?? fontsourceHint(ops, host, res.error));
     const failed = applyFailure(res, hint);
     // The fonts it chose were added first, in a write of their own, and stay (#6941).
-    const author = 'The fonts this change chose were added, but the rest of it was not applied.';
-    return fonts.families.length ? { ...failed, content: { ...failed.content, error: { ...failed.content.error, author } } } : failed;
+    return fonts.ops.length
+      ? { ...failed, content: { ...failed.content, error: { ...failed.content.error, author: FONTS_ADDED } } }
+      : failed;
   }
   // A component this batch made or changed that every placement would show the same way is said now, while the
   // model still has its node IDs to hand.

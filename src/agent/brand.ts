@@ -370,6 +370,9 @@ export function fontsourceHint(
  * revision the batch now applies on (past the families' own change), or the refusal to send back, with nothing of the
  * batch applied.
  */
+/** What the author reads for a change refused after the fonts it chose were added (#6941). */
+export const FONTS_ADDED = 'The fonts this change chose were added, but the rest of it was not applied.';
+
 export async function addLibraryFontsFor(
   ops: EditOperation[],
   expectedRevision: number,
@@ -410,10 +413,15 @@ export async function addLibraryFontsFor(
   const added: EditOperation[] = [];
   // The families whose files this batch brought, by the name the project gives them.
   const landed: string[] = [];
+  // A refusal after a font has landed says so to the author (#6941): that font stays.
+  const refuseAfter = (outcome: Extract<ToolOutcome, { ok: false }>) =>
+    refuse(
+      added.length ? { ...outcome, content: { ...outcome.content, error: { ...outcome.content.error, author: FONTS_ADDED } } } : outcome
+    );
   for (const f of wanted) {
     const r = await host.addLibraryFont({ source: 'bundled', id: f.id });
     if (!r.ok)
-      return refuse({
+      return refuseAfter({
         ok: false,
         content: {
           revision: r.revision,
@@ -427,7 +435,7 @@ export async function addLibraryFontsFor(
     if (r.ops.length) landed.push(r.family);
     // Its files matched a family the project already has under a name of the author's own: the batch names that one.
     if (fontKey(r.family) !== fontKey(f.name))
-      return refuse(
+      return refuseAfter(
         toolError(
           'INVALID_ARGUMENT',
           `${f.name} is in this project as "${r.family}", the name the author gave its files. Nothing in this batch was applied: send it again naming "${r.family}" (font stack ${r.stack}).`,

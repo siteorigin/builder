@@ -124,14 +124,36 @@ describe('retryKeyFor', () => {
     ).not.toBe(tokenSet(1));
   });
 
-  it('keeps what a value names (a row’s id) and freshness fields that are not the call’s own', () => {
-    const entry = (rowId: string, title: string) =>
-      retryKeyFor('upsert_collection_entry', JSON.stringify({ expectedRevision: 2, value: { gallery: [{ id: rowId, caption: title }] } }));
+  it('leaves out every value it sends, wherever it sends one, and keeps what each names (a row’s id)', () => {
+    const style = (value: unknown) =>
+      retryKeyFor('style_selected_element', JSON.stringify({ scope: 'base', styles: [{ property: 'color', value }] }));
+    expect(style('#zzz')).toBe(style('#123456'));
+    const entry = (rowId: string, caption: string) =>
+      retryKeyFor(
+        'upsert_collection_entry',
+        JSON.stringify({
+          collectionId: 'work',
+          entryId: 'e1',
+          values: [{ field: 'gallery', value: [{ id: rowId, caption, assetIds: ['a1'] }] }]
+        })
+      );
     expect(entry('a', 'One')).toBe(entry('a', 'Two'));
     expect(entry('a', 'One')).not.toBe(entry('b', 'One'));
+    const ids = (assetIds: string[]) =>
+      retryKeyFor('upsert_collection_entry', JSON.stringify({ values: [{ field: 'gallery', value: [{ id: 'a', assetIds }] }] }));
+    expect(ids(['a1'])).not.toBe(ids(['a2']));
+    expect(
+      retryKeyFor('apply_operations', JSON.stringify({ operations: [{ type: 'token.set', tokenId: 'x', value: { token: 'a', mix: 1 } }] }))
+    ).not.toBe(retryKeyFor('apply_operations', JSON.stringify({ operations: [{ type: 'token.set', tokenId: 'x', value: '#000' }] })));
+  });
+
+  it('leaves out only the call’s own freshness, not a field of the same name inside what it sends', () => {
     const patch = (name: string) =>
-      retryKeyFor('apply_source_patch', JSON.stringify({ definitionId: 'd1', expectedHash: 'h', patch: { props: { [name]: 1 } } }));
+      retryKeyFor('apply_source_patch', JSON.stringify({ definitionId: 'd1', expectedHash: 'h1', edits: [{ [name]: 1 }] }));
     expect(patch('expectedRevision')).not.toBe(patch('expectedHash'));
+    expect(retryKeyFor('apply_source_patch', JSON.stringify({ definitionId: 'd1', expectedHash: 'h1' }))).toBe(
+      retryKeyFor('apply_source_patch', JSON.stringify({ definitionId: 'd1', expectedHash: 'h2' }))
+    );
   });
 
   it('files a page upsert under its page, for a repair to finish', () => {
@@ -143,6 +165,7 @@ describe('retryKeyFor', () => {
     );
     expect(repairsDraft('upsert_page_with_sections', '{"slug":"services","repair":true}')).toBe(true);
     expect(repairsDraft('upsert_page_with_sections', '{"slug":"services"}')).toBe(false);
+    expect(repairsDraft('upsert_page_with_sections', '{"slug":"services","repair":"yes"}')).toBe(false);
     expect(draftKeyFor('apply_operations', '{"slug":"services"}')).toBeNull();
   });
 
@@ -171,6 +194,7 @@ describe('plainFailure', () => {
     expect(plainFailure('CONFLICT', true)).not.toMatch(/None of it/);
     // A failed save may have been partly written, and a stale revision says so already.
     expect(plainFailure('SAVE_FAILED', true, true)).not.toMatch(/None of it/);
+    expect(plainFailure('CANCELLED', true, true)).toBe('This was canceled.');
     expect(plainFailure('STALE_REVISION', true, true)).toBe('The site changed in the meantime, so this was not applied.');
   });
 

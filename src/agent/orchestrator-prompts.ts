@@ -368,22 +368,24 @@ const valueShape = (v: unknown): unknown =>
 
 /**
  * What a change does and where (#6941), to tell a later call that made it after an earlier one was refused: the tool and
- * everything it was sent, but for how fresh its read was and what a `value` (the call's own, or an operation's) sets,
- * so a corrected value sent again to the same target counts and a call that changes anything else, or less, does not.
- * Null for a call that is never the same change twice.
+ * everything it was sent, but for how fresh its read was and what each `value` in it sets (an operation's, a style's, a
+ * field's), so a corrected value sent again to the same target counts and a call that changes anything else, or less,
+ * does not. Null for a call that is never the same change twice.
  */
 export function retryKeyFor(name: string, args: string): string | null {
   if (NOT_RETRIES.has(name)) return null;
   try {
     const parsed = JSON.parse(args) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    // Freshness is the call's own, at its top: a code patch may name a property `expectedHash` of its own.
     const asked = Object.fromEntries(Object.entries(parsed).filter(([k]) => !FRESHNESS.has(k)));
-    if ('value' in asked) asked.value = valueShape(asked.value);
-    if (Array.isArray(asked.operations))
-      asked.operations = asked.operations.map((op: unknown) =>
-        op && typeof op === 'object' && !Array.isArray(op) && 'value' in op ? { ...op, value: valueShape(op.value) } : op
-      );
-    return `${name}:${sortedJson(asked)}`;
+    const strip = (v: unknown): unknown =>
+      Array.isArray(v)
+        ? v.map(strip)
+        : v && typeof v === 'object'
+          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'value' ? valueShape(x) : strip(x)]))
+          : v;
+    return `${name}:${sortedJson(strip(asked))}`;
   } catch {
     return null;
   }

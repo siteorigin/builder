@@ -105,6 +105,22 @@ const SAYS_WHAT_LANDED = new Set<ToolErrorCode>(['STALE_REVISION', 'CANCELLED', 
  * The changes made in one write of their operations, or refused whole before anything lands (#6941). A tool that writes
  * anything first (a font it adds, one of several files) says so in its own wording when the rest is refused.
  */
+/**
+ * The changes whose target is not all in what they send (#6941): the request's pinned selection, or the section last read.
+ * The same words aim elsewhere once the request's reach widens or another section is read.
+ */
+export const IMPLICIT_TARGET = new Set([
+  'set_selected_style',
+  'set_selected_text',
+  'update_selected_props',
+  'edit_selected_list',
+  'edit_selected_table',
+  'style_selected_element',
+  'edit_section',
+  'add_section',
+  'move_section'
+]);
+
 export const ALL_OR_NOTHING = new Set([
   'apply_operations',
   'set_selected_style',

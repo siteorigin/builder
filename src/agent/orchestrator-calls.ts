@@ -63,6 +63,7 @@ import {
 } from './orchestrator-prompts';
 import {
   ALL_OR_NOTHING,
+  IMPLICIT_TARGET,
   LIMITS,
   NO_SPAN,
   OVERLAPPING_TOOLS,
@@ -454,28 +455,31 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   }
   if (signal.aborted) throw new Error('Canceled');
   activity.status = outcome.ok ? 'done' : 'error';
-  // A change refused and then made after all, to the same target, reads as tried again rather than failed (#6941). The
-  // same words can aim elsewhere once the request's reach widens or another section is read, so those must match too.
-  // A page upsert's repair finishes the draft its page's refusal left, so it is filed under that page too.
+  // A change refused and then made after all, to the same target, reads as tried again rather than failed (#6941). One
+  // whose target is the selection or the section read matches only from the same reach and read.
   const retryKey = mutating ? retryKeyFor(call.name, args) : null;
-  const draftKey = mutating ? draftKeyFor(call.name, args) : null;
   if (retryKey) {
-    const reach = attempt.authority;
-    const r = sectionRead(attempt);
-    const read = r ? JSON.stringify([r.pageId, r.shared ?? null, r.wholePage]) : '';
+    const implicit = IMPLICIT_TARGET.has(call.name);
+    const r = implicit ? sectionRead(attempt) : undefined;
+    const from = { reach: implicit ? attempt.authority : null, read: r ? JSON.stringify([r.pageId, r.shared ?? null, r.wholePage]) : '' };
+    // A page upsert's repair finishes the draft its page's last refusal left: that refusal and the repairs refused since.
+    const draftKey = draftKeyFor(call.name, args);
+    const repair = repairsDraft(call.name, args);
     if (outcome.ok && outcome.mutated) {
-      for (const key of [retryKey, ...(draftKey && repairsDraft(call.name, args) ? [draftKey] : [])]) {
+      for (const key of [retryKey, ...(draftKey && repair ? [draftKey] : [])]) {
         const pending = attempt.failedChanges.get(key) ?? [];
-        const same = pending.filter((f) => f.reach === reach && f.read === read);
+        const same = pending.filter((f) => f.reach === from.reach && f.read === from.read);
         for (const f of same) f.step.retriedBy ??= activity.id;
         attempt.failedChanges.set(
           key,
           pending.filter((f) => !same.includes(f))
         );
       }
-    } else if (!outcome.ok)
-      for (const key of [retryKey, ...(draftKey ? [draftKey] : [])])
-        attempt.failedChanges.set(key, [...(attempt.failedChanges.get(key) ?? []), { step: activity, reach, read }]);
+    } else if (!outcome.ok) {
+      const failed = { step: activity, ...from };
+      attempt.failedChanges.set(retryKey, [...(attempt.failedChanges.get(retryKey) ?? []), failed]);
+      if (draftKey) attempt.failedChanges.set(draftKey, repair ? [...(attempt.failedChanges.get(draftKey) ?? []), failed] : [failed]);
+    }
   }
   // A page the author asked to go to opens now. The editor moves, the site does not: nothing is recorded as a change.
   // An attempt handed on (#3866) opens nothing the one before it already opened: the author may have moved since.
