@@ -270,8 +270,8 @@ describe('the one field a selected part shows (#6933)', () => {
     expect(decoy.focus).not.toHaveBeenCalled();
     // A later choice in Content (Back, another entry, this one again from its list) leaves a reveal still waiting.
     change.focus.mockClear();
-    const reach = await import('../../src/renderer/src/lib/open-destination');
-    const actions = await import('../../src/renderer/src/lib/actions');
+    const reach: { revealEntryField(c: string, e: string, f: string): void } = await load('../../src/renderer/src/lib/open-destination');
+    const actions: { noteContentChoice(): void } = await load('../../src/renderer/src/lib/actions');
     reach.revealEntryField('posts', 'en_reed', 'featuredImage');
     actions.noteContentChoice();
     await new Promise((done) => setTimeout(done, 20));
@@ -313,6 +313,37 @@ describe('the one field a selected part shows (#6933)', () => {
       items: { query: { collectionId: 'posts', limit: 1 }, fields: { title: 'title' } }
     } as never;
     expect(['cardTitle', 'cardText', 'card'].map((id) => field(s, part(id)))).toEqual(['title', null, null]);
+    // A title linked to a link of the entry's own is two of its fields.
+    s.collections.posts.settings.fields = { booking: { type: 'link', label: 'Booking' } } as never;
+    (s.pages[owner.id].nodes[nodeId] as InstanceNode).listSources = {
+      items: { query: { collectionId: 'posts', limit: 1 }, fields: { title: 'title', pageLink: 'field.booking' } }
+    } as never;
+    expect(field(s, part('cardTitle'))).toBeNull();
+  });
+
+  it('focuses a custom picture’s Change, not its alt text', async () => {
+    const { s } = placed('blog.featured');
+    s.collections.posts.settings.fields = { photo: { type: 'image', label: 'Photo' } } as never;
+    const change = { focus: vi.fn(), scrollIntoView: vi.fn(), closest: () => null, isConnected: true };
+    const alt = { ...change, focus: vi.fn() };
+    vi.stubGlobal('document', {
+      querySelector: (sel: string) =>
+        sel.includes('[data-entry-value="photo"] .insp-image-acts button')
+          ? change
+          : sel.includes('[data-entry-value="photo"]')
+            ? alt
+            : null,
+      getElementById: () => null
+    });
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('CSS', { escape: (v: string) => v });
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => (setTimeout(f, 0), 0));
+    store.setState({ snapshot: { state: s, workspaceKey: 'w', revision: 1 }, post: { collectionId: 'posts', entryId: 'en_reed' } });
+    const reach: { revealEntryField(c: string, e: string, f: string): void } = await load('../../src/renderer/src/lib/open-destination');
+    reach.revealEntryField('posts', 'en_reed', 'field.photo');
+    await vi.waitFor(() => expect(change.focus).toHaveBeenCalled());
+    expect(alt.focus).not.toHaveBeenCalled();
+    for (const name of ['document', 'matchMedia', 'CSS', 'requestAnimationFrame']) vi.stubGlobal(name, undefined);
   });
 
   it('is the field a design’s element binds, and none for one that shows no words of the entry', () => {
@@ -335,6 +366,7 @@ describe('the one field a selected part shows (#6933)', () => {
 {#each items as item (item.id)}<article class={so_o?.card}><SoImage image={item.image} class={so_o?.picture} />
 <SoLink link={item.pageLink} class={so_o?.title}>{item.title}</SoLink><p class={so_o?.text}>{item["excerpt"]}</p>
 {@const summary = item.excerpt}<p class={so_o?.both}>{item.title} {summary}</p><span class={so_o?.marked}>{so_text?.('items.title', item.id)}{item.title}</span>
+<b class={so_o?.keyed}>{so_text?.("items.title", item["id"])}{item.title}</b><i class={so_o?.made}>{\`\${item.title} \${summary}\`}</i>
 <div class={so_o?.handed}>{@render words(item)}</div><span class={so_o?.more}>Read more</span></article>{/each}
 <h2 class={so_o?.heading}>News</h2>`;
     const read = (part: string) => codePartListFields(source, part, 'items', ['pageLink', 'title', 'image', 'excerpt']);
@@ -347,6 +379,8 @@ describe('the one field a selected part shows (#6933)', () => {
     // A value made of an item says nothing of which field it shows; a marked text's words and an item's ID are no field.
     expect(read('both')).toBeNull();
     expect(read('marked')).toEqual(['title']);
+    expect(read('keyed')).toEqual(['title']);
+    expect(read('made')).toBeNull();
     expect(read('heading')).toBeNull();
   });
 });

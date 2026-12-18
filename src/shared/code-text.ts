@@ -500,13 +500,13 @@ function readPartList(
       if (of?.traced) reads.push({ at: i + m.index, of, field: m[2] ?? m[4] });
       fieldAt.add(m.index);
     }
-    // Quoted words (a marked text's `'items.title'`) name nothing.
-    const code = expr.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, (q) => ' '.repeat(q.length));
+    // Quoted words (a marked text's `'items.title'`) name nothing; a template's `${…}` still may.
+    const code = expr.replace(/(['"])(?:\\.|(?!\1)[^\\])*\1/g, (q) => ' '.repeat(q.length));
     for (const m of code.matchAll(IDENT))
       if (
         !fieldAt.has(m.index) &&
         named(m[0], i + m.index)?.traced &&
-        !/^\s*(?:\?\.|\.)\s*id(?![\w$])/.test(code.slice(m.index + m[0].length))
+        !/^\s*(?:\??\.\s*id(?![\w$])|(?:\?\.)?\[\s*(['"])id\1\s*\])/.test(expr.slice(m.index + m[0].length))
       )
         bare.push(i + m.index);
     i = markup.indexOf('{', end);

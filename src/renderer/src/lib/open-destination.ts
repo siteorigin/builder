@@ -443,13 +443,12 @@ export function revealEntryField(collectionId: string, entryId: string, field: s
   if (name !== undefined) {
     const collection = getState().snapshot?.state.collections[collectionId];
     const held = `[data-entry-value="${CSS.escape(name)}"]`;
-    // Its own control before any other in it (a description's About).
-    const controls = [
-      `${held} :is(input:not([type="hidden"], [type="checkbox"], [type="radio"]), textarea, [contenteditable="true"])`,
-      `${held} select`,
-      ...picture(held),
-      `${held} :is([role="switch"], input[type="checkbox"], input[type="radio"])`
-    ];
+    const typed = `${held} :is(input:not([type="hidden"], [type="checkbox"], [type="radio"]), textarea, [contenteditable="true"])`;
+    // Its own control before any other in it (a description's About); a picture's Change before its alt text.
+    const controls =
+      collection?.settings.fields?.[name]?.type === 'image'
+        ? picture(held)
+        : [typed, `${held} select`, ...picture(held), `${held} :is([role="switch"], input[type="checkbox"], input[type="radio"])`];
     return revealInWriter(controls, held, still, !!collection && collectionKind(collection.settings) !== 'structured');
   }
   if (field === 'featuredImage')

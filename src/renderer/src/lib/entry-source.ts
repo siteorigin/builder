@@ -381,7 +381,9 @@ export function shownEntryField(
       r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : r.node?.kind === 'image' ? r.node.image : undefined;
     for (let k = ref.instancePath.length - 1; k >= 0 && isBinding(bound) && '$prop' in bound && typeof bound.$prop === 'string'; k--) {
       const placed = placementAt(state, ref, k);
-      bound = placed ? own(placed.node.props as Record<string, unknown>, bound.$prop) : undefined;
+      // Inside a repeat of the design it places, the item around the element is that repeat's, not the one around the placement.
+      if (!placed || repeatAround(placed.def.tree, k === ref.instancePath.length - 1 ? ref.nodeId : ref.instancePath[k + 1])) return null;
+      bound = own(placed.node.props as Record<string, unknown>, bound.$prop);
       // What the placement is handed comes from the item around it: that one entry, as the list or loop there shows it.
       const from = { owner: ref.owner, instancePath: ref.instancePath.slice(0, k), nodeId: ref.instancePath[k], itemPath: ref.itemPath };
       shown = placed && !feed ? entryVia(state, from, sample) : null;
@@ -393,27 +395,30 @@ export function shownEntryField(
   const list = shown?.via.kind === 'list' ? shown.via : feed;
   const schema = list ? own(list.def.properties, list.prop) : undefined;
   if (!itemFields && schema?.type === 'list') itemFields = schema.fields;
-  // A link to the entry is none of its words; any two other fields are more than one.
-  const isLink = (f: string) => (itemFields ? own(itemFields, f)?.type : rowFieldSchema(at.collection, f)?.type) === 'link' || f === 'id';
-  const words = [...new Set(read)].filter((f) => !isLink(f));
-  if (words.length !== 1) return null;
-  // As the entry's own field: a connection's map says which, and a field it leaves out shows the item's own default,
-  // its title field aside (connectedItems).
+  // Each as the entry's own field: a connection's map says which, and a field it leaves out shows the item's own
+  // default (its title field aside, connectedItems), which is no field of the entry. A link to the entry (or a link the
+  // item keeps its own) is none of its words; any two others are more than one.
   const raw = list ? own(list.node.listSources, list.prop) : undefined;
   const connection = raw === undefined ? null : normalizeConnection(raw);
-  const [word] = words;
-  let source: string | undefined;
-  if (connection && schema?.type === 'list') {
-    const mapped = own(connection.fields, word);
-    const item = own(schema.fields, word);
-    source =
-      typeof mapped === 'string'
-        ? mapped
-        : word === schema.titleField && item?.sampleDefault && titleFills(at.collection, item)
-          ? 'title'
-          : undefined;
-  } else source = feed ? own(FEED_ROW_FIELDS, word) : word;
-  if (!source) return null;
+  const OWN = '\u0000own';
+  const sourceOf = (f: string): string => {
+    if (!connection || schema?.type !== 'list') return (feed ? own(FEED_ROW_FIELDS, f) : f) ?? `${OWN}${f}`;
+    const mapped = own(connection.fields, f);
+    const item = own(schema.fields, f);
+    if (typeof mapped === 'string') return mapped;
+    return f === schema.titleField && item?.sampleDefault && titleFills(at.collection, item) ? 'title' : `${OWN}${f}`;
+  };
+  const isLinkOwn = (f: string) => (itemFields ? own(itemFields, f)?.type : rowFieldSchema(at.collection, f)?.type) === 'link';
+  const sources = [
+    ...new Set(
+      [...new Set(read)].flatMap((f) => {
+        const source = sourceOf(f);
+        return source === ENTRY_LINK_FIELD || source === 'id' || (source.startsWith(OWN) && isLinkOwn(f)) ? [] : [source];
+      })
+    )
+  ];
+  if (sources.length !== 1 || sources[0].startsWith(OWN)) return null;
+  const source = sources[0];
   const field = editedField(at, source === CARD_IMAGE_FIELD ? cardImageField(state, at) : source);
   return field ? { at, field } : null;
 }
