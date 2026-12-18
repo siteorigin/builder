@@ -15,22 +15,40 @@ const browserInstalled = existsSync(chromium.executablePath());
 
 const HOST = 'http://host.test';
 const SITE = 'http://bridge.test';
+/** A code placement's wrapper, as the generator writes it: no box of its own. */
+const code = (node: string, inner: string) =>
+  `<div style="display: contents" data-so-ctx="page:p" data-so-node="${node}" data-so-code="true">${inner}</div>`;
 /** One contact method, as Foundation's contact details render and style it, in a placement of its own. */
-const method = (node: string, label: string, value: string, { filled = false, link = true } = {}) =>
-  `<div style="display: contents" data-so-ctx="page:p" data-so-node="${node}" data-so-code="true"><div class="text${filled ? ' filled' : ''}">` +
-  `<span class="label" data-so-text="items.label#a">${label}</span>` +
-  `<${link ? 'a href="tel:1"' : 'span'} class="value" data-so-text="items.value#a">${value}</${link ? 'a' : 'span'}></div></div>`;
+const method = (node: string, label: string, value: string, { kind = '', link = true } = {}) => {
+  const tag = link ? 'a' : 'span';
+  return code(
+    node,
+    `<div class="text ${kind}"><span class="label" data-so-part="label" data-so-text="items.label#a">${label}</span>` +
+      `<${tag} class="value" data-so-part="value"${link ? ' href="https://a.test/"' : ''} data-so-text="items.value#a">${value}</${tag}></div>`
+  );
+};
 const FRAME = `<!doctype html><html><head><style>
-body{margin:0;padding:40px;font:16px/24px sans-serif}
-.text{display:flex;flex-direction:column;gap:2px;width:300px;margin-bottom:40px}
+body{margin:0;padding:20px;font:16px/24px sans-serif}
+.text{display:flex;flex-direction:column;gap:2px;width:300px;margin-bottom:20px}
 .label{font-size:14px;line-height:20px}
 .value{position:relative;display:inline-flex;width:100%;margin-block:-24px -4px;padding-block:24px 4px}
+/* Over the lower part of its label only, as a link given 44px of height is. */
+.partly .value{margin-block-start:-12px;padding-block-start:12px}
 .filled .value{background:linear-gradient(#fff,#fff)}
-[data-so-node="studio"] .value{z-index:2}
+.underlined .value{background:linear-gradient(#000,#000) 0 100% / 100% 1px no-repeat}
+/* A stacking context around the label that its own z-index could not leave. */
+.stacked .label{transform:translateX(0)}
+.stacked .value{z-index:2}
+.over{position:relative;width:300px;margin-bottom:20px}
+.over a{position:absolute;inset:0}
 </style></head><body>
 ${method('phone', 'Phone number', '555 0100')}
-${method('filled', 'Hidden label', '555 0199', { filled: true })}
-${method('studio', 'Studio', '12 Harbor Lane, Millbrook', { link: false })}
+${method('studio', 'Studio', '12 Harbor Lane, Millbrook', { kind: 'stacked', link: false })}
+${method('partly', 'Email address', 'hello@a.test', { kind: 'partly' })}
+${method('filled', 'Hidden label', '555 0199', { kind: 'filled' })}
+${method('underlined', 'Fax', '555 0177', { kind: 'underlined' })}
+<div class="over">${code('below', '<span class="label" data-so-text="title">Other component</span>')}${code('above', '<a class="cover" data-so-text="more"></a>')}</div>
+<div class="over">${code('slotted', '<span class="label" data-so-text="title">Enclosing words</span><a data-so-ctx="page:p" data-so-node="button" class="button"></a>')}</div>
 <script type="module" src="/bridge.js"></script></body></html>`;
 
 type Message = { type: string; payload: Record<string, unknown> };
@@ -59,8 +77,20 @@ const wordIn = (selector: string, word: string) =>
 const hitAt = ({ x, y }: { x: number; y: number }) => frame.evaluate<string>(`document.elementFromPoint(${x}, ${y}).className`);
 const editing = () => frame.evaluate<string | null>(`document.querySelector('[contenteditable]')?.getAttribute('data-so-text') ?? null`);
 const selected = () => frame.evaluate<string>(`getSelection().toString()`);
-const styleOf = (selector: string) =>
-  frame.evaluate<string>(`document.querySelector(${JSON.stringify(selector)}).getAttribute('style') || ''`);
+
+/** The pointer off every text, where each link has its whole box back. */
+const away = () => page.mouse.move(650, 480);
+/** Everything the bridge has sent so far, once it has all arrived: messages from one frame arrive in order. */
+async function flushed(): Promise<Message[]> {
+  await page.evaluate(`window.seen = window.seen.filter((m) => m.type !== 'flushed')`);
+  await frame.evaluate(`parent.postMessage({ sessionId: 'so-test', type: 'flushed' }, '*')`);
+  await expect.poll(async () => (await messages()).some((m) => m.type === 'flushed')).toBe(true);
+  return messages();
+}
+const setMode = async (mode: 'edit' | 'preview') => {
+  await post('mode', { mode });
+  await frame.waitForSelector(mode === 'edit' ? 'html[data-so-editing]' : 'html:not([data-so-editing])', { state: 'attached' });
+};
 
 /** Double-click `word`, and begin the edit it asks for as the editor does. */
 async function editWord(node: string, field: 'label' | 'value', word: string, editId: string) {
@@ -100,18 +130,36 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
   beforeEach(async () => {
     await page.keyboard.press('Escape');
     await expect.poll(editing).toBeNull();
+    await away();
+    await flushed();
     await page.evaluate(`window.seen = []`);
   });
 
-  it('edits the label double-clicked under the value’s link, at the word clicked', async () => {
-    // The link is over the label, as the website has it.
-    expect(await hitAt(await wordIn(at('phone', 'label'), 'Phone'))).toBe('value');
-    await editWord('phone', 'label', 'number', 'e1');
-    expect(await selected()).toBe('number');
+  it.each([
+    ['phone', 'number', 'Phone line'],
+    ['studio', 'Studio', 'line'],
+    ['partly', 'address', 'Email line'],
+    ['underlined', 'Fax', 'line']
+  ])('edits the label double-clicked under the value’s box, at the word clicked (%s)', async (node, word, typed) => {
+    const label = at(node, 'label');
+    const shown = await frame.evaluate<string>(`document.querySelector('${label}').textContent`);
+    const p = await wordIn(label, word);
+    // The lower part of the letters, which every one of these values is over, as the website has it.
+    const low = { x: p.x, y: p.y + 5 };
+    expect(await hitAt(low)).toBe('value');
+    await page.mouse.dblclick(low.x, low.y);
+    await expect.poll(async () => (await lastOf('dblclick'))?.bind).toEqual(desc(node, 'label'));
+    await post('beginTextEdit', { desc: desc(node, 'label'), editId: 'e1', hit: (await lastOf('dblclick'))!.hit, rich: false });
+    await expect.poll(editing).toBe('items.label#a');
+    expect(await selected()).toBe(word);
     await page.keyboard.type('line');
     await page.keyboard.press('Enter');
-    await expect.poll(() => lastOf('textCommit')).toEqual({ desc: desc('phone', 'label'), editId: 'e1', text: 'Phone line' });
-    await frame.evaluate(`document.querySelector('${at('phone', 'label')}').firstChild.nodeValue = 'Phone number'`);
+    await expect.poll(() => lastOf('textCommit')).toEqual({ desc: desc(node, 'label'), editId: 'e1', text: typed });
+    await frame.evaluate(`document.querySelector('${label}').firstChild.nodeValue = ${JSON.stringify(shown)}`);
+    // The value has its whole box back, and its markup as the page wrote it.
+    await away();
+    await expect.poll(() => hitAt(low)).toBe('value');
+    expect(await frame.evaluate(`document.querySelector('${at(node, 'value')}').hasAttribute('style')`)).toBe(false);
   });
 
   it('edits the value double-clicked on its own letters', async () => {
@@ -119,23 +167,59 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
     expect(await selected()).toBe('0100');
   });
 
-  it('names the label for a click, a right-click and a pick from Compare sizes too', async () => {
+  it('names the label for a hover, a click and a right-click', async () => {
     const p = await wordIn(at('phone', 'label'), 'Phone');
+    await page.mouse.move(p.x, p.y);
+    const part = { node: 'phone', part: 'label' };
+    await expect.poll(async () => ((await lastOf('hover'))?.chain as unknown[])?.[0]).toMatchObject(part);
     await page.mouse.click(p.x, p.y);
     await expect.poll(async () => (await lastOf('select'))?.bind).toEqual(desc('phone', 'label'));
     await page.mouse.click(p.x, p.y, { button: 'right' });
     await expect.poll(async () => (await lastOf('contextmenu'))?.bind).toEqual(desc('phone', 'label'));
-    await post('pointAt', { requestId: 'r1', x: p.x, y: p.y, parts: true });
-    await expect.poll(async () => (await lastOf('pointed'))?.bind).toEqual(desc('phone', 'label'));
-    expect((await lastOf('pointed'))?.place).toMatchObject({ text: 'Phone number' });
+    // Down to the value's own letters: the value's again.
+    const v = await wordIn(at('phone', 'value'), '555');
+    await page.mouse.move(v.x, v.y);
+    await expect.poll(async () => ((await lastOf('hover'))?.chain as unknown[])?.[0]).toMatchObject({ node: 'phone', part: 'value' });
+  });
+
+  it('names the label and its word for a pick from Compare sizes, whose frames show the page in Preview, and for a comment pin', async () => {
+    const p = await wordIn(at('phone', 'label'), 'number');
+    await setMode('preview');
+    try {
+      await post('pointAt', { requestId: 'r1', x: p.x, y: p.y, parts: true });
+      await expect.poll(async () => (await lastOf('pointed'))?.requestId).toBe('r1');
+      const pointed = (await lastOf('pointed'))!;
+      expect(pointed.bind).toEqual(desc('phone', 'label'));
+      const place = pointed.place as { text: string; char: number };
+      expect(place.text).toBe('Phone number');
+      expect(place.char).toBeGreaterThanOrEqual('Phone '.length);
+      await post('pointAt', { requestId: 'r2', x: p.x, y: p.y, pin: true });
+      await expect.poll(async () => (await lastOf('pointed'))?.requestId).toBe('r2');
+      expect(await hitAt(p)).toBe('value');
+    } finally {
+      await setMode('edit');
+    }
+  });
+
+  it('leaves the link its whole box in Preview, for a press on the label to follow it', async () => {
+    const p = await wordIn(at('phone', 'label'), 'Phone');
+    // On the label as Edit ends: the link takes the pointer back with it.
+    await page.mouse.move(p.x, p.y);
+    await expect.poll(() => hitAt(p)).toBe('label');
+    await setMode('preview');
+    try {
+      expect(await hitAt(p)).toBe('value');
+      await page.mouse.click(p.x, p.y);
+      await expect.poll(async () => (await lastOf('externalLink'))?.href).toBe('https://a.test/');
+    } finally {
+      await setMode('edit');
+    }
   });
 
   it.each([
     ['phone', 'number', 'Phone'],
-    // Its value is laid over it with a z-index of its own.
     ['studio', 'Studio', 'Studio']
-  ])('keeps presses on the label in the label while it is edited, and puts the page back after (%s)', async (node, word, pressed) => {
-    const before = await styleOf(at(node, 'label'));
+  ])('keeps presses on the label in the label while it is edited (%s)', async (node, word, pressed) => {
     await editWord(node, 'label', word, 'e3');
     const p = await wordIn(at(node, 'label'), pressed);
     await page.mouse.click(p.x, p.y);
@@ -143,17 +227,15 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
     await page.mouse.dblclick(p.x, p.y);
     expect((await selected()).trim()).toBe(pressed);
     expect(await editing()).toBe('items.label#a');
-    await page.keyboard.press('Escape');
-    await expect.poll(editing).toBeNull();
-    expect((await styleOf(at(node, 'label'))).trim()).toBe(before.trim());
-    expect(await hitAt(p)).toBe('value');
+    expect((await flushed()).some((m) => m.type === 'textCancel')).toBe(false);
   });
 
   it('goes from editing the value to the label its box is over, at a press on the label’s letters', async () => {
     await editWord('phone', 'value', '0100', 'e4');
+    await page.keyboard.type('0111');
     const p = await wordIn(at('phone', 'label'), 'number');
     await page.mouse.click(p.x, p.y);
-    await expect.poll(() => lastOf('textCancel')).toEqual({ desc: desc('phone', 'value'), editId: 'e4' });
+    await expect.poll(() => lastOf('textCommit')).toEqual({ desc: desc('phone', 'value'), editId: 'e4', text: '555 0111' });
     await expect.poll(async () => (await lastOf('select'))?.fromEdit).toBe(true);
     const select = (await lastOf('select'))!;
     expect(select.bind).toEqual(desc('phone', 'label'));
@@ -163,6 +245,7 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
     const offset = await frame.evaluate<number>(`getSelection().anchorOffset`);
     expect(offset).toBeGreaterThan('Phone '.length);
     expect(offset).toBeLessThan('Phone number'.length);
+    await frame.evaluate(`document.querySelector('${at('phone', 'value')}').firstChild.nodeValue = '555 0100'`);
   });
 
   it('opens the label’s menu, not the writing menu of the value being edited, for a right-click on the label', async () => {
@@ -171,9 +254,8 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
     await page.mouse.click(own.x, own.y, { button: 'right' });
     const p = await wordIn(at('phone', 'label'), 'Phone');
     await page.mouse.click(p.x, p.y, { button: 'right' });
-    await expect
-      .poll(async () => (await messages()).filter((m) => m.type === 'contextmenu').map((m) => m.payload.bind))
-      .toEqual([desc('phone', 'label')]);
+    const menus = (await flushed()).filter((m) => m.type === 'contextmenu').map((m) => m.payload.bind);
+    expect(menus).toEqual([desc('phone', 'label')]);
   });
 
   it('keeps a selection dragged from the value’s words up over the label in the value', async () => {
@@ -187,12 +269,22 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
     await page.mouse.up();
     expect(await editing()).toBe('items.value#a');
     expect(await selected()).toMatch(/^12 Har/);
-    expect((await messages()).some((m) => m.type === 'textCancel' || m.type === 'textCommit')).toBe(false);
+    expect((await flushed()).some((m) => m.type === 'textCancel' || m.type === 'textCommit')).toBe(false);
   });
 
   it('leaves a press with text that hides what is under it', async () => {
     const p = await wordIn(at('filled', 'label'), 'Hidden');
     await page.mouse.dblclick(p.x, p.y);
     await expect.poll(async () => (await lastOf('dblclick'))?.bind).toEqual(desc('filled', 'value'));
+  });
+
+  it('leaves a press with another component, or content placed in a slot, laid over the text', async () => {
+    const below = await wordIn('[data-so-node="below"] .label', 'Other');
+    await page.mouse.click(below.x, below.y);
+    await expect.poll(async () => (await lastOf('select'))?.bind).toMatchObject({ node: 'above', bind: 'more' });
+    const enclosing = await wordIn('[data-so-node="slotted"] .label', 'Enclosing');
+    await page.mouse.click(enclosing.x, enclosing.y);
+    await expect.poll(async () => ((await lastOf('select'))?.chain as unknown[])?.[0]).toMatchObject({ node: 'button' });
+    expect((await lastOf('select'))?.bind).toBeUndefined();
   });
 });

@@ -6,7 +6,7 @@ import { bridge, measuring, parentWin, PROTOCOL, sessionId } from './state.js';
 import { ASKED_KEY, askedFor, leftBehind, shownPath, shownAddress, showsErrorPage } from './navigation.js';
 import {
   chainFrom,
-  coveredText,
+  endPassing,
   findAll,
   frameAt,
   pictureAround,
@@ -17,6 +17,7 @@ import {
   layoutItem,
   ownOrder,
   plainText,
+  reachCovered,
   rectOf,
   sameDesc,
   send,
@@ -123,6 +124,8 @@ export function installCommands() {
               stopScrollMotionPreview();
             }
             bridge.mode = next;
+            // Preview's links take the pointer over their whole box, as the website's do.
+            endPassing();
             bridge.canvasFrame = m.payload.canvas === true;
             bridge.formEpoch++;
             // Preview shows the page as it is saved, where the visitor scrolls it.
@@ -562,10 +565,9 @@ export function installCommands() {
             const y = Number(m.payload.y);
             // An embedded frame shown at the point is what is there, as a click on it picks it (frameAt).
             const at = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y) : null;
-            const found = at ? frameAt(at, x, y) : null;
+            // A pick and a comment pin reach text another text's link is laid over, as the pointer does in Edit.
             const asPick = m.payload.parts === true;
-            // A pick of text another text's link is laid over is of the text whose letters are there, as a click's is.
-            const hit = asPick ? coveredText(found, x, y) : found;
+            const hit = at ? frameAt(asPick || m.payload.pin === true ? reachCovered(at, x, y) : at, x, y) : null;
             // What a drag is over: a picture under a card's stretched title link is what is there, its elements included. A
             // pick and a comment pin keep to what was hit.
             const under = hit && !asPick && m.payload.pin !== true && !pictureAround(hit) ? pictureUnder(hit, x, y) : null;
@@ -594,7 +596,8 @@ export function installCommands() {
             // in the canvas is of the copy pressed, wherever another copy shows first.
             const els = [];
             const chain = target ? chainFrom(target, asPick, els) : [];
-            const word = asPick && hit ? textAt(x, y, hit) : null;
+            const word = asPick && hit ? textAt(x, y) : null;
+            endPassing();
             const bind = asPick && hit ? textBindAt(hit) : null;
             // The copy of the marked text pressed: the innermost one the point is in, where a copy sits inside another.
             const copies = bind ? findAll(bind) : [];

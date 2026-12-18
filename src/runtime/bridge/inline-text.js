@@ -7,11 +7,9 @@ import { typedText } from '../../shared/typed-text';
 import { bridge, MAX_COMMIT_CHARS, RICH_COPY_NODES } from './state.js';
 import {
   commandHeld,
-  coveredText,
   descOf,
   findAll,
   keepTyped,
-  lettersAt,
   markMoved,
   marksText,
   plainText,
@@ -37,15 +35,12 @@ const EDITED_OUTLINE = '#1766c0';
 
 /**
  * The text under a point: the text node, the caret position nearest the point, and the character the pointer is on
- * (the caret can fall on either side of it). Null off text. `target` is what the press is on (eventTarget): its letters
- * are read where other text is laid over them, which the browser's own caret would land in (#6849).
+ * (the caret can fall on either side of it). Null off text.
  */
-export function textAt(x, y, target = null) {
+export function textAt(x, y) {
   const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
-  const found = r && r.startContainer.nodeType === Node.TEXT_NODE ? r.startContainer : null;
-  const under = target instanceof Element && !(found && Node.prototype.contains.call(target, found)) ? lettersAt(target, x, y) : null;
-  const node = under || found;
-  if (!node) return null;
+  if (!r || r.startContainer.nodeType !== Node.TEXT_NODE) return null;
+  const node = r.startContainer;
   const box = (i) => {
     if (i < 0 || i >= node.length) return null;
     const c = document.createRange();
@@ -54,15 +49,6 @@ export function textAt(x, y, target = null) {
     return c.getBoundingClientRect();
   };
   const holds = (b) => !!b && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
-  if (under) {
-    let char = 0;
-    while (char < node.length && !holds(box(char))) char++;
-    if (char === node.length) return null;
-    const b = box(char);
-    const rtl = getComputedStyle(node.parentElement).direction === 'rtl';
-    const past = x > b.left + b.width / 2 !== rtl;
-    return { node: new WeakRef(node), text: node.nodeValue, caret: past ? char + 1 : char, char };
-  }
   // Off the characters (blank space beside a line): the nearest caret, and no word.
   const char = holds(box(r.startOffset)) ? r.startOffset : holds(box(r.startOffset - 1)) ? r.startOffset - 1 : -1;
   return { node: new WeakRef(node), text: node.nodeValue, caret: r.startOffset, char };
@@ -311,7 +297,6 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   s.removeAllRanges();
   s.addRange(range);
   showEdited(el);
-  raiseCovered(el);
   if (bridge.editing.keep) checkpointAt = 0;
   listen(el, true);
   noteCaret();
@@ -342,39 +327,11 @@ function takeTyping(el) {
   el.setAttribute('spellcheck', 'true');
   // Live writing's page asks for the ring on every text it types in (bridge.ringEdits): nothing else outlines it there.
   const inside = bridge.ringEdits || (!!desc.bind && !(bridge.selected && findAll(bridge.selected).includes(el)));
-  bridge.editing.outline = ['outline', 'outline-offset', 'position', 'z-index'].map((p) => [
-    p,
-    el.style.getPropertyValue(p),
-    el.style.getPropertyPriority(p)
-  ]);
+  bridge.editing.outline = ['outline', 'outline-offset'].map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
   // Above the page's own focus styles only where the outline is the editor's: plain text keeps what the page shows.
   el.style.setProperty('outline', inside ? `2px solid ${EDITED_OUTLINE}` : 'none', inside ? 'important' : '');
   el.style.setProperty('outline-offset', inside ? '2px' : '', inside ? 'important' : '');
   el.style.cursor = 'text';
-}
-/**
- * Text being edited that other text's link is laid over (coveredText, dom.js) comes to the front until the edit ends
- * (endEdit puts its styles back), so the presses and drags in it are its own and not a press on that link, which ends
- * the edit (#6849). Only where its own letters, as they show, are found under other text of its code placement, and
- * only just in front of that.
- */
-function raiseCovered(el) {
-  if (!bridge.editing.desc.bind) return;
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  let z = 0;
-  for (const r of range.getClientRects()) {
-    const x = r.left + r.width / 2;
-    const y = r.top + r.height / 2;
-    const hit = document.elementFromPoint(x, y);
-    if (!hit || el.contains(hit) || !el.contains(coveredText(hit, x, y))) continue;
-    z = Math.max(z, 1);
-    for (let over = hit; over && !over.contains(el); over = over.parentElement)
-      z = Math.max(z, (Number.parseInt(getComputedStyle(over).zIndex, 10) || 0) + 1);
-  }
-  if (!z) return;
-  if (getComputedStyle(el).position === 'static') el.style.setProperty('position', 'relative', 'important');
-  el.style.setProperty('z-index', String(z), 'important');
 }
 /** The edit's own listeners on `el`, added (`on`) or taken off. */
 function listen(el, on) {
@@ -506,7 +463,6 @@ export function carryEdit() {
   e.el = next;
   e.original = own;
   listen(next, true);
-  raiseCovered(next);
   if (e.caret) {
     const [anchor, focus] = e.caret.map((c) => Math.min(c, words[0].length));
     getSelection().setBaseAndExtent(words[0], anchor, words[0], focus);

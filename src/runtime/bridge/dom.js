@@ -105,12 +105,15 @@ export const TEXT_ATTR = 'data-so-text';
  * placement's own markup (it is in content placed in a slot, or there is none before the editor's own element).
  */
 export function textBindAt(target) {
+  const el = markedAt(target);
+  const owner = el && partOwner(el);
+  return owner ? { ...descOf(owner), bind: el.getAttribute(TEXT_ATTR) } : null;
+}
+/** The marked text `target` is in, before any of the editor's own elements around it; null when there is none. */
+function markedAt(target) {
   for (let el = target instanceof Element ? target : target?.parentElement; el && el !== document.documentElement; el = el.parentElement) {
     if (el.hasAttribute('data-so-node') || el.hasAttribute('data-so-slot-empty')) return null;
-    const bind = el.getAttribute(TEXT_ATTR);
-    if (!bind) continue;
-    const owner = partOwner(el);
-    return owner ? { ...descOf(owner), bind } : null;
+    if (el.getAttribute(TEXT_ATTR)) return el;
   }
   return null;
 }
@@ -365,53 +368,94 @@ function drawsIcon(el) {
   const drawn = (s) => s.content !== '""' || s.backgroundImage !== 'none' || s.backgroundColor !== 'rgba(0, 0, 0, 0)';
   return layers.length > 0 && layers.every(drawn);
 }
-/** The text node inside `el` whose letters are laid out at (x, y), or null: its own lines' boxes, never the room around them. */
-export function lettersAt(el, x, y) {
+/** Whether letters of `el` that show are laid out at (x, y): its lines' own boxes, never the room around them. */
+function lettersAt(el, x, y) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (!n.data.trim()) continue;
     range.selectNodeContents(n);
-    for (const r of range.getClientRects()) if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return n;
+    for (const r of range.getClientRects())
+      if (x >= r.left && x < r.right && y >= r.top && y < r.bottom && getComputedStyle(n.parentElement).visibility === 'visible')
+        return true;
   }
-  return null;
+  return false;
 }
-const CLOSEST = Element.prototype.closest;
-const MARKED = `[${TEXT_ATTR}]:not([${TEXT_ATTR}=""])`;
 const DRAWN = new Set(['IMG', 'VIDEO', 'CANVAS', 'IFRAME', 'EMBED', 'OBJECT']);
-/** Whether `el` hides what is behind it: a picture or a frame, or a fill that lets nothing through. */
+/**
+ * Whether `el` hides what is behind it: a picture, an icon or a frame, or a fill over its whole box that lets nothing
+ * through. A background drawn in part of the box (a link's underline) or see-through hides nothing.
+ */
 function hides(el) {
-  if (DRAWN.has(el.tagName)) return true;
+  if (DRAWN.has(el.tagName) || el instanceof SVGElement) return true;
   const s = getComputedStyle(el);
-  return s.backgroundImage !== 'none' || !/rgba|\/|transparent/.test(s.backgroundColor);
+  const clear = /rgba|transparent| \/ /;
+  if (!clear.test(s.backgroundColor)) return true;
+  return s.backgroundImage !== 'none' && !clear.test(s.backgroundImage) && /^(auto|cover|100%|100% 100%)$/.test(s.backgroundSize);
 }
 /**
- * The marked text whose own letters are at (x, y) where the browser found other marked text laid over them (#6849): a
- * theme gives a small link a fingertip's room with padding its margins take back, so the link covers the label beside
- * it. The website wants that; in Edit the label's letters are the label's. Only text of the same code placement counts,
- * under nothing that hides it, and the text on top keeps every press on its own letters. Otherwise, `target`.
+ * The marked text whose own letters are at (x, y) under `over`, marked text of the same code placement whose letters are
+ * not there; null when there is none, or something hides it.
  */
-export function coveredText(target, x, y) {
-  const top = target instanceof Element ? CLOSEST.call(target, MARKED) : null;
-  const owner = top && partOwner(top);
-  if (!owner || lettersAt(top, x, y)) return target;
-  for (const el of document.elementsFromPoint(x, y)) {
-    const text = CLOSEST.call(el, MARKED);
-    const other = text && text !== top && !CONTAINS.call(text, top) && !CONTAINS.call(top, text);
-    if (other && partOwner(text) === owner && lettersAt(text, x, y)) return el;
-    if (hides(el)) return target;
+function textUnder(over, x, y) {
+  const owner = partOwner(over);
+  if (!owner) return null;
+  const stack = document.elementsFromPoint(x, y);
+  const texts = stack.map(markedAt);
+  const at = texts.findIndex((t) => t && t !== over && !CONTAINS.call(t, over) && !CONTAINS.call(over, t) && partOwner(t) === owner);
+  if (at < 0 || !lettersAt(texts[at], x, y) || lettersAt(over, x, y) || stack.slice(0, at).some(hides)) return null;
+  return texts[at];
+}
+/** The marked text letting the pointer through to the text under it (reachCovered), and its style as the page had it. */
+let passing = null;
+/** Gives marked text that lets the pointer through its pointer back, unless the page has styled it since. */
+export function endPassing() {
+  if (!passing) return;
+  const { over, value, priority, styled } = passing;
+  passing = null;
+  if (over.style.getPropertyValue('pointer-events') !== 'none') return;
+  if (value) over.style.setProperty('pointer-events', value, priority);
+  else over.style.removeProperty('pointer-events');
+  if (!styled && !over.getAttribute('style')) over.removeAttribute('style');
+}
+/**
+ * What is at (x, y) in Edit, where the browser found `target`, once marked text laid over another's letters lets the
+ * pointer through to them (#6849). A theme gives a small link a fingertip's room with padding its margins take back, so
+ * the link covers the label beside it: what the website wants, while in Edit the label's letters are the label's. The
+ * link takes no pointer for as long as the pointer is on those letters (endPassing), so the browser itself finds the
+ * label there for a hover, a press, a caret and a drag, while it is edited too.
+ */
+export function reachCovered(target, x, y) {
+  if (passing) {
+    if (passing.over.isConnected && CONTAINS.call(passing.under, target) && lettersAt(passing.under, x, y)) return target;
+    endPassing();
+    target = document.elementFromPoint(x, y) ?? target;
   }
+  const over = markedAt(target);
+  const under = over && textUnder(over, x, y);
+  if (!under) return target;
+  const { style } = over;
+  passing = {
+    over,
+    under,
+    value: style.getPropertyValue('pointer-events'),
+    priority: style.getPropertyPriority('pointer-events'),
+    styled: over.hasAttribute('style')
+  };
+  style.setProperty('pointer-events', 'none', 'important');
+  const hit = document.elementFromPoint(x, y);
+  if (hit && CONTAINS.call(under, hit)) return hit;
+  endPassing();
   return target;
 }
 /**
- * What a pointer event in Edit is on (see layerOwner, coveredText and frameAt). A click with no pointer (Enter or Space
- * on a control, or one the page's own code made) has no point: it is on its target.
+ * What a pointer event in Edit is on (see layerOwner and frameAt). A click with no pointer (Enter or Space on a
+ * control, or one the page's own code made) has no point: it is on its target.
  */
 export function eventTarget(e) {
   if (e.type === 'click' && !e.pointerType) return e.target;
   const target = frameAt(e.target, e.clientX, e.clientY);
-  if (target !== e.target || !PRESSES.has(e.type)) return target;
-  return coveredText(layerOwner(target, e.clientX, e.clientY), e.clientX, e.clientY);
+  return target === e.target && PRESSES.has(e.type) ? layerOwner(target, e.clientX, e.clientY) : target;
 }
 /**
  * What the pointer is on, as the editor names it: the innermost marked part of a code placement or editor element
