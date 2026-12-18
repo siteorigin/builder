@@ -176,8 +176,7 @@ describe('which later call makes a refused one good', () => {
       expect(fix({ ...grid, props })).toBe(false);
     expect(fix({ ...good, placement: { anchor: 'care' } })).toBe(true);
     expect(fix({ ...good, placement: { anchor: 'services' } })).toBe(false);
-    for (const extra of [{ entrance: 'fade' }, { anchor: 'care', entrance: 'fade' }])
-      expect(fix({ ...good, placement: extra })).toBe(false);
+    for (const extra of [{ appear: 'fade' }, { anchor: 'care', appear: 'fade' }]) expect(fix({ ...good, placement: extra })).toBe(false);
     // On a page that exists, what a section changes depends on what is stored there.
     expect(repaired({ ...page, pageId: 'pg_a' }, { slug: '/a-propos/', sections: [{ index: 1, ...good }] })).toBe(false);
     // A component's repair merges its parts in ways its arguments don't show.
@@ -309,12 +308,16 @@ describe('a refused change in a run', () => {
     expect(steps(env.events, 'apply_operations').map((a) => a.status)).toEqual(['error', 'done']);
   });
 
-  it('repairs a refused page, whose step then reads as recovered', async () => {
+  it.each([
+    ['', false, 'done'],
+    [', unless its menu link was left out', true, 'error']
+  ])('repairs a refused page, whose step then reads as recovered%s', async (_, locked, first) => {
     const env = await setup([
       () => [
         call('c1', 'upsert_page_with_sections', {
           slug: 'our-story',
           title: 'Our story',
+          addToHeaderNav: true,
           sections: [{ componentId: 'features.grid' }, { componentId: 'features.grid', props: { heading: true } }]
         })
       ],
@@ -327,9 +330,19 @@ describe('a refused change in a run', () => {
       ],
       () => finish('Built the page.')
     ]);
+    const nodeId = env.session.state.site.shell.header.rootIds[0];
+    if (locked)
+      expect(
+        (
+          await env.session.apply(
+            { operations: [{ type: 'node.setLocked', owner: { kind: 'shell', id: 'header' }, nodeId, locked }] },
+            { label: 'Lock' }
+          )
+        ).ok
+      ).toBe(true);
     await env.run('Build a page for our story with two feature sections');
     expect(Object.values(env.session.state.pages).some((p) => p.title === 'Our story')).toBe(true);
-    expect(steps(env.events, 'upsert_page_with_sections').map((a) => a.status)).toEqual(['done', 'done']);
+    expect(steps(env.events, 'upsert_page_with_sections').map((a) => a.status)).toEqual([first, 'done']);
   });
 
   it('in a question, says a question only reads the site', async () => {

@@ -436,6 +436,13 @@ function notOffered(message: string, ask: boolean, mutating: boolean) {
   return refusal;
 }
 
+/** Whether a page build that landed left out some of what it was asked for: a locked section, or a link its menu didn't take. */
+function leftSomeOut(content: object): boolean {
+  const { navigation, lockedSections, keptSections } = content as Record<string, unknown>;
+  const links = Object.values(navigation ?? {});
+  return !!lockedSections || !!keptSections || links.some((status) => status !== 'added' && status !== 'present');
+}
+
 /** The refused pages held for a repair, each a new object every time one is refused (macros.ts). */
 const heldDrafts = ({ macros }: RunAttempt): object[] => [...macros.drafts.values()];
 
@@ -528,8 +535,10 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   if (outcome.ok) {
     failures.delete(key);
     // One that left everything as it was made nothing good. What reaches outside the documents says so itself.
-    if (outcome.mutated && attempt.retries.pending && (REACHES_OUTSIDE.has(call.name) || !isDeepStrictEqual(before, readState(attempt))))
-      attempt.retries.landed(retry);
+    if (outcome.mutated && attempt.retries.pending && (REACHES_OUTSIDE.has(call.name) || !isDeepStrictEqual(before, readState(attempt)))) {
+      if (leftSomeOut(outcome.content)) attempt.retries.forget();
+      else attempt.retries.landed(retry);
+    }
     if (outcome.mutated || (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined)) attempt.deviceWriteFailures = 0;
   } else {
     // The author is told in their own words where the failure has some; the model's message is the model's.
