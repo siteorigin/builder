@@ -183,11 +183,8 @@ try {
 
   step('the exported Contact page sends enquiries to the new details');
   // With the address back under review, it is the one sample detail left (#6858).
-  await openExport();
-  await openPublishChecks(exportDialog);
   await kept.getByRole('button', { name: 'Stop keeping it' }).click();
   await address.waitFor();
-  await closeDialog(exportDialog);
   const business = await exportWebsite('business');
   const result = exportDialog.locator('.export-result');
   assert.deepEqual(
