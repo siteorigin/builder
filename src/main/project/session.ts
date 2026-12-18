@@ -247,7 +247,7 @@ import { repairFolders } from './repair';
 import type { CommandsHost } from './session-commands';
 import type { HistoryHost } from './session-history';
 import type { Keeper } from '@engine/validation-cache';
-import { entrySlugFollowsTitle, scheduleClock } from '@shared/collections';
+import { entrySlugMayFollow, scheduleClock } from '@shared/collections';
 
 export { statTrusted };
 
@@ -481,11 +481,14 @@ const isCollectionOperation = (o: EditOperation) => o.type.startsWith('collectio
  * hold, a new address must be free of every page's and entry's, and a component rebuild must suit every placement. One
  * changed outside the app since it was read makes that check stale, so the change waits for it (see `wholeProject`).
  */
-/** Whether a new title would move the entry's address (entrySlugFollowsTitle), as the project is now. */
+/**
+ * Whether a new title may move the entry's address (entrySlugMayFollow): whatever its title now, since an earlier
+ * operation of the batch may give it back the one its slug was made from.
+ */
 function titleMovesEntry(state: ProjectState, collectionId: string, entryId: string): boolean {
   const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   const e = c && Object.hasOwn(c.entries, entryId) ? c.entries[entryId] : undefined;
-  return !!c && !!e && entrySlugFollowsTitle(state, c, e);
+  return !!c && !!e && entrySlugMayFollow(state, c, e);
 }
 
 function readsWholeProject(o: EditOperation, state: ProjectState): boolean {

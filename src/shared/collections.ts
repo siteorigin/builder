@@ -200,11 +200,23 @@ export function slugFromTitle(slug: string, title: string): boolean {
  * entry's slug, and an import the one the old site gave it.
  */
 export function entrySlugFollowsTitle(state: Pick<ProjectState, 'published'>, collection: Collection, entry: EntryDoc): boolean {
+  return (
+    entrySlugMayFollow(state, collection, entry) &&
+    typeof entry.slug === 'string' &&
+    typeof entry.title === 'string' &&
+    slugFromTitle(entry.slug, entry.title)
+  );
+}
+
+/**
+ * entrySlugFollowsTitle without its title: whether a title giving `entry` its slug would make it follow (a batch's
+ * earlier operation can give it one).
+ */
+export function entrySlugMayFollow(state: Pick<ProjectState, 'published'>, collection: Collection, entry: EntryDoc): boolean {
   if (isSyncedCollection(collection.settings) || entry.imported !== undefined || entry.slugSet === true) return false;
   if (entryWasDelivered(state, entry.id)) return false;
   const route = entryRoute(collection, entry);
-  if (route !== undefined && (publishedOwnerAt(state, route) !== undefined || publishedArchiveAt(state, route) !== undefined)) return false;
-  return typeof entry.slug === 'string' && typeof entry.title === 'string' && slugFromTitle(entry.slug, entry.title);
+  return route === undefined || (publishedOwnerAt(state, route) === undefined && publishedArchiveAt(state, route) === undefined);
 }
 
 /** How many entries of a collection carry each title, counted once for a whole picker. */

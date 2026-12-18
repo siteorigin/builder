@@ -526,6 +526,14 @@ describe('collections on disk', () => {
         { label: 'Start' }
       )
     );
+    // A guest's new title leaves the post's address as it was, made from its old title.
+    await ok(
+      s.apply(
+        { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Frost' }] },
+        { label: 'Guest', guest: true }
+      )
+    );
+    expect(s.state.collections.posts.entries.en_winter.slug).toBe('winter-hours');
     // Added on disk, not yet loaded: it links to a post.
     const late = {
       schemaVersion: SCHEMA_VERSION,
@@ -561,7 +569,18 @@ describe('collections on disk', () => {
       s.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId, title: 'Launch' }] }, { label: 'Rename' });
     const renamed = await rename('en_winter');
     expect(renamed.error?.code).toBe('CONFLICT');
-    expect(s.state.collections.posts.entries.en_winter.title).not.toBe('Launch');
+    expect(s.state.collections.posts.entries.en_winter.title).toBe('Frost');
+    // So does one whose first title gives it back the slug it was made from, and whose second moves it.
+    const twice = await s.apply(
+      {
+        operations: [
+          { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Winter hours' },
+          { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Launch' }
+        ]
+      },
+      { label: 'Rename' }
+    );
+    expect(twice.error?.code).toBe('CONFLICT');
     // One whose address was chosen stays where it is, so its new title reads no other entry.
     await ok(rename('en_spring'));
     expect(s.state.collections.posts.entries.en_spring).toMatchObject({ title: 'Launch', slug: 'spring' });

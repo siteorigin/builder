@@ -787,8 +787,18 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     await fake('type', para('The first post, typed on.'));
     // Renamed somewhere else before any export: its address follows the title, and the text being typed is asked back
     // while the page is still where it was.
+    // The page is slow to hand it back (still composing), and steps to a #section of the post meanwhile: still the post's
+    // page, at the address it was sent to, so the edit stays open.
+    await live().evaluate(() => ((globalThis as unknown as { deaf: boolean }).deaf = true));
     await so('retitle', 'Spring hours');
     await expect.poll(frameGot).toContain('commitTextEdit');
+    await fake('history', `${route}#more`);
+    await page.waitForTimeout(300);
+    expect(await opened()).not.toBeNull();
+    expect(new URL(live().url()).pathname).toBe(route);
+    await live().evaluate(() => ((globalThis as unknown as { deaf: boolean }).deaf = false));
+    await fake('type', para('The first post, typed on.'));
+    await fake('end');
     await expect.poll(() => so('body')).toBe('The first post, typed on.');
     // Then the page is shown at the new address.
     await expect.poll(() => new URL(live().url()).pathname).toBe(route.replace(/post-1\/$/, 'spring-hours/'));

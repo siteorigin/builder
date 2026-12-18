@@ -351,6 +351,8 @@ describe('planning an import into a structured collection', () => {
 
   it('skips the entries a record’s slug names, or updates only the cells it maps, leaving what it leaves out', () => {
     const s = courses();
+    // Its slug the one its title made, as an entry added in the editor has (#6936).
+    delete s.collections.courses.entries.en_summer01.slugSet;
     const rows = [
       ['slug', 'title', 'tuition', 'room'],
       ['summer', 'Summer school', '1500'],
