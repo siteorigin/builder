@@ -1843,7 +1843,11 @@ function hold() {
 		style.setProperty('scroll-behavior', 'auto', 'important');
 		// Only in place of the window's own: a stand-in some other code has put there is left as it is.
 		if (window.scrollTo === native) window.scrollTo = restore;
-		stopped = moving;
+		// A newer navigation owns the page: the frame an earlier one left to put its position back would undo where
+		// this one puts it (a section's scrollIntoView never passes through restore). The stopped jump's last step may
+		// still be to come.
+		stopped = moving || correction !== 0;
+		cancelCorrection();
 		if (stopped) native.call(window, { left: scrollX, top: scrollY, behavior: 'instant' });
 	}
 	const key = {};
@@ -1914,11 +1918,14 @@ function reach({ left, top }) {
 	frame = requestAnimationFrame(check);
 }
 
-/** A link or goto to another page, which SvelteKit scrolls to its top or to the section the address names. */
+/**
+ * A link, goto or form to another page, which SvelteKit scrolls to its top or to the section the address names. A
+ * shallow move keeps the page, and one to the page's own address (a filter, a search) is the site's to scroll.
+ */
 function toAnotherPage(navigation) {
 	const from = navigation.from?.url;
 	const to = navigation.to?.url;
-	return !!from && !!to && (from.origin !== to.origin || from.pathname !== to.pathname);
+	return !navigation.shallow && !!from && !!to && (from.origin !== to.origin || from.pathname !== to.pathname);
 }
 
 export function keepHistoryScroll() {

@@ -114,7 +114,7 @@ const PAGE = `<!doctype html><html><head><meta name="viewport" content="width=de
 <script>${ROUTER}</script>
 <script type="module">import { keepHistoryScroll } from '/history-scroll.js'; keepHistoryScroll(); startRouter(); window.started = true;</script>
 </head><body><main id="page" data-page="/">
-<div style="height: 400px"><a id="to-section" href="#hours">Opening hours</a> <a id="to-other" href="/other/">Another page</a> <a id="to-other-section" href="/other/#hours">Hours on another page</a></div>
+<div style="height: 400px"><a id="to-section" href="#hours">Opening hours</a> <a id="to-other" href="/other/">Another page</a> <a id="to-other-section" href="/other/#hours">Hours on another page</a> <a id="to-third-section" href="/third/#hours">Hours on a third page</a></div>
 <div class="tall"></div><h2 id="hours">Opening hours</h2><div class="tall"></div>
 </main></body></html>`;
 
@@ -499,14 +499,52 @@ describe.skipIf(!browserInstalled)('Back and Forward on a smoothly scrolling sit
     expect(await frames()).toEqual([0, 0, 0, 0]);
   });
 
-  it('leaves a move to the same page that SvelteKit scrolls alone', async () => {
-    // A goto to the page's own address with another query (a filter), heard but never held.
-    const style = await page.evaluate<string>(`(() => {
+  it('lands a link to a section of another page on that section when it is followed while a jump is still scrolling', async () => {
+    await page.evaluate(`new Promise((resolve) => {
+      const on = () => {
+        if (scrollY < 1500) return;
+        removeEventListener('scroll', on);
+        document.getElementById('to-other-section').click();
+        resolve();
+      };
+      addEventListener('scroll', on);
+      document.getElementById('to-section').click();
+    })`);
+    const hours = await page.evaluate<number>("Math.round(document.getElementById('hours').getBoundingClientRect().top + scrollY)");
+    expect((await page.evaluate<Array<{ at: number }>>('window.links'))[0].at).toBe(hours);
+    expect(await frames()).toEqual([hours, hours, hours, hours]);
+  });
+
+  it('lands a link to a section of another page there when it follows one to another page before the next frame', async () => {
+    // The first link stops a jump, so the frame after it puts its top back; the second, in the same task, owns the page.
+    await page.evaluate(`new Promise((resolve) => {
+      const on = () => {
+        if (scrollY < 1500) return;
+        removeEventListener('scroll', on);
+        document.getElementById('to-other').click();
+        document.getElementById('to-third-section').click();
+        resolve();
+      };
+      addEventListener('scroll', on);
+      document.getElementById('to-section').click();
+    })`);
+    const hours = await page.evaluate<number>("Math.round(document.getElementById('hours').getBoundingClientRect().top + scrollY)");
+    expect((await page.evaluate<Array<{ to: string; at: number; behavior: string }>>('window.links'))[1]).toEqual({ to: '/third/#hours', at: hours, behavior: 'auto' });
+    expect(await frames()).toEqual([hours, hours, hours, hours]);
+  });
+
+  it.each([
+    ['a goto to the page’s own address with another query (a filter)', "'/?q=rooms', { shallow: false }"],
+    ['a shallow goto, which keeps the page', "'/other/', { shallow: true }"],
+    ['a link that leaves the site', "'https://elsewhere.test/', { willUnload: true }"]
+  ])('never holds the page’s scrolling for %s', async (_what, args) => {
+    // Heard, never settled: a hold would still stand.
+    const style = await page.evaluate<string>(`((href, extra) => {
       const url = new URL(location.href);
-      const to = new URL('/?q=rooms', location.href);
-      for (const fn of window.onNavigates) fn({ type: 'goto', from: { url }, to: { url: to }, willUnload: false, complete: new Promise(() => {}) });
+      const to = new URL(href, location.href);
+      for (const fn of window.onNavigates) fn({ type: 'goto', from: { url }, to: { url: to }, willUnload: false, ...extra, complete: new Promise(() => {}) });
       return document.documentElement.style.cssText;
-    })()`);
+    })(${args})`);
     expect(style).toBe('');
   });
 
