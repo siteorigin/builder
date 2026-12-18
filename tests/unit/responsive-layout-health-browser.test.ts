@@ -25,6 +25,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { HealthModal } from ${renderer('panels/StatusBar')};`,
+  `import { Inspector } from ${renderer('panels/Inspector')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { setOpenWriter } from ${renderer('lib/post-draft')};`,
   // A writer whose text is saved, or not, when asked.
@@ -40,7 +41,9 @@ const ENTRY = [
   'window.__close = () => flushSync(() => root.unmount());',
   // The editor showing something else (a post previewed).
   'window.__show = (view) => flushSync(() => useStore.setState(view));',
-  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, selection: s.selection, viewport: s.viewport, pageId: s.pageId, templateMode: s.templateMode }; };'
+  // The Inspector beside it, for an edit made where a jump lands.
+  "window.__inspect = () => { const at = document.body.appendChild(document.createElement('div')); flushSync(() => createRoot(at).render(h('div', { id: 'dock-panel-inspect' }, h(Inspector)))); };",
+  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, selection: s.selection, viewport: s.viewport, styleScope: s.styleScope, pageId: s.pageId, templateMode: s.templateMode }; };'
 ].join('\n');
 
 /**
@@ -65,6 +68,7 @@ const BRIDGE = `
   };
   const project = new Proxy({}, { get: (_, key) => (Object.hasOwn(own, key) ? own[key] : any('project.' + String(key))) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
+  for (const id of ['style', 'prim-style']) localStorage.setItem('section:' + id, '1');
 `;
 
 async function bundle(): Promise<{ script: string; styles: string }> {
@@ -119,7 +123,14 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
       publishedAt: '2026-01-02',
       draft: false
     },
-    { type: 'entry.create', collectionId: 'journal', entryId: 'en_autumn', title: 'Autumn notes', slug: 'autumn-notes' }
+    { type: 'entry.create', collectionId: 'journal', entryId: 'en_autumn', title: 'Autumn notes', slug: 'autumn-notes' },
+    {
+      type: 'node.insert',
+      newNodeId: 'n_welcome',
+      owner: { kind: 'page', id: base.site.homePageId },
+      primitive: 'heading',
+      text: 'Welcome'
+    }
   ] as EditOperation[]).state;
   const home = state.site.homePageId;
   const hero = state.pages[home].rootIds[0];
@@ -205,11 +216,12 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await expect.poll(() => section().locator('.health-note.stale').count()).toBe(1);
     expect(await section().getByRole('button', { name: 'Check again' }).count()).toBe(1);
 
-    // Found at tablet width alone: shown at tablet width.
+    // Found at tablet width alone: shown at tablet width, with Tablet alone styled (#6975).
     await rows().nth(2).getByRole('button', { name: 'Show on page' }).click();
     expect(await page.evaluate('window.__store()')).toMatchObject({
       modal: null,
       viewport: 834,
+      styleScope: 'tablet',
       selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: hero }
     });
   });
@@ -277,9 +289,73 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
       .toMatchObject({
         modal: null,
         viewport: 390,
+        styleScope: 'phone',
         templateMode: { collectionId: 'journal', entryId: 'en_autumn' },
         selection: { ...ref, instancePath: [] }
       });
+  });
+
+  it('styles a size alone where a finding at that size alone is shown, as choosing the size does (#6975)', async () => {
+    const heading = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: 'n_welcome' };
+    const other = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: hero };
+    const gone = { owner: { kind: 'page', id: home }, nodeId: 'gone' };
+    const clipped = { kind: 'clipped-text', message: 'Text is cut off at its right.', text: 'Welcome', ref: heading };
+    const wide = { kind: 'element-overflow', message: 'Extends beyond the viewport.', text: 'Book a visit', ref: other };
+    const lost = { kind: 'clipped-text', message: 'Text is cut off at its bottom.', text: 'Opening hours', ref: gone };
+    const answer = {
+      ok: true,
+      pageId: home,
+      widths: [
+        { viewport: 'phone', width: 390, findings: [clipped, wide, lost] },
+        { viewport: 'tablet', width: 834, findings: [wide] },
+        { viewport: 'desktop', width: 1280, findings: [] }
+      ]
+    };
+    // At Desktop, with `scope` styled on what is selected (the design locked, or not), a finding's Show on page is pressed.
+    const jump = async (text: string, scope: string, { selection = null as object | null, locked = false, close = true } = {}) => {
+      await open();
+      if (locked)
+        await page.evaluate(
+          'window.__project = { ...window.__project, manifest: { ...window.__project.manifest, editingMode: "content" } }; window.__edit(1)'
+        );
+      // Selected first: another selection starts a container width or Desktop alone back at All sizes.
+      await page.evaluate(`window.__show(${json({ selection, viewport: 1280 })})`);
+      await page.evaluate(`window.__show(${json({ styleScope: scope })})`);
+      await section().getByRole('button', { name: 'Check responsive layout' }).click();
+      await page.evaluate(`window.__answer(${json(answer)})`);
+      await expect.poll(() => rows().count()).toBe(3);
+      await rows().filter({ hasText: text }).getByRole('button', { name: 'Show on page' }).click();
+      const at = (await page.evaluate('window.__store()')) as { viewport: number; styleScope: string; modal: unknown };
+      if (close) await page.context().close();
+      return { viewport: at.viewport, styleScope: at.styleScope, modal: at.modal };
+    };
+    const phone = { viewport: 390, styleScope: 'phone', modal: null };
+    const widthOnly = { viewport: 390, styleScope: 'base', modal: null };
+    // At phone width alone: Phone alone is styled, from All sizes and from Desktop alone, as the toolbar's Phone does.
+    expect(await jump('Welcome', 'base')).toEqual(phone);
+    expect(await jump('Welcome', 'desktop', { selection: heading })).toEqual(phone);
+    // A container width being edited on the element applies at every screen size, and stays; one being edited on
+    // another element goes back to All sizes as the heading is selected, as it always does, and Phone is then styled.
+    expect(await jump('Welcome', 'cq-medium', { selection: heading })).toEqual({ ...phone, styleScope: 'cq-medium' });
+    expect(await jump('Welcome', 'cq-medium', { selection: other })).toEqual(phone);
+    // Found at phone and tablet widths, with nothing left to select, or with the design locked: only the width changes.
+    expect(await jump('Book a visit', 'base')).toEqual(widthOnly);
+    expect(await jump('Opening hours', 'base')).toEqual(widthOnly);
+    expect(await jump('Welcome', 'base', { locked: true })).toEqual(widthOnly);
+
+    // A change made in the Inspector where the jump landed is the phone's alone: the desktop keeps its own.
+    expect(await jump('Welcome', 'base', { close: false })).toEqual(phone);
+    await page.evaluate('window.__inspect()');
+    const field = page.locator('.style-row[data-prop="maxWidth"] input');
+    await field.fill('300px');
+    await field.press('Enter');
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+    const [[{ operations: batch }]] = (await page.evaluate('window.__applied')) as [[{ operations: EditOperation[] }]];
+    expect(batch).toEqual([expect.objectContaining({ type: 'node.setStyle', nodeId: 'n_welcome', scope: 'phone', property: 'maxWidth' })]);
+    const was = state.pages[home].nodes.n_welcome.styles;
+    const styles = applyOperations(state, batch).state.pages[home].nodes.n_welcome.styles;
+    expect(styles?.phone?.maxWidth).toBe('300px');
+    expect({ ...styles, phone: undefined }).toEqual({ ...was, phone: undefined });
   });
 
   it('lists text whose contrast couldn’t be measured, never as a clean page, until a check measures it', async () => {

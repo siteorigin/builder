@@ -16,6 +16,7 @@ import { previewedEntry } from '@shared/inspect-target';
 import {
   RESPONSIVE_KINDS,
   RESPONSIVE_VIEWPORTS,
+  findingPreset,
   needsLook,
   responsiveName,
   responsiveRows,
@@ -26,7 +27,7 @@ import {
   type ResponsiveViewport
 } from '@shared/responsive-check';
 import type { SeoHandoff } from '@shared/seoHandoff';
-import { api, getState, setState, setViewport, toast, useStore } from '../../store';
+import { api, getState, previewSize, setState, setViewport, toast, useStore } from '../../store';
 import { OPEN_ENTRY_NOT_SAVED, selectPage } from '../../lib/actions';
 import { saveOpenPost } from '../../lib/post-draft';
 import { requestItemReach } from '../../lib/open-destination';
@@ -282,8 +283,11 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     const at = checkedPage(now.state, done.pageId);
     if (!at) return;
     const width = responsiveWidth(row.viewports[0]);
-    setViewport(width);
     const el = row.ref ? measuredElement(now.state, row.ref) : null;
+    // Found at one small size on an element the author can style: shown as choosing that size shows it, with that size
+    // styled alone, so a repair made there leaves the desktop as it was (#6975). Anything else only changes the width.
+    const preset = findingPreset(row, !!el && !contentMode(now) && !now.readOnly);
+    if (!preset) setViewport(width);
     // An entry's page: its collection's layout on that entry, or, with no element to select or the design locked, the
     // page as visitors see it.
     if (at.collection && (!el || contentMode(now))) {
@@ -296,8 +300,11 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     // One card's part opens on that card alone ("This card"), as a jump to its own styles does.
     if (el.itemPath?.length && el.instancePath.length)
       requestItemReach(itemReachKey(el.owner, el.instancePath[el.instancePath.length - 1], el.itemPath[0]));
-    if (at.collection) return showEntryElement(el, at.collection.id, done.pageId);
-    showElement(el);
+    if (at.collection) showEntryElement(el, at.collection.id, done.pageId);
+    else showElement(el);
+    // Chosen once the element is: selecting another starts a container width or Desktop alone back at All sizes, and
+    // the size is then styled alone, as choosing it there does. One still selected keeps its container width.
+    if (preset) previewSize(preset, { revealSelection: false });
   };
   // What the live region says once a check ends: found, clean, or not all measured.
   const said = !done
