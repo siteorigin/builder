@@ -298,10 +298,32 @@ describe('finding the contact details by what a visitor asks for (#6850)', () =>
     expect(specs(q)).not.toContainEqual({ componentId: 'contact.details' });
   });
 
+  const tagged = (name: string, tags: string[], text = '') => ({
+    name,
+    hay: `${name} ${tags.join(' ')} ${text}`.toLowerCase(),
+    ...searchedAs(tags)
+  });
+
   it('leaves alone what is tagged with one word of a phrase for another reason', () => {
-    const tagged = (name: string, tag: string) => ({ name, hay: `${name} ${tag}`.toLowerCase(), ...searchedAs([tag]) });
-    const items = [tagged('Phone mockup', 'phone'), tagged('Timesheet', 'hours')];
+    const items = [tagged('Phone mockup', ['phone']), tagged('Timesheet', ['hours']), tagged('Tap to pay', ['contactless', 'phone'])];
     expect(searchItems(items, 'phone number')).toEqual([]);
     expect(searchItems(items, 'business hours')).toEqual([]);
+  });
+
+  it('still needs every other word typed beside a phrase', () => {
+    expect(specs('phone number giraffe')).toEqual([]);
+  });
+
+  it('ranks by the phrase, and leaves the items as they were for the next search', () => {
+    const items = [tagged('Mockup', ['phone'], 'with a number'), tagged('Reach us', ['contact', 'phone'])];
+    const found = searchItems(items, 'phone number');
+    expect(found.map((it) => it.name)).toEqual(['Reach us', 'Mockup']);
+    expect(found[0]).toBe(items[1]);
+    expect(searchItems(items, 'number').map((it) => it.name)).toEqual(['Mockup']);
+  });
+
+  it('searches an item with no tags by its own text alone', () => {
+    const items = [{ name: 'Office', hay: 'office business hours' }];
+    expect(searchItems(items, 'business hours')).toEqual(items);
   });
 });
