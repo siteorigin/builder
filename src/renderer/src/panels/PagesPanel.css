@@ -110,8 +110,18 @@
   .pages-panel .panel-head {
     gap: 2px;
   }
-  /* With a contribution waiting for review in a narrow sidebar, the 15px title gives way before the badge and buttons do
-     (#6827): they stay inside the panel, and the title ends in an ellipsis rather than pushing them out. */
+  /* With a contribution waiting for review, a narrow sidebar has no room for the badge's words and Add page's name
+     beside the 15px title (#6827): the badge shows its count and Add page its +, each still saying its whole name to a
+     screen reader (the badge's tooltip says it too). Should the row still run short, the title gives way, with an
+     ellipsis, before anything is pushed past the panel's edge. */
+  .side-panel.narrow .pages-panel .panel-head:has(.review-badge) :is(.review-badge-word, .pages-head-add-word) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
   .pages-panel .panel-head h3 {
     min-width: 0;
     overflow: hidden;

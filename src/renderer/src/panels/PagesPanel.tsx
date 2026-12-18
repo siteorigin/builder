@@ -2032,11 +2032,11 @@ export const PagesPanel = memo(function PagesPanel() {
                 means one thing while the form is filled in, the form's own button that creates the page. */}
             {adding && title.trim() ? (
               <>
-                <Pencil aria-hidden="true" /> Edit title
+                <Pencil aria-hidden="true" /> <span className="pages-head-add-word">Edit title</span>
               </>
             ) : (
               <>
-                <Plus aria-hidden="true" /> Add page
+                <Plus aria-hidden="true" /> <span className="pages-head-add-word">Add page</span>
               </>
             )}
           </button>

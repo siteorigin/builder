@@ -169,7 +169,8 @@ export function ReviewBadge({ pages, collectionId, entries }: { pages?: true; co
   return (
     <Tooltip state={label}>
       <button type="button" className="badge accent review-badge" onClick={() => openReviewInbox({ pages, collectionId })}>
-        <Inbox aria-hidden="true" /> {count} to review
+        <Inbox aria-hidden="true" /> {count}
+        <span className="review-badge-word"> to review</span>
       </button>
     </Tooltip>
   );
