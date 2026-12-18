@@ -374,6 +374,8 @@ export class ProjectLifecycle {
       if (this.peers.previewStage.stage) this.peers.previewStage.syncStage(session);
       else this.peers.previewStage.notifyPreview(ev.revision);
       this.peers.snapshots.broadcast();
+      // Published another way now: the target that way is read (#6991).
+      this.peers.exports.deploymentMaybeChanged(session);
       // An import, a relink, an undo or an outside edit of the library may name files that are, or are not, there.
       if (ev.changedDocs.includes('siteorigin/assets.json')) void this.peers.external.checkAssetFiles(session);
       // Images still waiting for their copies are made once the project can take them (after a conflict is settled, say).

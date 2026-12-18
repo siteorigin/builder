@@ -244,6 +244,8 @@ export class FormerPublishing extends WebServerSetup {
         .catch(() => null);
       if (wrote === null) return { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' };
       if (!wrote) return { ok: false, code: 'read-only', message: READ_ONLY };
+      // What the editor says of the target (its preview in Share, #6991) follows the one kept here now.
+      if (out.ok && out.host) await this.exports.refreshPublishing(s);
       return out;
     });
   }

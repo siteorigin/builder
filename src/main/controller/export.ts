@@ -813,7 +813,12 @@ export class ExportCoordinator {
     authored: string | null;
     /** The named destinations (#4559), as last read. */
     destinations: DestinationTarget[];
+    /** Whether the website ran on Node.js as the host's target was read: its static site's target is read otherwise. */
+    full: boolean;
   } | null = null;
+
+  /** The way of publishing a read was last asked for because Site settings › Deployment changed (#6991). */
+  private modeAsked: boolean | null = null;
 
   private publishingRead: Promise<void> = Promise.resolve();
 
@@ -4233,7 +4238,12 @@ export class ExportCoordinator {
     if (!known || known.session !== s) return null;
     let printed: ReturnType<typeof websitePrint> | undefined;
     const print = () => (printed ??= websitePrint(s.state));
-    const status = publishStatus(known.targets, known.records, canonicalDir(s.dir), print, known.authored);
+    // A static site's preview (#6991) only while the website is still published as one: a switch to Node.js in Site
+    // settings › Deployment offers it no more, before the target is read again.
+    const host = known.targets.host;
+    const targets =
+      host?.preview && runsOnNode(s.state.site) !== known.full ? { ...known.targets, host: { ...host, preview: undefined } } : known.targets;
+    const status = publishStatus(targets, known.records, canonicalDir(s.dir), print, known.authored);
     if (!status || !known.destinations.length) return status;
     // Each destination's own (#4559), after Production's.
     return { ...status, destinations: destinationStatuses(known.destinations, known.records, canonicalDir(s.dir), print, known.authored) };
@@ -4260,8 +4270,10 @@ export class ExportCoordinator {
   }
 
   private async readPublishingNow(s: ProjectSession, overtaken = 0): Promise<void> {
+    // The way Site settings › Deployment publishes as the target is read, so what is shown of it is known to be its.
+    const full = runsOnNode(s.state.site);
     const [host, git, listed] = await Promise.all([
-      this.hosting.hostingBinding().then(
+      this.hosting.hostingBinding(full ? 'full' : 'static').then(
         (r) => (r.ok ? r.binding : null),
         () => null
       ),
@@ -4287,6 +4299,8 @@ export class ExportCoordinator {
         siteName: host.siteName,
         url: host.receipt?.url ?? null,
         last: host.receipt && { delivery: host.receipt.deployId, at: host.receipt.publishedAt },
+        // The preview kept there (#3882), for Share to offer its address (#6991).
+        ...(host.preview ? { preview: { url: host.preview.url, createdAt: host.preview.createdAt } } : {}),
         // A Node.js app still to be restarted (#3340) is said too, though the project was closed before its check said so.
         ...(host.receipt?.smoke && (host.receipt.smoke.status === 'failed' || appRestartPending(host.receipt))
           ? {
@@ -4324,7 +4338,7 @@ export class ExportCoordinator {
       return void this.publishingNext(s);
     }
     const before = JSON.stringify(this.publishStatusOf(s));
-    this.publishState = { session: s, targets, records, authored, destinations };
+    this.publishState = { session: s, targets, records, authored, destinations, full };
     if (JSON.stringify(this.publishStatusOf(s)) !== before) this.context.broadcast();
   }
 
@@ -4380,6 +4394,23 @@ export class ExportCoordinator {
       authored
     });
     return 'reason' in found ? found : { ...found, revision, clock };
+  }
+
+  /**
+   * The open project changed: when Site settings › Deployment now publishes the other way (#6991), the target that way
+   * is read, so Share offers its preview and none of the other's. Asked once per switch.
+   */
+  deploymentMaybeChanged(s: ProjectSession) {
+    const known = this.publishState;
+    if (!known || known.session !== s || s.readOnly) return;
+    const full = runsOnNode(s.state.site);
+    if (full === known.full) {
+      this.modeAsked = null;
+      return;
+    }
+    if (this.modeAsked === full) return;
+    this.modeAsked = full;
+    void this.refreshPublishing(s);
   }
 
   /** Files of the open project may have changed: look at its publishing state, and its endpoints, once they have settled. */

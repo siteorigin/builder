@@ -250,6 +250,11 @@ export interface PublishStatus extends PublishedSince {
      * record of what was delivered there, or a later delivery it doesn't describe).
      */
     entries?: Record<string, 'new' | 'changed' | 'removed'>;
+    /**
+     * The preview kept for this target (#3882, #6991): its own address at the host, to share, and when the host made it.
+     * Not the live site, which it leaves as it is; there before the first publish live too.
+     */
+    preview?: { url: string; createdAt: string };
   } & PublishedSince;
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;
