@@ -158,7 +158,7 @@ export async function inspect(deadline, readableBy = deadline + 1500, opts = {})
     ...(notes ? { rhythm: notes } : {}),
     runtimeErrors: errors.slice(-10),
     runtimeErrorCount: errors.length,
-    ...(found ? { targets: found.map(targetReport) } : {}),
+    ...(found ? { targets: found.map((els) => targetReport(els, opts.markup === true)) } : {}),
     ...(preview ? { preview } : {}),
     ...(opts.gaps ? stackReport(readableBy + 500) : {})
   };
@@ -256,7 +256,7 @@ const MAX_TARGET_ELEMENTS = 10;
  */
 const SCROLL_WIDTH = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth').get;
 const SCROLL_HEIGHT = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight').get;
-function targetReport(els) {
+function targetReport(els, markup) {
   // Whether it shows: a box with area, drawn (a wrapper that makes no box of its own, a code component's, through what it holds).
   const shows = (el, r) =>
     !!r &&
@@ -281,6 +281,7 @@ function targetReport(els) {
         box,
         scrollWidth: contents ? (box ? box.width : 0) : SCROLL_WIDTH.call(el),
         scrollHeight: contents ? (box ? box.height : 0) : SCROLL_HEIGHT.call(el),
+        ...(markup ? { markup: tagCounts(el) } : {}),
         visible
       };
     } catch {
@@ -298,6 +299,50 @@ function targetReport(els) {
   };
   const visible = elements.some((e) => e.visible) || els.slice(MAX_TARGET_ELEMENTS).some(showsAt);
   return { visible, elements, ...(els.length > MAX_TARGET_ELEMENTS ? { omittedElements: els.length - MAX_TARGET_ELEMENTS } : {}) };
+}
+
+/** Only a requested element's HTML. Count the root too, including when the heading itself is a link.
+ * A first internal link is matched against the project before it can reach the assistant. */
+function tagCounts(root) {
+  const select = 'h1,h2,h3,h4,h5,h6,blockquote,cite,img,a[href]';
+  const counts = { headings: {}, linkedHeadings: 0, blockquotes: 0, cites: 0, images: 0, links: 0 };
+  const nodes = Element.prototype.querySelectorAll.call(root, select);
+  // Only match short, complete labels. Studio compares them against saved list
+  // titles and passes on the tag names alone, never text supplied by the preview.
+  let matches = [];
+  if (nodes.length > 4095) return null;
+  const tally = (el) => {
+    const name = el.localName;
+    if (name === 'blockquote') counts.blockquotes++;
+    else if (name === 'cite') counts.cites++;
+    else if (name === 'img') counts.images++;
+    else if (name === 'a') {
+      counts.links++;
+      if (counts.links === 1) {
+        try {
+          const href = el.getAttribute('href');
+          const url = new URL(href, document.baseURI);
+          if (href?.trim() && url.origin === location.origin && !url.search && !url.hash && url.pathname.length <= 512) {
+            counts.firstLink = { path: url.pathname, text: el.textContent.trim().slice(0, 129), image: !!el.querySelector('img') };
+          }
+        } catch {
+          /* An incomplete address is not a page destination. */
+        }
+      }
+    } else if (/^h[1-6]$/.test(name)) {
+      counts.headings[name] = (counts.headings[name] || 0) + 1;
+      if (matches) {
+        const text = el.textContent.trim();
+        if (!text || text.length > 128 || matches.length >= 20) matches = null;
+        else matches.push({ tag: name, text });
+      }
+      if (el.closest('a[href]') || el.querySelector('a[href]')) counts.linkedHeadings++;
+    }
+  };
+  if (Element.prototype.matches.call(root, select)) tally(root);
+  for (const n of nodes) tally(n);
+  if (matches?.length) counts.headingMatches = matches;
+  return counts;
 }
 
 /** Sample the component's own visible grids. A repeated row contributes once per distinct count. */

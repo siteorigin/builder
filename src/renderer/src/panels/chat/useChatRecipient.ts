@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import { api, shownRun, useStore } from '../../store';
-import { chatNotice, nextRecipient, sameRecipient, turnRecipient, type NextRecipient } from '../../lib/chatRecipient';
+import { chatNotice, messageRecipient, nextRecipient, sameRecipient, turnRecipient, type NextRecipient } from '../../lib/chatRecipient';
 import { localStudentName, studentModel } from '@shared/ai-students';
 import { localServerKey } from '@shared/local';
 import { resumableId, retryableId, undoableId as undoableTurn } from '../../lib/result';
@@ -68,20 +68,7 @@ export function useChatRecipient(chat: { state: ChatState; model: ChatModelState
         settings ? localServerKey(settings.ai.local.baseURL) : null
       );
   /** The model the composer names for the next request, as main is told it. A chat that routes automatically names no one model (#3866). */
-  const composerRecipient = () =>
-    next
-      ? routed
-        ? { provider: next.provider, model: next.id, routed: true as const }
-        : {
-            provider: next.provider,
-            model: next.id,
-            ...(next.onDevice
-              ? { onDevice: next.onDevice }
-              : next.provider === 'local'
-                ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) }
-                : {})
-          }
-      : undefined;
+  const composerRecipient = () => messageRecipient(next, { routed, deviceThinking: chat.model.deviceThinking?.enabled });
   // The context that model's server reports, for the length warning. Asked apart from the model, so a server slow to
   // say never holds up the recipient.
   const contextModel = (configured && provider?.id === 'local' && next?.id) || '';

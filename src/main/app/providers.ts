@@ -24,9 +24,12 @@ import { SiteOriginAdapter } from '@agent/siteorigin';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
 import type { Recipient } from '@shared/turn-model';
+import type { OpenedAdapter } from '@agent/orchestrator-shared';
+import { bindDeviceAdviser } from '../device-advice';
 import type { FrontierProvider } from '@shared/ai-routing';
 import { type RouteOptions, offeredTiers } from '@agent/routing';
-import { onDeviceModels } from '../on-device';
+import { chatDevice, editorDevice, onDeviceModels } from '../on-device';
+import { studentModel } from '@shared/ai-students';
 import { LocalAdapter, openLocalAdapter, listedProblem, listLocalModels } from '@agent/local';
 import { modelCopyOfLibraryImage, coverCopyInWorker } from '../project/assets';
 import { createImageDescriber, SETTINGS_CHANGED } from '../image-describer';
@@ -115,6 +118,15 @@ export async function teacherConsultant(signal?: AbortSignal) {
   return { adapter, provider: 'local' as const, model: endpoint.model, standIn: { host: endpoint.host, model: endpoint.model } };
 }
 
+/** A direct local edit can use only the author's saved OpenAI key, independent of routing and teaching. */
+export const deviceAdviser = (device: OpenedAdapter) =>
+  bindDeviceAdviser(device, {
+    editor: editorDevice,
+    allowed: () => !learning?.teacher && aiFeaturesOn && net.isOnline(),
+    readKey: async () => ((await aiFeaturesOff()) ? null : getKey('openai')),
+    fetch: deadlineFetch
+  });
+
 export async function orchestratorAdapter(signal?: AbortSignal) {
   return orchestratorDeps.adapter(signal);
 }
@@ -147,12 +159,18 @@ export const orchestratorDeps = {
       };
     }
     // The conversation's own model (#3393), or the default model for a request that names none.
+    // In particular, a code repair with the offline default must never fall through to a saved provider.
+    if (!want && !pinned && s.routing === 'fixed' && s.editorModel)
+      return editorDevice.forChat(s.editorModel, studentModel(s.editorModel), s.editorThinking !== false);
     const provider = want?.provider ?? s.provider;
     if (!provider) return { error: 'Choose an AI provider in Settings to use the assistant.', repair: 'settings' };
     // The free tier needs no key: its session is asked for by the first request, not here.
     if (provider === 'siteorigin') return { adapter: new SiteOriginAdapter(siteOriginOptions()), model: SITEORIGIN_AI_MODEL.id, provider };
     if (provider === 'local') {
-      if (want?.onDevice) return onDeviceModels.forChat(want.onDevice, want.model);
+      if (want?.onDevice) {
+        const device = pinned ? onDeviceModels : chatDevice();
+        return device.forChat(want.onDevice, want.model, want.deviceThinking);
+      }
       const epoch = localCheckEpoch();
       // The same reading of Settings as the provider: a model chosen meanwhile is the next request's. With none
       // chosen, the server's first model takes the request, and the turn says so.
@@ -213,14 +231,15 @@ export const orchestratorDeps = {
  * a local model loaded by SiteOrigin Studio, independent of any server in Settings; and
  * the frontier model Settings name for routing, once its provider has a key. Nothing is asked of any server here.
  */
-export async function routeOptions(): Promise<RouteOptions> {
+export async function routeOptions(editor = true): Promise<RouteOptions> {
   const s = (await loadSettings()).settings.ai;
   if (!aiFeaturesOn || !s.enabled) return offeredTiers({ on: false, local: null, frontier: { provider: null, model: null, key: false } });
   const key = s.frontier ? await getKey(s.frontier).catch(() => null) : null;
   return offeredTiers({
     on: true,
     offline: !net.isOnline(),
-    local: onDeviceModels.target,
+    local: editor ? chatDevice().target : onDeviceModels.target,
+    editorThinking: editor && !!editorDevice.target && s.editorThinking !== false,
     frontier: { provider: s.frontier, model: s.frontier ? s.models[s.frontier] : null, key: !!key }
   });
 }
@@ -229,9 +248,16 @@ export async function routeOptions(): Promise<RouteOptions> {
  * The model a request that names none goes to (#5169): the provider Settings name and, for a local server, its address
  * and the model chosen there (the server's first one when none is). Null while AI features are off or none is set up.
  */
-export async function defaultRecipient(): Promise<Recipient | null> {
+export async function defaultRecipient(editor = true): Promise<Recipient | null> {
   const s = (await loadSettings()).settings.ai;
   if (!aiFeaturesOn || !s.enabled || !s.provider) return null;
+  if (editor && s.routing === 'fixed' && s.editorModel)
+    return {
+      provider: 'local',
+      model: studentModel(s.editorModel),
+      onDevice: s.editorModel,
+      ...(s.editorThinking === false ? {} : { deviceThinking: true as const })
+    };
   // The model Settings name for it now, so a change in Settings meanwhile never redirects a request still waiting.
   if (s.provider !== 'local') return { provider: s.provider, model: s.models[s.provider] || null };
   const endpoint = await localEndpoint(s);
@@ -376,8 +402,8 @@ export const startupChat = createStartupChat({
   aiOn: async () => !(await aiFeaturesOff()),
   projectOpen: () => !!controller.session || controller.openingKey !== null || controller.remote.active,
   routing: async () => (await loadSettings()).settings.ai.routing,
-  defaultRecipient,
-  routes: routeOptions,
+  defaultRecipient: () => defaultRecipient(false),
+  routes: () => routeOptions(false),
   offline: () => !net.isOnline(),
   open: (want, signal) => orchestratorDeps.adapter(signal, want, true),
   localServer: async () => localServerKey((await localEndpoint((await loadSettings()).settings.ai)).baseURL),

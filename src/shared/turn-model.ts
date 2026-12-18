@@ -51,6 +51,10 @@ export interface EscalatedFrom {
 export interface Recipient {
   /** A chat pinned to SiteOrigin Studio's loaded weights, or an automatic attempt on them. Never a server. */
   onDevice?: LocalStudent;
+  /** One direct editor send only. Permission to propose a design question, never to send one without review. */
+  deviceAdvice?: 'low' | 'high';
+  /** Let the installed editor model reason before replying to this message. Omitted for a fast reply. */
+  deviceThinking?: true;
   provider: ProviderId;
   model: string | null;
   /** Local only: the server the composer named (`localServerKey`), so a message is never sent to another one. */
@@ -70,6 +74,9 @@ export function readRecipient(raw: unknown, options?: { allowOnDevice: boolean }
   const r = raw as Partial<Record<keyof Recipient, unknown>>;
   if (typeof r.provider !== 'string' || !Object.hasOwn(PROVIDER_LABELS, r.provider)) return null;
   if (r.model !== null && (typeof r.model !== 'string' || !r.model.trim())) return null;
+  const level = r.deviceAdvice;
+  if (level !== undefined && (r.onDevice === undefined || (level !== 'low' && level !== 'high'))) return null;
+  if (r.deviceThinking !== undefined && (r.onDevice === undefined || r.deviceThinking !== true)) return null;
   if (r.onDevice !== undefined) {
     // A pinned chat must never become an automatic request or a call to a server with the same model ID.
     if (
@@ -82,7 +89,13 @@ export function readRecipient(raw: unknown, options?: { allowOnDevice: boolean }
       studentModel(r.onDevice) !== r.model
     )
       return null;
-    return { provider: 'local', model: r.model, onDevice: r.onDevice };
+    return {
+      provider: 'local',
+      model: r.model,
+      onDevice: r.onDevice,
+      ...(level ? { deviceAdvice: level } : {}),
+      ...(r.deviceThinking ? { deviceThinking: true as const } : {})
+    };
   }
   if (r.routed === true) return { provider: r.provider as ProviderId, model: r.model, routed: true };
   if (r.provider !== 'local') return { provider: r.provider as ProviderId, model: r.model };

@@ -29,6 +29,18 @@ A picture may show only the top of the page. To check your own text or try the l
 Changing the width shows how the page fits. Zoom scales the view. A width alone cannot tell you how the page
 behaves on a particular device, so try the site on a real phone too.
 
+## Hide a section without deleting it or show a hidden section {#visibility}
+
+1. Open the page in **Edit**. In **Layers**, find the section you want to hide, such as a gallery.
+2. Right-click the section’s row and choose **Hide at every size**. The row stays in **Layers**.
+3. Choose **Preview** and [check the page at different widths](help:editing.screen-sizes#preview).
+
+To bring the section back, select **Edit**, right-click its row in **Layers** and choose **Show at every size**.
+Both commands replace any visibility choices you made for individual sizes.
+
+To hide a section on phones alone, switch the preview width to **Phone** in the editor.
+Right-click the row and choose **Hide on phone only**. Check the desktop view too.
+
 ## Adjust text just for phones {#phone-text}
 
 1. Choose **Edit** and select a heading whose text size you can change.

@@ -58,7 +58,7 @@ import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { envelopeInstructions } from '@agent/constrained';
 import { CORE_STYLE_PROPS, selectionTarget, selectionTools } from '@agent/selection';
 import { STYLE_PROPS } from '@shared/styles';
-import { applyContextBudget, estimateRequestTokens } from '@agent/budget';
+import { applyContextBudget, collapseOldestPart, estimateRequestTokens } from '@agent/budget';
 import { findStubPages } from '@agent/completeness';
 import { checkExample, examplesFor, retrieveExamples, exampleSection } from '@agent/examples';
 import { contrastRatio, derivedBrandTokens, runBrand } from '@agent/brand';
@@ -1690,6 +1690,59 @@ describe('update_site_brand', () => {
     expect(result.icons).toEqual(Object.keys(ICONS));
     expect(result.icons).toEqual(expect.arrayContaining(['tiktok', 'bluesky', 'whatsapp', 'rss']));
     expect(adapter.requests[0].system).toContain('read_project with sections ["icons"]');
+  });
+
+  it('keeps component inventory separate from the style property reference in local Ask', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 2, pageEvidence: true } as unknown as ToolHost;
+    const query = async (args: object) => (await executeTool('read_project', JSON.stringify(args), host, 'list')).content;
+    const result = await query({ sections: ['components'] });
+    expect(result).not.toHaveProperty('styleProperties');
+    expect(result).not.toHaveProperty('pages');
+    expect(result).toMatchObject({
+      revision: 2,
+      installedComponents: Object.values(state.components).map((d) =>
+        expect.objectContaining({ definitionId: d.id, componentId: d.componentId })
+      )
+    });
+    const full = await query({});
+    expect(full).toHaveProperty('pages');
+    expect(full).toHaveProperty('styleProperties');
+  });
+
+  it('pages every theme contract in local Ask without filling the context window', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 7, pageEvidence: true } as unknown as ToolHost;
+    const expected = catalogueIndex(state);
+    const entries: unknown[] = [];
+    do {
+      const args = { sections: ['catalogue'], ...(entries.length ? { offset: entries.length } : {}) };
+      const { content } = await executeTool('read_project', JSON.stringify(args), host, 'catalogue');
+      expect(content).toMatchObject({
+        ok: true,
+        revision: 7,
+        total: expected.length,
+        offset: entries.length,
+        catalogueNote: expect.stringContaining('theme')
+      });
+      expect(JSON.stringify(content).length).toBeLessThan(5000);
+      if (!content.ok || !Array.isArray(content.catalogue)) throw new Error('Expected a page of catalogue entries');
+      const { catalogue, nextOffset } = content;
+      expect(catalogue.length).toBeGreaterThan(0);
+      entries.push(...catalogue);
+      expect(nextOffset).toBe(entries.length === expected.length ? undefined : entries.length);
+    } while (entries.length < expected.length);
+    expect(entries).toEqual(expected);
+    for (const args of [
+      { sections: ['tokens', 'catalogue'], offset: 2 },
+      { sections: ['catalogue'], keys: [] },
+      { sections: ['catalogue'], language: 'fr' }
+    ]) {
+      expect(await executeTool('read_project', JSON.stringify(args), host, 'invalid')).toMatchObject({
+        ok: false,
+        content: { error: { code: 'INVALID_ARGUMENT' } }
+      });
+    }
   });
 
   it('fits the Foundation catalogue into a dedicated read with every ID, block, slot and property signature', async () => {
@@ -4711,6 +4764,50 @@ describe('context budget', () => {
       for (const id of ['s2', 's3', 's4', 'e2', 'e3', 'l2', 'l3', 'p3', 'p4']) expect(at(items, id), id).toBe(at(kept, id));
     });
 
+    it('keeps separate catalogue offsets distinct and can release only an older page as a last resort', () => {
+      const part = (offset: number) =>
+        JSON.stringify({
+          ok: true,
+          revision: 3,
+          catalogue: [{ componentId: 'part.' + offset, name: pad }],
+          offset,
+          total: 2,
+          ...(!offset ? { nextOffset: 1 } : {})
+        });
+      const items: CanonicalItem[] = [
+        ...read('c1', { sections: ['catalogue'] }, part(0), 'read_project'),
+        ...read('c2', { sections: ['catalogue'], offset: 1 }, part(1), 'read_project'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
+      const before = structuredClone(items);
+      expect(applyContextBudget(items, optsWith(5000, { evictParts: false })).tombstoned).toBe(0);
+      expect(collapseOldestPart(items)).toBe(true);
+      expect(at(items, 'c1')).toContain('offset 0');
+      expect(at(items, 'c2')).toBe(at(before, 'c2'));
+    });
+    it('preserves the initial project review and recent warnings when releasing an older warning page', () => {
+      const content = JSON.stringify({
+        ok: true,
+        profile: 'project',
+        revision: 2,
+        warnings: [{ code: 'SAMPLE_CONTACT', message: pad }],
+        errors: [],
+        launchReview: 'Check the warnings.'
+      });
+      const part = (id: string, offset: number) => read(id, { profile: 'project', list: 'warnings', offset }, content, 'validate_project');
+      const items: CanonicalItem[] = [
+        ...read('audit', { profile: 'project' }, content, 'validate_project'),
+        ...part('w1', 10),
+        ...part('w2', 30),
+        ...part('w3', 50)
+      ];
+      const before = structuredClone(items);
+      expect(collapseOldestPart(items)).toBe(true);
+      expect(at(items, 'w1')).toContain('warnings at offset 10');
+      for (const id of ['audit', 'w2', 'w3']) expect(at(items, id)).toBe(at(before, id));
+      expect(collapseOldestPart(items)).toBe(false);
+    });
     it('keeps the project summary across dedicated catalogue reads and only replaces an earlier catalogue', () => {
       const catalogue = JSON.stringify({ revision: 3, catalogue: [{ componentId: 'hero.split', name: pad }] });
       const items: CanonicalItem[] = [

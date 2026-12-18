@@ -15,29 +15,19 @@ import { MUTATING_TOOLS } from '@agent/tools';
 import type { CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { siteTheme } from '@catalogue/index';
 import type { AiEvent } from '@shared/api';
-import { compileHelp } from '@shared/help-docs/bundle';
-import { readHelpCorpus } from '@shared/help-docs/corpus';
 import { readHelpSection } from '@shared/help-docs/reader';
 import { searchHelp } from '@shared/help-docs/search';
 import type { HelpSearchHit } from '@shared/help-docs/types';
 import type { EditorLocale } from '@shared/i18n/locales';
 import { call, finish, setup, useTempDirs, type Turn } from './helpers/agent-harness';
 // The articles the app ships, so what the assistant answers from is what an author can read.
-import WORDPRESS from '../../documentation/en/importing/wordpress.md?raw';
-import VERSIONS from '../../documentation/en/history/versions.md?raw';
+import { HELP } from './helpers/english-help';
 
 useTempDirs();
 
 const EXISTING = 'importing.wordpress#existing-project';
 const EXISTING_HEADING = 'Import into this project';
 const QUESTION = 'Hey, how do I import my old site from WordPress?';
-
-const corpus = readHelpCorpus([
-  { path: 'en/importing/wordpress.md', source: WORDPRESS },
-  { path: 'en/history/versions.md', source: VERSIONS }
-]);
-if (corpus.problems.length) throw new Error(`The articles have problems: ${JSON.stringify(corpus.problems)}`);
-const HELP = compileHelp(corpus);
 
 /**
  * The installed manual as the main process binds it, with the section for an open project moved to the end of every
@@ -314,6 +304,13 @@ describe('Studio Help in the project chat (#5810)', () => {
       capabilities: PROFILES['on this computer'],
       help: manual().help
     });
+    // The complete English manual mentions Foundation in several examples.
+    // Switch the project to a real second theme that the manual does not name.
+    expect(
+      (await topic.session.apply({ operations: [{ type: 'theme.apply', themeId: 'foundation-alt' }] }, { label: 'Theme', source: 'user' }))
+        .ok
+    ).toBe(true);
+    expect(topic.session.state.site.themeId).toBe('foundation-alt');
     const { result: own } = await topic.run('Which theme does this site use, and how do I change it?', { mode: 'ask' });
     const answer = String(last(topic.adapter.requests[1]).answer);
     expect(answer).toContain(siteTheme(topic.session.state).name);

@@ -5,6 +5,7 @@ import { recipientText } from '../../lib/chatRecipient';
 import type { AutoCompactThreshold } from '@shared/context-usage';
 import { ContextMeter } from './ContextMeter';
 import { Tooltip } from '../../components/Tooltip';
+import { Segmented, SwitchRow } from '../../components/ui';
 import { DictationBar, DictationButton } from './Dictation';
 import type { OpenProject, ChatState } from './useChatState';
 import type { ChatModelState } from './useChatModel';
@@ -56,7 +57,7 @@ export function ComposerFoot(chat: {
     clearingHistory,
     focusComposer
   } = chat.state;
-  const { configured } = chat.model;
+  const { configured, deviceThinking } = chat.model;
   const { runHere, running, queuedHere, anyRun, waiting, asking, meterReplay, compacting, answerText } = chat.run;
   const { dictation, dictationState } = chat.box;
   const { next } = chat.recipient;
@@ -64,13 +65,57 @@ export function ComposerFoot(chat: {
   const { offersSetup, connectToSend, modelButton } = chat.models;
   const { command, commandLabel, changedTarget } = chat.requests;
   const { attachable, addImages, takesImage, takesNewImage, answerImages, answer } = chat.files;
-  const { compactConversation, hasShots, send } = chat.delivery;
+  const { compactConversation, hasShots, send, advice } = chat.delivery;
   const { queueDraft, steering, steerDraft } = chat.followUps;
   const { runCommand, canFanOut, steerWhy, canSteer, followUpKeys, keyHint } = chat.composer;
 
   return (
     <>
       {followUpKeys && keyHint}
+      {deviceThinking && !asking && !command && (
+        <div className="composer-thinking">
+          <SwitchRow
+            label={chat.model.routed ? 'Local thinking' : 'Thinking'}
+            info={
+              chat.model.routed
+                ? 'When Automatic chooses a downloaded model, it can reason before replying. This may take longer. Online models are unaffected.'
+                : 'The local model can reason before it replies, which may take longer. Studio remembers this choice for both on-device models.'
+            }
+            checked={deviceThinking.enabled}
+            onChange={deviceThinking.choose}
+            disabled={sending || switching || running}
+          />
+        </div>
+      )}
+      {advice && !asking && (
+        <div className="composer-advice">
+          <div className="composer-advice-choice">
+            <span>Design advice</span>
+            <Segmented<'off' | 'low' | 'high'>
+              label="GPT-6.3 Astra design advice for this edit"
+              value={advice.level}
+              locked={sending || switching}
+              options={[
+                { value: 'off', label: 'Off', title: 'Keep this edit on this computer' },
+                { value: 'low', label: 'Low', title: 'Review one design question for OpenAI', disabled: !advice.saved },
+                { value: 'high', label: 'High', title: 'Review up to three design questions for OpenAI', disabled: !advice.saved }
+              ]}
+              onChange={advice.choose}
+            />
+          </div>
+          {!advice.saved ? (
+            <button type="button" className="link-btn" onClick={() => chat.models.openProviderSettings('openai')}>
+              Set up an OpenAI key for optional advice
+            </button>
+          ) : advice.level !== 'off' ? (
+            <span>
+              For this edit, GPT-6.3 Astra can advise on complex designs. Review{' '}
+              {advice.level === 'low' ? 'one question' : 'up to three questions'} and any full project files before sending. OpenAI bills
+              your saved key.
+            </span>
+          ) : null}
+        </div>
+      )}
       <div className="composer-foot">
         {!asking && !configured && draftBox === 'manual' && <span className="composer-connect-note">Draft only</span>}
         {!asking && configured && modelButton}
@@ -94,6 +139,7 @@ export function ComposerFoot(chat: {
             }
             onCompact={() => void compactConversation()}
             autoCompact={settings?.ai.autoCompact ?? null}
+            onDevice={!!next?.onDevice}
             onAutoCompact={(autoCompact: AutoCompactThreshold | 'off') =>
               void saveSettings({ ai: { autoCompact } }).catch((e: unknown) =>
                 toast(e instanceof Error && e.message ? e.message : 'Could not save the setting.', 'error')

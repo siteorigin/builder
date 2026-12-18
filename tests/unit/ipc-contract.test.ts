@@ -105,6 +105,19 @@ describe('the IPC contract', () => {
     for (const [channel, { api }] of Object.entries(IPC)) expect(api, channel).toBe(named[channel] ?? channel.replace(':', '.'));
   });
 
+  it('checks the explicit Thinking flag on editor requests and variations', () => {
+    const ctx = { pageId: 'home', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 800 };
+    const device = { provider: 'local', model: 'siteorigin-qwen3.5-2b', onDevice: 'local-2b', deviceThinking: true };
+    for (const mode of ['ask', 'edit']) {
+      const args = ['request', { ...ctx, mode }, 'c', device];
+      expect(checkIpcArgs('ai:send', args)).toEqual(args);
+      for (const deviceThinking of ['true', false, null, 1])
+        expect(() => checkIpcArgs('ai:send', ['request', { ...ctx, mode }, 'c', { ...device, deviceThinking }])).toThrow(IpcPayloadError);
+    }
+    const variants = ['request', ctx, 2, 'c', device];
+    expect(checkIpcArgs('ai:tryVariations', variants)).toEqual(variants);
+  });
+
   it('passes well-formed arguments through as they were sent', () => {
     expect(checkIpcArgs('ai:choosePageFolder', [])).toEqual([]);
     expect(checkIpcArgs('ai:choosePageFolder', ['/chosen/brief'])).toEqual(['/chosen/brief']);
@@ -147,6 +160,9 @@ describe('the IPC contract', () => {
     ).toThrow(IpcPayloadError);
     expect(checkIpcArgs('app:setSettings', [{ ai: { models: { local: undefined }, local: { contextWindow: null } } }])).toHaveLength(1);
     expect(checkIpcArgs('app:setSettings', [{ ai: { local: { contextWindow: 32_768 } } }])).toHaveLength(1);
+    for (const editorThinking of [false, true]) expect(checkIpcArgs('app:setSettings', [{ ai: { editorThinking } }])).toHaveLength(1);
+    for (const editorThinking of [0, 'false', null])
+      expect(() => checkIpcArgs('app:setSettings', [{ ai: { editorThinking } }])).toThrow(IpcPayloadError);
     expect(
       checkIpcArgs('app:setSettings', [{ dictation: { vocabulary: [{ word: 'SiteOrigin', heardAs: [] }], snippets: [] } }])
     ).toHaveLength(1);

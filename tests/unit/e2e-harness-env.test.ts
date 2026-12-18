@@ -1,7 +1,11 @@
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error the harness is plain JavaScript
 import { launch, launchEnv } from '../e2e/harness.mjs';
+
+// @ts-expect-error the device fixture is plain JavaScript
+import { launchDevice } from '../e2e/fixtures/device-app.mjs';
 
 describe('the e2e harness launch environment', () => {
   it('keeps the settings and Documents folders inside the run’s scratch folder', () => {
@@ -48,6 +52,25 @@ describe('the e2e harness launch environment', () => {
     const shell = { SITEORIGIN_SKIP_BUNDLED_PACKS: '1', PATH: '/bin' };
     expect(launchEnv('/s', {}, shell)).not.toHaveProperty('SITEORIGIN_SKIP_BUNDLED_PACKS');
     expect(launchEnv('/s', { SITEORIGIN_SKIP_BUNDLED_PACKS: '1' }, shell).SITEORIGIN_SKIP_BUNDLED_PACKS).toBe('1');
+  });
+
+  it('keeps the hidden preview clickable on Windows without changing the model engine or other platforms', async () => {
+    await mkdir('.tmp', { recursive: true });
+    const work = await mkdtemp(join('.tmp', 'device-launch-'));
+    try {
+      const launches: { preload?: string; env: Record<string, string> }[] = [];
+      const start = async (options: (typeof launches)[number]) => {
+        launches.push(options);
+        return { app: {}, win: {}, errors: [] };
+      };
+      const env = { SITEORIGIN_TEST_DEVICE: '1', SITEORIGIN_HEADLESS: '1' };
+      for (const os of ['win32', 'darwin', 'linux', 'win32']) await launchDevice(work, env, start, os);
+      expect(launches.map((o) => o.preload)).toEqual([join(work, 'compositor.cjs'), undefined, undefined, join(work, 'compositor.cjs')]);
+      expect(await readFile(join(work, 'compositor.cjs'), 'utf8')).toBe("require('electron').app.disableHardwareAcceleration();\n");
+      for (const options of launches) expect(options.env).toMatchObject({ ...env, SITEORIGIN_USER_DATA: join(work, 'userdata') });
+    } finally {
+      await rm(work, { force: true, recursive: true });
+    }
   });
 
   it('launch() hands the app that environment', async () => {

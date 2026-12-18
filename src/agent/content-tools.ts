@@ -247,6 +247,27 @@ function matchTarget(m: ContentMatch): string {
   return `${node}:${s.prop}:${s.itemId && s.field ? s.itemId : ''}`;
 }
 
+/** Build the review from the plan after scope, locked fields and unchanged matches have been accounted for. */
+function replacementReview(args: z.infer<typeof REPLACE_TEXT_ARGS>, changes: ContentChange[]): string {
+  const find = JSON.stringify(args.query);
+  const lines = [
+    args.replacement ? `Replace ${find} with ${JSON.stringify(args.replacement)}.` : `Remove ${find}.`,
+    changes.length === 1 ? 'This changes one field.' : `This changes ${changes.length} fields.`
+  ];
+  const links = changes.filter((c) => c.kind === 'link').length;
+  if (links) lines.push(links === 1 ? 'One link destination will change.' : `${links} link destinations will change.`);
+  const shown = changes.slice(0, 12);
+  for (const { field, before, after } of shown) {
+    let start = 0;
+    while (start < before.length && before[start] === after[start]) start++;
+    const excerpt = (value: string) => JSON.stringify((start > 30 ? '…' : '') + clip(value.slice(Math.max(0, start - 30)), 100));
+    const place = [...new Set([field.where, field.section, field.label])].filter(Boolean).map((s) => clip(s.replace(/\s+/g, ' '), 70));
+    lines.push(`${place.join(', ')} from ${excerpt(before)} to ${excerpt(after)}`);
+  }
+  if (changes.length > shown.length) lines.push(`Showing the first ${shown.length} of ${changes.length} fields.`);
+  return lines.join('\n');
+}
+
 export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, host: ToolHost, callId: string): Promise<ToolOutcome> {
   if (!args.query.trim()) return toolError('INVALID_ARGUMENT', 'query: give the words to replace.');
   // A match's id names where it was at the search's revision: the words there may have moved since.
@@ -353,6 +374,11 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
         : 'No match could be replaced here: see notReplaced.';
     return { ok: true, content: { replaced: 0, total: found.length, ...left, note } };
   }
+  if (host.reviewReplacement && !(await host.reviewReplacement(replacementReview(args, plan.changes))))
+    return toolError('SCOPE_MISMATCH', 'The author did not confirm replacing text. Nothing was replaced. Stop editing.', {
+      recoverable: false
+    });
+  // Never apply the preview to newer content. The original revision accompanies this exact batch.
   const operations = plan.operations;
   // An entry's words, or a collection layout's, are written only through the grant for exactly this batch.
   const reachesCollections = operations.some(

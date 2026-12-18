@@ -15,6 +15,7 @@ import {
   defaultPatch,
   ROUTED_CHAT,
   sameChatModel,
+  deviceThinkingFor,
   storedPick,
   storePick
 } from '../../src/renderer/src/lib/chatModel';
@@ -52,6 +53,27 @@ describe('a chat that routes automatically', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('uses the shared Thinking preference for a downloaded model in fixed and automatic chats', () => {
+    storePick('one', deviceChat('local-2b'));
+    storePick('two', ROUTED_CHAT);
+    expect(storedPick('one')).toStrictEqual(deviceChat('local-2b'));
+    expect(storedPick('two')).toStrictEqual(ROUTED_CHAT);
+    for (const size of ['local-2b', 'local-0.8b'] as const) {
+      for (const model of [deviceChat(size), ROUTED_CHAT]) {
+        expect(deviceThinkingFor(model, size)).toBe(true);
+        expect(deviceThinkingFor(model, size, false)).toBe(false);
+        expect(deviceThinkingFor(model, size, true)).toBe(true);
+        expect(deviceThinkingFor(model, null)).toBeNull();
+      }
+      expect(deviceThinkingFor({ provider: 'local', id: deviceChat(size).id }, size)).toBeNull();
+      expect(deviceThinkingFor({ provider: 'siteorigin', id: null }, size)).toBeNull();
+    }
+    expect(deviceThinkingFor(deviceChat('local-2b'), 'local-0.8b')).toBeNull();
+    vi.stubGlobal('localStorage', undefined);
+    expect(deviceThinkingFor(ROUTED_CHAT, 'local-2b', false)).toBe(false);
+    expect(deviceThinkingFor(deviceChat('local-2b'), 'local-2b')).toBe(true);
+  });
+
   it('keeps a loaded model pinned across a restart, Start fresh, and a change of server', () => {
     const active = deviceChat('local-2b');
     const settings = ai('automatic');
@@ -63,7 +85,7 @@ describe('a chat that routes automatically', () => {
     expect(sameChatModel(active, { provider: 'local', id: active.id })).toBe(false);
     expect(sameChatModel(active, deviceChat('local-0.8b'))).toBe(false);
     expect(chatModelFor(settings, [], [], active)).toEqual(active);
-    expect(chatModelFor(settings, PROVIDERS, [turn({ ...active, label: 'Qwen3.5 2B' })], undefined)).toEqual(active);
+    expect(chatModelFor(settings, PROVIDERS, [turn({ ...active, label: 'Studio One 2B' })], undefined)).toEqual(active);
     expect(chatModelFor(settings, PROVIDERS, [turn({ ...active, tier: 'local' })], undefined)).toEqual(ROUTED);
     expect(chatAi(settings, active)).toEqual(settings);
     expect(defaultPatch(active, settings)).toEqual({});
@@ -71,6 +93,18 @@ describe('a chat that routes automatically', () => {
     expect(rows.some((r) => 'checked' in r && r.checked)).toBe(false);
     expect(rows).toContainEqual(expect.objectContaining({ kind: 'setup', label: 'Local model server' }));
     expect(rows).toContainEqual(expect.objectContaining({ kind: 'routing', description: expect.stringContaining('local or hosted') }));
+  });
+
+  it('uses an installed editor only for a fixed offline default and clears it on an explicit provider change', () => {
+    const setup = { ...ai('fixed'), editorModel: 'local-2b' as const };
+    expect(defaultChatModel(setup)).toEqual(deviceChat('local-2b'));
+    expect(chatModelFor(setup, PROVIDERS, [], undefined)).toEqual(deviceChat('local-2b'));
+    expect(defaultChatModel({ ...setup, routing: 'automatic' })).toEqual(ROUTED);
+    expect(defaultPatch({ provider: 'openai', id: 'gpt-a' }, setup)).toEqual({
+      ai: { provider: 'openai', models: { openai: 'gpt-a' }, editorModel: null }
+    });
+    expect(defaultPatch({ provider: 'local', id: 'm' }, setup)).toMatchObject({ ai: { provider: 'local', editorModel: null } });
+    expect(chatModelFor(setup, PROVIDERS, [turn({ ...deviceChat('local-0.8b') })], undefined)).toEqual(deviceChat('local-0.8b'));
   });
 
   it('keeps Automatic as the conversation’s pick across a restart', () => {

@@ -9,6 +9,8 @@
     // The project CLI, bundled by path from scripts/sync-cli.ts.
     "src/main/project-cli/entry.ts",
     "scripts/app-icon/*.mjs",
+    // The immutable model publisher and its read-only R2 download worker.
+    "scripts/models/{release,download-worker}.mjs",
     "scripts/{extract-icons,icon-brands,shot}.{ts,mjs}",
     "scripts/packs/theme-capture.ts",
     // Run by hand through tsx to record a connected source's replies for the import corpus (#5607).

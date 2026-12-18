@@ -51,7 +51,7 @@ export function registerConversations(handle: ReturnType<typeof whenPrepared>) {
   handle('ai:readConversation', async (id: unknown, key?: unknown) => {
     const changed = 'The project changed, so the conversation was not read.';
     if (typeof key !== 'string' || key !== controller.openingKey) throw new Error(changed);
-    const read = await projectAssistant.ready.readConversation(id).catch((e: unknown) => {
+    const read = await projectAssistant.ready.readConversation(id, { forDisplay: true }).catch((e: unknown) => {
       throw key === controller.openingKey ? e : new Error(changed);
     });
     if (key !== controller.openingKey) throw new Error(changed);

@@ -53,6 +53,9 @@ export const COMPONENT_CHECK: ToolName = 'inspect_component';
 
 /** Tools that take a revision or hash the model read earlier: only one of these can run per turn. */
 export const REVISION_BOUND_TOOLS = new Set<ToolName>([
+  'edit_section',
+  'add_section',
+  'move_section',
   'apply_operations',
   'apply_source_patch',
   'write_component_code',
@@ -135,6 +138,9 @@ const CODE_WRITER_TOOLS: ToolName[] = ['write_component_code'];
 export const CONSULT_TOOLS: ToolName[] = ['consult_frontier'];
 /** Offered by task mode (see toolsForRun), never as part of the general set. */
 export const TASK_TOOLS = new Set<ToolName>([
+  'edit_section',
+  'add_section',
+  'move_section',
   'read_builder_help',
   'search_builder_help',
   ...MACRO_TOOLS,

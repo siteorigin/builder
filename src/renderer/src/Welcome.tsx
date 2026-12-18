@@ -12,6 +12,7 @@ import {
   type KeyboardEvent,
   type MouseEvent
 } from 'react';
+import { useEditorModels } from './lib/editor-models';
 import { flushSync } from 'react-dom';
 import {
   ArrowRight,
@@ -287,6 +288,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const providers = useStore((s) => s.providers);
   const aiOn = !!settings && settings.ai.enabled !== false;
   const [bundled] = useBundledModel(aiOn);
+  const editorModels = useEditorModels(aiOn);
+  const modelDownload = editorModels?.models.find((m) => m.phase === 'downloading');
   // A project an answer of the finder was asked to open (#6720), opened as its card is: set beside `open` below.
   // `current`: whether what asked for it still stands (its conversation not cleared), checked once main has answered.
   // `chosen`: the author's own click on a project the finder found, which no answer's open arriving after it overrides.
@@ -1529,6 +1532,21 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             </Disclosure>
           )}
         </div>
+        {editorModels?.platform && (editorModels.downloads || editorModels.models.some((m) => m.phase !== 'available')) && (
+          <button
+            className="welcome-action no-drag"
+            disabled={!!opening}
+            onClick={() => setState({ modal: { kind: 'settings', tab: 'ai' } })}
+          >
+            <Cpu aria-hidden="true" className="ico" />
+            <span className="label">Offline editor</span>
+            {modelDownload ? (
+              <span className="kbd">{Math.floor((100 * modelDownload.received) / modelDownload.bytes)}%</span>
+            ) : editorModels.active ? (
+              <span className="kbd">Ready</span>
+            ) : null}
+          </button>
+        )}
         {/* Outside the part that scrolls, so Settings stays in its place however much the notices above it say. */}
         {/* App settings, and the light and dark switch beside it: the app's own things, at the foot, out of the way. */}
         <footer className="welcome-foot no-drag">

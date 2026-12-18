@@ -82,13 +82,14 @@ import {
 import { isImeComposing } from '../lib/ime';
 import { historyKeyRepeat } from '../lib/history';
 import { configuredThemeSection, createComponentTarget, resolveRef, treeFor, withoutSlot } from '@shared/model';
-import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
+import { aiFeaturesOn, EDITOR_SETUP_NOTE } from '../lib/ai-features';
+import { useEditorSetupIssue } from '../lib/editor-models';
 import { goToShellPart, insertionPoint, openComponentStudio, selectPage, setMode } from '../lib/actions';
 import { duplicateName, duplicateOperation } from '../lib/duplicate-component';
 import { copyNeedsDeveloperMode, copySource, isThemeCode, openCodeCopy, openDeveloperMode } from '../lib/editable-copy';
 import { editReach, everyCount, everyPlacement, reachOf, shellTitles } from '../lib/component-reach';
 import { contentMode } from '../lib/content-mode';
-import { isRemoteShell, shellRole } from '../lib/remote-session';
+import { isRemoteShell } from '../lib/remote-session';
 import { LIVE_BATCH_MAX_OPERATIONS } from '@shared/live/capabilities';
 import { componentRequest, componentRequestContext, newComponentPlace, startBlankOps } from '../lib/new-component';
 import { previewSubject } from '../lib/component-open';
@@ -541,7 +542,7 @@ export function NewComponentModal() {
   const nameError = touched && !name.trim() ? 'Enter a name for this component.' : undefined;
   // Build with AI only while AI features are on (#3385).
   const builds = useStore(aiFeaturesOn);
-  const noProvider = useStore((s) => shellRole(s) === null && aiUnconnected(s.providers, s.settings?.ai.provider));
+  const setupIssue = useEditorSetupIssue();
   // Opened to build one with the AI, Build with AI is the main action and Start blank the other.
   const aiFirst = builds && own?.kind === 'new-component' && !!own.build;
   const canBuild = builds && !readOnly && !aiBusy && !busy && !running && !waiting && !!(name.trim() || description.trim());
@@ -635,8 +636,8 @@ export function NewComponentModal() {
           }
         ]
       : []),
-    ...(builds && noProvider
-      ? [{ kind: 'note' as const, icon: <Sparkles />, text: `${NO_PROVIDER_NOTE} Start blank works without one.` }]
+    ...(builds && setupIssue
+      ? [{ kind: 'note' as const, icon: <Sparkles />, text: `${EDITOR_SETUP_NOTE[setupIssue]} Start blank works without AI.` }]
       : []),
     { kind: 'keep', icon: <Undo2 />, text: 'Either way, one Undo takes it back.' }
   ];

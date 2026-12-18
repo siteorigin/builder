@@ -112,6 +112,8 @@ interface ReadInfo {
   /** read_collection_entry and list_collection_entries: the collection, and the entry, it read. */
   collectionId?: string;
   entryId?: string;
+  /** A catalogue slice or a repeatable page of project warnings. Keep the initial review. */
+  pagedEvidence?: boolean;
   /** One chunk of a long post's body. Whole posts and custom fields stay together. */
   postChunk?: boolean;
   /** inspect_layout: the elements it was narrowed to (see layoutScope), absent for a check of the whole page. */
@@ -197,7 +199,17 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     // A read of the site's own code holds that alone (tools.ts): it stands in only for another such read, never a summary.
     if (Array.isArray(args.sections) && args.sections.includes('siteCode')) return { ...base, target: 'project:siteCode', extras: [] };
     // An index without a summary cannot supersede the page list. A mixed read can still contain both.
-    if (Array.isArray(body?.catalogue) && !Array.isArray(body.pages)) return { ...base, target: 'project:theme-index', extras: [] };
+    if (Array.isArray(body?.catalogue) && !Array.isArray(body.pages)) {
+      if (Number.isSafeInteger(body.offset) && Number.isSafeInteger(body.total))
+        return {
+          ...base,
+          target: 'project:theme-index:' + JSON.stringify([body.offset, body.nextOffset, body.total]),
+          extras: [],
+          pagedEvidence: true
+        };
+      return { ...base, target: 'project:theme-index', extras: [] };
+    }
+    if (Array.isArray(body?.installedComponents) && !Array.isArray(body.pages)) return { ...base, target: 'project:installed', extras: [] };
     if (Array.isArray(body?.tokens) && !Array.isArray(body.pages))
       return { ...base, target: `project:tokens:${Number(args.offset ?? 0)}:${body.nextOffset ?? 'end'}`, extras: [] };
     // The icon names are read alone as well: they stand in only for another read of them.
@@ -317,6 +329,23 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
       ...(typeof body?.version === 'string' ? { hash: body.version } : {})
     };
   }
+  // Additional warning pages are repeatable at a known offset. Never drop the original
+  // report or an error, nor let one page stand in for another check.
+  if (
+    item.name === 'validate_project' &&
+    body?.ok === true &&
+    body.profile === 'project' &&
+    typeof body.launchReview === 'string' &&
+    Array.isArray(body.errors) &&
+    body.errors.length === 0 &&
+    !body.omittedErrors &&
+    Array.isArray(body.warnings) &&
+    args.list === 'warnings' &&
+    Number.isSafeInteger(args.offset) &&
+    args.offset > 0 &&
+    Object.keys(args).every((key) => ['profile', 'list', 'offset'].includes(key))
+  )
+    return { ...base, target: 'project:warnings:' + index, pagedEvidence: true };
   if (item.name === 'audit_seo') {
     // The page it was narrowed to as the result names it (a route and its page's ID are one page), the pillar, and
     // which part of each list it showed: each is its own read, never made out of date by a part or a scope it did not show.
@@ -504,6 +533,16 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
           : '';
     return `audit_performance ${scope}${offset ? ` from offset ${offset}` : ''}${rev}, measured at revision ${String(body?.measuredRevision ?? '?')}${body?.stale ? ' (changed since)' : ''}.${counts} Audit again for details.`;
   }
+  if (read.name === 'validate_project')
+    return (
+      'validate_project' +
+      rev +
+      ' project warnings at offset ' +
+      Number(args.offset) +
+      '. Read that list again before reporting individual findings.'
+    );
+  if (read.name === 'read_project' && Array.isArray(body?.catalogue) && Number.isSafeInteger(body.offset))
+    return 'read_project' + rev + ' (theme catalog). Read this part again with offset ' + Number(body.offset) + '.';
   if (read.name === 'read_project' && body?.tasks && typeof body.tasks === 'object') {
     // How much of the list it read, never what a task says.
     const t = body.tasks as Record<string, unknown>;
@@ -564,7 +603,13 @@ export function dropPictures(items: CanonicalItem[], why = PICTURE_TOO_LARGE): b
 
 /** Only parts the model can fetch again by offset are candidates for last-resort compaction. */
 function canRereadPart(read: ReadInfo): boolean {
-  return read.name === 'read_attached_file' || read.name === 'fetch_web_page' || read.name === 'map_website' || !!read.postChunk;
+  return (
+    read.name === 'read_attached_file' ||
+    read.name === 'fetch_web_page' ||
+    read.name === 'map_website' ||
+    !!read.postChunk ||
+    !!read.pagedEvidence
+  );
 }
 
 /** Collapse what is safe to collapse, in place, and report where the request stands against the window. */

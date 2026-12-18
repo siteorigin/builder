@@ -439,6 +439,7 @@ const helpSearch = shape({
     )
   )
 });
+const editorTarget = oneOf('local-0.8b', 'local-2b');
 /** A dictation model's quality tier (DictationTier). */
 const dictationTier = oneOf('fast', 'balanced', 'best');
 /** A Shopify store as the Shopify settings name it (ShopifyDraft). */
@@ -477,6 +478,9 @@ const webServerBinding = shape({
 const recipient = shape({
   provider: oneOf('siteorigin', 'openai', 'anthropic', 'local'),
   model: nullable(str),
+  onDevice: opt(oneOf('local-0.8b', 'local-2b')),
+  deviceAdvice: opt(oneOf('low', 'high')),
+  deviceThinking: opt(oneOf(true)),
   localServer: opt(nullable(str)),
   auto: opt(oneOf(true)),
   routed: opt(oneOf(true))
@@ -498,6 +502,8 @@ const settingsPatch = shape({
       enabled: opt(bool),
       provider: opt(oneOf('siteorigin', 'openai', 'anthropic', 'local')),
       routing: opt(oneOf('automatic', 'fixed')),
+      editorModel: opt(nullable(editorTarget)),
+      editorThinking: opt(bool),
       frontier: opt(nullable(oneOf('openai', 'anthropic'))),
       sendOnEnter: opt(bool),
       setupAcknowledged: opt(bool),
@@ -549,6 +555,8 @@ export const IPC = {
   'packs:remove': ch('app.removeTheme', str),
   'packs:reloadDev': ch('app.reloadDevThemes'),
   'app:getSettings': ch('app.getSettings'),
+  'app:editorModels': ch('app.editorModels'),
+  'app:changeEditorModel': ch('app.changeEditorModel', editorTarget, oneOf('download', 'pause', 'reload', 'remove')),
   'app:editorLocale': ch('app.editorLocale'),
   'app:gitRuntime': ch('app.gitRuntime'),
   'app:credentialProtection': ch('app.credentialProtection'),

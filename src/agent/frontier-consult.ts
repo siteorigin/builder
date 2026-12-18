@@ -1,15 +1,7 @@
 /**
- * consult_frontier: the hosted model asks a stronger frontier model one question, with the project files the answer
- * depends on, for work that takes more judgment than it has (planning a large change, a design decision, a tricky bit
- * of reasoning), and carries on with the answer as advice. The question and those files are all that is sent: no
- * tools, no conversation. The answer changes nothing; the hosted model keeps the request and does the work itself.
- *
- * Only teacher mode (#4919) offers it today, to the hosted target in a launch recorded with frontier access
- * (SITEORIGIN_TEACHER_FRONTIER). The adviser answers through a tool result with no loss. The student learns
- * when a question is worth asking, which files to send with it, and to act on the answer. SiteOrigin's own AI backend
- * will later answer the same call for an author with AI credits: it receives the question and the files' contents, and
- * asks the frontier model. Without access the tool and its guidance are not sent at all, so a model trained on both
- * kinds of run learns to work alone, as most runs will.
+ * Ask for advice on a difficult design or implementation decision. Only the approved question
+ * and the selected project files go to the adviser. It has no tools or editor access.
+ * A local editor asks for approval again for every question. See device-advice.ts.
  */
 import { z } from 'zod';
 import { toolError, type ToolOutcome } from './result';
@@ -162,9 +154,13 @@ export function consultReach(path: string, host: ConsultToolHost): string | null
  * The request a consultation sends: the question as the one user message, each file after it, whole, in a tag naming
  * its path, as SiteOrigin's backend will send them.
  */
-export function consultItems(question: string, files: readonly ConsultFile[] = []): CanonicalItem[] {
+export function consultText(question: string, files: readonly ConsultFile[] = []): string {
   const attached = files.map((f) => `<file path="${f.path}">\n${f.text}\n</file>`);
-  return [{ kind: 'user', text: attached.length ? `${question}\n\n${attached.join('\n\n')}` : question }];
+  return attached.length ? `${question}\n\n${attached.join('\n\n')}` : question;
+}
+
+export function consultItems(question: string, files: readonly ConsultFile[] = []): CanonicalItem[] {
+  return [{ kind: 'user', text: consultText(question, files) }];
 }
 
 /**

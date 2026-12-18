@@ -5,6 +5,8 @@ import { attachedFileChars } from './attached-files';
 import { PICTURE_REFUSED, collapseOldestPart, dropPictures } from './budget';
 import { type CallContext, recordedStream } from './learning';
 import { teacherRefusal } from './teacher';
+import { offeredGroups } from './tool-groups';
+import { roomToFix } from './orchestrator-checks';
 import type { AdapterNote, CanonicalModelRequest, ModelEvent } from './types';
 import type { RunAttempt } from './orchestrator-attempt';
 import { diagnostics, heardSteers, requestMessage } from './orchestrator-context';
@@ -286,6 +288,40 @@ export function judgeFailure(attempt: RunAttempt, step: SentStep, failed: ModelF
   if (tooLong && failed.context) {
     return failForContext(attempt, sentSystem, sentTools, failed.message, failed.context);
   }
+  // Native parsing is atomic. No part of an invalid batch reached a tool. Give
+  // the local editor one fresh turn with its actual menu. Never echo the failed
+  // response, guess its arguments, open a group or retry a refused write here.
+  if (
+    ad.onDevice &&
+    !attempt.teacher &&
+    !tooLong &&
+    failed.code === 'invalid_request' &&
+    failed.malformed &&
+    !attempt.deviceReplyRetried &&
+    !attempt.declinedLocalChange &&
+    !attempt.writeRefused &&
+    sentTools.length &&
+    roomToFix(attempt)
+  ) {
+    attempt.deviceReplyRetried = true;
+    const groups = offeredGroups(sentTools.find((t) => t.name === 'request_tools'));
+    // A new instruction ends the read grant. Only a fresh read can make these
+    // section tools available again, even though the revision did not change.
+    const names = sentTools.map((t) => t.name).filter((name) => !['edit_section', 'add_section', 'move_section'].includes(name));
+    const advice = [
+      'The last tool call was invalid. Nothing from that response ran.',
+      'Use one listed tool with its exact arguments, or explain the limitation.',
+      'Available now: ' + names.join(', ') + '.'
+    ];
+    if (names.length < sentTools.length) advice.push('Read the page again with read_page before using section tools.');
+    if (groups.length) advice.push('Use request_tools to open a listed group before calling its tools.');
+    if (!attempt.ask && groups.includes('page_options')) advice.push('For draft or page settings, open page_options first.');
+    if (!attempt.ask && groups.includes('page_manage')) advice.push('For page removal, open page_manage first.');
+    msg.text = attempt.finalText;
+    owner.emitText(run, msg);
+    items.push({ kind: 'user', text: advice.join(' ') });
+    return 'again';
+  }
   // A rejected key, or a server or model that is not usable as set up, is fixed in AI settings; an account with
   // no credit, on the provider's billing page.
   // The free SiteOrigin tier has no key: a refused session is tested in Settings, and a used-up allowance waits
@@ -347,6 +383,14 @@ export function takeReply(attempt: RunAttempt, done: ModelReply): Leave | null {
       );
     }
     msg.text = attempt.finalText;
+    if (attempt.ad.onDevice && !attempt.teacher && !ask) {
+      const text = attempt.mutated
+        ? 'Only the unfinished reply was cut off. Successful edits are already applied. Do not repeat them. If the work is complete, answer in one short sentence now. Otherwise do just the next missing step.'
+        : 'The last reply was cut off before any edits were applied. Do just the next step. Keep your answer short.';
+      items.push({ kind: 'user', text });
+      if (attempt.assignment) attempt.assignment.recovery = items.at(-1);
+      return 'again';
+    }
     items.push({
       kind: 'user',
       text: ask

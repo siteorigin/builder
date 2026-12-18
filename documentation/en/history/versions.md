@@ -43,4 +43,9 @@ Saved versions live in the project folder. Keep a separate backup as well.
 
 Open the project menu and choose **Version history…**. Find the saved version and choose **View** to inspect it. Open the comparison with **Restore…** or **Review…**. Under **Restore one at a time**, choose **Restore** beside the page, entry or media file if it is available. **Restore this version** applies to the whole design.
 
+Choosing a page restores the entire page, including its sections and lists. To recover one deleted list item and
+keep later changes on that page, look up the missing text in the saved version. Go back to the current page and
+[add the item again](help:editing.first-edits#items). If the item has its own entry in a collection, check whether
+you can restore that entry separately.
+
 When a file would be replaced, check its name before choosing **Replace file**. Studio saves the current version first. **Undo** cannot bring back a replaced file.

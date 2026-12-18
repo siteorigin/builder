@@ -219,6 +219,10 @@ export class RunAttempt {
   reviewQueued: { pages: ReviewPage[]; widths: ReviewWidth[] } | null = null;
   /** The last change the run tried was refused and none landed after it: an edition now would show the site without it. */
   editRefused = false;
+  /** Includes assignments of the existing value, even when no operation was needed. */
+  triedSiteWrite = false;
+  /** Evidence for one existing page link. A second attempted write makes it ambiguous. */
+  checkedDeviceLink?: { revision: number; target: string; route: string };
   /**
    * Files the run made for the author to save (#1926), held until it ends: written with the conversation then, when
    * it is kept, and let go when it is stopped or fails.
@@ -281,6 +285,8 @@ export class RunAttempt {
   /** The request as its tools are chosen from: a pinned note quoted in it (Fix with AI, #2000) is a participant's words, never the author's,
    *  and code added from the code editor (#4545) is material to read, never the author asking for anything. */
   gateText!: string;
+  /** On device, a named deletion needs the page tool, never a substitute draft. */
+  removalTarget?: string;
   /** And the request a "Continue" carries on, read the same way. */
   requestGate!: string | undefined;
   /**
@@ -443,6 +449,10 @@ export class RunAttempt {
   restored: { name: string } | null = null;
   /** The author declined, in this response, a write the model opened itself (#2342): set by confirmWrite, cleared per response. */
   declinedWrite = false;
+  /** After declining a local change the author can ask for a different edit in a fresh turn. */
+  declinedLocalChange = false;
+  /** Pages the author has explicitly declined to remove during this request. */
+  readonly retainedPages = new Set<string>();
   /**
    * The editor's own controls (#1405), for the author's own requests: a guest's request never moves the host's view
    * or History. Undo and Redo only for a request that may change the site, from a session that can run them.
@@ -575,14 +585,18 @@ export class RunAttempt {
   activeMs = 0;
   lastResume!: number;
   readonly failures = new Map<string, number>();
+  /** Failed local writes since the last applied change or author response, including retries with new arguments. */
+  deviceWriteFailures = 0;
   // Small models sometimes send the successful edit again as their answer, with a fresh call ID each time.
   // Keep the first change and give them a chance to finish or do other work, without another save or activity.
-  assignment: { key: string; revision: number; reminded?: number } | undefined;
+  assignment: { key: string; revision: number; reminded?: number; unchanged?: boolean; recovery?: CanonicalItem } | undefined;
   /**
    * Each snapshot read a question made (#2858), by snapshotReadKey: the result it was sent, as sent. A read whose result
    * the context budget has since cut short or dropped may run again.
    */
   readonly readsDone = new Map<string, { item: CanonicalItem; content: string; turn: number }>();
+  /** Original results of recent editing reads, before the request budget shortens them. */
+  readonly recentReadResults = new Map<CanonicalItem, string>();
   /** How many times a question asked for a read it already had, and whether it was told to answer (#2858). */
   repeatedReads = 0;
   repeatNudged = false;
@@ -596,6 +610,8 @@ export class RunAttempt {
 
   finalText = '';
   truncations = 0;
+  /** At most one retry of an unparseable native response across the whole run attempt. */
+  deviceReplyRetried = false;
   nudged = false;
   /** The pages the completeness nudge named as stubs: only those has the model been told it may leave as they are. */
   readonly stubsNamed = new Set<string>();

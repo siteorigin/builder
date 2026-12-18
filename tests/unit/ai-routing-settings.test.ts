@@ -12,7 +12,10 @@ import { loadSettings, updateSettings } from '../../src/main/settings';
 beforeAll(() => {
   env.userData = mkdtempSync(join(tmpdir(), 'so-routing-'));
   // A hand-edited file with values that are not routing's own.
-  writeFileSync(join(env.userData, 'settings.json'), JSON.stringify({ settings: { ai: { routing: 'sometimes', frontier: 'gemini' } } }));
+  writeFileSync(
+    join(env.userData, 'settings.json'),
+    JSON.stringify({ settings: { ai: { routing: 'sometimes', frontier: 'gemini', editorThinking: 'false' } } })
+  );
 });
 afterAll(() => rmSync(env.userData, { recursive: true, force: true }));
 
@@ -21,6 +24,16 @@ describe('automatic routing settings', () => {
     const { settings } = await loadSettings();
     expect(settings.ai.routing).toBe('fixed');
     expect(settings.ai.frontier).toBeNull();
+  });
+
+  it('keeps Thinking on unless explicitly turned off, including after switching sizes and using Automatic', async () => {
+    expect((await loadSettings()).settings.ai.editorThinking).toBe(true);
+    expect((await updateSettings({ ai: { editorThinking: false } })).ai.editorThinking).toBe(false);
+    await updateSettings({ ai: { editorModel: 'local-2b', routing: 'automatic' } });
+    await updateSettings({ ai: { editorThinking: 1 as never, editorModel: 'local-0.8b' } });
+    expect((await loadSettings()).settings.ai.editorThinking).toBe(false);
+    await updateSettings({ ai: { editorThinking: true, editorModel: null, routing: 'fixed' } });
+    expect((await loadSettings()).settings.ai.editorThinking).toBe(true);
   });
 
   it('saves routing and the frontier provider, and refuses anything else', async () => {

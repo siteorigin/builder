@@ -40,36 +40,6 @@ export interface GuideContext {
   nearLimit?: boolean;
 }
 
-/** Count consecutive single reads of the same project data or the same invalid arguments.
- * Only a deterministic rejection at the same revision counts. Never stop on a transient error. */
-export function repeatedProjectReads(items: readonly CanonicalItem[]): number {
-  let count = 0;
-  let args: string | undefined;
-  const last = items.at(-1);
-  if (last?.kind !== 'tool_result') return 0;
-  const projectRead = ['read_component', 'read_layout', 'read_project', 'read_page'].includes(last.name);
-  if (!projectRead && !(last.isError && last.name === 'inspect_element')) return 0;
-  if (last.isError) {
-    try {
-      const result = JSON.parse(last.content);
-      if (result?.ok !== false || !Number.isSafeInteger(result.revision) || result.error?.code !== 'INVALID_ARGUMENT') return 0;
-    } catch {
-      return 0;
-    }
-  }
-  for (let i = items.length - 1; i > 0; i -= 2) {
-    const read = items[i];
-    const turn = items[i - 1];
-    if (read.kind !== 'tool_result' || !!read.isError !== !!last.isError || read.name !== last.name || read.content !== last.content) break;
-    if (turn.kind !== 'assistant' || turn.toolCalls.length !== 1) break;
-    const [call] = turn.toolCalls;
-    if (call.id !== read.callId || call.name !== read.name || (count && args !== call.arguments)) break;
-    args = call.arguments;
-    count++;
-  }
-  return count;
-}
-
 /** A style setter can succeed repeatedly and advance the revision every time.
  * Detect AA or ABAB across uninterrupted single-call turns. Do not generalize this
  * to inserts or duplicates, which can deliberately repeat the same operation. */

@@ -19,7 +19,7 @@ import { ariaKeys, commandHeld } from './canvas/shortcut-text';
 import { Field, Modal, Spinner, Tabs } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { insert, insertPlan } from '../lib/actions';
-import { prepareCodeForSave } from '../lib/code';
+import { codeFixRecipient, prepareCodeForSave } from '../lib/code';
 import { useAddPackage, type AddPackage, type AddingPackage } from '../lib/add-package';
 import { missingPackageOf } from '@shared/code-workspace';
 import { CodeEditor, type CodeEditorHandle } from '../components/CodeEditor';
@@ -404,10 +404,7 @@ export function ComponentSourceEditor({
 }) {
   const def = useStore((s) => s.snapshot?.state.components[definitionId]);
   const developer = useStore((s) => !!s.settings?.developerMode);
-  // Fixed by the AI only while AI features are on (#3385) and its provider is set up.
-  const canFix = useStore(
-    (s) => s.settings?.ai?.enabled !== false && !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured
-  );
+  const canFix = !!useStore(codeFixRecipient);
   const [src, setSrc] = useState<{ source: string; hash: string; path: string; editable: boolean } | null>(null);
   // The file was edited outside the app into code with errors, so it was not loaded: what shows is the version that
   // last loaded, and saving waits for the file to be put right rather than write over the edit (#1533).
@@ -1267,10 +1264,7 @@ export function NewCodeComponentModal() {
   const discarding = useRef<Promise<boolean | null> | null>(null);
   const latest = useRef({ close: () => {}, create: () => {}, request: () => {} });
   useSaveKey(body, () => latest.current.request());
-  // Fixed by the AI only while AI features are on (#3385) and its provider is set up.
-  const canFix = useStore(
-    (s) => s.settings?.ai?.enabled !== false && !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured
-  );
+  const canFix = !!useStore(codeFixRecipient);
   const [liveErrors, setLiveErrors] = useState(0);
   const [liveLine, setLiveLine] = useState<number | undefined>();
   const [liveChecking, setLiveChecking] = useState(true);

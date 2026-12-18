@@ -42,6 +42,8 @@ export interface TierFacts {
   offline?: boolean;
   /** A fine-tune SiteOrigin Studio's own loader has ready on this computer. */
   local: LocalStudent | null;
+  /** Only the downloaded editor supports this mode. Never forward it on escalation. */
+  editorThinking?: boolean;
   /** The frontier provider Settings name for routing, the model Settings choose for it, and whether it has a key. */
   frontier: { provider: FrontierProvider | null; model: unknown; key: boolean };
 }
@@ -53,7 +55,9 @@ export interface TierFacts {
  */
 export function offeredTiers(f: TierFacts): RouteOptions {
   if (!f.on) return { local: null, hosted: null, frontier: null };
-  const local: Recipient | null = isLocalStudent(f.local) ? { provider: 'local', model: studentModel(f.local), onDevice: f.local } : null;
+  const local: Recipient | null = isLocalStudent(f.local)
+    ? { provider: 'local', model: studentModel(f.local), onDevice: f.local, ...(f.editorThinking ? { deviceThinking: true as const } : {}) }
+    : null;
   const compact = local && compactLocalProfile(STUDENT_PROFILE) ? { localCompact: true as const } : {};
   const { provider, key } = f.frontier;
   const chosen = typeof f.frontier.model === 'string' ? f.frontier.model.trim() : '';

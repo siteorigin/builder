@@ -297,7 +297,7 @@ describe('a streamed turn', () => {
     const a = auth();
     const fetch = vi.fn();
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch }), request({ model: 'gpt-6.2-sol' }));
-    expect(events).toEqual([{ type: 'error', code: 'invalid_request', message: expect.stringMatching(/serves Qwen 4 35B-A3B only/) }]);
+    expect(events).toEqual([{ type: 'error', code: 'invalid_request', message: expect.stringMatching(/serves Studio Two only/) }]);
     expect(a.asked).toBe(0);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -480,7 +480,7 @@ describe('the tier’s failures', () => {
   it('tests the connection with one short message and no tools or project content', async () => {
     const fetch = vi.fn(async () => sse([delta({ content: 'OK' }, 'stop')]));
     const r = await testSiteOrigin({ origin: ORIGIN, auth: auth(), fetch }, new AbortController().signal);
-    expect(r).toEqual({ ok: true, message: 'Connected to SiteOrigin AI (Qwen 4 35B-A3B).' });
+    expect(r).toEqual({ ok: true, message: 'Connected to SiteOrigin AI (Studio Two).' });
     const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
     expect(body.tools).toBeUndefined();
     expect(body.messages).toEqual([{ role: 'user', content: 'Reply with the word OK.' }]);

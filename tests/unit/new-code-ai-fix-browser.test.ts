@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { CODE_STARTER } from '@shared/code-starter';
+import { CODE_STARTER, CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 // Bundled through vite below; imported too, so a change to them selects this test (`vitest --changed`).
 import '../../src/renderer/src/panels/SourceModal.tsx?raw';
 import '../../src/renderer/src/panels/AiCodeFix.tsx?raw';
@@ -24,6 +24,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { NewCodeComponentModal } from ${renderer('panels/SourceModal')};`,
   `import { useStore } from ${renderer('store')};`,
+  "window.__useEditor = () => flushSync(() => useStore.setState(s => ({ settings: { ...s.settings, ai: { enabled: true, provider: 'openai', routing: 'fixed', editorModel: 'local-2b' } }, providers: [{id:'openai',configured: false}] })));",
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'newCode' }, settings: { ai: window.__ai ? { provider: 'openai' } : {} }, providers: window.__ai ? [{ id: 'openai', configured: true }] : [] }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(NewCodeComponentModal)));"
 ].join('\n');
@@ -47,12 +48,12 @@ const BRIDGE = `
     apply: async (batch) => (window.__calls.push(['apply', batch]), { ok: true, revision: 2 })
   };
   const aiAnswers = {
-    fixCode: async (source, definitionId) => (window.__calls.push(['fix', source, definitionId ?? null]), window.__fix),
+    fixCode: async (source, manifest) => (window.__calls.push(['fix', source, manifest]), window.__fix),
     cancelFix: async () => void window.__calls.push(['cancelFix'])
   };
   const project = new Proxy({}, { get: (_, key) => answers[key] ?? any('project.' + String(key)) });
   const ai = new Proxy({}, { get: (_, key) => aiAnswers[key] ?? any('ai.' + String(key)) });
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'ai' ? ai : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any(String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'app' ? { editorModels: async () => ({models:[],active:'local-2b',sequence:1}) } : key === 'ai' ? ai : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any(String(key))) });
 `;
 
 async function bundle(): Promise<string> {
@@ -128,6 +129,23 @@ describe.skipIf(!browserInstalled)('fixing a new code component’s errors with 
     await expect.poll(() => page.locator('button.code-save').textContent(), { timeout: 15000 }).toBe('Review errors');
   };
 
+  it('offers a local code repair with Studio One and no provider key', async () => {
+    await open(false);
+    await page.evaluate('window.__useEditor()');
+    const fix = page.getByRole('button', { name: 'Fix with AI' });
+    await expect.poll(() => fix.isEnabled({ timeout: 800 }).catch(() => false)).toBe(true);
+    expect(await calls('fix')).toEqual([]);
+    await fix.hover();
+    await page
+      .getByText('Uses Studio One on this computer. You see its fix before anything is saved.', { exact: true })
+      .first()
+      .waitFor({ timeout: 5000 });
+    await fix.click();
+    await page.locator('.code-ai-fix').waitFor();
+    expect(await calls('fix')).toEqual([['fix', BROKEN, { properties: CODE_STARTER_PROPERTIES }]]);
+    expect(await calls('apply')).toEqual([]);
+  });
+
   it('shows the errors on Create, and creates the AI’s fix only once the author takes it and creates', async () => {
     await open(true);
     expect(await page.locator('body').textContent()).not.toMatch(/repaired automatically|fixes errors and creates/);
@@ -141,7 +159,7 @@ describe.skipIf(!browserInstalled)('fixing a new code component’s errors with 
     expect(await offer.textContent()).toContain('Removed the stray brace.');
     expect(await offer.locator('li.removed code').allTextContents()).toEqual(['<p>{oops</p>']);
     expect(await offer.locator('li.added code').allTextContents()).toEqual(['<p>oops</p>']);
-    expect(await calls('fix')).toEqual([['fix', BROKEN, null]]);
+    expect(await calls('fix')).toEqual([['fix', BROKEN, { properties: CODE_STARTER_PROPERTIES }]]);
     expect(await calls('apply')).toEqual([]);
     await offer.getByRole('button', { name: 'Use the AI’s fix' }).click();
     await offer.waitFor({ state: 'detached' });

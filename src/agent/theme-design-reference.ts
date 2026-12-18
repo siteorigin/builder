@@ -4,7 +4,7 @@ import { generateTokensCss } from '@generator/index';
 import { findTheme, siteTheme } from '@catalogue/index';
 import { PACK_VERSION_RE, comparePackVersions } from '@catalogue/pack';
 import { shippedExactly } from '@engine/shipped-copy';
-import { agentProps, inheritedProps } from './context';
+import { placementProps, inheritedProps } from './context';
 
 /**
  * A read-only design reference of a theme's code component (#3447): its markup and its CSS, each read a page at a time
@@ -226,7 +226,7 @@ export function placementChoices(
   owner?: OwnerRef,
   room: number = REFERENCE_ALLOWANCE.placement
 ): Record<string, unknown> {
-  const inherits = inheritedProps(def, n.props);
+  const inherits = inheritedProps(def, n.props, n.listSources);
   const out: Record<string, unknown> = {
     nodeId: n.id.slice(0, 80),
     ...(owner ? { owner } : {}),
@@ -235,7 +235,8 @@ export function placementChoices(
     ...(n.itemOverrides && Object.keys(n.itemOverrides).length ? { itemStyleOverrides: n.itemOverrides } : {}),
     ...(n.appear ? { appear: n.appear } : {}),
     ...(inherits.length ? { inheritsDefault: inherits } : {}),
-    props: agentProps(def, n.props, state.pages)
+    ...(n.listSources ? { listSources: n.listSources } : {}),
+    props: placementProps(def, n, state.pages)
   };
   const fitted = fitPlacement(out, room);
   if (JSON.stringify(fitted).length <= room) return fitted;

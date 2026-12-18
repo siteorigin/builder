@@ -5624,6 +5624,11 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a chat edit through the local model' },
       {
+        test: 'tests/e2e/editor-models.mjs',
+        kind: 'e2e',
+        step: 'remember Thinking for a new offline chat, edit and undo'
+      },
+      {
         test: 'tests/e2e/ai-on-device.mjs',
         kind: 'e2e',
         step: 'automatic editing follows the loaded model and never contacts the server for selected text or color'

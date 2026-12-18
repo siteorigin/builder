@@ -49,6 +49,15 @@ describe('folderInArgs', () => {
     expect(folderInArgs({ argv: ['/electron', '.', cafe], defaultApp: true, cwd: root })).toBe(cafe);
   });
 
+  it.each(['-r', '--require'])('skips a preload after %s before finding the development app folder', (flag) => {
+    const cwd = tmp();
+    const cafe = join(cwd, 'cafe');
+    mkdirSync(cafe);
+    const argv = ['/electron', '--inspect=0', flag, 'load.cjs', '.', '--siteorigin-launch=ab12'];
+    expect(folderInArgs({ argv, defaultApp: true, cwd })).toBeNull();
+    expect(folderInArgs({ argv: [...argv, cafe], defaultApp: true, cwd })).toBe(cafe);
+  });
+
   it('takes nothing for a link, a file, a missing folder, several folders or none', () => {
     const root = tmp();
     const a = join(root, 'a');

@@ -1,5 +1,5 @@
 import type { ChatMessage, ProviderId, ProviderStatus } from '@shared/api';
-import { leavesComputer, readTurnModel, turnModelText, turnModelTexts, type TurnModel } from '@shared/turn-model';
+import { leavesComputer, readTurnModel, turnModelText, turnModelTexts, type Recipient, type TurnModel } from '@shared/turn-model';
 import { planReplay, sentMessages } from '@shared/earlier-summary';
 import { localModelName } from '@shared/local';
 
@@ -42,6 +42,19 @@ export function nextRecipient(
     label: provider.models.find((m) => m.id === id)?.label ?? (provider.id === 'local' ? localModelName(id) : id),
     ...server
   };
+}
+
+/** Only the direct editor can opt in to Thinking. A server may offer exactly the same model ID. */
+export function messageRecipient(
+  next: NextRecipient | null,
+  { routed, deviceThinking }: { routed: boolean; deviceThinking?: boolean }
+): Recipient | undefined {
+  if (!next) return undefined;
+  const recipient = { provider: next.provider, model: next.id };
+  if (routed) return { ...recipient, routed: true };
+  if (next.provider !== 'local') return recipient;
+  if (next.onDevice) return { ...recipient, onDevice: next.onDevice, ...(deviceThinking ? { deviceThinking: true as const } : {}) };
+  return { ...recipient, localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) };
 }
 
 /** "GPT-6.2 Sol (OpenAI)", or "server's model (Local model)" when the server picks. */

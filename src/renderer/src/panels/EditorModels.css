@@ -1,0 +1,76 @@
+@layer components {
+  .editor-models .editor-model {
+    gap: 9px;
+  }
+  .editor-models p,
+  .editor-models small,
+  .editor-model-size {
+    color: var(--text-2);
+    line-height: 1.45;
+    margin: 0;
+  }
+  .editor-models small {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .editor-model-line,
+  .editor-model-title,
+  .editor-model-buttons,
+  .editor-model-tag {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .editor-model-line {
+    justify-content: space-between;
+  }
+  .editor-model-title strong,
+  .editor-model-intro strong {
+    font-weight: 600;
+  }
+  .editor-model-copy {
+    flex: 1 1 205px;
+    min-width: 0;
+  }
+  .editor-model-tag {
+    font-size: 11px;
+    font-weight: 550;
+    color: var(--accent-text);
+    background: var(--accent-soft);
+    padding: 2px 6px;
+    gap: 4px;
+    border-radius: var(--r-sm);
+  }
+  .editor-model-tag svg {
+    width: 12px;
+    height: 12px;
+  }
+  .editor-model-size {
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+  }
+  .editor-model-buttons {
+    gap: 4px;
+  }
+  .editor-models progress {
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 6px;
+    border: none;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--border);
+  }
+  .editor-models progress::-webkit-progress-bar {
+    background: var(--border);
+  }
+  .editor-models progress::-webkit-progress-value {
+    background: var(--accent);
+    border-radius: 6px;
+  }
+  .editor-models .editor-model-error {
+    color: var(--red);
+  }
+}

@@ -283,7 +283,7 @@ export function messageTarget(chat: {
   const privacyLead = routed
     ? `Page text and structure go to SiteOrigin AI over the internet${frontierLabel ? ` or, for bigger work, to ${frontierLabel}` : ''}, or to a fine-tuned model on this computer when one is set up.`
     : pinned
-      ? `Only ${localStudentName(pinned)} on this computer receives this chat.`
+      ? `${localStudentName(pinned)} runs this chat on this computer.${chat.model.installed && !askMode ? ' Optional design advice sends only what you approve to OpenAI.' : ''}`
       : provider?.id === 'local' && configured
         ? provider.warning
           ? ''

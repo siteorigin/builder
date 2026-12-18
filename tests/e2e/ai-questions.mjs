@@ -43,7 +43,7 @@ try {
   const tone = { question: 'Which tone should it take?', choices: ['Warm and friendly', 'Calm and understated', 'Direct and brisk'] };
 
   step('a project, with the AI tab open');
-  await createProject(win, { name: 'Kloof Light Studio', parentDir: WORK, starter: 'blank', sampleImages: false });
+  await createProject(win, { name: 'Kloof Light Studio', parentDir: WORK, starter: 'business', sampleImages: false });
   if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
     await win.locator('.rail-right [data-rail="ai"]').click();
   await message().waitFor();
@@ -150,6 +150,48 @@ try {
     `${tone.question}\nYou answered: Calm and understated`
   ]);
 
+  step('a starter page stays put until the author reviews its links and a complete version is saved');
+  const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
+  const original = await snapshot();
+  const about = Object.values(original.state.pages).find((p) => p.route === '/about/');
+  assert.ok(about);
+  const clean = async () => {
+    await win.getByRole('button', { name: 'New conversation' }).click();
+    await message().waitFor();
+    const chip = win.locator('.composer .scope-chip');
+    if (!(await chip.innerText()).includes('Whole site')) {
+      await chip.click();
+      await win.getByRole('menuitemradio', { name: /^Whole site/ }).click();
+    }
+    server.script(
+      envelopeReply('request_tools', { groups: ['page_manage'] }, 'Checking pages'),
+      envelopeReply('delete_page', { pageId: '/about/', replacementPageId: '/contact/' }, 'Reviewing removal'),
+      envelopeReply('finish', { message: 'Page review complete.' })
+    );
+    await message().fill('Remove About and send its links to Contact.');
+    await message().press('Enter');
+    await card()
+      .getByText(/Delete .*About/)
+      .first()
+      .waitFor({ timeout: 20000 });
+    assert.match(await card().innerText(), /\/about\//);
+    assert.match(await card().innerText(), /\/contact\//);
+    assert.deepEqual((await snapshot()).state, original.state);
+    assert.deepEqual((await snapshot()).versions.list, original.versions.list);
+  };
+  await clean();
+  await card().getByRole('button', { name: 'Keep the page', exact: true }).click();
+  await log().getByText('Page review complete.').waitFor({ timeout: 15000 });
+  assert.deepEqual((await snapshot()).state, original.state);
+  await clean();
+  await card().getByRole('button', { name: 'Save a version and delete', exact: true }).click();
+  await log().getByText('Page review complete.').waitFor({ timeout: 15000 });
+  const changed = await snapshot();
+  assert.ok(!changed.state.pages[about.id]);
+  assert.equal(changed.versions.list.length, original.versions.list.length + 1);
+  assert.ok(changed.versions.list.some((v) => v.name === 'Before deleting About'));
+  assert.ok((await win.evaluate(() => window.builder.project.undo())).ok);
+  assert.deepEqual((await snapshot()).state, original.state);
   assert.deepEqual(errors, [], 'no page errors');
   passed = true;
   console.log('\nai-questions: all checks passed');

@@ -74,7 +74,7 @@ import { TABLE_ACTIONS, TABLE_LIMITS, type TableAction } from '@engine/table';
 /** The table steps a selection run takes: rows by the dozen are written as the whole table (update_selected_props). */
 type SelectionTableAction = Exclude<TableAction, 'importRows' | 'pasteCells'>;
 const SELECTION_TABLE_ACTIONS = TABLE_ACTIONS.filter((a): a is SelectionTableAction => a !== 'importRows' && a !== 'pasteCells');
-import { checkProps, chooseVariants, fieldError, variantsJsonSchema, type FieldIssue } from './macros';
+import { checkProps, chooseVariants, connectedListIssue, fieldError, variantsJsonSchema, type FieldIssue } from './macros';
 import { propJsonSchema, propsJsonSchema, type JsonSchema } from './propschema';
 import { DATA_ATTRIBUTE_KINDS, DATA_ATTRIBUTE_MAX, dataAttributesFromList, type DataAttributePair } from '@shared/data-attributes';
 import type { ToolDefinition } from './types';
@@ -338,7 +338,7 @@ export const SELECTION_BRIEFS: Record<keyof typeof SELECTION_ARGS, string> = {
   set_selected_style: SIMPLE_STYLE_HELP,
   set_selected_text: 'Write new copy for a rewrite. Keep exact wording when supplied.',
   update_selected_props: 'Send only the properties that change.',
-  edit_selected_list: 'Update, insert, remove or move one item of a list.',
+  edit_selected_list: 'Edit one list item. For move or insert, index 0 means first.',
   edit_selected_table:
     'Set a cell, rename or align a column, duplicate a row, insert, remove or move a row or column, or setRowKind a row to heading or row, by the IDs in its content.',
   style_selected_element:
@@ -853,7 +853,9 @@ export function selectionTools(
   const reach = opts.widened ? null : selectedPartReach(r, target);
   // A placement property shown in a repeated part shows in every item, not only the selected one.
   const placementWide = (k: string) => !!reach && reach.props.has(k) && !(target.itemId !== undefined && reach.repeated);
-  const shown = reach ? Object.fromEntries(Object.entries(r.properties).filter(([k]) => placementWide(k))) : r.properties;
+  const connected = r.node.kind === 'instance' ? r.node.listSources : undefined;
+  const manual = (prop: string) => !Object.hasOwn(connected ?? {}, prop);
+  const shown = Object.fromEntries(Object.entries(r.properties).filter(([k]) => manual(k) && (!reach || placementWide(k))));
   const text = opts.simpleText ? textFields(r, target, reach) : null;
   if (text?.size) {
     tools.push({
@@ -903,7 +905,7 @@ export function selectionTools(
     });
   // A computed list (a feed of posts) is filled from a collection's entries: it has no items to edit.
   const lists = Object.entries(r.properties).filter(
-    ([k, s]) => s.type === 'list' && !s.feed && (!reach || placementWide(k) || reach.itemFields.has(k))
+    ([k, s]) => s.type === 'list' && !s.feed && manual(k) && (!reach || placementWide(k) || reach.itemFields.has(k))
   ) as Array<[string, ListSchema]>;
   if (more && lists.length) {
     // A selected part within an item can change only its own fields. Inserting or removing the item changes
@@ -928,7 +930,9 @@ export function selectionTools(
             updateOnly && target.itemId
               ? { type: 'string', enum: [target.itemId] }
               : { type: 'string', description: 'The item to change.' },
-          ...(!updateOnly ? { index: { type: 'integer', minimum: 0, description: 'Position for insert or move.' } } : {}),
+          ...(!updateOnly
+            ? { index: { type: 'integer', minimum: 0, description: 'Final position for insert or move, starting at 0.' } }
+            : {}),
           fields: { type: 'object', properties: fields, additionalProperties: false }
         },
         required: updateOnly ? ['prop', 'action', 'fields', ...(target.itemId ? [] : ['itemId'])] : ['prop', 'action'],
@@ -1230,6 +1234,10 @@ export async function runSelectionTool(
       issues,
       r.node.kind === 'instance' ? r.node.props : undefined
     );
+    for (const prop of Object.keys(a.props ?? {})) {
+      const hidden = connectedListIssue(r.node, prop, `props.${prop}`);
+      if (hidden) issues.push(hidden);
+    }
     // A selection edit cannot create pages, so a link must point at one that exists.
     for (const d of deferred)
       issues.push({
@@ -1284,6 +1292,8 @@ export async function runSelectionTool(
     const schema = Object.hasOwn(r.properties, a.prop) ? r.properties[a.prop] : undefined;
     if (r.node.kind !== 'instance' || schema?.type !== 'list')
       return fieldError([{ field: 'prop', message: `"${a.prop}" is not a list here` }], note);
+    const hidden = connectedListIssue(r.node, a.prop, 'prop');
+    if (hidden) return fieldError([hidden], note);
     if (schema.feed)
       return fieldError(
         [
@@ -1307,6 +1317,9 @@ export async function runSelectionTool(
     else if (a.action !== 'insert' && !items.some((i) => i.id === itemId))
       issues.push({ field: 'itemId', message: `no item "${itemId}". Items: ${items.map((i) => i.id).join(', ')}` });
     if (a.action === 'move' && a.index === undefined) issues.push({ field: 'index', message: 'required for move' });
+    const last = a.action === 'move' ? items.length - 1 : items.length;
+    if (a.index !== undefined && (a.action === 'move' || a.action === 'insert') && a.index > last)
+      issues.push({ field: 'index', message: `use a position from 0 to ${last}. Index 0 is first` });
     let fields: Record<string, unknown> = {};
     if (a.action === 'update' || a.action === 'insert') {
       // A field another list shapes differently may come in that list's shape, which this list's own check
@@ -1341,6 +1354,8 @@ export async function runSelectionTool(
       if (a.action === 'update' && !Object.keys(fields).length) issues.push({ field: 'fields', message: 'send the fields to change' });
     }
     if (issues.length) return fieldError(issues, note);
+    if (a.action === 'move' && a.index !== undefined && items[a.index]?.id === itemId)
+      return { ok: true, content: { changed: false, itemId, index: a.index, position: a.index + 1 } };
     const base = { owner, nodeId, prop: a.prop };
     const op: EditOperation =
       a.action === 'insert'
@@ -1350,7 +1365,13 @@ export async function runSelectionTool(
           : a.action === 'remove'
             ? { type: 'instance.listRemove', ...base, itemId: itemId! }
             : { type: 'instance.listMove', ...base, itemId: itemId!, index: a.index! };
-    return applySelected([op], host, `Edit ${schema.label}`, callId);
+    const result = await applySelected([op], host, `Edit ${schema.label}`, callId);
+    if (!result.ok || (a.action !== 'move' && a.action !== 'insert')) return result;
+    const id = a.action === 'insert' ? (result.results?.[0] as { itemId?: string } | undefined)?.itemId : itemId;
+    const saved = resolve(host.state(), target);
+    if (!id || !saved?.def || saved.node.kind !== 'instance') return result;
+    const index = placementItems(saved.def, saved.node, a.prop).findIndex((item) => item.id === id);
+    return index < 0 ? result : { ...result, content: { ...result.content, itemId: id, index, position: index + 1 } };
   }
 
   if (name === 'edit_selected_table') {

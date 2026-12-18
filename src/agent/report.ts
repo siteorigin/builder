@@ -766,6 +766,17 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, label, linkTo(op.owner, op.nodeId));
       }
       case 'instance.setProp': {
+        // A page write may echo every property to preserve the section. Only
+        // name the values that actually changed on this placement.
+        const was = nodeIn(before, op.owner, op.nodeId);
+        const now = nodeIn(after, op.owner, op.nodeId);
+        if (
+          was?.kind === 'instance' &&
+          now?.kind === 'instance' &&
+          was.definitionId === now.definitionId &&
+          sameValue(was.props[op.prop], now.props[op.prop])
+        )
+          return;
         const schema = propSchema(op.owner, op.nodeId, op.prop);
         const label = inSentence(schema?.label ?? op.prop);
         if (op.itemId) {
@@ -778,8 +789,6 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           return;
         }
         if (schema?.type !== 'image') return contentEdit(op, label);
-        const was = nodeIn(before, op.owner, op.nodeId);
-        const now = nodeIn(after, op.owner, op.nodeId);
         const wasValue = was?.kind === 'instance' ? shownImage(before, op.owner, was.props[op.prop]) : {};
         const nowValue = shownImage(after, op.owner, now?.kind === 'instance' ? now.props[op.prop] : op.value);
         return imageParts(wasValue, nowValue, label).forEach((p) => contentEdit(op, p));

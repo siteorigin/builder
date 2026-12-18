@@ -31,6 +31,12 @@ export const deviceChat = (onDevice: LocalStudent): ChatModel => ({ provider: 'l
 const PROVIDERS: readonly ProviderId[] = ['siteorigin', 'openai', 'anthropic', 'local'];
 const pickKey = (conversationId: string) => `chat-model:${conversationId}`;
 
+/** A shared preference for both installed sizes. Only offer it when this chat can use the downloaded editor. */
+export function deviceThinkingFor(model: ChatModel | null, active: LocalStudent | null, enabled = true): boolean | null {
+  if (!active || !model) return null;
+  return model.routed || (model.provider === 'local' && model.onDevice === active) ? enabled : null;
+}
+
 /**
  * The model picked in a conversation, kept on this computer with its ID so it outlasts a restart, even before the chat's
  * first message (a turn records where it went, not where the next one should go). Null when none was picked.
@@ -78,13 +84,14 @@ export const pickFor = (picks: Readonly<Record<string, ChatModel>>, conversation
   conversationId ? (picks[conversationId] ?? storedPick(conversationId) ?? undefined) : undefined;
 
 type Ai = Pick<AppSettings['ai'], 'provider' | 'models'> &
-  Partial<Pick<AppSettings['ai'], 'routing'>> & { local: Pick<AppSettings['ai']['local'], 'baseURL'> };
+  Partial<Pick<AppSettings['ai'], 'routing' | 'editorModel'>> & { local: Pick<AppSettings['ai']['local'], 'baseURL'> };
 
 /** The default model: what Settings choose for new chats. With automatic routing on, new chats route (#3866). */
 export function defaultChatModel(
-  ai: Pick<AppSettings['ai'], 'provider' | 'models'> & Partial<Pick<AppSettings['ai'], 'routing'>>
+  ai: Pick<AppSettings['ai'], 'provider' | 'models'> & Partial<Pick<AppSettings['ai'], 'routing' | 'editorModel'>>
 ): ChatModel {
   if (ai.routing === 'automatic') return { ...ROUTED_CHAT };
+  if (ai.editorModel) return deviceChat(ai.editorModel);
   const id = ai.models[ai.provider]?.trim();
   return { provider: ai.provider, id: id || null };
 }
@@ -155,19 +162,21 @@ export function chatAi<T extends Ai>(ai: T, model: ChatModel): T {
  * that routes makes routing the default; a model made the default turns routing off, so new chats start with it.
  */
 export function defaultPatch(m: ChatModel, ai: Ai): SettingsPatch {
+  // A bundled model may be available to only this conversation. Settings alone activates an installed editor.
   if (m.onDevice) return {};
   if (m.routed) return { ai: { routing: 'automatic' } };
   if (m.provider !== 'local')
     return {
       ai: {
         provider: m.provider,
+        ...(ai.editorModel ? { editorModel: null } : {}),
         models: { [m.provider]: m.id ?? '' },
         ...(ai.routing === 'automatic' ? { routing: 'fixed' as const } : {})
       }
     };
   // Each local server keeps its own choice, so the choice is saved for the saved server.
   const server = localServerKey(ai.local.baseURL);
-  const fixed = ai.routing === 'automatic' ? { routing: 'fixed' as const } : {};
+  const fixed = { ...(ai.routing === 'automatic' ? { routing: 'fixed' as const } : {}), ...(ai.editorModel ? { editorModel: null } : {}) };
   return server
     ? { ai: { provider: 'local', local: { modelsByServer: { [server]: m.id ?? '' } }, ...fixed } }
     : { ai: { provider: 'local', models: { local: m.id ?? '' }, ...fixed } };

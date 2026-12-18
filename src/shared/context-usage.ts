@@ -1,3 +1,5 @@
+import { EDITOR_CONTEXT } from './editor-models';
+
 /**
  * How full an AI conversation's context window is (#4543): the composer's ring and its popover, and the share of the
  * window at which a message compacts the conversation before it is sent. Shared so Settings are read the same way in
@@ -28,10 +30,10 @@ export const SMALL_WINDOW_TOKENS = 16_384;
 export const SMALL_WINDOW_AUTO_COMPACT: AutoCompactThreshold = 80;
 
 /** The share of a window of `windowTokens` a conversation compacts at, by the choice in Settings, or null for never. */
-export function autoCompactAt(setting: number | 'off' | null | undefined, windowTokens: number): number | null {
+export function autoCompactAt(setting: number | 'off' | null | undefined, windowTokens: number, onDevice = false): number | null {
   if (typeof setting === 'number') return setting;
   if (setting === 'off') return null;
-  return windowTokens > 0 && windowTokens <= SMALL_WINDOW_TOKENS ? SMALL_WINDOW_AUTO_COMPACT : null;
+  return windowTokens > 0 && windowTokens <= (onDevice ? EDITOR_CONTEXT : SMALL_WINDOW_TOKENS) ? SMALL_WINDOW_AUTO_COMPACT : null;
 }
 
 /** From this share of the window the ring turns amber, and from FULL_AT red. */

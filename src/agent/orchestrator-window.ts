@@ -1,11 +1,13 @@
 /** Fitting a step's request to the model's window: what shrinks first, what goes, and when nothing more can (#1925). */
+import { isLocalStudent } from '@shared/ai-students';
 import { autoCompactAt } from '@shared/context-usage';
 import { type EarlierSummary, compactionBoundary, readCompactions, summarizeEarlier } from '@shared/earlier-summary';
 import { attachedFileChars } from './attached-files';
 import { type BudgetResult, MIN_OUTPUT_TOKENS, applyContextBudget, estimateRequestTokens } from './budget';
 import { pageGlance } from './context';
 import { teacherNote, teacherTools, withTeacherNote } from './teacher';
-import { repeatedProjectReads, repeatedStyleEdits } from './teacher-runbook';
+import { repeatedProjectReads } from './read-guard';
+import { repeatedStyleEdits } from './teacher-runbook';
 import { LIMITS } from './orchestrator-shared';
 import { TOOL_GROUPS, offeredGroups } from './tool-groups';
 import { MUTATING_TOOLS, type RunTools, decodedArguments } from './tools';
@@ -140,7 +142,10 @@ export function fitStep(attempt: RunAttempt): FittedStep | null {
   // Nothing chosen, a small window compacts at its default (#5306).
   const setting: number | 'off' | null | undefined = attempt.compactRetry ? attempt.compactRetry.setting : run.compactAt;
   attempt.compactRetry = null;
-  const compactAt = setting !== undefined ? autoCompactAt(setting, caps.contextWindowTokens) : null;
+  const compactAt =
+    setting !== undefined
+      ? autoCompactAt(setting, caps.contextWindowTokens, !!attempt.ad.onDevice || isLocalStudent(attempt.teacher))
+      : null;
   const compacts = () =>
     !!compactAt &&
     caps.contextWindowTokens > 0 &&
@@ -159,7 +164,7 @@ export function fitStep(attempt: RunAttempt): FittedStep | null {
   const routable = attempt.turns === 1 && !attempt.routerAsked && !compacts();
   if (setting !== undefined) {
     run.compactAt = undefined;
-    const threshold = autoCompactAt(setting, caps.contextWindowTokens);
+    const threshold = compactAt;
     if (threshold && caps.contextWindowTokens > 0)
       compactFirst(attempt, threshold, caps.contextWindowTokens, () =>
         estimateRequestTokens(system, tools, items, caps.toolCalling === 'constrained-json', !!caps.sharedSchemas, !teacher)

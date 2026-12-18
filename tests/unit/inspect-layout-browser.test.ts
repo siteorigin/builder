@@ -697,6 +697,37 @@ describe('text over a background image', () => {
 
 describe('layout inspection of chosen elements (#743)', () => {
   const at = (node: string, items = '') => ({ ctx: 'page:p', node, items });
+  it.skipIf(!browserInstalled)('counts actual tags only on request and keeps unrelated markup out', async () => {
+    const body = `<section ${so('cards')}><h2>Services</h2><h3>First</h3><a href="/visit/"><h3>Second</h3></a><blockquote><p>Quoted text</p><cite>Rory</cite></blockquote></section>
+      <a ${so('link')} href="https://example.org/private?x=1">Other site</a><h2>Other heading</h2>`;
+    const targets = [at('cards'), at('link'), at('title')];
+    const r = await inspect(body, 1280, { targets, markup: true });
+    expect(r.targets?.[0].elements[0]).toMatchObject({
+      markup: {
+        headings: { h2: 1, h3: 2 },
+        headingMatches: [
+          { text: 'Services', tag: 'h2' },
+          { text: 'First', tag: 'h3' },
+          { text: 'Second', tag: 'h3' }
+        ],
+        linkedHeadings: 1,
+        blockquotes: 1,
+        cites: 1,
+        images: 0,
+        links: 1,
+        firstLink: { path: '/visit/', text: 'Second', image: false }
+      }
+    });
+    expect(r.targets?.[1].elements[0]).not.toHaveProperty('markup.firstLink');
+    const large = await inspect(`<section ${so('many')}><h3>${'A'.repeat(129)}</h3></section>`, 1280, {
+      targets: [at('many')],
+      markup: true
+    });
+    expect(large.targets?.[0].elements[0]).toMatchObject({ markup: { headings: { h3: 1 } } });
+    expect(large.targets?.[0].elements[0]).not.toHaveProperty('markup.headingMatches');
+    expect(r.targets?.[2].elements[0]).toMatchObject({ markup: { headings: { h1: 1 }, links: 0 } });
+    expect((await inspect(body, 1280, { targets })).targets?.[0].elements[0]).not.toHaveProperty('markup');
+  });
   // A hero with a small link and a pale caption, a card list with one overflowing card, a band hidden on phones, and
   // elsewhere on the page a low-contrast line, an image without alt text and a box too wide for the page.
   const PAGE_BODY = `

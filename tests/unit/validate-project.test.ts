@@ -9,6 +9,8 @@ import { validateState, type Diagnostic } from '@pipeline/validate';
 import { makeInstance } from '@engine/install';
 import { compileProject } from '../../src/main/compile';
 import { projectDesign } from './fixtures/packs';
+import { HEADER_NOTICE_EXPIRED } from '@generator/checks';
+import { sampleContactMatches } from '@shared/find-content';
 import { HERO } from './fixtures/appear-designs';
 
 type Shown = { code: string; message: string; owner?: { kind: string; id: string }; nodeId?: string };
@@ -24,10 +26,13 @@ type Result = {
   warnings: Shown[];
   omittedWarnings?: number;
   warningCountsByCode?: Record<string, number>;
+  warningCountsByOwner?: { pagesByRoute: Record<string, number>; shared: Record<string, number>; other: number };
+  projectTotals?: { errors: number; warnings: number };
   omittedErrors?: number;
   componentWarnings?: Array<{ definitionId: string; nodeId?: string }>;
   omittedComponentWarnings?: number;
-  routes?: Array<{ route: string; kind: string; pageId?: string; draft?: boolean }>;
+  routes?: Array<{ route: string; kind: string; pageId?: string; draft?: boolean; title?: string; unchangedFromStarter?: true }>;
+  launchReview?: string;
   omittedRoutes?: number;
   routesOutsideNarrowing?: number;
   preview?: {
@@ -98,6 +103,30 @@ const pid = (route: string) => `pg_${route.replace(/\W+/g, '')}`;
 // The starter has its own Contact, About and other pages: the fixture's are told apart by these routes.
 
 describe('validate_project schema profile (#756)', () => {
+  it('counts links blocking export across pages of findings, only for a whole-project check', async () => {
+    const diagnostics: Diagnostic[] = Array.from({ length: 23 }, (_, i) => ({
+      severity: 'error',
+      code: 'LINK_TO_DRAFT',
+      message: `Link ${i}`,
+      owner: { kind: 'page', id: pid('blog') }
+    }));
+    const { validate, bump } = fixture({ pages: ['blog'], diagnostics });
+    for (const args of [{}, { list: 'errors', offset: 20 }]) {
+      expect((await validate(args)).content).toMatchObject({
+        exportBlocked: { count: 23, message: expect.stringContaining('block website export') }
+      });
+    }
+    expect((await validate({ pageIds: ['/blog/'] })).content).not.toHaveProperty('exportBlocked');
+    diagnostics.splice(1);
+    bump();
+    expect((await validate()).content).toMatchObject({
+      exportBlocked: { count: 1, message: expect.stringContaining('1 link to unpublished content blocks') }
+    });
+    diagnostics.splice(0);
+    bump();
+    expect((await validate()).content).not.toHaveProperty('exportBlocked');
+  });
+
   it('reads the session diagnostics without compiling, each with where it is', async () => {
     const { validate, calls } = fixture({
       pages: ['vcontact'],
@@ -126,6 +155,76 @@ describe('validate_project schema profile (#756)', () => {
     expect(content.error?.code).toBe('INVALID_ARGUMENT');
   });
 
+  it('identifies every page with warnings even if all the examples shown belong to the first one', async () => {
+    const diagnostics = [
+      ...Array.from({ length: 23 }, () => warn('IMAGE_UNFILLED', 'Choose a picture.', { kind: 'page', id: pid('blog') })),
+      warn('SAMPLE_DEFAULT', 'Replace the default.', { kind: 'page', id: pid('vcontact') })
+    ];
+    const { validate } = fixture({ pages: ['blog', 'vcontact'], diagnostics });
+    for (const offset of [0, 20]) {
+      const { content } = await validate({ list: 'warnings', offset });
+      expect(content.warningCountsByOwner).toEqual({ pagesByRoute: { '/blog/': 23, '/vcontact/': 1 }, shared: {}, other: 0 });
+      expect(content.warnings).toHaveLength(offset ? 4 : 20);
+    }
+    expect((await validate({ pageIds: ['/blog/'] })).content.warningCountsByOwner).toEqual({
+      pagesByRoute: { '/blog/': 23 },
+      shared: {},
+      other: 0
+    });
+    expect((await validate({ pageIds: ['/vcontact/'] })).content.warningCountsByOwner).toBeUndefined();
+    for (const owner of [undefined, { kind: 'page', id: pid('missing') }, { kind: 'shell', id: 'header' }]) {
+      const mixed = fixture({ pages: ['blog', 'vcontact'], diagnostics: [...diagnostics, warn('OTHER', 'Also check this.', owner)] });
+      const { content } = await mixed.validate();
+      expect(content.warningCountsByCode).toEqual({ IMAGE_UNFILLED: 23, SAMPLE_DEFAULT: 1, OTHER: 1 });
+      if (owner?.kind === 'page') expect(content.warningCountsByOwner).toBeUndefined();
+      else
+        expect(content.warningCountsByOwner).toEqual({
+          pagesByRoute: { '/blog/': 23, '/vcontact/': 1 },
+          shared: owner ? { header: 1 } : {},
+          other: owner ? 0 : 1
+        });
+    }
+  });
+
+  it('offers pagination without filters when the focused audit accepts list and offset alone', async () => {
+    const { host, validate } = fixture({ diagnostics: Array.from({ length: 25 }, () => warn('IMAGE_UNFILLED', 'Choose a picture.')) });
+    Object.assign(host, { validationMenu: 'paged' });
+    const { content } = await validate();
+    expect(content.more).toContain('call again with list "warnings" and offset 20');
+    expect(content.more).not.toMatch(/narrow|pageIds|componentIds|nodeIds/);
+    expect(content.nextOffset).toEqual([{ list: 'warnings', offset: 20 }]);
+    const rest = (await validate({ list: 'warnings', offset: 20 })).content;
+    expect(rest.warnings).toHaveLength(5);
+    expect(rest.more).toContain('these are 21–25 of 25');
+    expect(rest.more).not.toMatch(/call again|narrow|pageIds|componentIds|nodeIds/);
+  });
+
+  it('withholds per-route counts when the project has ambiguous addresses', async () => {
+    const { validate } = fixture({
+      pages: ['blog', 'vcontact'],
+      prepare: (s) => {
+        s.pages[pid('vcontact')].route = '/blog/';
+      },
+      diagnostics: Array.from({ length: 24 }, () => warn('IMAGE_UNFILLED', 'Choose a picture.', { kind: 'page', id: pid('blog') }))
+    });
+    const { content } = await validate();
+    expect(content.warningCountsByCode).toEqual({ IMAGE_UNFILLED: 24 });
+    expect(content.warningCountsByOwner).toBeUndefined();
+  });
+
+  it('omits a bulky route breakdown rather than sending a partial set or losing actual warnings', async () => {
+    const pages = Array.from({ length: 35 }, (_, i) => 'a-page-with-a-long-address-' + i);
+    const { validate } = fixture({
+      pages,
+      diagnostics: pages.map((p) => warn('IMAGE_UNFILLED', 'Choose a picture.', { kind: 'page', id: pid(p) }))
+    });
+    const { content } = await validate();
+    expect(content.warnings).toHaveLength(20);
+    expect(content.omittedWarnings).toBe(15);
+    expect(content.warningCountsByCode).toEqual({ IMAGE_UNFILLED: 35 });
+    expect(content.warningCountsByOwner).toBeUndefined();
+  });
+
   it('counts codes over the whole selected warning list, including warnings beyond the first page', async () => {
     const page = { kind: 'page' as const, id: pid('blog') };
     const { validate } = fixture({
@@ -146,6 +245,46 @@ describe('validate_project schema profile (#756)', () => {
       expect(content.errors).toHaveLength(1);
     }
     expect((await validate({ pageIds: ['/vcontact/'] })).content.warningCountsByCode).toBeUndefined();
+  });
+
+  it('gives a device launch audit compact counts without hiding an error, sample or later warning', async () => {
+    const page = { kind: 'page', id: pid('blog') };
+    const diagnostics = [
+      ...Array.from({ length: 95 }, (_, i) => warn(i < 53 ? 'SAMPLE_STARTER_COPY' : 'SAMPLE_DEFAULT', 'Copy ' + i, page)),
+      ...Array.from({ length: 6 }, (_, i) => warn('IMAGE_UNFILLED', 'Picture ' + i, page)),
+      { severity: 'error' as const, code: 'ERROR', message: 'Broken.', owner: page }
+    ];
+    const { host, validate } = fixture({ pages: ['blog'], diagnostics });
+    const initial = await validate({ profile: 'project' });
+    expect(initial.content.warnings).toHaveLength(20);
+    Object.assign(host, { pageEvidence: true });
+    const { content } = await validate({ profile: 'project' });
+    expect(content.errors).toEqual(initial.content.errors);
+    expect(content.warnings).toEqual(initial.content.warnings.slice(0, 10));
+    expect(content.warningCountsByCode).toEqual({ IMAGE_UNFILLED: 6, SAMPLE_CONTACT: 3, SAMPLE_STARTER_COPY: 53, SAMPLE_DEFAULT: 42 });
+    expect(content.omittedWarnings).toBe(94);
+    expect(content.projectTotals).toEqual({ errors: 1, warnings: 104 });
+    expect(content.more).toContain('104 warnings in total');
+    expect(content.more).not.toContain('94 warnings not listed');
+    expect(initial.content.projectTotals).toBeUndefined();
+    expect((await validate({ profile: 'project', pageIds: [page.id] })).content.projectTotals).toBeUndefined();
+    expect((await validate({ profile: 'schema' })).content.projectTotals).toBeUndefined();
+    expect(content.routes?.find((r) => r.pageId === page.id)).toMatchObject({ sampleWarnings: 95 });
+    expect(content.launchReview).toContain('warningCountsByCode');
+    expect(content).toMatchObject({ nextOffset: expect.arrayContaining([{ list: 'warnings', offset: 10 }]) });
+    const seen = [...content.warnings];
+    while (seen.length < 104) {
+      const more = await validate({ profile: 'project', list: 'warnings', offset: seen.length });
+      expect(more.content.projectTotals).toEqual({ errors: 1, warnings: 104 });
+      expect(more.content.warnings.length).toBeGreaterThan(0);
+      seen.push(...more.content.warnings);
+    }
+    const contacts = initial.content.warnings.filter((d) => d.code === 'SAMPLE_CONTACT');
+    expect(contacts).toHaveLength(3);
+    expect(seen.map((d) => d.message)).toEqual(
+      [...diagnostics.slice(95, -1), ...contacts, ...diagnostics.slice(0, 95)].map((d) => d.message)
+    );
+    expect((await validate({ profile: 'schema' })).content.warnings).toHaveLength(20);
   });
 
   it('leaves out a breakdown that would not fit without shortening the warning list', async () => {
@@ -372,9 +511,9 @@ describe('validate_project component and project profiles (#756)', () => {
     expect(content.warnings.map((e) => e.code)).toContain('ASSET_FILE_MISSING');
     expect(content.routes).toEqual(
       expect.arrayContaining([
-        { route: '/', kind: 'page', pageId: s.site.homePageId },
-        { route: '/vcontact/', kind: 'page', pageId: pid('vcontact') },
-        { route: '/draft/', kind: 'page', pageId: pid('draft'), draft: true },
+        { route: '/', kind: 'page', pageId: s.site.homePageId, title: s.pages[s.site.homePageId].title },
+        { route: '/vcontact/', kind: 'page', pageId: pid('vcontact'), title: 'vcontact' },
+        { route: '/draft/', kind: 'page', pageId: pid('draft'), draft: true, title: 'draft' },
         { route: '/old-vcontact/', kind: 'redirect', pageId: pid('vcontact') },
         { route: '/older-vcontact/', kind: 'redirect', to: '/vcontact/', pageId: pid('vcontact') }
       ])
@@ -388,6 +527,47 @@ describe('validate_project component and project profiles (#756)', () => {
     expect(narrowed.outsideNarrowing).toMatchObject({ errors: 2 });
   });
 
+  it('separates untouched starter pages from edited and extra pages, without deciding which pages to remove', async () => {
+    const { s, validate } = fixture({
+      pages: ['custom'],
+      prepare: (state) => {
+        const contact = Object.values(state.pages).find((p) => p.route === '/contact/')!;
+        contact.seo.title = 'Reach the team';
+      }
+    });
+    const before = structuredClone(s);
+    const { content } = await validate({ profile: 'project' });
+    const pages = content.routes!.filter((r) => r.kind === 'page');
+    expect(pages.filter((p) => p.unchangedFromStarter).map((p) => p.route)).toEqual(['/about/']);
+    expect(pages.find((p) => p.route === '/contact/')).toMatchObject({ title: 'Contact' });
+    expect(content.launchReview).toContain('author');
+    expect(content.launchReview).toContain('links');
+    expect(content.launchReview).toContain('phone');
+    expect(s).toEqual(before);
+  });
+  it('shows expired notices and unreviewed sample contacts, respecting kept contacts and project rules', async () => {
+    const prepare = (s: ProjectState) => {
+      const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]];
+      if (header.kind !== 'instance') throw new Error('Expected header');
+      Object.assign(header.props, { notice: 'Closed for holidays', noticeEndDate: '2020-01-01' });
+    };
+    const { s, host, validate } = fixture({ prepare });
+    const samples = sampleContactMatches(s).map((g) => g.value);
+    expect(samples.length).toBeGreaterThan(0);
+    const audit = (await validate({ profile: 'project' })).content;
+    expect(audit.warnings.filter((w) => w.code === 'SAMPLE_CONTACT')).toHaveLength(samples.length);
+    expect(audit.warnings.map((w) => w.code)).toContain(HEADER_NOTICE_EXPIRED);
+    expect((await validate({ profile: 'component' })).content.warnings).toEqual([]);
+    host.keptSampleContacts = () => samples;
+    expect((await validate({ profile: 'project' })).content.warnings.map((w) => w.code)).toEqual([HEADER_NOTICE_EXPIRED]);
+    const off = fixture({
+      prepare: (state) => {
+        prepare(state);
+        state.manifest.healthRules = { SAMPLE_CONTACT: 'off' };
+      }
+    });
+    expect((await off.validate({ profile: 'project' })).content.warnings.map((w) => w.code)).toEqual([HEADER_NOTICE_EXPIRED]);
+  });
   it('caps a long route inventory and says how to see the rest', async () => {
     const routes = Array.from({ length: 60 }, (_, i) => `p${i}`);
     const { validate } = fixture({ pages: routes });
@@ -1052,6 +1232,17 @@ describe('validate_project tool definition (#756)', () => {
       capabilities: { ...caps(200_000), toolCalling: 'constrained-json' }
     }).tools.find((t) => t.name === 'validate_project')!;
     expect(Object.keys(props(grammar))).toEqual(['profile']);
+    const audit = toolsForRun({
+      state,
+      selection: null,
+      codeEnabled: false,
+      definitionOps: false,
+      ask: true,
+      capabilities: caps(20_480)
+    }).tools.find((t) => t.name === 'validate_project')!;
+    expect(props(audit).profile.enum).toEqual(['schema', 'component', 'project']);
+    expect(Object.keys(props(audit))).toEqual(['profile', 'list', 'offset']);
+    expect(audit.description).toContain('project');
     const large = tool(200_000);
     expect(props(large).profile.enum).toEqual(['schema', 'component', 'preview', 'project']);
     expect(Object.keys(props(large))).toEqual(expect.arrayContaining(['pageIds', 'nodeIds', 'componentIds']));

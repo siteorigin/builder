@@ -1,12 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '@shared/api';
 const load = (path: string) => import(/* @vite-ignore */ path);
-const { aiUnconnected } = (await load('../../src/renderer/src/lib/ai-features')) as {
+const { aiUnconnected, editorSetupIssue } = (await load('../../src/renderer/src/lib/ai-features')) as {
   aiUnconnected: (p: ProviderStatus[], chosen?: string) => boolean;
+  editorSetupIssue: (unconnected: boolean, fixed: string | null, active?: string | null) => string | null;
 };
 
 const p = (id: string, configured: boolean, ok?: boolean) =>
   ({ id, configured, ...(ok === undefined ? {} : { check: { ok } }) }) as unknown as ProviderStatus;
+
+describe('editor setup guidance', () => {
+  it('distinguishes an active offline editor from a missing provider', () => {
+    expect(editorSetupIssue(true, 'local-2b', 'local-2b')).toBeNull();
+    expect(editorSetupIssue(true, null, 'local-0.8b')).toBeNull();
+    expect(editorSetupIssue(true, null, null)).toBe('provider');
+    expect(editorSetupIssue(false, null, null)).toBeNull();
+  });
+  it('waits for status and recommends starting a missing fixed model even with a saved provider', () => {
+    expect(editorSetupIssue(true, 'local-2b', undefined)).toBeNull();
+    expect(editorSetupIssue(false, 'local-2b', null)).toBe('editor');
+    expect(editorSetupIssue(true, 'local-2b', 'local-0.8b')).toBe('editor');
+  });
+});
 
 describe('aiUnconnected', () => {
   it('says nothing before the providers are read', () => {

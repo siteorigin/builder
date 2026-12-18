@@ -8,6 +8,7 @@ import { withoutBriefAsks } from './brief-tools';
 import { completenessNudge, findStubPages } from './completeness';
 import { noteChangeLabels } from './note-tools';
 import { describeOps } from './report';
+import { latestSectionRead } from './section-edit';
 import { reusabilityNudge } from './reusability';
 import { emptyShopifyIssue, emptyShopifyNudge } from './shopify-tools';
 import { withoutTaskAsks } from './task-tools';
@@ -59,6 +60,7 @@ import {
   ASK_LOCATE_NUDGE,
   REBUILD_NUDGE,
   STEERED_NUDGE,
+  DECLINED_DEVICE_EDIT_CHECK,
   UNAPPLIED_EDIT,
   UNAPPLIED_EDIT_CHECK,
   UNAPPLIED_EDIT_NUDGE,
@@ -555,8 +557,15 @@ async function finishUnchanged(
   // A reply that says it changed the site when nothing changed (#2762) is sent back once to make the change, or
   // to say why none was made. Said again, it is never shown above "No changes made": the card says the edit was not made.
   // Sent back, a reply that says nothing more ("Done.") leaves the change it described unmade.
+  // A small model can report success after only reading the section or page.
+  // Keep checking on the retry even after the nudge supersedes the read.
+  const localEditContext =
+    !!attempt.toolCaps.sectionEdits &&
+    (attempt.triedSiteWrite || attempt.deviceReplyRetried || attempt.claimNudged || !!latestSectionRead(items));
   const unapplied =
-    !noted && !unfinished.length && (claimsEdit(attempt.finalText) || (attempt.claimNudged && /^(?:done\.?)?$/i.test(attempt.finalText)));
+    !noted &&
+    !unfinished.length &&
+    (claimsEdit(attempt.finalText, localEditContext) || (attempt.claimNudged && /^(?:done\.?)?$/i.test(attempt.finalText)));
   // Make it my own (#3478) that built nothing is sent back once to build it, or to ask what the author meant.
   if (attempt.rebuild && !attempt.rebuildPin?.made && !attempt.rebuildNudged && roomToFix(attempt)) {
     attempt.rebuildNudged = true;
@@ -568,6 +577,21 @@ async function finishUnchanged(
     items.push({ kind: 'user', text: REBUILD_NUDGE });
     return nextStep(attempt);
   }
+  // A no-op assignment proves only what is stored, never that the model chose
+  // the right button. Restrict the quoted path to a plain, current local route.
+  const checked = attempt.checkedDeviceLink;
+  const existingLink =
+    unapplied &&
+    checked &&
+    !attempt.writeRefused &&
+    !attempt.editRefused &&
+    checked.revision === session.revision &&
+    Object.hasOwn(session.state.pages, checked.target) &&
+    session.state.pages[checked.target].route === checked.route &&
+    checked.route.length <= 160 &&
+    /^\/(?:[\p{L}\p{N}_-]+\/)*$/u.test(checked.route)
+      ? `The link I checked already points to ${checked.route}.`
+      : '';
   // A request whose change was refused has been told why already: it is not sent back. A read or a change that
   // found nothing to change leaves the model free to make it.
   if (unapplied && !attempt.claimNudged && !attempt.writeRefused && roomToFix(attempt)) {
@@ -577,7 +601,14 @@ async function finishUnchanged(
     owner.emitText(run, msg);
     owner.setStatus(run, 'running');
     addActivity(attempt, 'Checking the change was made', 'completeness').status = 'done';
-    items.push({ kind: 'user', text: UNAPPLIED_EDIT_NUDGE });
+    const linkCheck = existingLink
+      ? ` ${existingLink} If that matches the request, confirm the existing link in the author's language. Do not claim it changed.`
+      : '';
+    const readOnlyReply =
+      localEditContext && !attempt.triedSiteWrite
+        ? 'If the author only asked for information, answer from the evidence without making changes.'
+        : '';
+    items.push({ kind: 'user', text: UNAPPLIED_EDIT_NUDGE + linkCheck + (readOnlyReply ? ' ' + readOnlyReply : '') });
     return nextStep(attempt);
   }
   const committed = await completeRun(attempt, noted ? `AI: ${turnName(attempt.finalText, withoutCode(userMsg.text))}` : 'AI (no changes)');
@@ -602,11 +633,17 @@ async function finishUnchanged(
         ...needs(attempt, attempt.finalText, true)
       }
     );
-  else if (unapplied) {
-    msg.text = UNAPPLIED_EDIT;
-    await finish(attempt, 'no-changes', UNAPPLIED_EDIT, {
+  // An on-device model can claim success in any language. If a site edit failed, a later
+  // read or an unchanged value cannot establish success. A real correction clears editRefused.
+  else if (unapplied || (attempt.toolCaps.sectionEdits && attempt.editRefused && !noted)) {
+    msg.text = existingLink ? `${existingLink} Nothing on the site changed.` : UNAPPLIED_EDIT;
+    await finish(attempt, 'no-changes', msg.text, {
       usage: attempt.usage,
-      checks: [...attempt.inspections.checks(session.state), { status: 'issue', text: UNAPPLIED_EDIT_CHECK }, ...review.checks],
+      checks: [
+        ...attempt.inspections.checks(session.state),
+        { status: 'issue', text: attempt.toolCaps.sectionEdits && attempt.editRefused ? DECLINED_DEVICE_EDIT_CHECK : UNAPPLIED_EDIT_CHECK },
+        ...review.checks
+      ],
       ...needs(attempt, attempt.finalText, true)
     });
   }

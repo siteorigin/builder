@@ -184,7 +184,8 @@ import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
 import { contentMode, setContentMode } from '../lib/content-mode';
 import { openProjectSettings, openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import type { SiteDetailsField, SiteSettingsSection } from '@shared/api';
-import { aiFeaturesOn, aiUnconnected } from '../lib/ai-features';
+import { aiFeaturesOn } from '../lib/ai-features';
+import { useEditorSetupIssue } from '../lib/editor-models';
 import { useBundledModel } from '../lib/bundled-model';
 import { personalizeReopenable, personalizeWritable, reopenPersonalize } from '../lib/personalize-reopen';
 import { confirmLeaveLive, guestCommand, guestInsertsOn, remoteAiOffered, shellRole, viewRole } from '../lib/remote-session';
@@ -734,8 +735,8 @@ export function CommandMenu() {
   const [bundled] = useBundledModel(personalizeHere);
   const bundledModel = bundled.state !== 'unavailable';
   // A guest's AI is the host's, so its own providers say nothing.
-  const noProvider = useStore((s) => shellRole(s) === null && aiUnconnected(s.providers, s.settings?.ai.provider));
-  const noAi = noProvider ? ' (no AI provider connected yet)' : '';
+  const setupIssue = useEditorSetupIssue();
+  const noAi = setupIssue === 'editor' ? ' (start Studio One in Downloads)' : setupIssue ? ' (no AI provider connected yet)' : '';
   // Where an insert lands follows the selection and what is being edited (see currentOwner).
   const selection = useStore((s) => s.selection);
   const slotTarget = useStore((s) => s.slotTarget);

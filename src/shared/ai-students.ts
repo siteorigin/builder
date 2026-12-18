@@ -19,4 +19,8 @@ export const studentModel = (target: TeacherTarget): string => STUDENT_MODELS[ta
  */
 export const STUDENT_PROFILE = { toolCalling: 'native', prompt: 'minimal', toolSelection: 'compact' } as const;
 
-export const localStudentName = (target: LocalStudent) => (target === 'local-2b' ? 'Qwen3.5 2B' : 'Qwen3.5 0.8B');
+/** Product names follow the base generation. Keep the IDs above stable for saved chats and provider requests. */
+export const STUDIO_ONE = 'Studio One';
+const LOCAL_SIZE = { 'local-0.8b': '0.8B', 'local-2b': '2B' } as const satisfies Record<LocalStudent, string>;
+export const localStudentName = (target: LocalStudent) => STUDIO_ONE + ' ' + LOCAL_SIZE[target];
+export const localStudentBase = (target: LocalStudent) => 'Qwen3.5 ' + LOCAL_SIZE[target];

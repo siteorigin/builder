@@ -463,6 +463,23 @@ describe('replace_site_text', () => {
     expect(scoped).toMatchObject({ ok: true, replaced: 0, notReplaced: MAX_REPLACE_MATCHES + 1 });
   });
 
+  it('never applies a reviewed replacement to a newer revision', async () => {
+    const { state } = project();
+    const { session, host } = await hostFor(state);
+    const original = structuredClone(session.state);
+    host.reviewReplacement = async (detail) => {
+      expect(detail).toContain(NAME);
+      expect(detail).toContain('North');
+      const newer = await host.apply([{ type: 'site.update', name: 'Hand edit' }], session.revision, 'Rename', 'hand');
+      expect(newer.ok).toBe(true);
+      return true;
+    };
+    const out = await executeTool('replace_site_text', JSON.stringify({ query: NAME, replacement: 'North' }), host, 'c1');
+    expect(out.ok).toBe(false);
+    expect(out.content).toMatchObject({ error: { code: 'STALE_REVISION' } });
+    expect(session.state).toEqual(applyOperations(original, [{ type: 'site.update', name: 'Hand edit' }]).state);
+  });
+
   it('refuses a stale revision without changing anything', async () => {
     const { state } = project();
     const { session, host, applied } = await hostFor(state);

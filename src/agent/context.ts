@@ -155,13 +155,13 @@ export function summarizeTable(t: unknown, pages: RichPages, budget = TABLE_TEXT
 /**
  * A placement's props as the AI reads them. Every value it shows is included, its definition's default when the
  * placement has none of its own, so a table's rows can be addressed by ID. `full` keeps other values whole and a table whole
- * unless it is very large; otherwise values are summarized.
+ * unless it is very large. A targeted 'section' read expands strings and list rows while keeping rich text in markdown.
  */
 export function agentProps(
   def: ComponentDefinition | undefined,
   props: Record<string, unknown>,
   pages: RichPages,
-  full = false,
+  full: boolean | 'section' = false,
   defaults = true
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -171,34 +171,52 @@ export function agentProps(
   let room = TABLE_FULL_CHARS;
   const table = (v: unknown) => {
     const size = JSON.stringify(v ?? null).length;
-    if (full && size <= room) return ((room -= size), v);
+    if (full === true && size <= room) return ((room -= size), v);
     return summarizeTable(v, pages, TABLE_TEXT_BUDGET / Math.max(1, tables));
   };
+  const shown = (v: unknown) => (full === true ? v : summarizeValue(v, pages, 1, full === 'section'));
   for (const [k, v] of Object.entries(props))
-    out[k] = Object.hasOwn(schemas, k) && schemas[k].type === 'table' && !isBinding(v) ? table(v) : full ? v : summarizeValue(v, pages, 1);
+    out[k] = Object.hasOwn(schemas, k) && schemas[k].type === 'table' && !isBinding(v) ? table(v) : shown(v);
   // A placement without a value of its own shows its component's current default (#2831). A design read as stored
   // (`defaults` false) leaves them out, so writing it back keeps them following the default.
   for (const [k, schema] of Object.entries(schemas)) {
     if (Object.hasOwn(props, k) || (schema.type === 'list' && schema.feed)) continue;
     if (schema.type === 'table') out[k] = table(schema.default);
-    else if (defaults) out[k] = full ? schema.default : summarizeValue(schema.default, pages, 1);
+    else if (defaults) out[k] = shown(schema.default);
   }
   return out;
 }
 
+/** A collection replaces manual rows until disconnected. Never describe the
+ * dormant rows as page content or suggestion targets. */
+export function placementProps(
+  def: ComponentDefinition | undefined,
+  node: InstanceNode,
+  pages: RichPages,
+  full: boolean | 'section' = false
+): Record<string, unknown> {
+  const result = agentProps(def, node.props, pages, full);
+  for (const key of Object.keys(node.listSources ?? {})) delete result[key];
+  return result;
+}
+
 /** The properties a placement shows its component's default for, and follows when it changes (#2831). */
-export function inheritedProps(def: ComponentDefinition | undefined, props: Record<string, unknown>): string[] {
+export function inheritedProps(
+  def: ComponentDefinition | undefined,
+  props: Record<string, unknown>,
+  sources?: InstanceNode['listSources']
+): string[] {
   if (!def) return [];
   return Object.entries(def.properties)
-    .filter(([k, schema]) => !Object.hasOwn(props, k) && !(schema.type === 'list' && schema.feed))
+    .filter(([k, schema]) => !Object.hasOwn(props, k) && !(schema.type === 'list' && (schema.feed || Object.hasOwn(sources ?? {}, k))))
     .map(([k]) => k);
 }
 
 /** Rich text longer than this is summarized as a preview; inspect_element with a prop reads it whole. */
 const RICH_SUMMARY_CHARS = 1200;
 
-function summarizeValue(v: unknown, pages: RichPages, depth = 0): unknown {
-  if (typeof v === 'string') return clip(v, 220);
+function summarizeValue(v: unknown, pages: RichPages, depth = 0, expand = false): unknown {
+  if (typeof v === 'string') return expand ? v : clip(v, 220);
   if (Array.isArray(v)) {
     // Rich text reads as the same short text form the tools accept.
     if (v.length && v.every(isRichBlock)) {
@@ -217,13 +235,13 @@ function summarizeValue(v: unknown, pages: RichPages, depth = 0): unknown {
     const choices = v.every(
       (x) => !!x && typeof x === 'object' && typeof x.id === 'string' && typeof x.label === 'string' && typeof x.value === 'string'
     );
-    if (choices) return v.map((x) => summarizeValue(x, pages, depth + 1));
+    if (choices || (expand && depth === 1)) return v.map((x) => summarizeValue(x, pages, depth + 1, expand));
     if (depth > 2) return `[${v.length} items]`;
     return v.slice(0, 12).map((x) => summarizeValue(x, pages, depth + 1));
   }
   if (v && typeof v === 'object') {
     const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) out[k] = summarizeValue(x, pages, depth + 1);
+    for (const [k, x] of Object.entries(v)) out[k] = summarizeValue(x, pages, depth + 1, expand);
     return out;
   }
   return v;
@@ -1120,9 +1138,10 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       base.definitionId = n.definitionId;
       if (def?.owner === 'project') base.projectOwned = true;
       if (def?.variantAxes) base.variants = selectedVariants(def, n.variants);
-      base.props = agentProps(def, n.props, state.pages);
+      base.props = placementProps(def, n, state.pages);
+      if (n.listSources) base.listSources = n.listSources;
       // Shown from the component's default: instance.resetProp puts a property the placement set back on it.
-      const inherits = inheritedProps(def, n.props);
+      const inherits = inheritedProps(def, n.props, n.listSources);
       if (inherits.length) base.inheritsDefault = inherits;
       if (n.overrides) base.styleOverrides = n.overrides;
       if (n.itemOverrides) base.itemStyleOverrides = n.itemOverrides;
@@ -1939,9 +1958,9 @@ export function tokensSummary(state: ProjectState) {
 const SELECTED_FULL_CHARS = 6000;
 
 /** The selected element's own content, in full unless it is very large: this is what the edit works from. */
-function selectedProps(def: ComponentDefinition | undefined, props: Record<string, unknown>, pages: RichPages): unknown {
-  const shown = agentProps(def, props, pages, true);
-  return JSON.stringify(shown).length <= SELECTED_FULL_CHARS ? shown : agentProps(def, props, pages);
+function selectedProps(def: ComponentDefinition | undefined, node: InstanceNode, pages: RichPages): unknown {
+  const shown = placementProps(def, node, pages, true);
+  return JSON.stringify(shown).length <= SELECTED_FULL_CHARS ? shown : placementProps(def, node, pages);
 }
 
 /**
@@ -1965,7 +1984,7 @@ export function selectionAbridged(state: ProjectState, target: { owner: OwnerRef
         richTextToMarkdown(s.default as never, state.pages).length > RICH_SUMMARY_CHARS) ||
       (s.type === 'string' && typeof s.default === 'string' && s.default.length > 220);
     if (Object.entries(def?.properties ?? {}).some(([k, s]) => !Object.hasOwn(n.props, k) && long(s))) return true;
-    return JSON.stringify(agentProps(def, n.props, state.pages, true)).length > SELECTED_FULL_CHARS;
+    return JSON.stringify(placementProps(def, n, state.pages, true)).length > SELECTED_FULL_CHARS;
   }
   if (n?.kind === 'text' && !isBinding(n.text)) return JSON.stringify(summarizeValue(n.text, state.pages)) !== JSON.stringify(n.text);
   return false;
@@ -2037,6 +2056,8 @@ export function readField(
         message: `"${def?.name ?? 'This component'}" has no property "${ref.prop}". Properties: ${Object.keys(props).join(', ')}`
       };
     }
+    if (Object.hasOwn(node.listSources ?? {}, ref.prop))
+      return { ok: false, message: `"${ref.prop}" shows collection entries. Read the entries for their current values.` };
     value = Object.hasOwn(node.props, ref.prop) ? node.props[ref.prop] : (top as { default?: unknown }).default;
     schema = top;
     if (ref.itemId !== undefined || ref.field !== undefined) {
@@ -2145,7 +2166,7 @@ export function describeSelection(
   if (!ref.instancePath.length) {
     const node = compactNode(state, tree, ref.nodeId, 0, ref.owner);
     const selected = tree.nodes[ref.nodeId];
-    if (selected?.kind === 'instance') node.props = selectedProps(state.components[selected.definitionId], selected.props, state.pages);
+    if (selected?.kind === 'instance') node.props = selectedProps(state.components[selected.definitionId], selected, state.pages);
     const update = selected?.kind === 'instance' ? themeUpdateNote(state, state.components[selected.definitionId]) : undefined;
     // A selected container that can move with the scroll says what it does now and how it is set (#5055): only then, so
     // nothing is added for any other selection.
@@ -2247,7 +2268,9 @@ export function describeSelection(
     innerNodeId: ref.nodeId,
     itemId: ref.itemPath?.[ref.itemPath.length - 1] ?? null,
     boundTo: binding,
-    ...(inst?.kind === 'instance' ? { currentProps: selectedProps(def, inst.props, state.pages) } : {}),
+    ...(inst?.kind === 'instance'
+      ? { currentProps: selectedProps(def, inst, state.pages), ...(inst.listSources ? { listSources: inst.listSources } : {}) }
+      : {}),
     ...(partLayoutVariables ? { variables: partLayoutVariables } : {}),
     ...(itemReach ? { styleReach: itemReach } : {}),
     ...(feed === 'entries'

@@ -1,4 +1,6 @@
 /** The host an attempt's tools run against (ToolHost): each tool's reach into the project, as the request allows it. */
+import { isLocalStudent } from '@shared/ai-students';
+import { ASTRA } from '@shared/frontier-endpoint';
 import type { ProviderId, RestoreVersionResult, VersionReview } from '@shared/api';
 import type { TeacherEndpointId } from '@shared/teacher-endpoints';
 import type { DownloadFormat } from '@shared/chat-downloads';
@@ -13,7 +15,8 @@ import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { noteDescription } from './alt-text';
 import { type CodeWriterAnswer, askCodeWriter, codeWriterName } from './code-writer';
-import { type ConsultAnswer, type ConsultFile, CONSULT_TIMEOUT_MS, MAX_CONSULTS, askConsultant } from './frontier-consult';
+import { type ConsultAnswer, type ConsultFile, CONSULT_TIMEOUT_MS, MAX_CONSULTS, askConsultant, consultText } from './frontier-consult';
+import { adviceRefusal } from './device-advice';
 import { definitionTarget } from './definition';
 import { describedBy } from './describe-tool';
 import { asksForThisPage } from './editor-nav';
@@ -35,7 +38,7 @@ import type { RunAttempt } from './orchestrator-attempt';
 import { historyNext } from './orchestrator-context';
 import { applyChange } from './orchestrator-edits';
 import { keepDownload } from './orchestrator-ending';
-import { groupPossible, openedTools, runTools } from './orchestrator-groups';
+import { groupPossible, openedTools, runTools, sectionRead } from './orchestrator-groups';
 import { addLibraryFont, fontsourceFamilies, importImage, libraryWrites } from './orchestrator-inserts';
 import {
   adCaps,
@@ -189,17 +192,68 @@ export async function writeCode(
   return { ...answer, by };
 }
 
-/**
- * A question to the frontier model (frontier-consult.ts), with the project files it names, at most MAX_CONSULTS an
- * attempt. The adviser is opened for the launch (OrchestratorDeps.consultant)
- * and named on the records.
- */
+/** Advice for a local editor request. Every send is reviewed, never replayed on denial, failure or a new message. */
+async function consultDevice(attempt: RunAttempt, question: string, files: readonly ConsultFile[], callId: string): Promise<ConsultAnswer> {
+  const { run, deps, signal } = attempt;
+  const grant = run.deviceAdvice;
+  const unavailable = 'Design advice is closed for this request. Continue locally.';
+  const closed = { ok: false as const, reason: 'unavailable' as const, message: unavailable };
+  if (!grant || grant.closed || !attempt.consult || run.mode !== 'edit' || run.routed || run.delegation || run.teacher) return closed;
+  const most = MAX_CONSULTS[grant.level];
+  if (grant.questions.size >= most) return { ok: false, reason: 'limit', message: 'Continue locally.' };
+  const key = question.trim().replace(/\s+/g, ' ').toLowerCase();
+  if (grant.questions.has(key)) return { ok: false, reason: 'failed', message: 'This question was already answered. Use that advice.' };
+  const why = adviceRefusal(attempt, question, files);
+  if (why) return { ok: false, reason: 'failed', message: `Nothing was sent. ${why}` };
+  const stillAllowed = async () => !signal.aborted && !deps.offline?.() && (await grant.client.available().catch(() => false));
+  const close = () => {
+    grant.closed = true;
+    attempt.consult = null;
+  };
+  if (!(await stillAllowed())) {
+    close();
+    return closed;
+  }
+  const send = 'Send to OpenAI';
+  const detail = [question, ...files.map((f) => `${f.path} (${f.text.length.toLocaleString('en-US')} characters)`)].join('\n');
+  const answer = await askUser(
+    attempt,
+    `Send this design question${files.length ? ' and the full files shown below' : ''} to OpenAI GPT-6.3 Astra? OpenAI bills your account using your saved API key. Question ${grant.questions.size + 1} of ${most} for this edit. Keep local skips further questions to OpenAI.`,
+    ['Keep local', send],
+    false,
+    undefined,
+    'running',
+    undefined,
+    { detail, preview: consultText(question, files) }
+  );
+  if (answer !== send || signal.aborted) {
+    close();
+    return signal.aborted ? { ok: false, reason: 'cancelled', message: 'Canceled' } : closed;
+  }
+  grant.questions.add(key);
+  const result = await sideCall(attempt, {
+    call: 'frontier_consult',
+    callId,
+    allowed: stillAllowed,
+    notAllowed: unavailable,
+    open: (stop) => grant.client.open(stop),
+    mismatch: (opened) => (opened.provider === ASTRA.host && opened.model === ASTRA.model ? null : unavailable),
+    ask: (adapter, model, stop) => askConsultant(adapter, model, question, files, stop),
+    timedOutWhile: 'OpenAI did not finish in time.',
+    limitMs: CONSULT_TIMEOUT_MS
+  });
+  if (!result.ok || grant.questions.size >= most) close();
+  return result.ok || result.reason === 'cancelled' ? result : closed;
+}
+
+/** A local editor can open the adviser for one confirmed question at a time. */
 export async function consultFrontier(
   attempt: RunAttempt,
   question: string,
   files: readonly ConsultFile[],
   callId: string
 ): Promise<ConsultAnswer> {
+  if (attempt.ad.onDevice) return consultDevice(attempt, question, files, callId);
   const consultant = attempt.consult ? attempt.deps.consultant : undefined;
   if (!consultant) return { ok: false, reason: 'unavailable', message: 'No frontier model can be consulted from this request.' };
   const most = MAX_CONSULTS[attempt.consult ?? 'low'];
@@ -251,6 +305,15 @@ function scopeHost(attempt: RunAttempt) {
   return {
     // Stays valid for the rest of a turn in which the user widens the scope.
     selection: () => selected,
+    sectionRead: () => sectionRead(attempt),
+    deviceSections:
+      attempt.toolCaps.sectionEdits && !ask && !delegation && attempt.run.target !== 'draft'
+        ? {
+            canMove: !!attempt.toolCaps.sectionInserts && !attempt.rebuild,
+            sharedLinks: !!attempt.current.sharedLinks
+          }
+        : undefined,
+    pageEvidence: !!attempt.current.pageEvidence,
     definitionTarget: () => startDefinition,
     inspectionDefinition: () => (ask ? undefined : definitionTarget(attempt.authority)?.definitionId),
     selectionLimited: () => attempt.authority.kind === 'selection',
@@ -613,6 +676,7 @@ function readingHost(attempt: RunAttempt) {
     deps
   } = attempt;
   return {
+    ...(runHost.keptSampleContacts && !attempt.delegation ? { keptSampleContacts: () => runHost.keptSampleContacts!() } : {}),
     ...(runHost.fileDiagnostics ? { fileDiagnostics: () => runHost.fileDiagnostics!() } : {}),
 
     ...(runHost.inspectComponent
@@ -712,6 +776,11 @@ export function toolHost(attempt: RunAttempt): ToolHost {
   } = attempt;
   return {
     macros,
+    // The checks group can open after the host is created. Use this turn's menu.
+    get validationMenu() {
+      const limited = attempt.current.documentValidationOnly;
+      return limited === undefined ? undefined : limited ? ('summary' as const) : ('paged' as const);
+    },
     get basicComponent() {
       return offeredGroups(attempt.current.tools.find((t) => t.name === 'request_tools')).includes('component_details');
     },
@@ -798,7 +867,7 @@ export function toolHost(attempt: RunAttempt): ToolHost {
     ...(attempt.consult
       ? {
           consultFiles: (paths) => consultFiles(attempt, paths),
-          firstConsultAvailable: () => attempt.consults === 0,
+          firstConsultAvailable: () => !!attempt.consult && (run.deviceAdvice?.questions.size ?? attempt.consults) === 0,
           consultFrontier: (question, files, callId) => consultFrontier(attempt, question, files, callId)
         }
       : {}),
@@ -814,6 +883,26 @@ export function toolHost(attempt: RunAttempt): ToolHost {
     revertRun: (summary) => {
       attempt.keptAsset = summary;
     },
+    ...(attempt.ad.onDevice || isLocalStudent(attempt.teacher)
+      ? {
+          reviewReplacement: async (detail: string) => {
+            const allow = 'Replace text';
+            const answer = await askUser(
+              attempt,
+              'Replace this text on the site?',
+              ['Keep the text', allow],
+              false,
+              undefined,
+              run.status === 'awaiting-input' ? 'running' : run.status,
+              undefined,
+              { detail }
+            );
+            if (answer === allow && !signal.aborted) return true;
+            attempt.declinedLocalChange = true;
+            return false;
+          }
+        }
+      : {}),
     confirm: (question, choices, detail) =>
       askUser(attempt, question, choices, false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, {
         ...(detail ? { detail } : {})

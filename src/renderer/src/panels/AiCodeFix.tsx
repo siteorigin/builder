@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
-import { fixCodeWithAi, type AiFix } from '../lib/code';
+import { codeFixRecipient, fixCodeWithAi, type AiFix } from '../lib/code';
+import { useStore } from '../store';
+import { useEditorModels } from '../lib/editor-models';
 import type { SourceManifest } from '@shared/api';
 import { FIX_LINES_SHOWN, fixLines } from '../lib/conflict-versions';
 import { Tooltip } from '../components/Tooltip';
@@ -68,9 +70,23 @@ export function useAiCodeFix(code: string, alive: () => boolean, manifest?: Sour
 
 /** The footer's way to ask the AI for a fix, marked as the AI's, and saying where the code goes. */
 export function AiFixButton({ fixing, disabled, onClick }: { fixing: boolean; disabled: boolean; onClick: () => void }) {
+  const recipient = useStore(codeFixRecipient);
+  const local = !!recipient && recipient !== 'provider';
+  const status = useEditorModels(local);
+  const waiting = local && status?.active !== recipient;
+  const note = waiting
+    ? 'Start the selected Studio One model in App settings under Downloads to suggest a fix.'
+    : local
+      ? 'Uses Studio One on this computer. You see its fix before anything is saved.'
+      : 'Sends this code to your AI provider. You see its fix before anything is saved.';
   return (
-    <Tooltip state="Sends this code to your AI provider. You see its fix before anything is saved." side="top">
-      <button className="btn code-ai-fix-btn" disabled={disabled} aria-disabled={fixing || undefined} onClick={() => !fixing && onClick()}>
+    <Tooltip state={note} side="top">
+      <button
+        className="btn code-ai-fix-btn"
+        disabled={disabled || waiting}
+        aria-disabled={fixing || undefined}
+        onClick={() => !fixing && onClick()}
+      >
         <Sparkles aria-hidden="true" />
         {fixing ? 'Fixing…' : 'Fix with AI'}
       </button>

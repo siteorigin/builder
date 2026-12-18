@@ -1,0 +1,12 @@
+name = "siteorigin-studio-models"
+main = "download-worker.mjs"
+compatibility_date = "2026-02-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[[r2_buckets]]
+binding = "MODELS"
+bucket_name = "siteorigin-studio-models"
