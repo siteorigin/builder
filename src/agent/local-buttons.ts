@@ -103,7 +103,8 @@ export function withSectionCues(state: ProjectState, glance: Record<string, unkn
   if (matches.length) {
     const labelled = sections.map((section) => {
       const found = matches.filter((b) => b.nodeId === section.id);
-      return found.length ? { ...section, buttons: Object.fromEntries(found.map((b) => [b.field, b.label])) } : section;
+      // Keep button labels at the same depth as the edit tool's props.
+      return found.length ? { ...section, props: Object.fromEntries(found.map((b) => [b.field, b.label])) } : section;
     });
     if (fits({ ...glance, sections: labelled })) current = labelled;
   }
@@ -112,13 +113,14 @@ export function withSectionCues(state: ProjectState, glance: Record<string, unkn
   const nodes = current.map((s) => (typeof s.id === 'string' ? page.nodes[s.id] : undefined));
   const labelled = current.map((section, i) => {
     const n = nodes[i];
-    if (n?.kind !== 'instance' || !nodes.some((other, j) => i !== j && other?.kind === 'instance' && other.definitionId === n.definitionId))
-      return section;
+    if (n?.kind !== 'instance') return section;
     const field = state.components[n.definitionId]?.properties.eyebrow;
     const value = n.props.eyebrow;
     if (field?.type !== 'string' || field.format || typeof value !== 'string' || value.length > 64) return section;
     const eyebrow = value.trim().replace(/\s+/gu, ' ');
-    return eyebrow && eyebrow !== section.text ? { ...section, eyebrow } : section;
+    if (!eyebrow || eyebrow === section.text) return section;
+    const repeated = nodes.some((other, j) => i !== j && other?.kind === 'instance' && other.definitionId === n.definitionId);
+    return repeated || names.has(eyebrow) ? { ...section, eyebrow } : section;
   });
   if (labelled.some((s, i) => s !== current[i]) && fits({ ...glance, sections: labelled })) current = labelled;
   if (PHOTO_REQUEST.test(text)) {

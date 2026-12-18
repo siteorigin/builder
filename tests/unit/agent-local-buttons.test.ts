@@ -71,10 +71,22 @@ describe('quoted button names in local editing', () => {
     const { state, glance, first, last } = fixture();
     const request = 'Remplace « About the studio » par « Our work ».';
     const actual = withSectionCues(state, glance, request, 1024);
-    expect(actual.sections).toEqual([{ id: first, buttons: { secondaryLabel: 'About the studio' } }, { id: last }]);
+    expect(actual.sections).toEqual([{ id: first, props: { secondaryLabel: 'About the studio' } }, { id: last }]);
     expect(withSectionCues(state, glance, request, JSON.stringify(actual).length - 1)).toBe(glance);
     expect(withSectionCues(state, { ...glance, sections: [{ id: last }] }, request, 1024).sections).toEqual([{ id: last }]);
     expect(withSectionCues(state, glance, 'Change the background.', 1024)).toBe(glance);
+  });
+
+  it('shows the quoted label for a single section without confusing it with the heading or the replacement', () => {
+    const { state, glance, page, first, last } = fixture();
+    const section = page.nodes[first] as InstanceNode;
+    section.props.eyebrow = 'Studio team';
+    const shown = { ...glance, sections: [{ id: first, text: 'Meet everyone' }, { id: last }] };
+    const request = 'Change the heading in “Studio team” to “The people behind it”.';
+    const result = withSectionCues(state, shown, request, 1024);
+    expect(result.sections).toEqual([{ id: first, text: 'Meet everyone', eyebrow: 'Studio team' }, { id: last }]);
+    expect(withSectionCues(state, shown, request, JSON.stringify(result).length - 1)).toBe(shown);
+    expect(withSectionCues(state, shown, 'Change the heading.', 1024)).toBe(shown);
   });
 
   it('distinguishes repeated sections by their short labels without hiding any sections or quoted buttons', () => {
@@ -95,7 +107,7 @@ describe('quoted button names in local editing', () => {
     expect(withSectionCues(state, glance, request, 1024)).toBe(glance);
     const compact = {
       ...shown,
-      sections: [{ id: first, buttons: { secondaryLabel: 'About the studio' } }, { id: last }, { id: other.id }]
+      sections: [{ id: first, props: { secondaryLabel: 'About the studio' } }, { id: last }, { id: other.id }]
     };
     expect(withSectionCues(state, shown, 'Find “About the studio”.', JSON.stringify(compact).length)).toEqual(compact);
     expect(shown.sections).toEqual([{ id: first }, { id: last }, { id: other.id }]);
