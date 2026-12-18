@@ -1983,8 +1983,12 @@ export const entryHolds = (e: ContactEntry, f: ContentField): boolean => itemKey
 
 /** The longest label that only names its detail. */
 const ENTRY_LABEL_MAX = 40;
-/** Whether a label only names the detail ("Studio"): short, and no number or address to reach the business by. */
-const onlyNames = (label: string): boolean => label.length <= ENTRY_LABEL_MAX && !label.includes('@') && !numbersInText(label).length;
+/**
+ * Whether a label only names the detail ("Studio", "Email hello@example.com"): short, and with the sample set aside, no
+ * digit or "@", as a number, a street address or a mailbox of the business's own has.
+ */
+const onlyNames = (kind: SampleContactKind, label: string): boolean =>
+  label.length <= ENTRY_LABEL_MAX && !/[\p{N}@]/u.test(label.replace(SAMPLE_PATTERNS[kind], ''));
 
 /** Whether a text says nothing: no letter or digit in it. */
 const saysNothing = (text: string): boolean => !/[\p{L}\p{N}]/u.test(text);
@@ -2026,7 +2030,7 @@ export function contactEntries(state: ProjectState, chosen: ContentMatch[], kind
         if (typeof value !== 'string' || !value.trim()) continue;
         whole &&= entry.label === undefined;
         entry.label = oneLine(value).trim();
-        whole &&= onlyNames(entry.label);
+        whole &&= onlyNames(kind, entry.label);
       } else if (field.type !== 'boolean' && field.type !== 'enum' && field.type !== 'number' && field.type !== 'token')
         whole &&= value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
     }

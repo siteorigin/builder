@@ -112,6 +112,7 @@ describe('removing a starter’s sample contact detail (#6832)', () => {
       )
     );
     expect(methods(after)).toEqual(['Phone', 'Studio', 'Hours']);
+    expect(footerDetails(after)).toEqual(['+1 555 0134', '12 Harbor Lane, Millbrook']);
   });
 
   it('clears only the words in an ordinary search for the same text', () => {
@@ -131,6 +132,8 @@ describe('removing a starter’s sample contact detail (#6832)', () => {
       edited('Studio', { link: { type: 'url', target: 'https://repairs.example/service-area' } }),
       edited('Studio', { link: { type: 'email', target: 'jo@repairs.example' } }),
       edited('Studio', { label: '021 555 0123' }),
+      edited('Studio', { label: 'Call 10111' }),
+      edited('Studio', { label: '22 Oak Road, Cape Town' }),
       edited('Studio', { label: 'jo@repairs.example' }),
       edited('Studio', { label: 'We come to you anywhere between Millbrook and the coast' })
     ]) {
@@ -170,6 +173,15 @@ describe('removing a starter’s sample contact detail (#6832)', () => {
     expect(both).toHaveLength(2);
     expect(contactEntries(twice, both.slice(0, 1), 'address')).toEqual([]);
     expect(contactEntries(twice, both, 'address')[0].matches).toEqual(both.map((m) => m.id));
+    // A label that repeats the sample has nothing else to keep.
+    for (const [kind, from, label] of [
+      ['email', 'Email', 'Email hello@example.com'],
+      ['phone', 'Phone', 'Call +1 555 0134']
+    ] as const) {
+      const s = edited(from, { label });
+      const onPage = sample(s, kind).filter((m) => m.field.owner.kind === 'page' && m.field.label !== 'Action link');
+      expect(methods(applied(s, review(s, onPage, kind)))).toEqual(methods(s).filter((l) => l !== label));
+    }
     // A label of the owner's own goes with the address it names.
     const relabelled = edited('Studio', { label: 'Workshop' });
     expect(contactEntries(relabelled, sample(relabelled, 'address'), 'address')[0].label).toBe('Workshop');
