@@ -919,6 +919,10 @@
   .export-hosting-guide .export-note-body {
     gap: 2px;
   }
+  .export-hosting-publish {
+    align-self: flex-start;
+    margin-block: 4px;
+  }
   .export-hosting-steps {
     margin-top: 2px;
   }

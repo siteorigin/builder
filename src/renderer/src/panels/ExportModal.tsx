@@ -412,6 +412,17 @@ function finishedAt(iso: string): string {
   return `${d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })}, ${time}`;
 }
 
+/** Where a website export is now, and the ways to get a link to it (#6840): the files alone are not online. */
+function onlineLead({ nodeServer, pagesWorker }: { nodeServer?: boolean; pagesWorker?: true }, zip: boolean): string {
+  const unzip = zip ? 'extract the ZIP file and ' : '';
+  const yourself = nodeServer
+    ? `${unzip}run this server on your own host`
+    : pagesWorker
+      ? `${unzip}upload the whole folder to a Cloudflare Pages project, since these files are made for it`
+      : `${unzip}upload what is inside ${zip ? 'it' : 'the folder'} to your web host`;
+  return `These files are on your computer. To get a link for customers, use Publish to web, or ${yourself}. Without a web host, Publish to web offers free hosting services.`;
+}
+
 function PageList({ title, pages }: { title: string; pages: PageDoc[] }) {
   return (
     <div>
@@ -1991,6 +2002,11 @@ export function ExportModal() {
     }
     setTab(next);
   };
+  // From the export's receipt (#6840): the tab is chosen as if pressed, and the focus goes with it.
+  const openPublishTab = () => {
+    flushSync(() => chooseTab('publish'));
+    document.getElementById(`${tabsId}-tab-publish`)?.focus({ preventScroll: true });
+  };
   useLayoutEffect(() => {
     const top = tabScrollTo.current;
     tabScrollTo.current = null;
@@ -2832,7 +2848,7 @@ export function ExportModal() {
                       </button>
                     </Tooltip>
                     <span className="export-history-hint" id={`export-history-preview-${i}`}>
-                      Runs until you close this project.
+                      This preview is only on this computer, and runs until you close this project.
                       {e.netlifyForms && ' It can’t send Netlify forms: to test delivery, send them from the site published on Netlify.'}
                     </span>
                   </>
@@ -3104,7 +3120,7 @@ export function ExportModal() {
             className={`scope-note export-result ${shown.ok ? 'shared' : 'danger'}`}
             role={shown.ok ? 'status' : 'alert'}
             data-report={shown.report}
-            aria-describedby={shown.ok && shown.hosting ? (shown.hostingSummary ? `${hostingId}-summary` : hostingId) : undefined}
+            aria-describedby={shown.ok && shown.hosting ? `${hostingId}-lead` : undefined}
           >
             {shown.ok ? <CircleCheck /> : <CircleAlert />}
             <div className="export-note-body">
@@ -3164,7 +3180,7 @@ export function ExportModal() {
                         </button>
                       </Tooltip>
                       <span className="export-history-hint" id={`${hostingId}-preview`}>
-                        Runs until you close this project.
+                        This preview is only on this computer, and runs until you close this project.
                         {receipt.netlifyForms &&
                           ' It can’t send Netlify forms: to test delivery, send them from the site published on Netlify.'}
                       </span>
@@ -3280,16 +3296,18 @@ export function ExportModal() {
         <div className="scope-note info export-hosting-guide" id={hostingId} data-testid="export-hosting">
           <Info aria-hidden />
           <div className="export-note-body">
-            <strong>Uploading it to a web host</strong>
-            {shown.hostingSummary ? (
-              <>
-                <span id={`${hostingId}-summary`}>{shown.hostingSummary}</span>
-                <Disclosure summary="Steps for each host" className="export-hosting-steps">
-                  <span>{shown.hosting}</span>
-                </Disclosure>
-              </>
-            ) : (
+            <strong>Put it online</strong>
+            <span id={`${hostingId}-lead`}>{onlineLead(shown, receipt?.format === 'zip')}</span>
+            <button type="button" className="btn btn-sm export-hosting-publish" disabled={locked} onClick={openPublishTab}>
+              Open Publish to web
+            </button>
+            {/* A server's start instructions are how it runs at all: never folded away. */}
+            {shown.nodeServer ? (
               <span>{shown.hosting}</span>
+            ) : (
+              <Disclosure summary="Not-found page and cPanel upload steps" className="export-hosting-steps">
+                <span>{shown.hosting}</span>
+              </Disclosure>
             )}
           </div>
         </div>

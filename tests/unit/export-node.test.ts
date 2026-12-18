@@ -528,7 +528,8 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     const { c } = await site('static', { visibility: 'password', password: 'harbour-pass' });
     const dest = join(temp('out'), 'site');
     const r = await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES);
-    expect(r).toMatchObject({ ok: true });
+    // Said of the files themselves, so the receipt sends them to Pages alone (#6840).
+    expect(r).toMatchObject({ ok: true, pagesWorker: true });
     expect(existsSync(join(dest, 'index.html'))).toBe(true);
     const gate = readFileSync(join(dest, PAGES_GATE_FILE), 'utf8');
     expect(isWorkerGate(gate)).toBe(true);
