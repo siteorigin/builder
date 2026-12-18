@@ -3,55 +3,33 @@ import { createPortal } from 'react-dom';
 import {
   Ban,
   Search,
-  Code,
   CornerDownRight,
   Check,
   Plus,
   SearchX,
   X,
-  ChevronsDown,
-  Ellipsis,
-  Pencil,
-  Trash2,
-  FileText,
-  PanelTop,
-  PanelBottom,
-  Component,
-  SwatchBook,
-  Undo2,
-  ChevronDown,
-  FileCode2,
-  Download,
-  Upload,
-  LayoutTemplate,
-  SquareDashed,
-  Library,
-  BookmarkPlus,
-  Copy,
-  RefreshCw,
-  ClipboardCopy,
-  ClipboardPaste,
-  CodeXml,
-  Frame,
-  Import
+  Copy
 } from 'lucide-react';
 import { LucideIcon } from '../components/InsertIcon';
-import type { ComponentDefinition, GraphNode, OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, GraphNode, ProjectState } from '@shared/types';
 import { focusInserted } from '../lib/insert-focus';
+import { addWithNotice } from '../lib/insert-notice';
 import { readyMadeIndex } from '../lib/preview-place';
 import type { ComponentPreviewSpec } from '@shared/component-preview';
-import type { ComponentImportResult, SavedComponent } from '@shared/api';
-import { childLists, placesOf } from '@engine/tree';
-import { dependentsOf } from '@engine/definitions';
+
+import { childLists } from '@engine/tree';
+
 import { catalogueComponent, CATEGORY_LABELS } from '@catalogue/index';
 import type { PackTree } from '@catalogue/content';
 import type { ComponentPreviews } from '@catalogue/pack';
-import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
+import { getOverlay, getState, sameTreeDrop, setOverlay, setState, useStore, type TreeDrop } from '../store';
+import { insertSpot } from '../lib/insert-drop';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { useEditorDirection } from '../lib/i18n';
 import { perfMark, perfOn, picturesOf } from '../lib/perf';
-import { copyComponent } from '../lib/clipboard';
-import { isRemoteShell, shellRole } from '../lib/remote-session';
+
+import { isRemoteShell } from '../lib/remote-session';
+import { rowStep } from '../lib/row-keys';
 import {
   afterEarly,
   insert,
@@ -60,9 +38,6 @@ import {
   insertPlan,
   collectionDesignOffered,
   openArchiveLayout,
-  openComponentStudio,
-  openLayout,
-  selectPage,
   waitsForEarly,
   type InsertSpec,
   type Where
@@ -83,41 +58,28 @@ import {
 } from '@shared/insert-at';
 import { BASICS, COLUMN_LAYOUTS, basicHay, basicSpec, searchedAs, searchItems } from '@shared/insert-search';
 import {
-  ALL_VIEW,
   foreignRootRefusal,
   insertThemes,
-  settledView,
-  SITE_VIEW,
-  themeComponentItems,
-  viewShows,
-  type ThemeView
+  themeComponentItems
 } from '../lib/insert-themes';
-import { forkFamilies, insertableOwn, insertableSaved, usedTimes, type ComponentUsage } from '../lib/component-library';
+
 import { SLOT_NO_PLACE, unplacedSlots } from '../lib/slot-contract';
-import {
-  carriesAcross,
-  exportComponentFile,
-  exportSavedFile,
-  insertSaved,
-  removeFromLibrary,
-  saveToLibrary,
-  updateInLibrary
-} from '../lib/saved-components';
+
 import { beginInsertDrag } from '../lib/insert-drag';
 import { forgetInsert } from '../lib/clip-keys';
 import { placementMap } from '../lib/placement-map';
-import { documentOrder, whereIn } from '../lib/removal-review';
+
 import { ownerLabel, treeFor } from '@shared/model';
 import { narrowLayout } from '../lib/layout';
-import { afterOverlaysClose, gridKeys, openMenus, useGridTabStops, useMenu, type MenuItem } from '../components/ui';
+import { gridKeys, openMenus, useGridTabStops, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { pageShowing, partName } from '@shared/page-shell';
+
 import { SectionPicture, type SectionPart } from '../components/SectionPicture';
-import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
-import { useSavedLibrary } from '../lib/use-saved-library';
-import { axesOf } from '@shared/variants';
+
+
+
 import './InsertPanel.css';
-import { listOf } from '../lib/list-of';
+
 import { AUTHORS_FIELD, AUTHORS_LIST_FIELD } from '@shared/authors';
 import { listCells } from '@shared/entry-list-recipe';
 import { declaredTokens } from '@engine/tokens';
@@ -463,7 +425,7 @@ export function SectionSketch({ id }: { id?: string }) {
 }
 
 /** `block`: a theme's block (a feature card, a stat card), shown like a section but placed like an element. */
-type Kind = 'section' | 'block' | 'element' | 'component' | 'saved';
+type Kind = 'section' | 'block' | 'element';
 interface Item {
   key: string;
   kind: Kind;
@@ -483,19 +445,6 @@ interface Item {
   /** A section as the theme ships it, in Variants: the default options that have names of their own, as a list ("Left and Soft background"). */
   defaults?: string;
   icon?: string;
-  code?: boolean;
-  /** Project components: how many times it is placed. */
-  uses?: number;
-  /** Project components: where it is used, in a few words, and whether it is unused (or needed only by code). */
-  usage?: Usage;
-  /** Project components: listed under the component it was copied from (Make unique), one step in. */
-  depth?: 0 | 1;
-  /** Project components: the component this one is a separate copy of, by name. */
-  copyOf?: string;
-  /** Project components: the theme section this one is the project's copy of, by name. */
-  themeCopy?: string;
-  /** A component from the personal library (#372), inserted into this project from there. */
-  saved?: SavedComponent;
   /** One of an installed theme's patterns (ready-filled sections), inserted with pattern.insert. */
   pattern?: { packId: string; id: string };
   /** A pattern without a thumbnail of its own: the thumbnails of the sections it places, top to bottom. */
@@ -504,8 +453,6 @@ interface Item {
   theme?: { id: string; name: string; own: boolean };
 }
 
-/** Where a project component is used (see usageOf). */
-type Usage = ComponentUsage;
 
 /**
  * A saved component's design as a small wireframe, drawn from the design itself: its headings, text, pictures and
@@ -880,97 +827,6 @@ function usePeekTop(ref: React.RefObject<HTMLDivElement | null>, anchor: DOMRect
 }
 
 /**
- * A larger look at a saved component beside the panel: the component itself, rendered live; what it is (a design,
- * code, a copy of another); where it is used; and where it lands among the sections around it. Like the section
- * preview it is never a target and is hidden from assistive technology, which hears the same from the row.
- */
-function LibraryPeek({
-  it,
-  def,
-  st,
-  anchor,
-  panel,
-  map,
-  placement,
-  refused,
-  onEnter,
-  onLeave
-}: {
-  it: Item;
-  def: ComponentDefinition;
-  st: ProjectState;
-  anchor: DOMRect;
-  panel: DOMRect;
-  map: Neighbours | null;
-  placement?: { lead: string; target: string } | null;
-  refused?: string | null;
-  onEnter: () => void;
-  onLeave: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const top = usePeekTop(ref, anchor, panel);
-  const left = peekLeft(panel, useEditorDirection() === 'rtl');
-  const usage = it.usage;
-  const what = def.kind === 'code' ? 'Code component' : 'Your design';
-  const lineage = it.variant
-    ? `${it.variant.axis.toLowerCase()} option`
-    : it.copyOf
-      ? `separate copy of ${it.copyOf}`
-      : it.themeCopy
-        ? `copy of the theme’s ${it.themeCopy} section`
-        : null;
-  return createPortal(
-    <div
-      ref={ref}
-      className="insert-peek lib"
-      style={{ left, top: top ?? Math.round(anchor.top), visibility: top === null ? 'hidden' : undefined }}
-      aria-hidden="true"
-      onMouseEnter={onEnter}
-      onMouseLeave={onLeave}
-    >
-      <span className="insert-peek-shot">
-        <LivePreview
-          key={it.key}
-          label={it.variant?.option}
-          maxH={Math.max(96, Math.min(LIVE_MAX_H, window.innerHeight - 420))}
-          spec={{ definitionId: def.id, ...(it.spec.variants ? { variants: it.spec.variants } : {}) }}
-          fallback={<DesignSketch def={def} st={st} />}
-        />
-      </span>
-      <span className="insert-peek-name">
-        <strong>{it.name}</strong>
-        {it.variant && <span className="insert-peek-option">{it.variant.option}</span>}
-      </span>
-      <span className="insert-peek-kind">
-        {def.kind === 'code' ? <Code /> : <Component />}
-        <span>{lineage ? `${what}, ${afterComma(lineage)}` : what}</span>
-      </span>
-      {it.description && <span className="insert-peek-desc">{it.description}</span>}
-      {usage && (
-        <span className={`insert-peek-usage ${usage.status}`}>
-          <b>
-            {(it.variant ? 'The component is ' : '') +
-              (usage.status === 'used'
-                ? `${it.variant ? usage.short.toLowerCase() : usage.short}:`
-                : usage.status === 'needed'
-                  ? it.variant
-                    ? 'not placed, but needed by code'
-                    : 'Not placed, but needed by code'
-                  : it.variant
-                    ? 'not used anywhere yet'
-                    : 'Not used anywhere yet')}
-          </b>
-          {usage.status === 'used' &&
-            ` ${usage.places.slice(0, 4).join(', ')}${usage.places.length > 4 ? ` and ${usage.places.length - 4} more` : ''}`}
-        </span>
-      )}
-      {map && <PlacementMap map={map} name={fullName(it)} />}
-      {!map && <PeekPlacement placement={placement} refused={refused} />}
-    </div>,
-    document.body
-  );
-}
-/**
  * Where an item that is wrapped as it goes in (a block or element on its own, after a section) lands, in the place a
  * section's map takes, so the preview never leaves its description's general rule to be squared with the strip.
  */
@@ -1048,13 +904,8 @@ const groupWhere = (all: Where[]): Where => {
   return first;
 };
 
-/** Saved components shown before "Show all", so a large library never buries the built-in catalogue. */
-const MINE_SHOWN = 4;
-/** What a search reads for New code component, which Developer mode adds to the results (#4120). */
-const NEW_CODE_SEARCH = { name: 'New code component', hay: 'new code component developer svelte source' };
-
-/** The tiles and results that open a larger preview beside the panel: sections and saved components. */
-const peekable = (kind?: string) => kind === 'section' || kind === 'block' || kind === 'component';
+/** The tiles and results that open a larger preview beside the panel: sections and blocks. */
+const peekable = (kind?: string) => kind === 'section' || kind === 'block';
 /** A theme component's tile: a section, or a block, which is pictured the same way. */
 const fromTheme = (it: Item) => it.kind === 'section' || it.kind === 'block';
 /** One of the site's theme's own catalogue entries (not a pattern, nor another theme's), which has a menu of its own. */
@@ -1066,74 +917,27 @@ const foreignTheme = (it: Item) => (it.theme && !it.theme.own ? it.theme.name : 
 const PATTERNS = 'Patterns';
 
 const SLOTS = 'Slots';
-/** What the strip says of an item the place it would go does not take: it can still be dragged somewhere that does. */
-const REFUSED_LINE = 'Can’t go here: select another place or drag it';
 const KIND_SUBJECT: Record<Kind, string> = {
   section: 'Sections go',
   block: 'Blocks go',
-  element: 'Elements go',
-  component: 'Components go',
-  saved: 'Saved components go'
+  element: 'Elements go'
 };
-/** The personal library's group (#372): components saved from any project, for every project. */
-const SAVED_GROUP = 'Saved across projects';
+/** The Sections tab's category menu, showing every category. */
+const ALL_SECTIONS = '';
+/** What Insert's two tabs browse; search reaches both. */
+type InsertTab = 'sections' | 'elements';
 
 /** How far, in pixels, a pressed tile moves before it is dragged rather than clicked. */
 const DRAG_START = 5;
 
-/** How the confirmation stays up after an insert, unless the selection moves on first. */
+/** How long a tile keeps its tick after an insert, unless the selection moves on first. */
 const ADDED_MS = 6000;
 
-/** A section's choice in Variants: its option, or the section as the theme ships it. */
-const optionLabel = (it: Item) => it.variant?.option ?? 'Theme default';
-/** A capitalised word as it reads after a comma ("Used once" becomes "used once"); an acronym ("CTA") keeps its case. */
-const afterComma = (t: string) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
 /** The name an inserted item is called by in history and the confirmation: "Centered hero (Dark)". */
 const fullName = (it: Item) => (it.variant ? `${it.name} (${it.variant.option})` : it.name);
 
-/** One line of the destination strip: an item in bold, what happens, and the place in bold. `why`: why it goes beside
- *  the selected section rather than inside it (see besideClosed), which the row itself says short of its name, since the
- *  place above it names the section. */
-type Line = { name?: string; verb: string; target?: string; full?: string; why?: string | null };
-const lineText = (l: Line) => withWhy(l.full ?? [l.name, l.verb, l.target].filter(Boolean).join(' '), l.why);
 /** A place in words, then why it is there, as sentences of their own. */
 const withWhy = (text: string, why: string | null | undefined) => (why ? `${text}. ${why}.` : text);
-/** A placement on a row of its own, compact: "New section after", "After", "Inside", "At the end of". */
-const placeLead = (lead: string) => {
-  const short = lead.replace(/^in a new section /, 'new section ');
-  return short[0].toUpperCase() + short.slice(1);
-};
-/**
- * A line with no item is a sentence over up to two rows. An item's line gives the item one row and its placement the
- * other, and a placement row keeps its relation ("new section after") whole and shortens the place's name if it must.
- */
-function Placement({ verb, target, stacked }: { verb: string; target?: string; stacked?: boolean }) {
-  return (
-    <span className={`rl${stacked ? ' stacked' : ''}`}>
-      <span className="rel">{verb}</span>
-      {target && <b className="tgt">{target}</b>}
-    </span>
-  );
-}
-function LineText({ line, row }: { line: Line; row?: boolean }) {
-  if (row) return <Placement verb={line.verb} target={line.target} stacked />;
-  if (line.name)
-    return (
-      <>
-        <span className="nm">
-          <b>{line.name}</b>
-        </span>
-        <Placement verb={line.verb} target={line.target} />
-        {line.why && <span className="why">No place for more inside</span>}
-      </>
-    );
-  return (
-    <>
-      {line.verb} {line.target && <b>{line.target}</b>}
-    </>
-  );
-}
-
 /**
  * The component a pattern's tile draws: its first root component, or, when that is a plain section wrapping exactly one
  * component (as Newsletter sign-up's does), the component inside, since the empty section says nothing about what it adds.
@@ -1263,80 +1067,6 @@ function InsertPeek({
   );
 }
 
-/** Whether the Insert panel lists every variant of a section, remembered on this computer. */
-const VARIANTS_KEY = 'insert.variants';
-function readShowVariants(): boolean {
-  try {
-    return localStorage.getItem(VARIANTS_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Show a component's placement on a page or in the shared header or footer, as the project is now: a menu opened
- * earlier may name a page or placement that has gone since. The shared areas are shown on the current page, or the
- * first page that shows them.
- */
-function showPlacement(definitionId: string, owner: OwnerRef, nodeId?: string): boolean {
-  const s = getState();
-  const st = s.snapshot?.state;
-  const place = st && placesOf(st, definitionId).find((p) => p.owner.kind === owner.kind && p.owner.id === owner.id);
-  if (!st || !place) return (void toast('That placement has been removed since the menu opened.', 'info'), false);
-  if (nodeId && !place.nodeIds.includes(nodeId))
-    return (void toast('That placement has been removed since the menu opened.', 'info'), false);
-  // A collection's layout is shown on one of its entries, as editing it shows it.
-  if (owner.kind === 'template') {
-    openLayout(owner.id);
-    setState({ selection: { owner, instancePath: [], nodeId: nodeId ?? place.nodeIds[0] }, rightTab: 'inspect', dockOpen: true });
-    return true;
-  }
-  const current = s.definitionMode?.returnPageId ?? s.pageId;
-  const pageId = owner.kind === 'page' ? owner.id : pageShowing(st, owner.id, current);
-  if (nodeId && !place.nodeIds.includes(nodeId))
-    return (void toast('That placement has been removed since the menu opened.', 'info'), false);
-  if (!pageId) return (void toast(`No page shows ${partName(owner.id)}, so this placement is not visible anywhere.`, 'info'), false);
-  selectPage(pageId);
-  setState({ selection: { owner, instancePath: [], nodeId: nodeId ?? place.nodeIds[0] }, rightTab: 'inspect', dockOpen: true });
-  return true;
-}
-
-/**
- * Edit a component's design everywhere, the way the Inspector does: at its first placement on a page or in the
- * shared header or footer, through the same dialog, which says how many placements change.
- */
-function editEverywhere(definitionId: string) {
-  const st = getState().snapshot?.state;
-  const now = getState();
-  const current = now.definitionMode?.returnPageId ?? now.pageId;
-  // A page placement first, else a shared header or footer that some page shows.
-  const places = st ? placesOf(st, definitionId) : [];
-  const first =
-    places.find((p) => p.owner.kind === 'page') ??
-    places.find((p) => p.owner.kind === 'shell' && !!st && !!pageShowing(st, p.owner.id, current));
-  if (!first || !showPlacement(definitionId, first.owner)) return;
-  const sel = getState().selection;
-  if (sel && sel.nodeId === first.nodeIds[0]) setState({ modal: { kind: 'edit-definition', ref: sel } });
-}
-
-/**
- * The place part of a usage line: the place's name gives way before its "+N" does. After the line's words it follows a
- * comma (`lead`); after a chip, which sets itself apart, a space.
- */
-function InsertItemLocation({ text, lead = ', ' }: { text: string; lead?: string }) {
-  if (!text) return null;
-  const more = / \+\d+$/.exec(text)?.[0];
-  return (
-    <span className="at">
-      <span className="nm">
-        {lead}
-        {more ? text.slice(0, -more.length) : text}
-      </span>
-      {more && <span className="more">{more}</span>}
-    </span>
-  );
-}
-
 /**
  * Tiles in a two-column APG grid: one tab stop, arrow keys between tiles, Enter or Space to add. With `aside`, each
  * tile is followed in its row by a cell of its own (the library's manage button), reached with the arrow keys. With
@@ -1430,36 +1160,22 @@ export function InsertPanel() {
     if (asked && value !== asked.query) release();
     setQ(value);
   };
-  // What the destination line describes: the item under the pointer, else the one with keyboard focus (by key), else
-  // the group scrolled to the top of the list. 'new' is the New code component action, which opens an editor instead
-  // of inserting anywhere, and 'new-component' is Create component, which opens its dialog.
+  // What the line on the page marks the place of: the item under the pointer, else the one with keyboard focus (by key).
   const [pointed, setPointed] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
-  const [scrolled, setScrolled] = useState<Kind | null>(null);
-  const [allMine, setAllMine] = useState(false);
   const [narrow, setNarrow] = useState(false);
+  // Browsing shows one tab at a time (search reaches both): Sections, with the category chosen, or Elements.
+  const [tab, setTab] = useState<InsertTab>('sections');
+  const [category, setCategory] = useState<string>(ALL_SECTIONS);
   // The tile that had focus as the panel crossed the narrow width: its grid regroups into rows of another size, which
   // moves the tile under another row and drops its focus, so it takes focus again once the rows are rebuilt.
   const narrowRefocus = useRef<string | null>(null);
-  const [showVariants, setShowVariants] = useState(readShowVariants);
-  const toggleVariants = () => {
-    const next = !showVariants;
-    setShowVariants(next);
-    try {
-      localStorage.setItem(VARIANTS_KEY, next ? '1' : '0');
-    } catch {
-      // Not remembered, but shown.
-    }
-  };
   const browseTop = useRef(0);
-  // The last insert, confirmed in the strip with an Undo for it. `entryId`: the history entry it made, so that Undo
-  // takes back that change and no other.
+  // The last insert, marked on its tile (its notice, with Undo, is the editor's). `entryId`: the history entry it made,
+  // so the mark goes once that is undone. `next`: a click made on its stand-in, released once it has landed.
   type NextInsert = { key: string; tile?: HTMLElement; keyboard: boolean; target: typeof selection };
   const [added, setAdded] = useState<{
     key: string;
-    kind: Kind;
-    name: string;
-    where: Where;
     n: number;
     selection: unknown;
     entryId?: string;
@@ -1480,14 +1196,9 @@ export function InsertPanel() {
   );
   // The item whose preview Escape put away: it stays away until the highlight, focus or pointer moves to another.
   const dismissed = useRef<string | null>(null);
-  // The pointer, or focus, is on the confirmation (its Undo): it stays up until both have left.
-  const [holdPointer, setHoldPointer] = useState(false);
-  const [holdFocus, setHoldFocus] = useState(false);
-  const hold = holdPointer || holdFocus;
   const adding = useRef<{ key: string; next?: Promise<NextInsert | undefined> } | null>(null);
   /** The press that began on a tile became a drag onto the canvas: the click it ends with adds nothing. */
   const dragged = useRef(false);
-  const stripRef = useRef<HTMLDivElement>(null);
   const [typing, setTyping] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -1495,17 +1206,11 @@ export function InsertPanel() {
   const menu = useMenu();
   useGridTabStops(bodyRef);
   const revision = snap?.revision;
-  // The component whose manage menu is open. Once it has gone (the AI, an Undo) its menu closes; anything else the
-  // menu offers is checked again when it is chosen.
-  const menuFor = useRef<string | null>(null);
   // The theme a theme section's open menu was opened for: another theme can use the same section names, so once the
   // site's theme changes, that menu closes rather than copy the new theme's section.
   const menuTheme = useRef<string | null>(null);
   /** The latest `manageRows`, which an open manage menu reads on each render so it says what is true now. */
   const latestManage = useRef<(it: Item) => MenuItem[]>(() => []);
-  // The component deleted from its menu, until it has gone. Its row goes with it, and focus stays in the library
-  // (else search) rather than falling to the page, where the next Delete would remove the canvas selection.
-  const refocus = useRef<{ id: string; index: number } | null>(null);
   // The tile that inserted the selection has Delete and Copy only until the author moves on: any other selection or
   // view ends it for good, even one that later brings the same selection back.
   useEffect(() => {
@@ -1522,36 +1227,36 @@ export function InsertPanel() {
     };
   }, []);
   useEffect(() => {
-    if (menuFor.current && snap && !Object.hasOwn(snap.state.components, menuFor.current)) menu.close();
     if (menuTheme.current && snap && snap.state.site.themeId !== menuTheme.current) menu.close();
-    if (!refocus.current || !snap || Object.hasOwn(snap.state.components, refocus.current.id)) return;
-    const { index } = refocus.current;
-    refocus.current = null;
-    const a = document.activeElement;
-    if (a && a !== document.body && a.isConnected) return;
-    // The row that took the deleted one's place, else the one before it.
-    const rows = [...(bodyRef.current?.querySelectorAll<HTMLElement>('.insert-group[data-kind="component"] .insert-tile.project') ?? [])];
-    const next =
-      rows[Math.min(index, rows.length - 1)] ??
-      bodyRef.current?.querySelector<HTMLElement>('.insert-group[data-kind="component"] [role="gridcell"] > *');
-    if (next) {
-      for (const c of next.closest('[role="grid"]')?.querySelectorAll<HTMLElement>('[role="gridcell"] > *') ?? [])
-        c.tabIndex = c === next ? 0 : -1;
-      next.focus({ preventScroll: true });
-      next.scrollIntoView({ block: 'nearest' });
-    } else searchRef.current?.focus({ preventScroll: true });
-  }, [revision]);
-  // Which themes' sections and blocks browsing shows (#3797): the site's own unless another is chosen. Kept while the
-  // panel is open on this project; another project, or another site theme, starts again from the site's own.
-  const [themeView, setThemeView] = useState<{ view: ThemeView; for: string } | null>(null);
+  }, [revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Where a click would put what is aimed at, worked out as the panel draws (see `aim` below), and marked on the page
+  // through the overlay, as a drag over Layers marks a place. The panel takes away only a mark of its own, and none
+  // while something is dragged onto the page, which marks its own place.
+  const spot = useRef<TreeDrop | null>(null);
+  const marked = useRef(false);
+  spot.current = null;
+  useEffect(() => {
+    const drop = document.documentElement.classList.contains('insert-dragging') ? null : spot.current;
+    if (drop) {
+      marked.current = true;
+      if (!sameTreeDrop(getOverlay().treeDrop, drop)) setOverlay({ treeDrop: drop });
+    } else if (marked.current) {
+      marked.current = false;
+      if (getOverlay().treeDrop?.lineOnly) setOverlay({ treeDrop: null });
+    }
+  });
+  useEffect(
+    () => () => {
+      if (marked.current && getOverlay().treeDrop?.lineOnly) setOverlay({ treeDrop: null });
+    },
+    []
+  );
   // Import from Figma (#5378): open for the project it was opened on, with the link last typed there kept for next time.
   const [figmaFor, setFigmaFor] = useState<string | null>(null);
   const figmaLink = useRef<{ opening: string; link: string } | null>(null);
   // Worked out again when the themes are loaded again (installed, removed, or development themes reloaded, #3781).
   const packs = useStore((s) => s.packs);
   const guest = useStore(isRemoteShell);
-  // A live session's viewer browses Insert but adds nothing: no paste from Webflow or of HTML for them.
-  const viewerOnly = useStore((s) => shellRole(s) === 'viewer');
   // Import from Figma asked for from Import or the command menu (#5458): opened once Insert shows, in its own project.
   const figmaAsk = useStore((s) => (s.toolRequest?.tool === 'figma' ? s.toolRequest : null));
   useEffect(() => {
@@ -1560,15 +1265,14 @@ export function InsertPanel() {
     const now = getState().snapshot;
     if (now && figmaAsk.opening === now.workspaceKey && !guest && !now.readOnly) setFigmaFor(now.workspaceKey);
   }, [figmaAsk]); // eslint-disable-line react-hooks/exhaustive-deps
-  const themeScope = snap ? `${snap.workspaceKey}\u0000${snap.state.site.themeId}` : '';
   // The release the site adopted too (#5351): its own theme is offered as that release ships it.
   const offered = useMemo(
     () => (snap ? insertThemes(snap.state, guest) : []),
     [snap?.state.site.themeId, snap?.state.themeLock?.theme, packs, guest]
   ); // eslint-disable-line react-hooks/exhaustive-deps
   const themeItems = useMemo(
-    () => (snap ? themeComponentItems(snap.state, offered, showVariants) : []),
-    [snap?.state, offered, showVariants]
+    () => (snap ? themeComponentItems(snap.state, offered, false) : []),
+    [snap?.state, offered]
   );
   // Opening the panel puts the cursor in search, so typing a name finds it straight away.
   useEffect(() => {
@@ -1597,7 +1301,7 @@ export function InsertPanel() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [hasPeek]);
   // A new list (another query, or variants shown or hidden) starts at its first result, so Enter adds what is highlighted.
-  useEffect(() => setActive(0), [q, showVariants]);
+  useEffect(() => setActive(0), [q]);
   useEffect(() => {
     dismissed.current = null;
   }, [active, q]);
@@ -1617,7 +1321,7 @@ export function InsertPanel() {
       setPeek({ key: el.dataset.key!, rect: el.getBoundingClientRect() });
     } else if (q.trim()) setPeek(null);
   };
-  useEffect(peekResult, [active, q, showVariants, id, reveal]);
+  useEffect(peekResult, [active, q, id, reveal]);
   // Searching keeps the place in the catalogue: leaving search returns to where browsing was.
   const searching = !!q.trim();
   useEffect(() => {
@@ -1665,15 +1369,10 @@ export function InsertPanel() {
     next.scrollIntoView({ block: 'nearest' });
   }, [narrow]);
   useEffect(() => {
-    if (!added) {
-      setHoldPointer(false);
-      setHoldFocus(false);
-      return;
-    }
-    if (hold) return;
+    if (!added) return;
     const t = setTimeout(() => setAdded(null), ADDED_MS);
     return () => clearTimeout(t);
-  }, [added, hold]);
+  }, [added]);
   // Undone some other way (the toolbar, the keyboard, History): the confirmation goes with it.
   useEffect(() => {
     const entry = added?.entryId && snap?.history.entries.find((e) => e.id === added.entryId);
@@ -1692,27 +1391,6 @@ export function InsertPanel() {
     const item = byKey.get(next.key);
     if (item) void add(item, next.tile, next.keyboard);
   }, [added]);
-  // The personal library (#372), listed for the project open now (lib/use-saved-library), whenever Insert opens.
-  const { library, saved: savedList } = useSavedLibrary(open);
-  // The saved row taken out of the library from its menu, until the list without it is shown: focus stays in the list
-  // (else search) rather than falling to the page, where the next Delete would remove the canvas selection.
-  const savedRefocus = useRef<{ id: string; index: number } | null>(null);
-  useEffect(() => {
-    // A list asked for before the removal still has the row: wait for the one without it.
-    if (!savedRefocus.current || library?.list.some((c) => c.id === savedRefocus.current!.id)) return;
-    const { index } = savedRefocus.current;
-    savedRefocus.current = null;
-    const a = document.activeElement;
-    if (a && a !== document.body && a.isConnected) return;
-    const rows = [...(bodyRef.current?.querySelectorAll<HTMLElement>('.insert-group[data-kind="saved"] .insert-tile.saved') ?? [])];
-    const next = rows[Math.min(index, rows.length - 1)];
-    if (next) {
-      for (const c of next.closest('[role="grid"]')?.querySelectorAll<HTMLElement>('[role="gridcell"] > *') ?? [])
-        c.tabIndex = c === next ? 0 : -1;
-      next.focus({ preventScroll: true });
-      next.scrollIntoView({ block: 'nearest' });
-    } else searchRef.current?.focus({ preventScroll: true });
-  }, [library]);
   if (!snap) return null;
   const st = snap.state;
   if (presetIndex)
@@ -1731,9 +1409,8 @@ export function InsertPanel() {
     );
 
   // Each theme's sections and blocks (see insert-themes): every offered theme's in search, the chosen view's while browsing.
-  const view = settledView(themeView?.for === themeScope ? themeView.view : SITE_VIEW, offered, st.site.themeId);
   const allSections: Item[] = themeItems;
-  const sections: Item[] = allSections.filter((it) => viewShows(view, it.theme!.id, st.site.themeId));
+  const sections: Item[] = allSections;
   const otherThemes = offered.filter((p) => p.id !== st.site.themeId);
   // Each installed theme's patterns: the site's own theme first, then any other's, whose components come with them.
   // A guest is offered the site theme's alone, as with its components: placing another theme's is left to the host.
@@ -1845,82 +1522,12 @@ export function InsertPanel() {
           };
         })
       : [];
-  // Code components show only in Developer mode, as its setting promises. The library reads by name, and a separate
-  // copy (Make unique) sits under the component it was copied from, so a family stays together (component-library).
-  const mine: Item[] = forkFamilies(insertableOwn(st, dev), st).flatMap(({ entry, depth }): Item[] => {
-    const d = entry.def;
-    const from = entry.lineage.copyOf;
-    const copyOf = from?.owner === 'project' ? from.name : undefined;
-    const themeCopy = from?.owner === 'theme' ? from.name : undefined;
-    const usage = entry.usage;
-    const base: Item = {
-      key: `c:${d.id}`,
-      kind: 'component',
-      name: d.name,
-      description: d.description ?? '',
-      hay: `${d.name} ${d.description ?? ''} ${d.kind === 'code' ? 'code ' : ''}component ${copyOf ? `copy ${copyOf}` : ''} ${themeCopy ? `theme copy ${themeCopy}` : ''} ${usage.status === 'unused' ? 'unused' : ''}`.toLowerCase(),
-      group: 'Your components',
-      spec: { definitionId: d.id },
-      code: d.kind === 'code',
-      uses: usage.count,
-      usage,
-      depth,
-      ...(copyOf ? { copyOf } : {}),
-      ...(themeCopy ? { themeCopy } : {})
-    };
-    if (!showVariants) return [base];
-    // In Variants, a component's own options follow it, each inserting (and previewing) with that option chosen; the
-    // component's own row names the look it has by default.
-    const options = axesOf(d).flatMap(([axis, a]) =>
-      Object.entries(a.options)
-        .filter(([option]) => option !== a.default)
-        .map(([option, o]): Item => {
-          const label = o.label.trim().toLowerCase() === 'default' ? `Default ${a.label.toLowerCase()}` : o.label;
-          return {
-            ...base,
-            key: `${base.key}~${axis}=${option}`,
-            hay: `${base.hay} ${a.label} ${label} option variant`.toLowerCase(),
-            spec: { definitionId: d.id, variants: { [axis]: option } },
-            variant: { option: label, axis: a.label },
-            depth: 1
-          };
-        })
-    );
-    const named = axesOf(d)
-      .map(([, a]) => a.options[a.default]?.label)
-      .filter((l): l is string => !!l && l.trim().toLowerCase() !== 'default');
-    return [
-      options.length && named.length ? { ...base, defaults: listOf(named), hay: `${base.hay} ${named.join(' ')}`.toLowerCase() } : base,
-      ...options
-    ];
-  });
-
-  // Saved components that would bring code show only in Developer mode, as Your components' code does.
-  const savedItems: Item[] = insertableSaved(st, savedList, dev).map(({ saved: c }) => ({
-    key: `saved:${c.id}`,
-    kind: 'saved',
-    name: c.name,
-    description: c.description ?? '',
-    hay: `${c.name} ${c.description ?? ''} ${c.code ? 'code ' : ''}component saved library ${c.from ?? ''}`.toLowerCase(),
-    group: SAVED_GROUP,
-    spec: {},
-    code: c.code,
-    saved: c
-  }));
-
-  const byKey = new Map([...mine, ...savedItems, ...allSections, ...patternItems, ...slotItems, ...elements].map((it) => [it.key, it]));
+  const byKey = new Map([...allSections, ...patternItems, ...slotItems, ...elements].map((it) => [it.key, it]));
 
   const query = q.toLowerCase().trim();
-  // A section in Variants is ranked by the name it shows ("Centered hero Dark"), and by its own name, so typing the
-  // section's name still finds it first.
-  const shown = (it: Item) => ((fromTheme(it) && showVariants) || it.variant ? `${it.name} ${optionLabel(it)}` : it.name);
-  // Search reaches every offered theme's components, whichever themes browsing shows.
-  const results = searchItems([...mine, ...savedItems, ...allSections, ...patternItems, ...slotItems, ...elements], query, shown);
-  // New code component is found by search too (#4120), listed after what can be inserted, so Enter's default stays an
-  // insert while there is one. Not for a live session's guest, who writes no code, nor over a read-only project.
-  const writesCode = dev && !guest && !snap.readOnly;
-  const offersCode = writesCode && searchItems([NEW_CODE_SEARCH], query).length > 0;
-  const total = results.length + (offersCode ? 1 : 0);
+  // Search reaches the sections and the elements alike, every offered theme's among them, whichever tab is shown.
+  const results = searchItems([...allSections, ...patternItems, ...slotItems, ...elements], query);
+  const total = results.length;
   // The asked-for result, wherever it ranks. Until it is listed (the library is still loading) nothing is highlighted,
   // so Enter never adds another in its place. The highlight follows it, and stays on it once it is let go.
   const askedAt = asked ? results.findIndex((r) => r.key === asked.key) : -1;
@@ -1930,14 +1537,10 @@ export function InsertPanel() {
     release();
     setActive(i);
   };
-  const codeActive = offersCode && at === results.length;
-  const current = codeActive ? undefined : results[at];
-  const writeCode = () => setState({ modal: { kind: 'new-code' } });
-  // What Enter in search does, and a click on the strip that names it (#5303): adds the highlighted result, or opens the
-  // code editor for New code component.
+  const current = results[at];
+  // What Enter in search does: adds the highlighted result.
   const addAimed = (keyboard = false) => {
     if (current) void add(current, undefined, keyboard);
-    else if (codeActive) writeCode();
   };
   // Scrolled out of view, the highlighted result is shown first rather than added unseen: true when it was.
   const revealAimed = () => {
@@ -1961,10 +1564,9 @@ export function InsertPanel() {
   const planOf = (it: Item) => {
     let p = plans.get(it.key);
     if (!p) {
-      // A saved component goes in as it went in where it was saved: among the sections, or into the selected layout.
       // A slot's placeholder goes where the Slots section puts one, not where other elements go (see insertPlan).
       // A theme's block goes where an element goes, into the selected layout.
-      const as = it.kind === 'saved' ? it.saved!.role : it.spec.primitive === 'slot' ? 'slot' : it.kind === 'block' ? 'element' : it.kind;
+      const as = it.spec.primitive === 'slot' ? 'slot' : it.kind === 'block' ? 'element' : it.kind;
       const { role, at } =
         as === 'section'
           ? { role: 'section' as const, at: sectionAt }
@@ -2007,28 +1609,23 @@ export function InsertPanel() {
   const wrapped = (p: { role: InsertRole; at: InsertAt | null }) => p.role === 'element' && p.at?.owner.kind === 'page' && !p.at.parentId;
   // Why a click would not put an item where it goes: a slot that does not take it, or has no room, or a place that
   // holds only inline content with no way out of it for a block (see placeRefusal). The tile stays, since it can still
-  // be dragged somewhere else. A saved component, whose design is read only once it is imported, and a pattern, whose
-  // tile names only the section it shows, are refused only by what holds for any block: a full slot, or nowhere but
-  // inside a span or paragraph container.
+  // be dragged somewhere else. A pattern, whose tile names only the section it shows, is refused only by what holds for
+  // any block: a full slot, or nowhere but inside a span or paragraph container.
   const refusals = new Map<string, string | null>();
   const refusalOf = (it: Item): string | null => {
     if (!refusals.has(it.key))
       refusals.set(
         it.key,
-        it.saved || it.pattern
+        it.pattern
           ? placeRefusal(st, planOf(it).at, {})
           : (foreignRootRefusal(it.spec, planOf(it)) ?? placeRefusal(st, planOf(it).at, it.spec))
       );
     return refusals.get(it.key)!;
   };
-  // Components as a group go to one place only when each of them does.
-  const componentTo = groupWhere(mine.map(whereOf));
-  const slotsTo = groupWhere(slotItems.map(whereOf));
-  const savedTo = groupWhere(savedItems.map(whereOf));
   // The blocks shown go where elements do, unless they go beside a selected Badge (see specPlace): said only when they agree.
   const blocksShown = sections.filter((it) => it.kind === 'block');
   const blockTo = blocksShown.length ? groupWhere(blocksShown.map(whereOf)) : elementTo;
-  const where: Record<Kind, Where> = { section: sectionTo, block: blockTo, element: elementTo, component: componentTo, saved: savedTo };
+  const where: Record<Kind, Where> = { section: sectionTo, block: blockTo, element: elementTo };
   const groupWhy = (items: Item[]) => {
     const first = items.length ? whyOf(items[0]) : null;
     return items.every((it) => whyOf(it) === first) ? first : null;
@@ -2037,19 +1634,11 @@ export function InsertPanel() {
   const why: Record<Kind, string | null> = {
     section: null,
     block: blocksShown.length ? groupWhy(blocksShown) : elementWhy,
-    element: elementWhy,
-    component: groupWhy(mine),
-    saved: groupWhy(savedItems)
+    element: elementWhy
   };
   /** Whether an element or block says where it goes itself: its place moved, or its group has no one place to say. */
   const ownLine = (it: Item) =>
     ownPlace(it) || ((it.kind === 'element' || it.kind === 'block') && it.spec.primitive !== 'slot' && !where[it.kind]);
-  // Your components, and the saved ones beside them, lead the panel once there is any (or code can be written).
-  // An empty library waits after the palette, its way in beside it, whatever else there is.
-  const lead = mine.length > 0;
-  // The first group shown speaks for the panel at rest: the library that leads, else the theme's sections (or, with
-  // none, the column layouts).
-  const topKind: Kind = mine.length ? 'component' : savedItems.length ? 'saved' : 'element';
 
   // One insert at a time. Once the canvas selects the new element, another tile can already be meant for it.
   // Keep that click until the project has the element too, without treating a double click as two inserts.
@@ -2061,53 +1650,24 @@ export function InsertPanel() {
       }
       return;
     }
-    // Not tried: the tile, its tooltip and the line under the search already say why it can't go where it would.
+    // Not tried: the tile and its tooltip already say why it can't go where it would.
     if (refusalOf(it)) return;
     adding.current = { key: it.key };
     clearTimeout(peekTimer.current);
     setPeek(null);
     try {
-      const to = whereOf(it);
-      const before = getState().selection;
-      const prior = getState().snapshot;
-      const project = prior?.workspaceKey;
       const name = fullName(it);
-      // A saved one's place is worked out again as it is inserted, with the revision it is for.
-      const entryId = it.saved
-        ? await insertSaved(it.saved, tile)
-        : it.pattern
-          ? await insertPattern(it.pattern.packId, it.pattern.id, name)
-          : await insert(it.spec, name, tile);
-      if ((it.saved || it.pattern) && !entryId) return;
-      const s = getState();
-      const after = s.selection;
-      // Landed: the selection moved to a node of this project that exists now and did not before the insert.
-      const landed = !!(
-        after &&
-        after !== before &&
-        s.snapshot &&
-        s.snapshot.workspaceKey === project &&
-        treeFor(s.snapshot.state, after.owner)?.nodes[after.nodeId] &&
-        !(prior && treeFor(prior.state, after.owner)?.nodes[after.nodeId])
+      const done = await addWithNotice(name, () =>
+        it.pattern ? insertPattern(it.pattern.packId, it.pattern.id, name) : insert(it.spec, name, tile)
       );
-      if (!landed || !after) return;
-      if (keyboard) focusInserted(after);
-      // A saved one lands under a name of its own beside another of the same name (#3468): it is said as it is called here.
-      const placed = it.saved ? treeFor(s.snapshot!.state, after.owner)?.nodes[after.nodeId] : undefined;
-      const landedName =
-        placed?.kind === 'instance' && Object.hasOwn(s.snapshot!.state.components, placed.definitionId)
-          ? s.snapshot!.state.components[placed.definitionId].name
-          : name;
+      if (!done) return;
+      if (keyboard) focusInserted(done.at);
       const next = adding.current.next && (await adding.current.next);
-      setAdded((a) => ({ key: it.key, kind: it.kind, name: landedName, where: to, n: (a?.n ?? 0) + 1, selection: after, entryId, next }));
-      if (stripRef.current?.matches(':hover')) setHoldPointer(true);
+      setAdded((a) => ({ key: it.key, n: (a?.n ?? 0) + 1, selection: done.at, entryId: done.entryId, next }));
     } finally {
       adding.current = null;
     }
   };
-  // The insert's own history entry, while it is still applied: what the confirmation's Undo takes back.
-  const addedEntry = added?.entryId ? snap.history.entries.find((e) => e.applied && e.id === added.entryId) : undefined;
-  const undo = addedEntry ? undoAction({ entryId: addedEntry.id, revision: snap.revision, workspaceKey: snap.workspaceKey }) : undefined;
   const clear = () => {
     search('');
     searchRef.current?.focus();
@@ -2131,12 +1691,8 @@ export function InsertPanel() {
     }
   };
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    // The highlighted saved component's own menu, from the keyboard, as right-click opens it.
-    if (
-      (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) &&
-      current &&
-      (current.kind === 'component' || current.kind === 'saved' || themeEntry(current))
-    ) {
+    // The highlighted theme section's own menu, from the keyboard, as right-click opens it.
+    if ((e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) && current && themeEntry(current)) {
       e.preventDefault();
       const row = document.getElementById(`${id}-r${results.indexOf(current)}`);
       const box = row?.getBoundingClientRect();
@@ -2268,29 +1824,6 @@ export function InsertPanel() {
     }
     if (searching) return;
     browseTop.current = body.scrollTop;
-    // At the very top the first group speaks; scrolled to the end, the last one does (it may never reach the top).
-    let k: Kind | null = null;
-    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 4)
-      k = body.querySelector<HTMLElement>('.insert-group[data-kind="element"]') ? 'element' : null;
-    else if (body.scrollTop > 4) {
-      const top = body.getBoundingClientRect().top + 24;
-      // An empty library (its ways in, no components) has nothing to place: the group after it speaks instead.
-      const group = [...body.querySelectorAll<HTMLElement>('.insert-group')].find(
-        (g) => g.getBoundingClientRect().bottom > top && g.querySelector('.insert-tile:not(.new)')
-      );
-      k = (group?.dataset.kind as Kind) || null;
-    }
-    if (k !== scrolled) setScrolled(k);
-  };
-  const jumpToElements = () => {
-    const g = bodyRef.current?.querySelector<HTMLElement>('.insert-group[data-group="basics"]');
-    if (!g) return;
-    const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    g.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'instant' });
-    const cell = g.querySelector<HTMLElement>('[role="gridcell"] > [tabindex="0"]');
-    cell?.focus({ preventScroll: true });
-    // A remembered tile further down the group must end up on screen too.
-    if (cell) setTimeout(() => cell.scrollIntoView({ block: 'nearest' }), smooth ? 350 : 0);
   };
   // With a preview open, a section tile crossed on the way to it replaces it only once the pointer rests there: every
   // move over the tile starts the wait again, so a pointer crossing the next column (Gallery's preview is past
@@ -2353,35 +1886,20 @@ export function InsertPanel() {
     }
   });
   const descId = (it: Item) => `${id}-d-${it.key}`;
-  // Components, saved ones, slots and anything going somewhere other than its group (a block beside a selected Badge)
-  // each say where they go; other items share their group's line.
+  // Slots and anything going somewhere other than its group (a block beside a selected Badge) each say where they go;
+  // other items share their group's line.
   const describedBy = (it: Item) =>
     refusalOf(it)
       ? descId(it)
-      : `${id}-to-${it.kind === 'component' || it.kind === 'saved' || it.spec.primitive === 'slot' || ownLine(it) ? it.key : it.kind}${it.description || it.usage ? ` ${descId(it)}` : ''}`;
-  // A saved component's description also says, in full, where it is used: the row shows only the start of it.
-  const usageText = (u?: Usage) =>
-    !u
-      ? ''
-      : u.status === 'used'
-        ? `${u.short}: ${u.places.join(', ')}.`
-        : u.status === 'needed'
-          ? 'Not placed, but needed by code.'
-          : 'Not used anywhere.';
+      : `${id}-to-${it.spec.primitive === 'slot' || ownLine(it) ? it.key : it.kind}${it.description ? ` ${descId(it)}` : ''}`;
   const description = (it: Item) =>
-    it.description || it.usage || refusalOf(it) ? (
+    it.description || refusalOf(it) ? (
       <span hidden id={descId(it)}>
-        {[
-          refusalOf(it) && `Can’t go here. ${refusalOf(it)}`,
-          it.description,
-          it.variant && it.usage ? `The component: ${usageText(it.usage)}` : usageText(it.usage)
-        ]
-          .filter(Boolean)
-          .join(' ')}
+        {[refusalOf(it) && `Can’t go here. ${refusalOf(it)}`, it.description].filter(Boolean).join(' ')}
       </span>
     ) : null;
   // A tile or result pressed and moved a few pixels is dragged onto the canvas, which shows where it would land; the
-  // click that ends a drag adds nothing more. A click, Enter or Space still adds it where the strip says.
+  // click that ends a drag adds nothing more. A click, Enter or Space still adds it where the line on the page shows.
   const dragFrom = (it: Item) => ({
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       dragged.current = false;
@@ -2409,6 +1927,8 @@ export function InsertPanel() {
         window.getSelection()?.removeAllRanges();
         clearTimeout(peekTimer.current);
         setPeek(null);
+        // The drag marks its own place: the click's line goes.
+        setPointed(null);
       };
       window.addEventListener('pointermove', move, true);
       window.addEventListener('pointerup', stop, true);
@@ -2424,23 +1944,16 @@ export function InsertPanel() {
     dragged.current = false;
     return was;
   };
-  /** Whether a click on `it` adds it: always for a saved component, which is never dragged, else unless it ends a drag. */
-  const clickAdds = (it: Item, e: React.MouseEvent<HTMLElement>) => {
-    if (!it.saved) return !endsDrag(e);
-    dragged.current = false;
-    return true;
-  };
   const tileProps = (it: Item) => ({
     'data-kind': it.kind,
     'data-key': it.key,
     ...(refusalOf(it) ? { 'data-refused': '', 'aria-disabled': true } : {}),
     'aria-describedby': describedBy(it),
-    onClick: (e: React.MouseEvent<HTMLElement>) => clickAdds(it, e) && void add(it, e.currentTarget, e.detail === 0),
-    // A saved component isn't in this project until it is inserted, so it is clicked in rather than dragged.
-    ...(it.saved ? {} : dragFrom(it)),
+    onClick: (e: React.MouseEvent<HTMLElement>) => !endsDrag(e) && void add(it, e.currentTarget, e.detail === 0),
+    ...dragFrom(it),
     ...hover(it.key, peekable(it.kind))
   });
-  /** A tile's tooltip: why it can't go where the strip says, else what it adds to the tile's own words. */
+  /** A tile's tooltip: why it can't go where a click puts it, else what it adds to the tile's own words. */
   const tileTip = (
     it: Item,
     tile: React.ReactElement<React.ComponentProps<'button'>>,
@@ -2464,219 +1977,6 @@ export function InsertPanel() {
     ) : (
       <ItemIcon it={it} />
     );
-  // The library's own menu, named for the component it manages: rename, edit the design everywhere (or its code), go
-  // to each placement (choosing one shows it), and delete: at once when unused, else through a review of what uses it.
-  const manageItems = (def: ComponentDefinition): MenuItem[] => {
-    const places = placesOf(st, def.id);
-    const needs = dependentsOf(st, def.id);
-    const count = places.reduce((n, p) => n + p.nodeIds.length, 0);
-    // Pages that share a title are told apart by their address.
-    const titles = places.filter((p) => p.owner.kind === 'page').map((p) => p.label);
-    const pageLabel = (p: (typeof places)[number]) =>
-      titles.indexOf(p.label) !== titles.lastIndexOf(p.label) ? `${p.label} (${st.pages[p.owner.id]?.route ?? ''})` : p.label;
-    // Each placement is its own item, so the one chosen is the one shown; several on one place are counted in order.
-    const placeItems = (p: (typeof places)[number]): MenuItem[] => {
-      // Inside another component's design: a fact here, not a place to go to.
-      if (p.owner.kind === 'component')
-        return [{ info: true, label: `In ${p.label}`, hint: p.nodeIds.length > 1 ? `${p.nodeIds.length} times` : 'Design' }];
-      const label = p.owner.kind === 'page' ? pageLabel(p) : p.owner.kind === 'template' ? p.label : `Shared ${p.label.toLowerCase()}`;
-      const icon =
-        p.owner.kind === 'page' ? (
-          <FileText />
-        ) : p.owner.kind === 'template' ? (
-          <LayoutTemplate />
-        ) : p.owner.id === 'footer' ? (
-          <PanelBottom />
-        ) : (
-          <PanelTop />
-        );
-      if (p.nodeIds.length === 1)
-        return [
-          {
-            id: `${p.owner.kind}:${p.owner.id}:${p.nodeIds[0]}`,
-            label,
-            icon,
-            onSelect: () => void showPlacement(def.id, p.owner, p.nodeIds[0])
-          }
-        ];
-      // Several on one page: in the order they appear, each named by where it sits.
-      const tree = treeFor(st, p.owner);
-      const order = tree ? documentOrder(tree) : [];
-      const ids = [...p.nodeIds].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-      return ids.map((nodeId, i) => ({
-        id: `${p.owner.kind}:${p.owner.id}:${nodeId}`,
-        label: tree ? `${label}, ${whereIn(st, p.owner, tree, nodeId)}` : label,
-        icon,
-        hint: `${i + 1} of ${ids.length}`,
-        onSelect: () => void showPlacement(def.id, p.owner, nodeId)
-      }));
-    };
-    const onPage = places.some((p) => p.owner.kind !== 'component');
-    // Component Studio shows any component on its own, placed or not (issue #367); Edit everywhere shows it on a page.
-    const studio: MenuItem = {
-      label: 'Open in Component Studio',
-      icon: <SquareDashed />,
-      hint: count ? undefined : 'Not placed yet',
-      onSelect: () => void openComponentStudio(def.id)
-    };
-    const edit: MenuItem[] =
-      def.kind === 'code'
-        ? [
-            studio,
-            ...(dev
-              ? [{ label: 'Edit code', icon: <FileCode2 />, onSelect: () => setState({ modal: { kind: 'source', definitionId: def.id } }) }]
-              : [])
-          ]
-        : [
-            studio,
-            ...(onPage
-              ? [{ label: 'Edit everywhere', icon: <Component />, hint: 'On a page', onSelect: () => editEverywhere(def.id) }]
-              : [])
-          ];
-    const from = def.provenance?.forkedFrom ? st.components[def.provenance.forkedFrom] : undefined;
-    const source = from?.owner === 'project' ? `Copy of ${from.name}` : from?.owner === 'theme' ? `Copy of the theme’s ${from.name}` : null;
-    return [
-      { heading: def.name },
-      ...(source ? [{ heading: source }] : []),
-      { label: 'Rename', icon: <Pencil />, onSelect: () => setState({ modal: { kind: 'rename-component', definitionId: def.id } }) },
-      ...(canDuplicate(def, dev)
-        ? [
-            {
-              label: 'Duplicate…',
-              icon: <Copy />,
-              onSelect: () =>
-                setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } })
-            }
-          ]
-        : []),
-      // The component itself, for a Paste to add another placement of it where Insert would put one (#3467).
-      ...(isRemoteShell(getState())
-        ? []
-        : [{ label: 'Copy component', icon: <ClipboardCopy />, hint: 'Then paste it', onSelect: () => void copyComponent(def.id) }]),
-      ...edit,
-      { label: 'Save to personal library', icon: <BookmarkPlus />, hint: 'For every project', onSelect: () => void saveToLibrary(def) },
-      { label: 'Export component…', icon: <Download />, hint: 'As a file', onSelect: () => void exportComponentFile(def) },
-      { separator: true },
-      { heading: count ? `Used ${usedTimes(count)}` : needs.length ? 'Not placed anywhere' : 'Not used anywhere' },
-      ...places.flatMap(placeItems),
-      ...needs.map((d): MenuItem => ({ info: true, label: `Needed by ${d.name}`, hint: 'Code' })),
-      { separator: true },
-      // One in use opens a review of what uses it, with a way to each placement (#663).
-      {
-        id: 'delete',
-        label: count || needs.length ? 'Delete component…' : 'Delete component',
-        icon: <Trash2 />,
-        danger: true,
-        hint: count || needs.length ? 'In use' : undefined,
-        onSelect: () => deleteOrReview(def, count > 0 || needs.length > 0)
-      }
-    ];
-  };
-  // Checked again when chosen: the menu may have opened before something placed it. One the menu offered as in use
-  // is reviewed even if its last use has gone since, so the author confirms what was not said to be deleted at once.
-  const deleteOrReview = (def: ComponentDefinition, shownInUse: boolean) => {
-    const now = getState().snapshot;
-    if (!now) return;
-    if (shownInUse || placesOf(now.state, def.id).length || dependentsOf(now.state, def.id).length)
-      setState({ modal: { kind: 'removal-review', opening: now.workspaceKey, definitionId: def.id } });
-    else void removeDefinition(def);
-  };
-  const removeDefinition = async (def: ComponentDefinition) => {
-    // Focus ends up in the library after a removal, maybe on the tile that last inserted: Delete there must do nothing.
-    forgetInsert();
-    const rows = [...(bodyRef.current?.querySelectorAll<HTMLElement>('.insert-group[data-kind="component"] .insert-tile.project') ?? [])];
-    refocus.current = {
-      id: def.id,
-      index: Math.max(
-        0,
-        rows.findIndex((r) => r.dataset.key === `c:${def.id}`)
-      )
-    };
-    const r = await commitOps([{ type: 'component.remove', definitionId: def.id }], `Delete component ${def.name}`);
-    if (!r) refocus.current = null;
-    if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
-    toast(`Deleted ${def.name}`, 'info', undoAction(r));
-  };
-  const importPackage = async () => {
-    const workspaceKey = getState().snapshot?.workspaceKey;
-    const r: ComponentImportResult = await api.project
-      .importComponent()
-      .catch((e: Error) => ({ ok: false, message: `The component couldn’t be imported: ${e.message}` }));
-    if (!r.ok) {
-      if (r.message) toast(r.message, 'error');
-      return;
-    }
-    // One this project has already, the same as the file's, adds nothing to take back (#3468).
-    const said = r.reused
-      ? `${r.name ?? 'The component'} is already in this project.`
-      : `${r.updated ? 'Updated' : 'Imported'} ${r.name ?? 'the component'}.`;
-    toast(
-      [said, ...(r.notes ?? [])].join(' '),
-      'info',
-      workspaceKey && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey }) : undefined
-    );
-  };
-  // A saved component's own menu: where it came from, and taking it out of the library.
-  const savedItemsMenu = (c: SavedComponent): MenuItem[] => {
-    // The component of this project it was saved from (#2205), as the project has it now: one deleted since offers nothing.
-    const source = c.source ? st.components[c.source] : undefined;
-    const update = carriesAcross(source) && (dev || source.kind !== 'code') ? source : undefined;
-    return [
-      { heading: c.name },
-      ...(c.from ? [{ heading: `Saved from ${c.from}` }] : []),
-      {
-        label: 'Insert here',
-        icon: <Plus />,
-        onSelect: () =>
-          void add(
-            byKey.get(`saved:${c.id}`)!,
-            bodyRef.current?.querySelector<HTMLElement>(`.insert-tile[data-key="${CSS.escape(`saved:${c.id}`)}"]`) ?? undefined
-          )
-      },
-      {
-        label: 'Rename',
-        icon: <Pencil />,
-        hint: 'In your library',
-        onSelect: () => setState({ modal: { kind: 'rename-saved', id: c.id, digest: c.digest, name: c.name } })
-      },
-      ...(update
-        ? [
-            {
-              label: 'Update in library',
-              icon: <RefreshCw />,
-              hint: `From this project’s ${update.name}`,
-              onSelect: () => void updateSaved(c, update.id)
-            }
-          ]
-        : []),
-      { label: 'Export component…', icon: <Download />, hint: 'As a file', onSelect: () => void exportSavedFile(c) },
-      { separator: true },
-      {
-        label: 'Remove from library',
-        icon: <Trash2 />,
-        danger: true,
-        hint: 'Projects keep their copies',
-        onSelect: () => void removeSavedRow(c)
-      }
-    ];
-  };
-  // Checked again when chosen: the component may have been deleted, or turned into code, since the menu opened.
-  const updateSaved = (c: SavedComponent, definitionId: string) => {
-    const def = getState().snapshot?.state.components[definitionId];
-    if (carriesAcross(def) && (dev || def.kind !== 'code')) void updateInLibrary(c, def.id);
-  };
-  const removeSavedRow = async (c: SavedComponent) => {
-    forgetInsert();
-    const rows = [...(bodyRef.current?.querySelectorAll<HTMLElement>('.insert-group[data-kind="saved"] .insert-tile.saved') ?? [])];
-    savedRefocus.current = {
-      id: c.id,
-      index: Math.max(
-        0,
-        rows.findIndex((r) => r.dataset.key === `saved:${c.id}`)
-      )
-    };
-    if (!(await removeFromLibrary(c))) savedRefocus.current = null;
-  };
   // A theme section's own menu: an editable copy of it, placed nowhere, which a catalogue entry the project hasn't
   // placed yet gets too (installed with its copy, as one step). A code one needs Developer mode, which its dialog says.
   const themeMenu = (it: Item, themeId: string | null): MenuItem[] => {
@@ -2696,130 +1996,35 @@ export function InsertPanel() {
       }
     ];
   };
-  const manageRows = (it: Item): MenuItem[] => {
-    // A saved component is looked up again: one removed from the library meanwhile leaves the menu nothing to offer.
-    if (it.saved) {
-      const now = byKey.get(it.key)?.saved;
-      return now ? savedItemsMenu(now) : [];
-    }
-    if (themeEntry(it)) return themeMenu(it, menuTheme.current);
-    const def = st.components[it.spec.definitionId!];
-    return def ? manageItems(def) : [];
-  };
+  const manageRows = (it: Item): MenuItem[] => (themeEntry(it) ? themeMenu(it, menuTheme.current) : []);
   latestManage.current = manageRows;
   // An open manage menu follows the project: a placement made or removed elsewhere while it is up shows at once.
   const manage = (it: Item) => {
-    menuFor.current = it.saved || themeEntry(it) ? null : (it.spec.definitionId ?? null);
     menuTheme.current = themeEntry(it) ? st.site.themeId : null;
     return () => latestManage.current(it);
   };
 
-  // Each theme's groups together, the site's first. A theme's blocks lead its groups, right after the column layouts
-  // they are made to fill, when they go into an open slot or a container; where they would only be wrapped in a new
-  // section of their own (a page or section selected), the ready-made sections lead and the blocks follow them.
-  // Keyed by theme as well as name: two installed themes may share a name, and their groups stay apart.
-  const blocksLast = !!blockTo?.lead.startsWith('in a new section');
+  // The Sections tab's categories: each theme's, the site's first, then the themes' patterns after the sections they
+  // are made of. A theme's blocks are elements, listed under Elements. Keyed by theme as well as name: two installed
+  // themes may share a name, and their groups stay apart (another theme's are named for it).
   const groups = new Map<string, Item[]>();
+  const blockGroups = new Map<string, Item[]>();
   const groupKey = (it: Item) => `${it.theme?.id ?? it.pattern?.packId ?? ''}\u0000${it.group}`;
-  let groupsOf: string | undefined;
-  const held: Item[] = [];
-  for (const it of sections) {
-    if (it.theme?.id !== groupsOf) {
-      groupsOf = it.theme?.id;
-      const block = sections.find((b) => b.theme?.id === groupsOf && b.kind === 'block');
-      if (block && !blocksLast) groups.set(groupKey(block), []);
-    }
-    if (blocksLast && it.kind === 'block') held.push(it);
-    else groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
+  for (const it of [...sections, ...patternItems]) {
+    const into = it.kind === 'block' ? blockGroups : groups;
+    into.set(groupKey(it), [...(into.get(groupKey(it)) ?? []), it]);
   }
-  // The themes' patterns after the sections they are made of.
-  for (const it of patternItems) groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
-  // Held blocks last, after every theme's sections and patterns, so a theme that offers only blocks cannot lead.
-  for (const it of held) groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
-  // In Variants each section's options sit together, under the section's name.
-  const bandsOf = (list: Item[]) => {
-    const bands: Array<{ key: string; label: string; items: Item[] }> = [];
-    for (const it of list) {
-      const last = bands.at(-1);
-      const key = it.pattern ? it.key : it.key.split('~')[0];
-      if (last && last.key === key) last.items.push(it);
-      else bands.push({ key, label: it.name, items: [it] });
-    }
-    return bands;
-  };
+  // A category that has gone (another theme, a theme removed) shows every section again.
+  const shownCategory = groups.has(category) ? category : ALL_SECTIONS;
   // In search, where every theme's components are listed together, the site theme's are named by it too.
   const groupLine = (it: Item) => (it.theme?.own && otherThemes.length ? `${it.group} from ${it.theme.name}` : it.group);
   const found = query ? (total ? `${total} result${total === 1 ? '' : 's'} for ${q.trim()}` : `No matches for ${q.trim()}`) : '';
-  const confirmed = added ? `Added ${added.name} ${added.where?.lead ?? ''} ${added.where ? placeText(added.where) : ''}` : '';
 
-  // What the strip says next: the item about to be added and where it goes, else where the next one goes.
-  // Under a confirmation there is room for one short line, so it names only the place: the tile in view says what.
-  const aim = query ? (codeActive ? 'new' : (current?.key ?? null)) : (pointed ?? focused);
-  const aimItem = aim && aim !== 'new' && aim !== 'new-component' && aim !== 'import' ? byKey.get(aim) : undefined;
-  const next = !!added;
-  const fallback: Kind = next
-    ? added.kind
-    : query
-      ? 'section'
-      : (scrolled ?? (mine.length || savedItems.length ? topKind : ([...groups.values()].find((l) => l.length)?.[0].kind ?? topKind)));
-  // The next one of what was just added goes where that item now goes, from the new selection.
-  const addedItem = added ? byKey.get(added.key) : undefined;
-  const nextTo = next ? (aimItem ? whereOf(aimItem) : addedItem ? whereOf(addedItem) : where[added.kind]) : null;
-  const nextWhy = next ? (aimItem ? whyOf(aimItem) : addedItem ? whyOf(addedItem) : why[added.kind]) : null;
-  const aimTo = aimItem ? whereOf(aimItem) : null;
-  // The strip names the highlighted result while searching, and a click on it adds it there: not one that can't go there,
-  // nor under a confirmation, where the strip names only the next place.
-  const aimed = !!query && !next && (codeActive || (!!current && !refusalOf(current) && !!aimTo));
-  const NextLine = aimed ? 'button' : 'div';
-  const line: Line =
-    query && !total
-      ? { verb: '' }
-      : aim === 'new'
-        ? { verb: 'Opens the code editor to write a new component' }
-        : aim === 'new-component'
-          ? { verb: getState().settings?.ai?.enabled === false ? 'Starts a new component' : 'Starts a new component, blank or built by AI' }
-          : aim === 'import'
-            ? { verb: 'Adds a component from a file to this project' }
-            : aimItem && refusalOf(aimItem)
-              ? { name: fullName(aimItem), verb: REFUSED_LINE, full: `${fullName(aimItem)} can’t go here. ${refusalOf(aimItem)}` }
-              : next && nextTo
-                ? {
-                    verb: `Next: ${nextTo.lead.replace(/^in a new section /, 'new section ')}`,
-                    target: `${placeText(nextTo)}${nextWhy ? ' (no place inside)' : ''}`,
-                    full: `The next one goes ${nextTo.lead} ${placeText(nextTo)}`,
-                    why: nextWhy
-                  }
-                : aimItem && aimTo
-                  ? {
-                      name: fullName(aimItem),
-                      verb: placeLead(aimTo.lead),
-                      target: placeText(aimTo),
-                      full: `${fullName(aimItem)} goes ${aimTo.lead} ${placeText(aimTo)}`,
-                      why: whyOf(aimItem)
-                    }
-                  : aimItem?.spec.primitive === 'slot'
-                    ? { verb: SLOT_NO_PLACE }
-                    : !next && !query && !scrolled && slotItems.length
-                      ? // A component's own slots lead the panel while it is edited: they say where they go.
-                        slotsTo
-                        ? { verb: `Slots go ${slotsTo.lead}`, target: placeText(slotsTo) }
-                        : { verb: SLOT_NO_PLACE }
-                      : where[fallback]
-                        ? {
-                            // With a reason to say too, a group's line takes an item's rows.
-                            ...(why[fallback]
-                              ? { name: KIND_SUBJECT[fallback].replace(/ go$/, ''), verb: placeLead(where[fallback]!.lead) }
-                              : { verb: `${KIND_SUBJECT[fallback]} ${where[fallback]!.lead}` }),
-                            target: placeText(where[fallback]!),
-                            full: `${KIND_SUBJECT[fallback]} ${where[fallback]!.lead} ${placeText(where[fallback]!)}`,
-                            why: why[fallback]
-                          }
-                        : (fallback === 'component' && mine.length > 0) || (fallback === 'saved' && savedItems.length > 0)
-                          ? // A library whose components go to different places has no one answer: each says its own.
-                            { verb: 'Point to a component to see where it goes' }
-                          : where.section
-                            ? { verb: `${KIND_SUBJECT.section} ${where.section.lead}`, target: placeText(where.section) }
-                            : { verb: '' };
+  // The place on the page a click would put the item under the pointer or keyboard focus, or the result highlighted
+  // as search is typed in, is marked there by a line (#6828): drawn only while Insert shows and the place takes it.
+  const aim = query ? (typing ? (current?.key ?? null) : null) : (pointed ?? focused);
+  const aimItem = aim ? byKey.get(aim) : undefined;
+  spot.current = open && aimItem && !refusalOf(aimItem) ? insertSpot(st, planOf(aimItem).at) : null;
 
   const peekItem = peek && byKey.get(peek.key);
   /** Where an item that is wrapped as it goes in lands, for its preview. */
@@ -2829,164 +2034,6 @@ export function InsertPanel() {
   };
   const panelRect = peekItem ? bodyRef.current?.closest('.side-panel')?.getBoundingClientRect() : undefined;
 
-  const newComponent = (
-    <button
-      className="insert-tile new"
-      data-kind="new"
-      data-key="new-component"
-      onClick={() => setState({ modal: { kind: 'new-component' } })}
-      {...hover('new-component')}
-    >
-      <span className="ico">
-        <Plus />
-      </span>
-      <strong>Create component</strong>
-    </button>
-  );
-  const newCode = writesCode && (
-    <button className="insert-tile new" data-kind="new" data-key="new" onClick={writeCode} {...hover('new')}>
-      <span className="ico">
-        <Code />
-      </span>
-      <strong>New code component</strong>
-    </button>
-  );
-  const importTile = (
-    <button className="insert-tile new" data-kind="import" data-key="import" onClick={() => void importPackage()} {...hover('import')}>
-      <span className="ico">
-        <Upload />
-      </span>
-      <strong>Import component…</strong>
-    </button>
-  );
-  // Four components before Show all; a component's own options (in Variants) come with it.
-  const components = mine.filter((it) => !it.variant).length;
-  let counted = 0;
-  const shownMine = allMine ? mine : mine.filter((it) => (it.variant ? counted <= MINE_SHOWN : ++counted <= MINE_SHOWN));
-  const showAll = components > MINE_SHOWN && (
-    <button className="btn btn-sm btn-ghost insert-more" aria-expanded={allMine} onClick={() => setAllMine(!allMine)}>
-      <ChevronDown aria-hidden="true" />
-      <span className="lbl">{allMine ? 'Show fewer' : narrow ? `Show all ${components}` : `Show all ${components} components`}</span>
-    </button>
-  );
-  // Once there are components, making or importing another is one menu in the group's head, so the library's own
-  // commands never stand between the author and the palette; the empty library keeps them as its way in.
-  const libraryActions = (): MenuItem[] => [
-    {
-      label: 'Create component',
-      icon: <Plus />,
-      hint: getState().settings?.ai?.enabled === false ? 'Blank, ready for elements' : 'Blank or built by AI',
-      onSelect: () => setState({ modal: { kind: 'new-component' } })
-    },
-    ...(writesCode
-      ? [
-          {
-            label: 'New code component',
-            icon: <Code />,
-            hint: 'In the code editor',
-            onSelect: writeCode
-          }
-        ]
-      : []),
-    { label: 'Import component…', icon: <Upload />, hint: 'From a file', onSelect: () => void importPackage() }
-  ];
-  /** What Insert's Import menu offers: a Figma frame (#5377, #5378), a Webflow section (#5385) or HTML markup (#5512). */
-  const importItems = (opener?: HTMLElement): MenuItem[] => [
-    ...(!guest && !snap.readOnly
-      ? [
-          {
-            label: 'Import from Figma',
-            icon: <Frame />,
-            hint: 'By link or saved JSON',
-            // Once the menu has gone: a dialog opened under it has its first field's focus taken back by the menu,
-            // and then lost with the menu, rather than starting on Frame link.
-            onSelect: () => {
-              const key = snap.workspaceKey;
-              afterOverlaysClose(() => setFigmaFor(key));
-            }
-          }
-        ]
-      : []),
-    ...(!viewerOnly
-      ? [
-          {
-            label: 'Paste from Webflow',
-            icon: <ClipboardPaste />,
-            hint: 'A section copied in Designer',
-            onSelect: () => setState({ modal: { kind: 'webflow-paste' as const, opener } })
-          },
-          {
-            label: 'Paste HTML',
-            icon: <CodeXml />,
-            hint: 'Markup you copied',
-            onSelect: () => setState({ modal: { kind: 'webflow-paste' as const, source: 'html' as const, opener } })
-          }
-        ]
-      : [])
-  ];
-  /** A saved component's picture, marked as a component or code, or as just added. */
-  const libraryPic = (it: Item) => {
-    const def = st.components[it.spec.definitionId!];
-    // An option in Variants is pictured with that option chosen (#3464), marked as an option; its swatch stands in until then.
-    if (it.variant)
-      return (
-        <span className="insert-lib-pic opt">
-          {def ? (
-            <ComponentThumb
-              definitionId={def.id}
-              variants={it.spec.variants}
-              active={open}
-              fallback={
-                <span className="insert-lib-opt" aria-hidden="true">
-                  <SwatchBook />
-                </span>
-              }
-            />
-          ) : (
-            <span className="insert-lib-opt" aria-hidden="true">
-              <SwatchBook />
-            </span>
-          )}
-          <span className={`insert-lib-mark${justAdded(it) ? ' done' : ''}`} aria-hidden="true">
-            {justAdded(it) ? <Check /> : <SwatchBook />}
-          </span>
-        </span>
-      );
-    return (
-      <span className="insert-lib-pic">
-        {def && <ComponentThumb definitionId={def.id} active={open} fallback={<DesignSketch def={def} st={st} />} />}
-        <span className={`insert-lib-mark${justAdded(it) ? ' done' : ''}`} aria-hidden="true">
-          {justAdded(it) ? <Check /> : it.code ? <Code /> : <Component />}
-        </span>
-      </span>
-    );
-  };
-  /** What a row says under its name: its option's axis, else whether and where it is used. */
-  const libraryMeta = (it: Item) => {
-    if (it.variant) return `${it.variant.axis} option`;
-    const u = it.usage;
-    // Where it is used comes first; in Variants, the look it has by default; a theme copy says so once it has no place to name.
-    const after = u?.status === 'used' ? u.where : it.copyOf ? `copy of ${it.copyOf}` : it.themeCopy ? 'theme copy' : '';
-    return (
-      <>
-        <span className="insert-lib-kind" aria-hidden="true">
-          {justAdded(it) ? <Check /> : it.code ? <Code /> : <Component />}
-        </span>
-        <span className="use">{u?.short ?? 'Not used'}</span>
-        {/* Where it is used reads as the count's value, as the peek says it ("Used twice: Home +1"). */}
-        <InsertItemLocation lead={u?.status === 'used' ? ': ' : ', '} text={after} />
-      </>
-    );
-  };
-  const libraryWho = (it: Item) =>
-    [
-      it.code ? 'code component' : 'component',
-      it.variant ? `${it.variant.axis.toLowerCase()} option of ${it.name}` : '',
-      it.copyOf ? `copy of ${it.copyOf}` : '',
-      it.themeCopy ? `copy of the theme's ${it.themeCopy} section` : ''
-    ]
-      .filter(Boolean)
-      .join(', ');
   // Basic elements, and the column layouts offered near the top of the panel: a Grid with its columns ready to fill.
   // The layouts' names ("Asymmetric split", "Sidebar + main") are phrases too long for half the default panel, so they
   // list one to a row and read as one even set; the single words of the basic elements keep two columns.
@@ -3014,197 +2061,74 @@ export function InsertPanel() {
       />
     </section>
   );
-  const yours = (
-    <section className="insert-group" data-kind="component" aria-labelledby={`${id}-yours`}>
-      <div className="insert-head-row">
-        <h4 className="insert-head" id={`${id}-yours`}>
-          Your components
-          {components > 0 && <span className="count">{components}</span>}
-        </h4>
-        {components > 0 && (
-          <Tooltip side="right" label="New component" state="Create one, write one in code, or import one">
-            <button
-              className="btn btn-sm btn-ghost insert-lib-new"
-              {...menu.triggerProps('library-new')}
-              aria-label="New component"
-              onClick={(e) => {
-                // Not a theme section's menu: a theme change leaves it open.
-                menuTheme.current = null;
-                menu.openAt(e.currentTarget, libraryActions, 'New component');
-              }}
-            >
-              <Plus aria-hidden="true" />
-              <span className="lbl">New</span>
-            </button>
-          </Tooltip>
-        )}
-      </div>
-      {!components && (
-        <div className="insert-lib-empty">
-          <span className="ico" aria-hidden="true">
-            <Component />
-          </span>
-          <span className="txt">
-            <strong>Reuse what you design</strong>
-            <span>
-              Start one below, or right-click a group on the page and choose <b>Create component</b>. It appears here, ready to add to any
-              page.
-            </span>
-          </span>
-        </div>
-      )}
+  /** One category's sections: under "All sections" each with its heading; chosen alone, the menu names it, so its
+   *  heading is kept for assistive technology only. */
+  const sectionGroup = (key: string, list: Item[], gi: number, alone: boolean) => (
+    <section key={key} className="insert-group" data-kind={list[0].kind} aria-labelledby={`${id}-g${gi}`}>
+      <h4 className={alone ? 'sr-only' : 'insert-head'} id={`${id}-g${gi}`}>
+        {list[0].group}
+      </h4>
       <TileGrid
-        items={shownMine}
-        labelledBy={`${id}-yours`}
-        className="compact list managed"
+        items={list}
+        labelledBy={`${id}-g${gi}`}
+        className="list pictures"
         cols={1}
-        extra={(components > 0 ? [showAll] : [newComponent, newCode, importTile]).filter(Boolean) as ReactNode[]}
         render={(it) =>
           tileTip(
             it,
             <button
-              className={`insert-tile project${it.depth ? ' sub' : ''}${it.variant ? ' option' : ''}${justAdded(it) ? ' just-added' : ''}`}
+              className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`}
               {...tileProps(it)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, e.currentTarget);
-              }}
+              onContextMenu={
+                themeEntry(it)
+                  ? (e) => {
+                      e.preventDefault();
+                      menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, e.currentTarget);
+                    }
+                  : undefined
+              }
             >
-              {!!it.depth && !it.variant && <CornerDownRight className="insert-lib-branch" aria-hidden="true" />}
-              {libraryPic(it)}
-              <span className="txt">
-                <strong>{it.variant ? it.variant.option : it.name}</strong>
-                <small className="insert-lib-meta">{libraryMeta(it)}</small>
-                {showVariants && it.defaults && !it.variant && <small className="insert-defaults">Default: {it.defaults}</small>}
-                <span className="sr-only">, {libraryWho(it)}</span>
+              <SectionThumb it={it} />
+              {/* One picture to a row: its name on one line under it, cut short where it must be and read in full in
+                  the tooltip. */}
+              <span className="insert-label">
+                <strong>{it.name}</strong>
+                {badge(it)}
               </span>
-              {badge(it)}
               {description(it)}
             </button>,
-            {
-              label: it.variant ? `${it.name}: ${it.variant.option}` : it.name,
-              clipped: !it.variant,
-              state: it.variant
-                ? undefined
-                : [it.copyOf ? `Copy of ${it.copyOf}` : it.themeCopy ? `Copy of the theme's ${it.themeCopy}` : '', it.description]
-                    .filter(Boolean)
-                    .join(' — ') || undefined
-            }
-          )
-        }
-        aside={(it) =>
-          it.variant ? null : (
-            <Tooltip side="right" label="Manage" state="Rename, edit, see where it is used, or delete">
-              <button
-                className="icon-btn insert-manage"
-                {...menu.triggerProps(`manage-${it.key}`)}
-                aria-label={`Manage ${it.name}`}
-                onClick={(e) => menu.openAt(e.currentTarget, manage(it), `Manage ${it.name}`)}
-              >
-                <Ellipsis />
-              </button>
-            </Tooltip>
+            // Only the name counts as cut: the picture crops its thumbnail on purpose.
+            { label: it.name, clipped: '.insert-label strong' }
           )
         }
       />
     </section>
   );
-
-  /** A saved component's mark: the library's, or code's, or just added. */
-  const savedPic = (it: Item) => (
-    <span className="insert-lib-pic saved" aria-hidden="true">
-      {it.saved && (
-        <SavedComponentThumb
-          id={it.saved.id}
-          thumb={it.saved.thumb}
-          active={open}
-          fallback={
-            <span className="saved-blank">
-              <Library />
-            </span>
-          }
-        />
-      )}
-      <span className={`insert-lib-mark${justAdded(it) ? ' done' : ''}`}>
-        {justAdded(it) ? <Check /> : it.code ? <Code /> : <Library />}
-      </span>
-    </span>
-  );
-  const savedWho = (it: Item) =>
-    [
-      it.code ? 'saved code component' : it.saved?.role === 'element' ? 'saved element' : 'saved section',
-      it.saved?.from ? `from ${it.saved.from}` : ''
-    ]
-      .filter(Boolean)
-      .join(' ');
-  const savedGroup = (
-    <section className="insert-group" data-kind="saved" aria-labelledby={`${id}-saved`}>
-      <h4 className="insert-head" id={`${id}-saved`}>
-        {SAVED_GROUP}
-        {savedItems.length > 0 && <span className="count">{savedItems.length}</span>}
-      </h4>
-      {!savedItems.length && (
-        <div className="insert-lib-empty">
-          <span className="ico" aria-hidden="true">
-            <Library />
-          </span>
-          <span className="txt">
-            <strong>Keep a component for every project</strong>
-            <span>
-              Choose <b>Save to personal library</b> in a component’s menu. It appears here in every project you open.
-            </span>
-          </span>
-        </div>
-      )}
-      {savedItems.length > 0 && (
-        <TileGrid
-          items={savedItems}
-          labelledBy={`${id}-saved`}
-          className="compact list managed"
-          cols={1}
-          render={(it) =>
-            tileTip(
-              it,
-              <button
-                className={`insert-tile project saved${justAdded(it) ? ' just-added' : ''}`}
-                {...tileProps(it)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  menu.open(e.clientX, e.clientY, manage(it), `Manage saved ${it.name}`, e.currentTarget);
-                }}
-              >
-                {savedPic(it)}
-                <span className="txt">
-                  <strong>{it.name}</strong>
-                  {/* Said once, in words, by the line after it: the chip and the place are for the eye. */}
-                  <small className="insert-lib-meta" aria-hidden="true">
-                    <span className="insert-lib-chip">{it.code ? 'Code' : it.saved?.role === 'element' ? 'Element' : 'Section'}</span>
-                    <InsertItemLocation lead=" " text={it.saved?.from ? `From ${it.saved.from}` : ''} />
-                  </small>
-                  <span className="sr-only">, {savedWho(it)}</span>
-                </span>
-                {badge(it)}
-                {description(it)}
-              </button>,
-              { label: it.name, clipped: true, state: it.description || undefined }
-            )
-          }
-          aside={(it) => (
-            <Tooltip side="right" label="Manage" state="Rename, update, export, or remove from your library">
-              <button
-                className="icon-btn insert-manage"
-                {...menu.triggerProps(`saved-${it.key}`)}
-                aria-label={`Manage saved ${it.name}`}
-                onClick={(e) => menu.openAt(e.currentTarget, manage(it), `Manage saved ${it.name}`)}
-              >
-                <Ellipsis />
-              </button>
-            </Tooltip>
-          )}
-        />
-      )}
-    </section>
-  );
+  const sectionEntries = [...groups.entries()];
+  const blockEntries = [...blockGroups.entries()];
+  const tabs: Array<{ value: InsertTab; label: string }> = [
+    { value: 'sections', label: 'Sections' },
+    { value: 'elements', label: 'Elements' }
+  ];
+  const chooseTab = (t: InsertTab) => {
+    if (t === tab) return;
+    setTab(t);
+    setPeek(null);
+    setPointed(null);
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    browseTop.current = 0;
+  };
+  // Left and Right (and Home and End) move between the two tabs and choose the one reached (WAI-ARIA APG tabs).
+  const onTabKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    const i = tabs.findIndex((t) => t.value === tab);
+    const step = rowStep(e.key, e.currentTarget);
+    const n = step ? i + step : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
+    if (n === null) return;
+    e.preventDefault();
+    const next = tabs[(n + tabs.length) % tabs.length].value;
+    chooseTab(next);
+    requestAnimationFrame(() => document.getElementById(`${id}-tab-${next}`)?.focus());
+  };
 
   return (
     <div className={`insert-panel${narrow ? ' narrow' : ''}`} onKeyDown={onPanelKey}>
@@ -3218,190 +2142,91 @@ export function InsertPanel() {
           }}
         />
       )}
-      <div className="panel-head">
+      {/* Title, search, the two tabs and, on Sections, the category menu: nothing else stands above the list (#6828). */}
+      <div className="panel-head insert-title">
         <h3>Insert</h3>
-        {/* Both actions keep their places in every state: from a search, the jump clears it and goes to the elements. */}
-        <Tooltip
-          side="right"
-          label={narrow ? 'Elements' : undefined}
-          state={query ? 'Clear the search and jump to the basic elements' : 'Jump to the basic elements'}
-        >
-          <button
-            className="btn btn-sm btn-ghost insert-jump"
-            aria-label={narrow ? 'Elements' : undefined}
-            onClick={() => (query ? (search(''), requestAnimationFrame(() => jumpToElements())) : jumpToElements())}
-          >
-            <ChevronsDown aria-hidden="true" />
-            <span className="lbl">Elements</span>
-          </button>
-        </Tooltip>
-        <Tooltip
-          side="right"
-          label={narrow ? 'Variants' : undefined}
-          state="Lists each section's and component's variants (tone, layout) as their own items"
-        >
-          <button
-            className="btn btn-sm btn-ghost insert-variants"
-            aria-pressed={showVariants}
-            aria-label={narrow ? 'Variants' : undefined}
-            onClick={toggleVariants}
-          >
-            <SwatchBook aria-hidden="true" />
-            <span className="lbl">Variants</span>
-          </button>
-        </Tooltip>
       </div>
-      <div className="insert-search-row">
-        <div className="search insert-search">
-          <Search aria-hidden="true" />
-          <input
-            ref={searchRef}
-            className="input"
-            role="combobox"
-            aria-expanded={!!query && total > 0}
-            aria-controls={query && total ? `${id}-results` : undefined}
-            aria-autocomplete="list"
-            aria-activedescendant={query && total && at >= 0 ? `${id}-r${at}` : undefined}
-            // One word stays whole beside the Import trigger at every panel width; the name keeps the full purpose.
-            placeholder="Search"
-            aria-label="Search items to add"
-            value={q}
-            spellCheck={false}
-            onChange={(e) => search(e.target.value)}
-            onKeyDown={onSearchKey}
-            onFocus={() => {
-              setTyping(true);
-              peekResult();
-            }}
-            onBlur={() => {
-              setTyping(false);
-              if (query) setPeek(null);
-            }}
-          />
-          {q && (
-            <Tooltip side="right" label="Clear search" shortcut="clearSearch">
-              <button className="icon-btn sm insert-clear" aria-label="Clear search" onClick={clear}>
-                <X />
-              </button>
-            </Tooltip>
-          )}
-        </div>
-        {/* Figma, Webflow and HTML come in through one named menu beside search: in reach while searching, and one
-            button at every panel width, so none of them is pushed under the splitter at the panel's edge. */}
-        {importItems().length > 0 && (
-          <Tooltip side="right" label={narrow ? 'Import' : undefined} state="Add a Figma frame, a Webflow section or HTML markup">
-            <button
-              className="btn btn-sm btn-ghost insert-import"
-              {...menu.triggerProps('import')}
-              aria-label={narrow ? 'Import' : undefined}
-              onClick={(e) => {
-                // Not a theme section's menu: a theme change leaves it open.
-                menuTheme.current = null;
-                const opener = e.currentTarget;
-                menu.openAt(opener, () => importItems(opener), 'Import');
-              }}
-            >
-              <Import aria-hidden="true" />
-              <span className="lbl">Import</span>
+      <div className="search insert-search">
+        <Search aria-hidden="true" />
+        <input
+          ref={searchRef}
+          className="input"
+          role="combobox"
+          aria-expanded={!!query && total > 0}
+          aria-controls={query && total ? `${id}-results` : undefined}
+          aria-autocomplete="list"
+          aria-activedescendant={query && total && at >= 0 ? `${id}-r${at}` : undefined}
+          placeholder="Search sections and elements"
+          aria-label="Search sections and elements"
+          value={q}
+          spellCheck={false}
+          onChange={(e) => search(e.target.value)}
+          onKeyDown={onSearchKey}
+          onFocus={() => {
+            setTyping(true);
+            peekResult();
+          }}
+          onBlur={() => {
+            setTyping(false);
+            if (query) setPeek(null);
+          }}
+        />
+        {q && (
+          <Tooltip side="right" label="Clear search" shortcut="clearSearch">
+            <button className="icon-btn sm insert-clear" aria-label="Clear search" onClick={clear}>
+              <X />
             </button>
           </Tooltip>
         )}
       </div>
-      {/* Whose sections and blocks to browse, once another theme is installed (#3797). Search reaches them all. */}
-      {otherThemes.length > 0 && !query && (
-        <label className="insert-theme">
-          <span>Sections from</span>
-          <select className="select sm" value={view} onChange={(e) => setThemeView({ view: e.target.value, for: themeScope })}>
-            <option value={SITE_VIEW}>{offered.find((p) => p.id === st.site.themeId)?.name ?? st.site.themeId} (site theme)</option>
-            <option value={ALL_VIEW}>All themes</option>
-            {otherThemes.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
+      {/* Hidden while searching, which reaches both tabs. */}
+      {!query && (
+        <div className="insert-tabs" role="tablist" aria-label="What to add" onKeyDown={onTabKey}>
+          {tabs.map((t) => (
+            <button
+              key={t.value}
+              id={`${id}-tab-${t.value}`}
+              role="tab"
+              className="insert-tab"
+              aria-selected={tab === t.value}
+              aria-controls={`${id}-panel`}
+              tabIndex={tab === t.value ? 0 : -1}
+              onClick={() => chooseTab(t.value)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       )}
-      <div
-        ref={stripRef}
-        className={`insert-where${added ? ' added' : ''}${!added && !line.verb && !line.name ? ' blank' : ''}`}
-        onMouseEnter={() => added && setHoldPointer(true)}
-        onMouseLeave={() => setHoldPointer(false)}
-        onFocus={() => added && setHoldFocus(true)}
-        onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setHoldFocus(false)}
-      >
-        {added && (
-          <div className="insert-where-done" key={added.n}>
-            <Check aria-hidden="true" />
-            <Tooltip side="right" label={confirmed} clipped>
-              <span className="txt">
-                Added <b>{added.name}</b>
-              </span>
-            </Tooltip>
-            {undo && (
-              <Tooltip side="right" label={`Undo adding ${added.name}`} shortcut="undo">
-                <button
-                  className="btn btn-sm btn-ghost insert-undo"
-                  aria-label={`Undo adding ${added.name}`}
-                  onClick={() => {
-                    undo.run();
-                    setAdded(null);
-                    searchRef.current?.focus({ preventScroll: true });
-                  }}
-                >
-                  <Undo2 aria-hidden="true" />
-                  <span className="lbl">Undo</span>
-                </button>
-              </Tooltip>
-            )}
-          </div>
-        )}
-        {/* While searching, the strip names the highlighted result and where it goes: a button that adds it there, as Enter
-            does (#5303), first showing it when it is scrolled out of view. Out of the tab order, since Enter in search is the keyboard's way, and pressing it keeps the cursor
-            in search, so typing carries on. */}
-        <NextLine
-          className={`insert-where-next${line.verb === REFUSED_LINE ? ' refused' : ''}${aimed ? ' go' : ''}`}
-          {...(aimed
-            ? {
-                type: 'button',
-                tabIndex: -1,
-                'aria-label':
-                  codeActive || !aimItem || !aimTo
-                    ? 'Open the code editor for a new component'
-                    : withWhy(`Add ${fullName(aimItem)} ${aimTo.lead} ${placeText(aimTo)}`, whyOf(aimItem)),
-                onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
-                // As Enter does: a result scrolled out of view is shown first, and the next click adds it.
-                onClick: () => revealAimed() || addAimed()
-              }
-            : {})}
+      {!query && tab === 'sections' && sectionEntries.length > 1 && (
+        <select
+          className="select sm insert-category"
+          aria-label="Category"
+          value={shownCategory}
+          onChange={(e) => {
+            setCategory(e.target.value);
+            setPeek(null);
+            if (bodyRef.current) bodyRef.current.scrollTop = 0;
+            browseTop.current = 0;
+          }}
         >
-          {line.verb === REFUSED_LINE ? <Ban aria-hidden="true" /> : (line.verb || line.name) && <CornerDownRight aria-hidden="true" />}
-          <Tooltip side="right" label={lineText(line) || undefined} clipped>
-            <span className={`txt${next || line.name ? ' split' : ''}`}>
-              <LineText line={line} row={next} />
-            </span>
-          </Tooltip>
-          {query && (codeActive || (current && !refusalOf(current))) && typing && (
-            <Tooltip side="right" label={codeActive ? 'Enter opens it' : 'Enter adds it'}>
-              <kbd className="kbd">↵</kbd>
-            </Tooltip>
-          )}
-        </NextLine>
-      </div>
+          <option value={ALL_SECTIONS}>All sections</option>
+          {sectionEntries.map(([key, list]) => (
+            <option key={key} value={key}>
+              {list[0].group}
+            </option>
+          ))}
+        </select>
+      )}
       <p className="sr-only" role="status">
         {found}
-      </p>
-      <p className="sr-only" role="status">
-        {confirmed}
-        {undo ? '. Undo is available' : ''}
-        {added && added.n % 2 ? '\u00a0' : ''}
       </p>
       {(['section', 'block', 'element'] as const).map((k) => (
         <span key={k} id={`${id}-to-${k}`} hidden>
           {where[k] ? withWhy(`${KIND_SUBJECT[k]} ${where[k]!.lead} ${placeText(where[k]!)}`, why[k]) : ''}
         </span>
       ))}
-      {[...mine, ...savedItems, ...slotItems, ...elements.filter(ownLine), ...allSections.filter(ownLine)].map((it) => {
+      {[...slotItems, ...elements.filter(ownLine), ...allSections.filter(ownLine)].map((it) => {
         const w = whereOf(it);
         return (
           <span key={it.key} id={`${id}-to-${it.key}`} hidden>
@@ -3412,6 +2237,8 @@ export function InsertPanel() {
       <div
         className="panel-body insert-body"
         ref={bodyRef}
+        id={`${id}-panel`}
+        {...(query ? {} : { role: 'tabpanel', 'aria-labelledby': `${id}-tab-${tab}` })}
         onKeyDown={gridKeys}
         onFocus={onBodyFocus}
         onBlur={onBodyBlur}
@@ -3430,7 +2257,7 @@ export function InsertPanel() {
                 <Tooltip
                   side="right"
                   key={it.key}
-                  label={peekable(it.kind) ? undefined : it.variant ? `${it.name} (${optionLabel(it)})` : it.name}
+                  label={peekable(it.kind) ? undefined : it.name}
                   clipped
                   state={refusalOf(it) ?? (!fromTheme(it) && it.description ? it.description : undefined)}
                 >
@@ -3446,7 +2273,7 @@ export function InsertPanel() {
                     className={`insert-result${it === current ? ' active' : ''}`}
                     onMouseDown={(e) => e.preventDefault()}
                     onContextMenu={
-                      it.kind === 'component' || it.kind === 'saved' || themeEntry(it)
+                      themeEntry(it)
                         ? (e) => {
                             e.preventDefault();
                             menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, searchRef.current);
@@ -3456,10 +2283,10 @@ export function InsertPanel() {
                     onMouseMove={() =>
                       !document.documentElement.classList.contains('insert-dragging') && (i !== at ? highlight(i) : !peek && peekResult())
                     }
-                    {...(it.saved ? {} : dragFrom(it))}
+                    {...dragFrom(it)}
                     onClick={(e) => {
                       searchRef.current?.focus({ preventScroll: true });
-                      if (clickAdds(it, e)) void add(it);
+                      if (!endsDrag(e)) void add(it);
                     }}
                   >
                     {fromTheme(it) ? (
@@ -3471,98 +2298,21 @@ export function InsertPanel() {
                         )}
                         <SectionThumb it={it} size="thumb" />
                       </span>
-                    ) : it.kind === 'component' ? (
-                      libraryPic(it)
-                    ) : it.kind === 'saved' ? (
-                      savedPic(it)
                     ) : (
                       iconFor(it)
                     )}
                     <span className="txt">
-                      <strong>{(fromTheme(it) && showVariants) || it.variant ? `${it.name} (${optionLabel(it)})` : it.name}</strong>
+                      <strong>{it.name}</strong>
                       <small>
                         {/* Read after the name with a pause, never run into it. */}
                         <span className="sr-only">, </span>
-                        {fromTheme(it) ? (
-                          it.variant ? (
-                            `${groupLine(it)}, ${afterComma(it.variant.axis)} option`
-                          ) : showVariants && it.defaults ? (
-                            `${groupLine(it)}, defaults to ${it.defaults}`
-                          ) : (
-                            groupLine(it)
-                          )
-                        ) : it.kind === 'element' ? (
-                          'Basic element'
-                        ) : it.kind === 'saved' ? (
-                          // What it is and where it was saved from, in words, as its browse card says it.
-                          `S${savedWho(it).slice(1)}`
-                        ) : (
-                          <span className="insert-lib-meta">
-                            <span className="use">
-                              {[
-                                it.code ? 'Code' : '',
-                                // A component of the site's own that is placed nowhere says so, as its browse card does.
-                                it.variant
-                                  ? `${it.variant.axis} option`
-                                  : (it.usage?.short ??
-                                    (it.kind === 'component' && !it.code && !it.themeCopy && !it.copyOf ? 'Not used' : ''))
-                              ]
-                                .filter(Boolean)
-                                .map((t, i) => (i ? afterComma(t) : t))
-                                .join(', ')}
-                            </span>
-                            {/* After what it is and how it is used, a comma; alone on the line, it starts it. */}
-                            {!it.variant && (
-                              <InsertItemLocation
-                                lead={it.usage?.status === 'used' ? ': ' : it.code || it.usage?.short ? ', ' : ''}
-                                text={
-                                  it.usage?.status === 'used'
-                                    ? it.usage.where
-                                    : it.themeCopy
-                                      ? it.code || it.usage?.short
-                                        ? 'theme copy'
-                                        : 'Theme copy'
-                                      : it.copyOf
-                                        ? `${it.code || it.usage?.short ? 'copy' : 'Copy'} of ${it.copyOf}`
-                                        : ''
-                                }
-                              />
-                            )}
-                          </span>
-                        )}
+                        {fromTheme(it) ? groupLine(it) : 'Basic element'}
                       </small>
-                      {it.kind === 'component' && <span className="sr-only">, {libraryWho(it)}. Shift F10 to manage it</span>}
-                      {/* Its subtitle already says where it was saved from. */}
-                      {it.kind === 'saved' && <span className="sr-only">. Shift F10 to manage it</span>}
                     </span>
                     {description(it)}
                   </div>
                 </Tooltip>
               ))}
-              {offersCode && (
-                <div
-                  id={`${id}-r${results.length}`}
-                  role="option"
-                  data-kind="new"
-                  data-key="new"
-                  aria-selected={codeActive}
-                  className={`insert-result${codeActive ? ' active' : ''}`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseMove={() => at !== results.length && highlight(results.length)}
-                  onClick={writeCode}
-                >
-                  <span className="ico">
-                    <Code />
-                  </span>
-                  <span className="txt">
-                    <strong>New code component</strong>
-                    <small>
-                      <span className="sr-only">, </span>
-                      Opens the code editor
-                    </small>
-                  </span>
-                </div>
-              )}
             </div>
           ) : (
             <div className="insert-none">
@@ -3574,75 +2324,18 @@ export function InsertPanel() {
               </button>
             </div>
           )
+        ) : tab === 'sections' ? (
+          sectionEntries.length ? (
+            sectionEntries
+              .map(([key, list], gi) => ({ key, list, gi }))
+              .filter((g) => shownCategory === ALL_SECTIONS || g.key === shownCategory)
+              .map((g) => sectionGroup(g.key, g.list, g.gi, shownCategory !== ALL_SECTIONS))
+          ) : (
+            <p className="insert-empty">The site’s theme has no sections to add.</p>
+          )
         ) : (
           <>
             {slotItems.length > 0 && elementGroup('slots', SLOTS, slotItems)}
-            {lead && yours}
-            {savedItems.length > 0 && savedGroup}
-            {[...groups.entries()].map(([group, list], gi) => (
-              <section
-                key={group}
-                className="insert-group"
-                data-kind={list[0].kind}
-                data-group={list[0].kind === 'block' ? 'blocks' : undefined}
-                aria-labelledby={`${id}-g${gi}`}
-              >
-                <h4 className="insert-head" id={`${id}-g${gi}`}>
-                  {list[0].group}
-                </h4>
-                <TileGrid
-                  {...(showVariants ? { bands: bandsOf(list) } : { items: list })}
-                  labelledBy={`${id}-g${gi}`}
-                  className={[showVariants && 'banded', narrow && 'list'].filter(Boolean).join(' ')}
-                  cols={narrow ? 1 : 2}
-                  render={(it) =>
-                    tileTip(
-                      it,
-                      <button
-                        className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`}
-                        aria-label={showVariants ? [it.name, optionLabel(it), it.defaults].filter(Boolean).join(', ') : undefined}
-                        {...tileProps(it)}
-                        onContextMenu={
-                          themeEntry(it)
-                            ? (e) => {
-                                e.preventDefault();
-                                menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, e.currentTarget);
-                              }
-                            : undefined
-                        }
-                      >
-                        <SectionThumb it={it} />
-                        {/* Every pictured tile keeps two lines for its name, so a group's rows step evenly; a longer
-                          name is cut at two lines and read in full in the tooltip. In Variants the theme's own look
-                          is named by what it is ("Card"), on the same line as its siblings' options. */}
-                        <span className="insert-label">
-                          <strong>
-                            {/* In Variants the theme's own look says so in its caption, off its picture, ahead of its
-                              name so a long name cut at two lines never takes the badge with it. */}
-                            {showVariants && !it.variant && it.defaults && (
-                              <>
-                                <span className="badge insert-default-mark">Default</span>{' '}
-                              </>
-                            )}
-                            {showVariants ? (!it.variant && it.defaults ? it.defaults : optionLabel(it)) : it.name}
-                          </strong>
-                          {badge(it)}
-                        </span>
-                        {description(it)}
-                      </button>,
-                      {
-                        label: showVariants
-                          ? `${it.name}: ${!it.variant && it.defaults ? `${it.defaults} (theme default)` : optionLabel(it)}`
-                          : it.name,
-                        // Only the name counts as cut: the picture crops its thumbnail on purpose.
-                        clipped: '.insert-label strong'
-                      }
-                    )
-                  }
-                />
-              </section>
-            ))}
-            {/* Ready-made sections lead; the abstract layouts follow them. */}
             {elementGroup(
               'columns',
               COLUMN_LAYOUTS,
@@ -3653,31 +2346,42 @@ export function InsertPanel() {
               'Basic elements',
               elements.filter((it) => it.group !== COLUMN_LAYOUTS)
             )}
-            {!lead && yours}
-            {!savedItems.length && savedGroup}
+            {blockEntries.map(([key, list], gi) => (
+              <section key={key} className="insert-group" data-kind="block" data-group="blocks" aria-labelledby={`${id}-b${gi}`}>
+                <h4 className="insert-head" id={`${id}-b${gi}`}>
+                  {list[0].group}
+                </h4>
+                <TileGrid
+                  items={list}
+                  labelledBy={`${id}-b${gi}`}
+                  className="list pictures"
+                  cols={1}
+                  render={(it) =>
+                    tileTip(
+                      it,
+                      <button className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`} {...tileProps(it)}>
+                        <SectionThumb it={it} />
+                        <span className="insert-label">
+                          <strong>{it.name}</strong>
+                          {badge(it)}
+                        </span>
+                        {description(it)}
+                      </button>,
+                      { label: it.name, clipped: '.insert-label strong' }
+                    )
+                  }
+                />
+              </section>
+            ))}
           </>
         )}
       </div>
-      {peekItem && peek && panelRect && peekItem.kind === 'component' && st.components[peekItem.spec.definitionId!] && (
-        <LibraryPeek
-          it={peekItem}
-          def={st.components[peekItem.spec.definitionId!]}
-          st={st}
-          anchor={peek.rect}
-          panel={panelRect}
-          map={refusalOf(peekItem) || wrapped(planOf(peekItem)) ? null : neighboursAt(st, planOf(peekItem).at)}
-          placement={wrappedPlacement(peekItem)}
-          refused={refusalOf(peekItem)}
-          onEnter={keepPeek}
-          onLeave={searching && document.activeElement === searchRef.current ? keepPeek : () => hidePeek(peek.key)}
-        />
-      )}
       {peekItem && peek && panelRect && fromTheme(peekItem) && (
         <InsertPeek
           it={peekItem}
           anchor={peek.rect}
           panel={panelRect}
-          option={showVariants || peekItem.variant ? `${optionLabel(peekItem)}${peekItem.defaults ? `: ${peekItem.defaults}` : ''}` : null}
+          option={null}
           map={refusalOf(peekItem) || wrapped(planOf(peekItem)) ? null : neighboursAt(st, planOf(peekItem).at)}
           placement={wrappedPlacement(peekItem)}
           refused={refusalOf(peekItem)}

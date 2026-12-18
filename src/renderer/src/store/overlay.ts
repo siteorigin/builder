@@ -68,7 +68,8 @@ export interface OverlayState {
  * A place in a tree that a drag over Layers points at (#4655): the list (its owner, its holder, null for the top level,
  * and the slot) and the layer it goes before (null: the list's end). `skip`: the layers a move takes out of the list,
  * which leave their place. `own`: the CSS order of what lands there (null: not known). `refused`: the place won't take
- * it, so only its list is outlined, as refused.
+ * it, so only its list is outlined, as refused. `lineOnly`: the place a click in Insert would put something (#6828),
+ * marked by its line alone, and by its list's outline only where the list is empty and has no gap to draw.
  */
 export interface TreeDrop {
   owner: OwnerRef;
@@ -78,6 +79,7 @@ export interface TreeDrop {
   skip?: string[];
   own?: number | null;
   refused?: boolean;
+  lineOnly?: boolean;
 }
 /** Whether two tree drops name the same place, drawn the same way. */
 export const sameTreeDrop = (a: TreeDrop | null, b: TreeDrop | null): boolean => JSON.stringify(a) === JSON.stringify(b);

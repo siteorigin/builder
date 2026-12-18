@@ -237,7 +237,8 @@ export function useInsertDrag(canvas: {
       const orders = new Set(movers.map((m) => movedOrder(st, treeDrop.owner, m, measured.get(m) ?? null)));
       const own = movers.length ? (orders.size === 1 ? [...orders][0] : null) : treeDrop.own === undefined ? 0 : treeDrop.own;
       const m = list ? markFor(list, treeDrop.before, treeDrop.skip, own) : null;
-      setTreeMark(m && { for: treeDrop, outline: m.outline, line: treeDrop.refused ? null : m.line, clip: shownFrame()?.clip ?? null });
+      const line = treeDrop.refused ? null : (m?.line ?? null);
+      setTreeMark(m && { for: treeDrop, outline: treeDrop.lineOnly && line ? null : m.outline, line, clip: shownFrame()?.clip ?? null });
     });
     return () => {
       live = false;
