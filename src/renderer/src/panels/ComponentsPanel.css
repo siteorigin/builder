@@ -11,14 +11,15 @@
     min-height: 0;
     container-type: inline-size;
   }
-  /* Search and Show stay put above the scrolling list (as in Assets), with a divider the rows scroll under. */
+  /* Search and Show stay put above the scrolling list (as in Assets), on the panel's 14px edge (#6827). The head's rule
+     is the panel's one line at rest: rows scrolled under them pass under the stuck group heading, whose hairline says
+     so. */
   .cmp-tools {
     flex: none;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 0 10px 8px;
-    border-bottom: 1px solid var(--border);
+    padding: 0 14px 8px;
   }
   .cmp-tools .search {
     margin: 0;
@@ -96,7 +97,7 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 0 10px 16px;
+    padding: 0 14px 16px;
     scroll-padding-top: max(64px, calc(var(--cmp-head-room, 0px) + 8px));
   }
   .cmp-group + .cmp-group {
@@ -108,7 +109,7 @@
     position: sticky;
     top: 0;
     z-index: 2;
-    margin: 0 -10px;
+    margin: 0 -14px;
     container-type: scroll-state;
   }
   .cmp-group-bar {
@@ -118,7 +119,7 @@
     gap: 6px;
     min-height: 34px;
     padding-block: 0;
-    padding-inline: 16px 10px;
+    padding-inline: 20px 14px;
     background: var(--panel);
   }
   /* Stuck over scrolled rows, a heading draws a hairline and lets the row passing under it fade out, so no sliver of a
@@ -152,7 +153,7 @@
     align-items: center;
     min-height: 26px;
     padding-block: 0 2px;
-    padding-inline: 16px 10px;
+    padding-inline: 20px 14px;
     background: var(--panel);
     font-size: 12px;
     line-height: 16px;

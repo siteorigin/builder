@@ -147,6 +147,8 @@ export function ChatLog(chat: {
         aria-busy={chatBusy(runHere, waiting)}
         onScroll={(e) => {
           const el = e.currentTarget;
+          // Scrolled, the conversation's row above draws its edge (Chat.css).
+          el.toggleAttribute('data-scrolled', el.scrollTop > 0);
           const below = el.scrollHeight - el.scrollTop - el.clientHeight;
           const moved = el.scrollTop - Math.min(lastTop.current, el.scrollHeight - el.clientHeight);
           lastTop.current = el.scrollTop;

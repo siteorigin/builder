@@ -227,6 +227,74 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     });
   }
 
+  // #6827: the title, the first tab's word, the search and the tiles start on one 14px edge, the title is 15px, and the
+  // tabs' rule is the panel's one line at its top until the grid scrolls under the search.
+  for (const [width, narrow] of [
+    [260, false],
+    [200, true]
+  ] as const) {
+    it(`lines the head, tabs, search and grid up on the 14px edge at ${width}px, under one line`, async () => {
+      const { page, close } = await open(width, narrow);
+      try {
+        /** The panel's measures, from its inner edges (its seam aside), in the page itself. */
+        const GEOMETRY = `(() => {
+          const aside = document.querySelector('.side-panel');
+          const box = aside.getBoundingClientRect();
+          const left = box.left + aside.clientLeft;
+          const right = left + aside.clientWidth;
+          // Where an element's first letter starts.
+          const word = (el) => {
+            const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent.trim() ? 1 : 3) });
+            const node = walk.nextNode();
+            const range = document.createRange();
+            const at = node.textContent.length - node.textContent.trimStart().length;
+            range.setStart(node, at);
+            range.setEnd(node, at + 1);
+            return range.getBoundingClientRect().left - left;
+          };
+          // A rule drawn: a bottom border with width, style and a colour that shows.
+          const ruled = (el) => {
+            const cs = getComputedStyle(el);
+            return parseFloat(cs.borderBottomWidth) > 0 && cs.borderBottomStyle !== 'none' && cs.borderBottomColor !== 'rgba(0, 0, 0, 0)';
+          };
+          const head = document.querySelector('.panel-head');
+          const title = head.querySelector('h3');
+          const tiles = [...document.querySelectorAll('[data-asset]')];
+          const top = tiles[0].getBoundingClientRect().top;
+          return {
+            size: getComputedStyle(title).fontSize,
+            title: word(title),
+            tab: word(document.querySelector('#asset-section-tab-images')),
+            search: document.querySelector('.asset-tools .search .input').getBoundingClientRect().left - left,
+            tile: tiles[0].getBoundingClientRect().left - left,
+            // The ends: the search row's last button and the first row's last tile, 14px in with the gutter counted.
+            searchEnd: right - document.querySelector('.asset-search-row').getBoundingClientRect().right,
+            tileEnd: right - Math.max(...tiles.filter((t) => Math.abs(t.getBoundingClientRect().top - top) < 2).map((t) => t.getBoundingClientRect().right)),
+            lines: [head, document.querySelector('.asset-sections'), document.querySelector('.asset-tools')].map(ruled)
+          };
+        })()`;
+        type Geometry = Record<'title' | 'tab' | 'search' | 'tile' | 'searchEnd' | 'tileEnd', number> & { size: string; lines: boolean[] };
+        const geometry = () => page.evaluate<Geometry>(GEOMETRY);
+        const at = await geometry();
+        expect(at.size).toBe('15px');
+        for (const edge of ['title', 'tab', 'search', 'tile', 'searchEnd', 'tileEnd'] as const)
+          expect(Math.abs(at[edge] - 14), `${edge} at ${at[edge]}`).toBeLessThanOrEqual(1);
+        expect(at.lines).toEqual([false, true, false]);
+        // Scrolled under the search, the grid shows its edge there; back at the top, it goes again.
+        const body = page.locator('#asset-section-panel-images .panel-body').first();
+        await body.evaluate((el) =>
+          Object.assign((el as unknown as { style: Record<string, string> }).style, { height: '120px', flex: 'none' })
+        );
+        await body.evaluate((el) => ((el as unknown as { scrollTop: number }).scrollTop = 40));
+        await expect.poll(async () => (await geometry()).lines).toEqual([false, true, true]);
+        await body.evaluate((el) => ((el as unknown as { scrollTop: number }).scrollTop = 0));
+        await expect.poll(async () => (await geometry()).lines).toEqual([false, true, false]);
+      } finally {
+        await close();
+      }
+    });
+  }
+
   // #3125: the Fonts head holds Font library and Add fonts; "Add fonts" was clipped at the right edge of the default sidebar.
   for (const [width, narrow] of [
     [260, false],
@@ -393,8 +461,8 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         expect(box.x + box.width, 'Add is clipped').toBeLessThanOrEqual(panel.x + panel.width);
         const top = (await head.boundingBox())!;
         expect(box.y + box.height, 'Add falls out of the head').toBeLessThanOrEqual(top.y + top.height);
-        // On whichever line it sits, Add ends on the head's right edge.
-        expect(top.x + top.width - (box.x + box.width)).toBeCloseTo(8, 0);
+        // On whichever line it sits, Add ends on the head's 10px right edge, the one every panel's head keeps for its buttons.
+        expect(top.x + top.width - (box.x + box.width)).toBeCloseTo(10, 0);
       } finally {
         await close();
       }

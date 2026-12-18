@@ -110,6 +110,24 @@
   .pages-panel .panel-head {
     gap: 2px;
   }
+  /* With a contribution waiting for review, the title row has no room for the badge's words beside the 15px title and
+     Add page (#6827), with wider system type especially: the badge shows its count, and in a narrow sidebar Add page
+     its +. Each still says its whole name to a screen reader, and the badge's tooltip says it too. Should the row still
+     run short, the title gives way, with an ellipsis, before anything is pushed past the panel's edge. */
+  .pages-panel .panel-head .review-badge-word,
+  .side-panel.narrow .pages-panel .panel-head:has(.review-badge) .pages-head-add-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .pages-panel .panel-head h3 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .pages-panel .panel-head > .btn,
   .side-panel.narrow .pages-panel .panel-head > .btn {
     font-size: 12px;
@@ -126,23 +144,19 @@
   .pages-panel .panel-head :is(.btn, .icon-btn):focus-visible {
     outline-offset: -2px;
   }
-  /* Find's field is the rows' box: the band reserves the list's scrollbar gutter (as Layers' footer and Assets' search
-     do) and takes the list's own inset, so the field's edges are the rows' edges at every width, with or without a
-     scrollbar to make room for. With subpages in the site it starts past the chevron lane, where the top-level rows'
-     boxes start. The band clips, so its padding keeps the field's focus ring (2px, 2px out) inside it; its negative top
-     margin leaves the field where it was. */
+  /* Find's field is on the panel's 14px edge, the title's and the list's (#6827): the band reserves the list's scrollbar
+     gutter (as Layers' footer and Assets' search do) and takes the list's own inset, so the field's edges are the
+     list's edges at every width, with or without a scrollbar to make room for. With subpages in the site the list's
+     chevron lane starts on that edge too, and the top-level rows' boxes past it. The band clips, so its padding keeps the
+     field's focus ring (2px, 2px out) inside it; its negative top margin leaves the field where it was. */
   .pages-find-band {
-    --find-inset: 6px;
     flex: none;
     overflow: hidden;
     scrollbar-gutter: stable;
     scrollbar-width: thin;
     margin-block-start: -4px;
     padding-block: 4px 6px;
-    padding-inline: calc(var(--find-inset) + var(--lane, 0px)) var(--find-inset);
-  }
-  .pages-find-band.lane {
-    --lane: 20px;
+    padding-inline: 14px;
   }
   .pages-find-band > .search.pages-find {
     margin: 0;
@@ -164,7 +178,7 @@
   }
   /* While finding, how much of the site is showing (the live region says it too). */
   .pages-find-count {
-    margin: 5px 12px 2px;
+    margin: 5px 14px 2px;
     font-size: 12px;
     line-height: 16px;
     color: var(--text-3);
@@ -211,6 +225,7 @@
   }
   .pages-list.list {
     gap: 2px;
+    padding-inline: 14px;
   }
   .pages-list.list[hidden] {
     display: none;
@@ -1065,11 +1080,6 @@
   @container pages (max-width: 232px) {
     .pages-panel .pages-list {
       --pages-indent: 16px;
-      padding-inline: 4px;
-    }
-    /* Find keeps the rows' tighter inset; 4px still holds its focus ring. */
-    .pages-find-band {
-      --find-inset: 4px;
     }
     /* A title takes up to two lines here rather than ending in an ellipsis after a few letters; the … stays on the
        first. Past two lines it is cut, and the row's card has the rest. */
@@ -1187,7 +1197,7 @@
     }
   }
   .pages-group-body {
-    padding: 4px 6px 10px;
+    padding: 4px 14px 10px;
   }
   .pages-group-toggle {
     display: flex;

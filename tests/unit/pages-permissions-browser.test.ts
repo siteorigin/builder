@@ -45,6 +45,7 @@ const BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       window.calls.push(path);
+      if (path === 'project.editorialReviewList' && window.__inbox) return Promise.resolve({ ok: true, value: window.__inbox });
       if (path !== 'project.apply') return any('');
       window.edits.push(args[0].operations);
       window.batches.push(args[0]);
@@ -206,7 +207,7 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
     await browser?.close();
   }, 60_000);
 
-  async function withPanel(who: Who, run: (page: Page) => Promise<void>) {
+  async function withPanel(who: Who, run: (page: Page) => Promise<void>, given = '') {
     const context = await browser.newContext({ viewport: { width: 1100, height: 800 }, reducedMotion: 'reduce' });
     const page = await context.newPage();
     const errors: string[] = [];
@@ -217,7 +218,7 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       if (url.pathname === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body style="margin:0"><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__remote = ${json(who.remote)}; window.__readOnly = ${json(who.readOnly)};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body style="margin:0"><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__remote = ${json(who.remote)}; window.__readOnly = ${json(who.readOnly)};${given}</script><script src="/app.js"></script>`
       });
     });
     try {
@@ -246,6 +247,44 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       await addEvent(page);
       await form(page).waitFor();
     }));
+
+  // #6827: with a contribution waiting for review, the head keeps its 15px title whole, and the badge, Add page and Pages
+  // options inside the panel: the badge shows its count, and in a narrow sidebar Add page its +, each keeping its name.
+  for (const [width, narrow] of [
+    [260, false],
+    [200, true]
+  ] as const)
+    it(`keeps Pages' title row inside a ${width}px sidebar with work waiting for review`, () =>
+      withPanel(
+        OWNER,
+        async (page) => {
+          await page.evaluate(
+            `(() => { const aside = document.getElementById('editor-sidebar'); aside.style.width = '${width}px'; aside.classList.toggle('narrow', ${narrow}); })()`
+          );
+          const badge = page.getByRole('button', { name: '1 to review' });
+          await badge.waitFor();
+          expect(await addButton(page).getAttribute('aria-label')).toBeNull();
+          expect(await page.getByRole('button', { name: 'Add page', exact: true }).count()).toBe(1);
+          const head = await page.evaluate<{ inside: boolean; titleWhole: boolean; size: string; words: boolean }>(`(() => {
+            const aside = document.getElementById('editor-sidebar').getBoundingClientRect();
+            const head = document.querySelector('.pages-panel .panel-head');
+            const title = head.querySelector('h3');
+            const word = head.querySelector('.review-badge-word').getBoundingClientRect();
+            return {
+              inside: [...head.children].every((c) => { const r = c.getBoundingClientRect(); return r.left >= aside.left - 0.5 && r.right <= aside.right + 0.5; }),
+              titleWhole: title.scrollWidth <= title.clientWidth,
+              size: getComputedStyle(title).fontSize,
+              words: word.width > 1
+            };
+          })()`);
+          expect(head).toEqual({ inside: true, titleWhole: true, size: '15px', words: false });
+          // Add page's name shows wherever there is room for it.
+          expect(
+            await page.locator('.pages-head-add-word').evaluate((el) => (el as unknown as { offsetWidth: number }).offsetWidth > 1)
+          ).toBe(!narrow);
+        },
+        `window.__inbox = ${json({ waiting: { all: 1, entries: 0, pages: 1, byCollection: {} }, threads: [] })};`
+      ));
 
   it('adds a page that starts with a theme layout as one change, and says when its sample pictures could not be added (#4055)', () =>
     withPanel(OWNER, async (page) => {

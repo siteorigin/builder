@@ -115,7 +115,12 @@
     align-items: flex-start;
     gap: 2px;
     padding: 2px 14px 10px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid transparent;
+  }
+  /* The column head's rule is the panel's one line at rest (#6827): the section's head draws its edge once the pane
+     scrolls under it. */
+  .ss-section-head:has(+ .ss-pane[data-scrolled]) {
+    border-bottom-color: var(--border);
   }
   .ss-back {
     margin-inline-start: -8px;

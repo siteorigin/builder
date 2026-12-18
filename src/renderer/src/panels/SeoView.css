@@ -902,7 +902,7 @@
   .seo-list {
     display: flex;
     flex-direction: column;
-    padding: 0 6px 10px;
+    padding: 0 14px 10px;
   }
   .seo-row {
     border-radius: var(--r-sm);
@@ -1006,7 +1006,7 @@
     font-weight: 600;
   }
   .seo-row-overview {
-    margin: 0 6px 8px;
+    margin: 0 14px 8px;
   }
   .seo-row-overview .seo-row-title {
     font-weight: 600;

@@ -2252,6 +2252,8 @@ export function InsertPanel() {
   };
   const onBodyScroll = (e: React.UIEvent<HTMLElement>) => {
     const body = e.currentTarget;
+    // Scrolled under the search, the palette draws its top edge (#6827); at rest the head's rule is the panel's one line.
+    body.toggleAttribute('data-scrolled', body.scrollTop > 0);
     // The preview follows a tile or result that is still in view (keyboard focus scrolls its tile into view), and
     // goes when its tile scrolls away.
     if (peek) {
