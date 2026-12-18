@@ -463,9 +463,9 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     expect((await insides())[0].got).toEqual(['mode:preview']);
     await page.locator('.size-compare-card[data-size="tablet"]').getByRole('button', { name: 'Show on canvas' }).click();
     expect(await page.evaluate('window.get("viewport")')).toBe(834);
-    // The same button says so now, and keeps focus, taking no click.
+    // The same button says so now (the pane draws the size once its own render has settled), and keeps focus, taking no click.
     const show = page.locator('.size-compare-card[data-size="tablet"] .size-compare-show');
-    expect(await show.innerText()).toBe('Editing');
+    await poll(() => show.innerText()).toBe('Editing');
     expect(await show.getAttribute('aria-disabled')).toBe('true');
     expect(await page.evaluate('document.activeElement?.className')).toContain('size-compare-show');
     expect(await page.evaluate('document.activeElement?.textContent')).toBe('Editing');
