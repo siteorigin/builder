@@ -137,6 +137,8 @@ describe('an entry rewritten by a change made elsewhere', () => {
     // Edited itself, before, after or in the same change, it is the author's whatever else rewrites it.
     const own = { type: 'entry.update', collectionId: 'journal', entryId: kitchen.id, title: 'Ours', excerpt: 'Ours.', body: 'Our words.' };
     const swap = { type: 'asset.replace', assetId: photo, withAssetId: 'a_mine' };
+    // Rewritten elsewhere and then edited, what is left is told by what the kit wrote.
+    expect(left(run(everywhere, { ...own, excerpt: undefined, body: undefined }), 'Ours')).toEqual(['Excerpt', 'Text']);
     expect(named(run(s, { ...own, featuredImage: 'a_mine' }, swap))).not.toContain('Ours');
     for (const state of [run(s, own, swap), run(s, swap, own), run(run(s, own), swap), run(run(s, swap), own)])
       expect(named(state)).not.toContain('Ours');
@@ -351,20 +353,23 @@ describe('an entry written over in part (#6931)', () => {
     const [found, ...more] = offered(write(s, OURS));
     expect(more).toEqual([]);
     expect(found.message).toBe(
-      'Offers: “Tune-ups” still has the starter’s sample content in Scope, What you receive, Example: its picture, Example: whose it is, Questions, Timescale and Year. Write your own, or keep it as it is.'
+      'Offers: “Tune-ups” still has the starter’s sample content in Scope, What you receive, Example: its picture, Example: whose it is, Questions, Timescale and Year. Replace that with your own, or keep it as it is.'
     );
     expect(found.sample).toMatchObject({ what: 'Offer', words: 'Tune-ups' });
   });
 
   it('stays named when one field alone is changed', () => {
     const s = services();
-    expect(left(write(s, { title: 'Tune-ups' }), 'Tune-ups')).toEqual(expect.arrayContaining(['Excerpt', 'Scope', 'Text']));
-    expect(left(write(s, { values: { timescale: 'A morning.' } }), 'Brand strategy')).toContain('Title');
+    const fields = ['Excerpt', 'Scope', 'What you receive', 'Example: its picture', 'Example: whose it is', 'Questions', 'Text'];
+    expect(left(write(s, { title: 'Tune-ups' }), 'Tune-ups')).toEqual([...fields, 'Timescale', 'Year']);
+    expect(left(write(s, { values: { timescale: 'A morning.' } }), 'Brand strategy')).toEqual([...fields, 'Title', 'Year']);
     const journals = journal();
     const kitchen = post(journals, KITCHEN);
     const at = { type: 'entry.update', collectionId: 'journal', entryId: kitchen.id };
     expect(left(run(journals, { ...at, title: 'Our first job' }), 'Our first job')).toEqual(['Excerpt', 'Featured image', 'Text']);
     expect(left(run(journals, { ...at, body: 'Our own words.' }), KITCHEN)).toEqual(['Title', 'Excerpt', 'Featured image']);
+    journals.assets.assets.a_mine = image('a_mine');
+    expect(left(run(journals, { ...at, featuredImage: 'a_mine' }), KITCHEN)).toEqual(['Title', 'Excerpt', 'Text']);
   });
 
   it('leads to each field that is left, at the words or the picture there', () => {
@@ -387,7 +392,7 @@ describe('an entry written over in part (#6931)', () => {
       Year: { field: 'body', value: 'year' }
     });
     expect(destinationForDiagnostic(s, found)).toEqual({ kind: 'entry', ...offer, field: 'excerpt' });
-    expect(sampleFieldDestination(s, offer, at.Scope)).toEqual({ kind: 'entry', ...offer, field: 'body', value: 'scope' });
+    for (const place of Object.values(at)) expect(sampleFieldDestination(s, offer, place)).toEqual({ kind: 'entry', ...offer, ...place });
     expect(sampleFieldDestination(s, { ...offer, entryId: 'en_gone' }, at.Scope)).toBeNull();
   });
 
@@ -411,8 +416,8 @@ describe('an entry written over in part (#6931)', () => {
   });
 
   it('knows the starter’s words moved, or formatted, in a text otherwise rewritten', () => {
-    const only = { values: { scope: '', deliverables: [], sampleImage: null, sampleCredit: '', questions: [] } };
-    const s = write(write(services(), OURS), only);
+    const emptied = { values: { scope: '', deliverables: [], sampleImage: null, sampleCredit: '', questions: [] } };
+    const s = write(write(services(), OURS), emptied);
     expect(offered(s)).toEqual([]);
     const kept = 'We **interview** the people who know the organisation best, and the people it is for.';
     expect(left(write(s, { body: `Ours.\n\n- One\n- ${kept}` }), 'Tune-ups')?.[0]).toBe('Text');
@@ -440,6 +445,80 @@ describe('an entry written over in part (#6931)', () => {
       { label: 'Example: its picture alt text', at: { field: 'body', value: 'sampleImage', control: 'alt' } }
     ]);
     expect(offered(write(s, { values: { sampleImage: { assetId: 'a_mine', alt: 'Our workshop' } } }))).toEqual([]);
+    // A photo whose file the author replaced is theirs, under the ID it had.
+    const photo = write(write(services(), OURS), { values: bare });
+    expect(left(photo, 'Tune-ups')).toEqual(['Example: its picture']);
+    const relinked = structuredClone(photo);
+    relinked.assets.assets[PHOTO].originalName = 'our-workshop.jpg';
+    relinked.collections.offers.entries.en_strategy1.values.sampleImage = { assetId: PHOTO, alt: 'Our workshop' };
+    expect(offered(relinked)).toEqual([]);
+  });
+
+  /** The service with its own words throughout, but for `values`. */
+  const only = (s: ProjectState, values: object) =>
+    write(write(s, OURS), { values: { scope: '', deliverables: [], sampleImage: null, sampleCredit: '', questions: [], ...values } });
+
+  it('keeps each line of a text of several, and only in the field the starter wrote it in', () => {
+    const s = services();
+    const second = 'A review of everything that exists already, in print and on screen.';
+    s.collections.offers.entries.en_strategy1.values.scope = `${SCOPE}\n\n${second}`;
+    s.manifest.starterEntries = starterEntryMarks(s);
+    expect(left(only(s, { scope: `Brakes and gears.\n${second}` }), 'Tune-ups')).toEqual(['Scope', 'Timescale', 'Year']);
+    expect(offered(only(s, { scope: 'Brakes and gears.', sampleCredit: second }))).toEqual([]);
+    // Six words are the starter's own; five are anyone's.
+    s.collections.offers.entries.en_strategy1.values.scope = 'One two three four five six\nOne two three four five';
+    s.manifest.starterEntries = starterEntryMarks(s);
+    expect(offered(only(s, { scope: 'Ours.\nOne two three four five six' }))).toHaveLength(1);
+    expect(offered(only(s, { scope: 'Ours.\nOne two three four five' }))).toEqual([]);
+    // A short line left beside the author's own is not listed with what is.
+    expect(left(only(s, { scope: 'Ours.\nOne two three four five', sampleCredit: CREDIT }), 'Tune-ups')).not.toContain('Scope');
+  });
+
+  it('counts what a cleared field still shows: its default, where that is what the starter wrote', () => {
+    const s = services();
+    (s.collections.offers.settings.fields!.scope as { default: string }).default = SCOPE;
+    expect(left(write(write(s, OURS), { values: { scope: null } }), 'Tune-ups')).toContain('Scope');
+  });
+
+  it('names the search and sharing words and picture the starter gave it', () => {
+    const s = services();
+    const entry = s.collections.offers.entries.en_strategy1;
+    entry.seo = { description: 'Brand strategy for small firms, agreed on one page.', socialImage: PHOTO };
+    s.manifest.starterEntries = starterEntryMarks(s);
+    const found = offered(only(s, { timescale: '', year: null }))[0];
+    expect(found.sample!.fields).toEqual([
+      { label: 'Search description', at: { field: 'seoDescription' } },
+      { label: 'Sharing image', at: { field: 'socialImage', control: 'replace' } }
+    ]);
+  });
+
+  it('is not hidden by another entry damaged by hand', () => {
+    const s = write(services(), OURS);
+    const damaged = run(s, { type: 'entry.create', collectionId: 'offers', entryId: 'en_damaged1', title: 'Ours', draft: false });
+    damaged.manifest.starterEntries = { ...damaged.manifest.starterEntries, en_damaged1: { whole: [], pieces: [] } };
+    for (const spans of [[null], null, [{ text: 5 }]])
+      for (const block of [
+        { type: 'p', spans },
+        { type: 'ul', items: [spans] }
+      ]) {
+        damaged.collections.offers.entries.en_damaged1.values = { deliverables: [block] as never };
+        expect(left(damaged, 'Tune-ups')).toContain('Scope');
+      }
+  });
+
+  it('says nothing of the author’s own entry with the same words', () => {
+    const s = services();
+    const same = s.collections.offers.entries.en_strategy1;
+    const mine = run(s, {
+      type: 'entry.create',
+      collectionId: 'offers',
+      entryId: 'en_mine0001',
+      title: 'Mine',
+      excerpt: same.excerpt,
+      draft: false,
+      values: same.values
+    });
+    expect(entries(mine).map((d) => d.owner!.id)).toEqual([offer.entryId]);
   });
 
   it('is kept as it is, whatever is written over after', () => {
@@ -449,6 +528,7 @@ describe('an entry written over in part (#6931)', () => {
       withoutKeptSamples(validateState(x), new Set([key]), new Set()).some(
         (d) => d.owner?.id === offer.entryId && d.code === 'SAMPLE_STARTER_ENTRY'
       );
+    expect(offered(write(s, OURS))).toHaveLength(1);
     expect(kept(s)).toBe(false);
     expect(kept(write(s, OURS))).toBe(false);
     expect(kept(write(write(s, OURS), { values: { scope: 'Ours.' } }))).toBe(false);
@@ -458,12 +538,8 @@ describe('an entry written over in part (#6931)', () => {
     const s = write(services(), OURS);
     const area = sampleInventory(s, offered(s)).find((a) => a.kind === 'collection')!;
     const [item] = area.sections.flatMap((x) => x.items);
-    expect([area.count, item.what, item.words, item.fields[0]]).toEqual([
-      1,
-      'Offer',
-      'Tune-ups',
-      { label: 'Scope', at: { field: 'body', value: 'scope' } }
-    ]);
+    expect([area.count, item.what, item.words, item.fields]).toEqual([1, 'Offer', 'Tune-ups', offered(s)[0].sample!.fields]);
+    expect(item.fields[0]).toEqual({ label: 'Scope', at: { field: 'body', value: 'scope' } });
     expect(offered(write(s, { draft: true }))).toEqual([]);
   });
 
@@ -478,7 +554,7 @@ describe('an entry written over in part (#6931)', () => {
     const renamed = run(shown, { ...at, title: 'Ours' });
     expect(entries(renamed).find((d) => d.sample!.words === 'Ours')).toMatchObject({
       message:
-        'Selected work: “Ours” still has the starter’s sample content in Works, and the website includes its files though it has no page of its own. Write your own, or keep it as it is.',
+        'Selected work: “Ours” still has the starter’s sample content in Works, and the website includes its files though it has no page of its own. Replace that with your own, or keep it as it is.',
       sample: { fields: [{ label: 'Works', at: { value: 'works', row: { id: 'i_1', cell: 'picture' }, control: 'replace' } }] }
     });
     const ours = [{ id: 'i_1', picture: { assetId: 'a_two', alt: 'Mine' }, caption: 'Two posters for a printer by the sea wall' }];

@@ -314,8 +314,8 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
 
 type SiteField = Extract<EditorDestination, { kind: 'site' }>['field'];
 type PageField = Extract<EditorDestination, { kind: 'pageSeo' }>['field'];
-/** The fields the assistant locates: those of words, not the featured image, which only a finding leads to. */
-type EntryField = Exclude<Extract<EditorDestination, { kind: 'entry' }>['field'], 'featuredImage'>;
+/** The fields the assistant locates: not the entry's pictures, which only a finding leads to. */
+type EntryField = Exclude<Extract<EditorDestination, { kind: 'entry' }>['field'], 'featuredImage' | 'socialImage'>;
 
 /** An image setting's value as the editor names it: the library image's name, or none. */
 const imageNamed = (state: ProjectState, id: unknown) => (typeof id === 'string' && id ? (has(state.assets.assets, id)?.name ?? id) : null);

@@ -212,7 +212,8 @@ describe.skipIf(!browserInstalled)('opening a match in a row of an entry’s lis
             hours,
             card: { ...card, fields: { ...card.fields, picture } },
             scope: { type: 'string', label: 'Scope', default: '' },
-            shot: picture
+            shot: picture,
+            photos: { type: 'gallery', label: 'Photos' }
           }
         } as unknown as EditOperation,
         {
@@ -221,7 +222,12 @@ describe.skipIf(!browserInstalled)('opening a match in a row of an entry’s lis
           excerpt: 'Same-day repairs.',
           featuredImage: 'a_works',
           body: 'First.\n\nWe call before we come, every time.',
-          values: { card: [ROWS[0], { ...ROWS[1], picture: PICTURE }], scope: 'Taps and pipes.', shot: PICTURE }
+          values: {
+            card: [ROWS[0], { ...ROWS[1], picture: PICTURE }],
+            scope: 'Taps and pipes.',
+            shot: PICTURE,
+            photos: ['i_first', 'i_second'].map((id) => ({ id, image: PICTURE, caption: id }))
+          }
         } as unknown as EditOperation
       );
       await mount(works, kind);
@@ -246,9 +252,29 @@ describe.skipIf(!browserInstalled)('opening a match in a row of an entry’s lis
       await expect.poll(at).toEqual(['shot', 'Two fitters at a boiler']);
       await go({ field: 'body', value: 'card', row: { id: 'i_call', cell: 'picture' }, control: 'replace' });
       await expect.poll(at).toEqual(['picture', 'Change…']);
+      await go({ field: 'body', value: 'card', row: { id: 'i_mail', cell: 'value' } });
+      await expect.poll(at).toEqual(['value', 'jobs@harbour.example']);
+      await go({ field: 'body', value: 'photos', row: { id: 'i_second', cell: 'image' }, control: 'replace' });
+      await expect.poll(at).toEqual(['image', 'Change…']);
+      await go({ field: 'body', value: 'photos', row: { id: 'i_second', cell: 'caption' } });
+      await expect.poll(at).toEqual(['caption', 'i_second']);
       await go({ field: 'body', text: { block: 1, words: 'We call before we come, every time.' } });
       await expect.poll(() => page.evaluate('String(getSelection())')).toBe('We call before we come, every time.');
     });
+
+  it('takes the focus to a field that is locked', async () => {
+    const synced = structuredClone(start);
+    synced.collections.editorial.settings.sourceId = 'airtable';
+    await mount(synced, 'editorial');
+    await page.evaluate((d) => (globalThis as unknown as { go(d: object): void }).go(d), {
+      kind: 'entry',
+      collectionId: 'editorial',
+      entryId: 'en_editorial',
+      field: 'featuredImage',
+      control: 'replace'
+    });
+    await expect.poll(() => page.evaluate('document.activeElement?.dataset.entryField'), { timeout: 10_000 }).toBe('featuredImage');
+  });
 
   it('opens the row of a synced entry, to read', async () => {
     const synced = structuredClone(start);

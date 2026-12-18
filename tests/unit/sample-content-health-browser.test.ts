@@ -34,6 +34,7 @@ const ENTRY = [
   'window.__send = (diagnostics, extra) => flushSync(() => useStore.setState({ snapshot: { ...snapshot(diagnostics), ...extra } }));',
   'window.__kept = () => useStore.getState().keptSampleContent;',
   'window.__selected = () => useStore.getState().selection;',
+  'window.__opened = () => ((s) => [s.post, s.postReveal?.text?.words, s.sampleReview?.at?.area])(useStore.getState());',
   'window.__where = () => [useStore.getState().modal, useStore.getState().leftTab];'
 ].join('\n');
 
@@ -244,10 +245,24 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     if (process.env.SHOT) await panel().screenshot({ path: process.env.SHOT });
     await item.getByRole('button', { name: 'Keep as is, Post “Our first job”' }).click();
     expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(samples.find((d) => d.owner!.id === entry.id)!)]);
-    await page.context().close();
-    await open(false, { project, diagnostics: [...contacts, ...samples] });
-    await row('Our first job').getByRole('button', { name: 'Featured image, Post “Our first job”' }).click();
-    await expect.poll(() => page.evaluate('window.__where()')).toEqual([null, 'posts']);
+    // Each link goes to its own field, and the review remembers where it was left.
+    const words = samples.find((d) => d.owner!.id === entry.id)!.sample!.fields!.find((x) => x.label === 'Text')!.at.text!.words;
+    for (const [label, text] of [
+      ['Text', words],
+      ['Excerpt', undefined]
+    ] as const) {
+      await page.context().close();
+      await open(false, { project, diagnostics: [...contacts, ...samples] });
+      await row('Our first job')
+        .getByRole('button', { name: `${label}, Post “Our first job”` })
+        .click();
+      await expect.poll(() => page.evaluate('window.__where()')).toEqual([null, 'posts']);
+      expect(await page.evaluate('window.__opened()')).toEqual([
+        { collectionId: 'journal', entryId: entry.id },
+        text,
+        'collection:journal'
+      ]);
+    }
   });
 
   it('shows every detail left of a sample row written over in part, and keeps them together (#6851)', async () => {

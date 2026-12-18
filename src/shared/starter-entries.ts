@@ -1,5 +1,4 @@
 import type { EntryDoc, ProjectState, StarterEntryMarks } from './types';
-import { stableHash } from './ids';
 import { isImageBlock, isRichBlock, isTextBlock, spanRuns, spansText } from './richtext';
 import { sha256Hex } from './sha256';
 import { canonicalJson } from './starter-parts';
@@ -34,16 +33,30 @@ export interface EntryPiece {
 }
 
 /** The fields of an entry's own that hold words or a picture, apart from its collection's. */
-export type OwnEntryField = 'title' | 'excerpt' | 'body' | 'featuredImage';
+const OWN_FIELDS = [
+  'title',
+  'excerpt',
+  'body',
+  'featuredImage',
+  'seoTitle',
+  'seoDescription',
+  'socialTitle',
+  'socialDescription',
+  'socialImage'
+] as const;
+export type OwnEntryField = (typeof OWN_FIELDS)[number];
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** The pieces a value of any kind of field says or shows; none for a choice, a switch, a link, a reference or a recording. */
 export function valuePieces(v: unknown): EntryPiece[] {
-  if (typeof v === 'string' || typeof v === 'number') {
-    const value = oneLine(String(v));
-    return value ? [{ kind: 'words', value }] : [];
-  }
+  // A text of several lines is one piece a line, so rewriting one leaves the others the kit's.
+  if (typeof v === 'string' || typeof v === 'number')
+    return String(v)
+      .split(/\r?\n/)
+      .map(oneLine)
+      .filter(Boolean)
+      .map((value) => ({ kind: 'words', value }));
   if (!v || typeof v !== 'object') return [];
   if (!Array.isArray(v)) {
     const { assetId, alt, decorative } = v as { assetId?: unknown; alt?: unknown; decorative?: unknown };
@@ -60,6 +73,8 @@ export function valuePieces(v: unknown): EntryPiece[] {
         return [...valuePieces(x), ...valuePieces(x.caption)].map((p) => ({ ...p, picture }));
       }
       return spanRuns(x).flatMap((run, item): EntryPiece[] => {
+        // A run damaged by hand says nothing here: the structural checks name it.
+        if (!Array.isArray(run) || !run.every((s) => typeof s?.text === 'string')) return [];
         const words = spansText(run);
         if (!oneLine(words)) return [];
         return [{ kind: 'words', value: oneLine(words), text: { block, ...(isTextBlock(x) ? {} : { item }), words } }];
@@ -73,9 +88,21 @@ export function valuePieces(v: unknown): EntryPiece[] {
 
 /** The pieces of one of an entry's own fields. */
 export function ownPieces(entry: EntryDoc, field: OwnEntryField): EntryPiece[] {
-  return field === 'featuredImage'
-    ? valuePieces({ assetId: entry.featuredImage, alt: entry.featuredImageAlt ?? '', decorative: entry.featuredImageDecorative })
-    : valuePieces(entry[field]);
+  switch (field) {
+    case 'featuredImage':
+      return valuePieces({ assetId: entry.featuredImage, alt: entry.featuredImageAlt ?? '', decorative: entry.featuredImageDecorative });
+    case 'seoTitle':
+      return valuePieces(entry.seo?.title);
+    case 'seoDescription':
+      return valuePieces(entry.seo?.description);
+    case 'socialTitle':
+    case 'socialDescription':
+      return valuePieces(entry.seo?.[field]);
+    case 'socialImage':
+      return valuePieces({ assetId: entry.seo?.socialImage, alt: '' });
+    default:
+      return valuePieces(entry[field]);
+  }
 }
 
 /**
@@ -83,12 +110,10 @@ export function ownPieces(entry: EntryDoc, field: OwnEntryField): EntryPiece[] {
  * is still the kit's) and what it says. Formatting and where a link goes are left out, so neither makes the words the
  * author's.
  */
-const pieceMark = (field: string, p: EntryPiece) => stableHash(JSON.stringify([field, p.row?.cell ?? '', p.kind, p.value]));
+const pieceMark = (field: string, p: EntryPiece) => sha256Hex(JSON.stringify([field, p.row?.cell ?? '', p.kind, p.value])).slice(0, 16);
 
 /** The name a field's pieces are marked under: an entry's own by its name, a collection's apart from those. */
 export const customField = (name: string) => `values.${name}`;
-
-const OWN_FIELDS: readonly OwnEntryField[] = ['title', 'excerpt', 'body', 'featuredImage'];
 
 /** What the kit made of an entry: the whole of it, and each piece of it. */
 function marksFor(entry: EntryDoc): StarterEntryMarks {
@@ -149,7 +174,8 @@ export const isStarterEntry = (state: ProjectState, entryId: string): boolean =>
  * in the review. Replacing a picture everywhere, taking a field away, or sending links on from a page that went rewrites
  * entries nobody opened, whose words are still the kit's, so each is marked as it reads now as well. One edited itself
  * (`edited`) gains no mark, and the pieces the kit wrote stay those it wrote. Those it had stay, and a removed entry's do
- * too: restoring a saved version brings entries back as they were and leaves the manifest as it is. The very marks `before` has when nothing was added.
+ * too: restoring a saved version brings entries back as they were and leaves the manifest as it is. The very marks
+ * `before` has when nothing was added.
  */
 export function carriedStarterEntries(
   before: ProjectState,

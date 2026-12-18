@@ -420,10 +420,14 @@ export async function openEntryField(
   const collection = getState().snapshot?.state.collections[collectionId];
   const inInspector = valueName ? !!collection && collectionKind(collection.settings) !== 'structured' : field !== 'title';
   const still = () => getState().post?.entryId === entryId;
-  const held = valueName ? `[data-entry-value="${CSS.escape(valueName)}"]` : undefined;
-  if (ok && held && row && still()) {
+  const held = valueName
+    ? `[data-entry-value="${CSS.escape(valueName)}"]`
+    : field === 'featuredImage'
+      ? '[data-entry-field="featuredImage"]'
+      : undefined;
+  if (ok && valueName && row && still()) {
     // A row's cells show only while it is open: its list opens it (read-only too, where its head can't be pressed).
-    setState({ openRow: { seq: Date.now(), entryId, field: valueName!, itemId: row.id } });
+    setState({ openRow: { seq: Date.now(), entryId, field: valueName, itemId: row.id } });
     const cell = `${held} #list-item-${CSS.escape(row.id)} [data-field="${CSS.escape(row.cell)}"]`;
     // One with no text to type in (a link to the site's feed, say) takes focus at its first control.
     revealInWriter(`${cell} ${replace ? CHANGE_PICTURE : typed}`, `${cell} :is(select, button)`, still, inInspector);
@@ -740,6 +744,7 @@ export const POST_FIELDS: Record<string, string> = {
   canonical: '[data-entry-field="canonical"] input',
   socialTitle: '[data-entry-field="socialTitle"] textarea',
   socialDescription: '[data-entry-field="socialDescription"] textarea',
+  socialImage: `[data-seo-field="socialImage"] ${CHANGE_PICTURE}`,
   structuredType: '[data-entry-field="structuredType"] select'
 };
 
@@ -786,6 +791,11 @@ function revealInWriter(control: string | string[], field?: string, still: () =>
       if (!still() || !el.isConnected) return;
       el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       el.focus({ preventScroll: true });
+      // One that takes no focus (the field itself, or a control locked to read) is still where the keyboard goes on from.
+      if (el.contains(document.activeElement)) return;
+      const box = (field && find(field)) || el;
+      box.tabIndex = -1;
+      box.focus({ preventScroll: true });
     });
   };
   requestAnimationFrame(step);

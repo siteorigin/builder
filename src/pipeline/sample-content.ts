@@ -25,7 +25,7 @@ import { richTextToPlain, toRichText } from '@shared/richtext';
 import { stableHash } from '@shared/ids';
 import { allTrees } from '@engine/tree';
 import { entryKeptFiles } from '@engine/published-files';
-import { collectionHasBody, entryNoun, inSentence, orderedEntries, siteEntries } from '@shared/collections';
+import { collectionHasBody, entryNoun, hasDetailPages, inSentence, orderedEntries, siteEntries } from '@shared/collections';
 import {
   customField,
   isStarterEntry,
@@ -919,7 +919,7 @@ interface EntryField {
   pieces: EntryPiece[];
   /** Whether it holds nothing but its collection's own default. */
   preset: boolean;
-  /** Whether a piece is a title, which as a question any answer can follow. */
+  /** Whether a piece is a list row's title, which as a question any answer can follow. */
   titles: (p: EntryPiece) => boolean;
 }
 
@@ -931,11 +931,12 @@ function entryFields(collection: Collection, entry: EntryDoc): EntryField[] {
     place: { field },
     pieces: ownPieces(entry, field),
     preset: false,
-    titles: () => field === 'title'
+    titles: () => false
   });
   const theirs = Object.entries(collection.settings.fields ?? {}).flatMap(([name, schema]): EntryField[] => {
     if (!schema || !['string', 'richtext', 'number', 'image', 'gallery', 'list'].includes(schema.type)) return [];
-    const value = own(entry.values, name);
+    // One cleared shows its collection's default, which can be the very words the kit wrote.
+    const value = own(entry.values, name) ?? schema.default;
     const pieces = valuePieces(value).filter((p) => {
       if (schema.type !== 'list') return true;
       const cell = own(schema.fields, p.row?.cell);
@@ -957,7 +958,17 @@ function entryFields(collection: Collection, entry: EntryDoc): EntryField[] {
     ours('excerpt', 'Excerpt'),
     ours('featuredImage', 'Featured image'),
     ...theirs,
-    ...(collectionHasBody(collection.settings) ? [ours('body', 'Text')] : [])
+    ...(collectionHasBody(collection.settings) ? [ours('body', 'Text')] : []),
+    // Search settings belong to an entry's own page.
+    ...(hasDetailPages(collection.settings)
+      ? [
+          ours('seoTitle', 'Search title'),
+          ours('seoDescription', 'Search description'),
+          ours('socialTitle', 'Sharing title'),
+          ours('socialDescription', 'Sharing description'),
+          ours('socialImage', 'Sharing image')
+        ]
+      : [])
   ];
 }
 
@@ -968,22 +979,20 @@ function entryFields(collection: Collection, entry: EntryDoc): EntryField[] {
  * fields come first. For an entry with no page of its own (`unseen`), only the photos its galleries and lists keep on
  * the website count.
  */
-function starterLeft(
-  live: ProjectState,
-  collection: Collection,
-  entry: EntryDoc,
-  photos: ReadonlyMap<string, StarterAsset>,
-  unseen: boolean
-): SampleEntryField[] {
-  const kits = starterPieces(live, entry.id);
+function starterLeft(live: ProjectState, collection: Collection, entry: EntryDoc, unseen: boolean): SampleEntryField[] {
+  const written = starterPieces(live, entry.id);
+  // A picture the kit chose, while its file is still the kit's: one the author picked to replace it has its own name.
+  const photo = (id: string) => {
+    const asset = own(live.assets.assets, id);
+    return asset?.kind === 'image' && !asset.originalName;
+  };
   const telling: SampleEntryField[] = [];
   const rest: SampleEntryField[] = [];
   for (const f of entryFields(collection, entry)) {
-    // A picture's alt text is the picture's while the kit's photo stays: one replaced can leave it behind.
-    const shown = f.pieces.filter(
-      (p, i) => !(p.kind === 'alt' && f.pieces[i - 1]?.kind === 'picture' && photos.has(f.pieces[i - 1].value))
-    );
-    const left = shown.filter((p) => (p.kind !== 'picture' || photos.has(p.value)) && kits(f.mark, p));
+    const kits = (p: EntryPiece | undefined) => !!p && (p.kind !== 'picture' || photo(p.value)) && written(f.mark, p);
+    // A picture's alt text goes with the kit's photo while it stays: one replaced can leave it behind.
+    const shown = f.pieces.filter((p, i) => !(p.kind === 'alt' && kits(f.pieces[i - 1])));
+    const left = shown.filter(kits);
     const tells = left.find((p) =>
       unseen
         ? p.kind === 'picture' && !!p.row
@@ -999,7 +1008,7 @@ function starterLeft(
         ...(p.row ? { row: p.row } : {}),
         ...(p.text && !f.place.value ? { text: p.text } : {}),
         ...(p.picture && !f.place.value ? { picture: p.picture } : {}),
-        ...(p.kind === 'alt' ? { control: 'alt' as const } : p.kind === 'picture' ? { control: 'replace' as const } : {})
+        ...(p.kind === 'alt' ? { control: 'alt' as const } : p.kind === 'picture' && !p.picture ? { control: 'replace' as const } : {})
       }
     });
   }
@@ -1012,10 +1021,18 @@ function starterLeft(
  * it. One finding for each, whatever it holds, since a layout's own findings say nothing of the entries it shows: one
  * nobody has changed as a whole, and one written over in part by the fields that are left.
  */
-function entryFindings(live: ProjectState, photos: ReadonlyMap<string, StarterAsset>): Diagnostic[] {
+function entryFindings(live: ProjectState): Diagnostic[] {
   if (!live.manifest.starterEntries) return [];
   const paged = new Set(siteEntries(live).map((e) => e.entry.id));
   const out: Diagnostic[] = [];
+  // An entry damaged by hand hides none of the others.
+  const partLeft = (collection: Collection, entry: EntryDoc, unseen: boolean) => {
+    try {
+      return starterLeft(live, collection, entry, unseen);
+    } catch {
+      return [];
+    }
+  };
   for (const collection of Object.values(live.collections ?? {})) {
     if (!collection?.settings || !collection.entries || typeof collection.entries !== 'object') continue;
     for (const entry of orderedEntries(collection)) {
@@ -1023,7 +1040,7 @@ function entryFindings(live: ProjectState, photos: ReadonlyMap<string, StarterAs
       const unseen = !paged.has(entry.id);
       if (unseen && !entryKeptFiles(live, collection, entry).size) continue;
       const untouched = isUntouchedStarterEntry(live, entry);
-      const fields = untouched ? [] : starterLeft(live, collection, entry, photos, unseen);
+      const fields = untouched ? [] : partLeft(collection, entry, unseen);
       if (!untouched && !fields.length) continue;
       const noun = entryNoun(collection);
       out.push({
@@ -1033,9 +1050,9 @@ function entryFindings(live: ProjectState, photos: ReadonlyMap<string, StarterAs
           untouched
             ? `is still a sample ${inSentence(noun)} from the starter`
             : `still has the starter’s sample content in ${listed(fields.map((f) => f.label))}`
-        }${unseen ? ', and the website includes its files though it has no page of its own' : ''}. Write your own, ${
-          untouched ? 'delete it or move it to drafts, ' : ''
-        }or keep it as it is.`,
+        }${unseen ? ', and the website includes its files though it has no page of its own' : ''}. ${
+          untouched ? 'Write your own, delete it or move it to drafts' : 'Replace that with your own'
+        }, or keep it as it is.`,
         owner: { kind: 'entry', id: entry.id },
         // Known by its ID alone: one kept stays kept as it is written over, or when a picture replaced everywhere rewrites it.
         site: siteOf({ kind: 'entry', collectionId: collection.settings.id, entryId: entry.id }, entry.id),
@@ -1118,7 +1135,7 @@ export function sampleContentDiagnostics(
       });
   }
   try {
-    for (const d of keep.shared('starter-entries', () => entryFindings(live, photos))) out.push(d);
+    for (const d of keep.shared('starter-entries', () => entryFindings(live))) out.push(d);
   } catch {
     /* a collection damaged by hand: the structural checks say what is wrong with it */
   }

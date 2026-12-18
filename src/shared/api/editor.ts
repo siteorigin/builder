@@ -83,6 +83,7 @@ export type EditorDestination =
         | 'seoDescription'
         | 'socialTitle'
         | 'socialDescription'
+        | 'socialImage'
         | 'canonical'
         | 'structuredType'
         | 'body';
