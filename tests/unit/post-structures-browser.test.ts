@@ -42,12 +42,15 @@ async function writer(content: { body?: RichText; html?: string }, at?: string) 
     if (typing) return void (e.preventDefault(), typing());
     const run = postDom.backtickShortcut(el, e) ?? postDom.spaceShortcut(el, e);
     if (run) return void (e.preventDefault(), run());
+    const clear = postDom.replaceInput(el, e, () => {});
+    if (clear) return void (e.preventDefault(), clear());
   });
   // As its input handler, and its commands once run.
   el.addEventListener('input', (e) => {
     postDom.settleListStarts(el);
     if (!e.isComposing) postDom.wrapLooseLines(el);
   });
+  postDom.watchBlankArticle(el);
   const body = ${JSON.stringify(content.body ?? null)};
   if (body) postDom.renderArticle(el, body, state, null);
   // As PostWriter's key handler.
@@ -898,6 +901,136 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
       expect(await run(`setBlock(document.getElementById('body'), 'h2')`)).toBe(true);
       await page.keyboard.type('Tides');
       expect(await read()).toEqual([{ type: 'h2', spans: [{ text: 'Tides' }] }]);
+    });
+  });
+
+  describe('words typed over a whole heading and on into the text after it (#6921)', () => {
+    const h2 = (text: string) => ({ type: 'h2' as const, spans: [{ text }] });
+    const body: RichText = [h2('Listening first'), p('We start by listening.'), p('Then we draw.')];
+    /**
+     * Select from `from` characters into the text to `to` (counted over its text nodes in order): a start between two
+     * blocks is at the start of the second, an end at the end of the first.
+     */
+    const select = (from: number, to: number, backwards = false) =>
+      page.evaluate(`{
+        const el = document.getElementById('body');
+        const point = (n, start) => {
+          const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let t = w.nextNode(); t; t = w.nextNode()) {
+            if (start ? n < t.data.length : n <= t.data.length) return [t, n];
+            n -= t.data.length;
+          }
+        };
+        const [a, b] = [point(${from}, true), point(${to}, false)];
+        getSelection().setBaseAndExtent(...(${backwards} ? [...b, ...a] : [...a, ...b]));
+      }`);
+    const selectAll = () => page.evaluate(`getSelection().selectAllChildren(document.getElementById('body'))`);
+    const blank = () => page.evaluate<boolean>(`document.getElementById('body').hasAttribute('data-empty')`);
+    const paste = (pasted: RichText) => run(`pasteArticle(document.getElementById('body'), ${JSON.stringify(pasted)}, window.state, null)`);
+    // "Listening first" is 15 characters, "We start by listening." 22.
+
+    it('are a paragraph, typed over everything or from the heading into the words below it', async () => {
+      await writer({ body });
+      await selectAll();
+      await page.keyboard.type('Fresh words');
+      expect(await html()).toBe('<p>Fresh words</p>');
+      expect(await read()).toEqual([p('Fresh words')]);
+      // Selected backwards too, as dragging up from the paragraph selects it. The words keep none of the heading's look.
+      for (const backwards of [false, true]) {
+        await writer({ body });
+        await select(0, 17, backwards);
+        await page.keyboard.type('Now we');
+        expect(await html()).toBe('<p>Now we start by listening.</p><p>Then we draw.</p>');
+        expect(await read()).toEqual([p('Now we start by listening.'), p('Then we draw.')]);
+      }
+    });
+
+    it('are a paragraph wherever the heading is, and a later heading taken in counts as words', async () => {
+      await writer({ body: [p('Intro'), h2('Listening first'), h2('Second'), p('Rest')] });
+      await select(5, 26);
+      await page.keyboard.type('New');
+      expect(await read()).toEqual([p('Intro'), p('New'), p('Rest')]);
+    });
+
+    it('stay in the heading when the selection starts partway into it or stays inside it', async () => {
+      await writer({ body });
+      await select(3, 18);
+      await page.keyboard.type('X');
+      expect(await read()).toEqual([h2('LisXstart by listening.'), p('Then we draw.')]);
+      await writer({ body });
+      await select(0, 15);
+      await page.keyboard.type('Hearing first');
+      expect(await read()).toEqual([h2('Hearing first'), ...body.slice(1)]);
+    });
+
+    it('stay in the heading when the selection starts on a later line of it, or takes only its words', async () => {
+      await writer({ html: '<h2><br>first</h2><p>We start by listening.</p>' });
+      // From the start of "first", after the heading's empty first line, to after "We".
+      await select(0, 7);
+      await page.keyboard.type('X');
+      expect((await read())[0].type).toBe('h2');
+      // Its words deleted, an empty line after it: the heading is left to type a new one in.
+      await writer({ html: '<h2>Listening first</h2><p><br></p>' });
+      await select(0, 15);
+      await page.keyboard.press('Backspace');
+      expect(await html()).toMatch(/^<h2>/);
+    });
+
+    it('leave an empty paragraph, the blank prompt showing, when everything is deleted', async () => {
+      for (const key of ['Backspace', 'Delete']) {
+        await writer({ body });
+        expect(await blank()).toBe(false);
+        await selectAll();
+        await page.keyboard.press(key);
+        expect(await html()).toBe('<p><br></p>');
+        expect(await blank()).toBe(true);
+      }
+      // A lone heading too.
+      for (const key of ['Backspace', 'Delete']) {
+        await writer({ body: [h2('Listening first')] });
+        await selectAll();
+        await page.keyboard.press(key);
+        expect(await html()).toBe('<p><br></p>');
+      }
+      // A heading chosen for the empty line holds for what is typed next.
+      expect(await run(`setBlock(document.getElementById('body'), 'h2')`)).toBe(true);
+      await page.keyboard.type('Tides');
+      expect(await read()).toEqual([h2('Tides')]);
+    });
+
+    it('take a Markdown marker typed at their start', async () => {
+      await writer({ body });
+      await selectAll();
+      await page.keyboard.type('### Tides');
+      expect(await read()).toEqual([{ type: 'h3', spans: [{ text: 'Tides' }] }]);
+    });
+
+    it('pasted as one paragraph are a paragraph, as several are', async () => {
+      await writer({ body });
+      await selectAll();
+      expect(await paste([p('Fresh words')])).toBe(true);
+      expect(await read()).toEqual([p('Fresh words')]);
+      await writer({ body });
+      await select(0, 17);
+      expect(await paste([p('Now we')])).toBe(true);
+      expect(await read()).toEqual([p('Now we start by listening.'), p('Then we draw.')]);
+      await writer({ body });
+      await select(0, 17);
+      expect(await paste([p('One'), p('Two, we')])).toBe(true);
+      expect(await read()).toEqual([p('One'), p('Two, we start by listening.'), p('Then we draw.')]);
+      // Pasted as plain words (Paste and Match Style), the selection goes first.
+      await writer({ body });
+      await select(0, 17);
+      await page.evaluate(`{
+        postDom.readyHeading(document.getElementById('body'));
+        document.execCommand('insertText', false, 'Now we');
+      }`);
+      expect(await read()).toEqual([p('Now we start by listening.'), p('Then we draw.')]);
+      // Pasted inside the heading, they stay in it.
+      await writer({ body });
+      await select(0, 15);
+      expect(await paste([p('Hearing first')])).toBe(true);
+      expect(await read()).toEqual([h2('Hearing first'), ...body.slice(1)]);
     });
   });
 });
