@@ -56,7 +56,7 @@ import { overrideClass, pageNodeClass } from '@shared/component-names';
  * axes at zero beneath every rule, as the saved stylesheet does). And its background colour or gradient (with the
  * longhands that paint its picture again, where it can carry one), borders, corners and shadow. Background layers only
  * as they are dragged: a colour or gradient layer, or a picture's focus, changed in a stack saved where it is edited
- * (see layerStep). Anything the generator writes with more than that (a picture added or swapped, columns, visibility,
+ * (see layerStep). A picture element's focus too, which Compare sizes shows as well (ON_EVERY_SIZE). Anything the generator writes with more than that (a picture added or swapped, columns, visibility,
  * motion) waits for its save.
  */
 export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
@@ -121,8 +121,16 @@ export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
   'transformOrigin',
   'backfaceVisibility',
   'perspective',
-  'perspectiveOrigin'
+  'perspectiveOrigin',
+  // A picture's focus, dragged or stepped (#6935).
+  'objectPosition'
 ]);
+
+/**
+ * The properties Compare sizes' pages show before their save too, each judged at its own width (#6935): a picture's
+ * focus, chosen by looking at the crop.
+ */
+const ON_EVERY_SIZE: ReadonlySet<string> = new Set(['objectPosition']);
 
 /** The style each side or corner is written after, and so over. */
 const WHOLE_OF: Record<string, string> = {
@@ -618,13 +626,47 @@ export function setStylePreviewSink(s: StylePreviewSink | null): void {
   }
 }
 
+/** A page beside the canvas that shows picks too (Compare sizes): the screen size it is laid out at, and the way to it. */
+interface SizePage {
+  size: ScreenSize;
+  sink: StylePreviewSink;
+}
+const sizePages = new Set<SizePage>();
+/** Show the picks every size shows (ON_EVERY_SIZE) on a page laid out at `size` too. Returns the way to stop. */
+export function addStylePreviewPage(size: ScreenSize, s: StylePreviewSink): () => void {
+  const page = { size, sink: s };
+  sizePages.add(page);
+  return () => {
+    sizePages.delete(page);
+    // A dragged step still unsaved comes off a page that will hear no more of the drag; a save's pick is handed to it.
+    for (const [id, now] of shownNow) {
+      if (now.forSave || now.sent || !now.on.includes(s)) continue;
+      s.clear(id, now.n);
+      now.on = now.on.filter((at) => at !== s);
+      if (!now.on.length) shownNow.delete(id);
+    }
+    noteStepping();
+  };
+}
+
+/** Where a pick shows: the canvas, whichever sink speaks for it now, or a page beside it. */
+type Shown = 'canvas' | StylePreviewSink;
+const sinkOf = (at: Shown): StylePreviewSink | null => (at === 'canvas' ? sink : at);
+
+/** A pick to show on one page, at the size that page is laid out at. */
+interface Place {
+  at: Shown;
+  pick: StyleShow;
+  media: string;
+}
+
 let seq = 0;
 /**
  * The pick each control shows now, by its id, until its save is answered: the pick's number, the styles it changes, the
  * CSS properties it writes there, whether it was shown for a save of its own (rather than as a colour was dragged), and
  * whether a step shown as it was dragged has since been handed to a save (handOverShown).
  */
-const shownNow = new Map<string, { n: number; target: string; props: Set<string>; forSave: boolean; sent?: boolean }>();
+const shownNow = new Map<string, { n: number; on: Shown[]; target: string; props: Set<string>; forSave: boolean; sent?: boolean }>();
 
 /**
  * Whether a control is showing a dragged step on the canvas now (a colour, a gradient's stop, a picture's focus): the
@@ -633,7 +675,8 @@ const shownNow = new Map<string, { n: number; target: string; props: Set<string>
 let steppingNow = false;
 const steppingListeners = new Set<() => void>();
 function noteStepping(): void {
-  const now = [...shownNow.values()].some((v) => !v.forSave && !v.sent);
+  // Only one the canvas itself shows: its handles cover nothing on the pages beside it.
+  const now = [...shownNow.values()].some((v) => !v.forSave && !v.sent && v.on.includes('canvas'));
   if (now === steppingNow) return;
   steppingNow = now;
   for (const l of steppingListeners) l();
@@ -655,7 +698,7 @@ export function endPick(id: string): void {
   if (!now) return;
   shownNow.delete(id);
   noteStepping();
-  sink?.clear(id, now.n);
+  for (const at of now.on) sinkOf(at)?.clear(id, now.n);
 }
 
 /**
@@ -668,8 +711,8 @@ export function endStep(id: string): void {
   if (now && !now.forSave && !now.sent) endPick(id);
 }
 
-/** Hand pick `n` of control `id` over to `saved` as it settles (see previewPick). */
-function handOver(id: string, n: number, saved: unknown): void {
+/** Hand pick `n` of control `id`, shown on `on`, over to `saved` as it settles (see previewPick). */
+function handOver(id: string, n: number, on: Shown[], saved: unknown): void {
   const done = () => {
     clearTimeout(timer);
     if (shownNow.get(id)?.n === n) shownNow.delete(id);
@@ -681,12 +724,13 @@ function handOver(id: string, n: number, saved: unknown): void {
     (r) => {
       done();
       const res = r as { ok?: boolean; revision?: number } | null | undefined;
-      if (res && res.ok && typeof res.revision === 'number') sink?.handoff(id, n, res.revision);
-      else sink?.clear(id, n);
+      for (const at of on)
+        if (res && res.ok && typeof res.revision === 'number') sinkOf(at)?.handoff(id, n, res.revision);
+        else sinkOf(at)?.clear(id, n);
     },
     () => {
       done();
-      sink?.clear(id, n);
+      for (const at of on) sinkOf(at)?.clear(id, n);
     }
   );
 }
@@ -701,7 +745,7 @@ export function handOverShown(id: string, saved: unknown): void {
   if (!now || now.forSave) return;
   now.sent = true;
   noteStepping();
-  handOver(id, now.n, saved);
+  handOver(id, now.n, now.on, saved);
 }
 
 /** Whether another control than `id` shows a pick of the same styles, writing one of `props`, still on its way to a save. */
@@ -717,23 +761,33 @@ function clashes(id: string, target: string, props: Set<string>): boolean {
  * when the save was refused or failed. `forSave` says that save is on its way now. Null when nothing is shown.
  */
 export function previewPick(id: string, pick: StyleShow | null, media: string, forSave = false): ((saved: unknown) => void) | null {
-  const s = sink;
-  if (!s || !pick) return null;
+  return showOn(id, pick ? [{ at: 'canvas', pick, media }] : [], forSave);
+}
+
+/** previewPick on each page a pick shows on: the canvas, and the pages beside it, one number for them all. */
+function showOn(id: string, places: Place[], forSave: boolean): ((saved: unknown) => void) | null {
+  if (!places.length) return null;
+  const { target } = places[0].pick;
   // Another control's pick of the same styles still on its way to the project, writing the same CSS: which of the two
   // the stylesheet writes last is the generator's to say, so this one waits for its save.
-  const props = new Set(pick.decls.flatMap(([k]) => longhands(k)));
-  if (clashes(id, pick.target, props)) {
+  const props = new Set(places.flatMap((p) => p.pick.decls.flatMap(([k]) => longhands(k))));
+  if (clashes(id, target, props)) {
     endPick(id);
     return null;
   }
   const n = ++seq;
-  if (!s.show(id, n, pick, media)) {
+  const on = places.flatMap((p) => (sinkOf(p.at)?.show(id, n, p.pick, p.media) ? [p.at] : []));
+  if (!on.length) {
     endPick(id);
     return null;
   }
-  shownNow.set(id, { n, target: pick.target, props, forSave });
+  // A page that showed the control's last dragged step and takes none of this one lets that step go. One sent with its
+  // save stays: that save still reaches the page.
+  const was = shownNow.get(id);
+  if (was && !was.forSave && !was.sent) for (const at of was.on) if (!on.includes(at)) sinkOf(at)?.clear(id, was.n);
+  shownNow.set(id, { n, on, target, props, forSave });
   noteStepping();
-  return (saved) => handOver(id, n, saved);
+  return (saved) => handOver(id, n, on, saved);
 }
 
 /**
@@ -804,8 +858,16 @@ function awaited(p: StylePick): boolean {
 
 /** Show a pick on the canvas now if it can be, at the size it was judged at (see previewPick). */
 export function showPick(id: string, p: StylePick | null, forSave = false): ((saved: unknown) => void) | null {
-  const pick = p && !p.quiet && !awaited(p) ? stylePreview(p) : null;
-  return p && pick ? previewPick(id, pick, MEDIA_QUERIES[p.size], forSave) : null;
+  if (!p || p.quiet) return null;
+  const places: Place[] = [];
+  const judge = (at: Shown, q: StylePick) => {
+    const pick = awaited(q) ? null : stylePreview(q);
+    if (pick) places.push({ at, pick, media: MEDIA_QUERIES[q.size] });
+  };
+  judge('canvas', p);
+  // Each page beside the canvas at its own width, where the size edited may not reach, or keeps a value of its own.
+  if (ON_EVERY_SIZE.has(p.property)) for (const page of sizePages) judge(page.sink, { ...p, size: page.size });
+  return showOn(id, places, forSave);
 }
 
 /**

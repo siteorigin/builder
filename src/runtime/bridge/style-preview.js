@@ -2,7 +2,7 @@
 // A style chosen in the Inspector, shown before its save (see lib/style-preview in the editor)
 // ---------------------------------------------------------------------------
 
-import { bridge } from './state.js';
+import { bridge, measuring } from './state.js';
 import { leftBehind } from './navigation.js';
 import { CODE_ROOT_CLASS, findAll, PART_CLASS, partOwner } from './dom.js';
 import { scheduleRects } from './rects.js';
@@ -102,7 +102,9 @@ const STYLE_PREVIEW_PROPS = new Set([
   '--so-btn-bg',
   '--so-btn-bg-hover',
   // A clip shape dragged in the Inspector's shape editor.
-  'clip-path'
+  'clip-path',
+  // A picture's focus, dragged or stepped in the Inspector (#6935).
+  'object-position'
 ]);
 /** The starting values a shift's rule has beneath every rule (styleFallbackCss): both axes at zero. */
 const STYLE_BASE_PROPS = new Set(['--_so-translate-x', '--_so-translate-y']);
@@ -290,7 +292,8 @@ function showStyle(id, seq, m) {
   const list = validStyleDecls(m.decls, STYLE_PREVIEW_PROPS, 12);
   const base = validStyleDecls(m.base ?? [], STYLE_BASE_PROPS, 2);
   const times = Number(m.times);
-  // Only at the width the pick was judged at (another size's own style may win there), and only in Edit.
+  // Only at the width the pick was judged at (another size's own style may win there), and only in Edit or on a
+  // measuring frame, which shows the page as visitors see it and is sent picks only by Compare sizes (#6935).
   const media = m.media;
   const fits = typeof media === 'string' && SPACING_MEDIA.test(media) && matchMedia(media).matches;
   if (
@@ -309,7 +312,7 @@ function showStyle(id, seq, m) {
     typeof desc.ctx !== 'string' ||
     typeof desc.node !== 'string' ||
     (desc.part !== undefined && (typeof desc.part !== 'string' || !desc.part || desc.items || desc.partItem)) ||
-    bridge.mode !== 'edit'
+    (bridge.mode !== 'edit' && !measuring)
   )
     return;
   const el = document.createElement('style');

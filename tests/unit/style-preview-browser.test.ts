@@ -673,3 +673,51 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     expect(await shown()).toBe(0);
   });
 });
+
+describe.skipIf(!browserInstalled)('a picture’s focus shown on one of Compare sizes’ pages (#6935)', () => {
+  let browser: Awaited<ReturnType<typeof chromium.launch>>;
+  let page: Page;
+  const origin = 'http://focus.test';
+  const frame = `<!doctype html><style>img{object-fit:cover;width:100px;height:100px}</style><img id="pic" class="so-n-pic" data-so-ctx="page:p" data-so-node="pic" alt=""><script type="module" src="/bridge.js"></script>`;
+  const host = `<!doctype html><title>host</title><iframe name="so-measure-1" src="/frame" style="width:1100px;height:300px"></iframe>
+<script>window.replies=[];window.addEventListener('message',(e)=>window.replies.push(e.data));
+window.post=(type,payload)=>frames[0].postMessage({protocolVersion:1,sessionId:'so-measure-1',type,payload},'*');</script>`;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+    page = await browser.newPage();
+    await page.route(`${origin}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
+      return route.fulfill({ contentType: 'text/html', body: path === '/frame' ? frame : host });
+    });
+    await page.goto(`${origin}/`);
+    await page.waitForFunction(`window.replies.some((m) => m.type === 'ready')`);
+  }, 20000);
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  const position = () => page.frames()[1].evaluate(`getComputedStyle(document.getElementById('pic')).objectPosition`);
+  const send = (type: string, payload: unknown) => page.evaluate(`window.post(${JSON.stringify(type)}, ${JSON.stringify(payload)})`);
+
+  it('shows it while the page is as visitors see it, and takes it off again', async () => {
+    await send('mode', { mode: 'preview' });
+    await send('stylePreview', {
+      id: 'focus',
+      seq: 1,
+      desc: { ctx: 'page:p', node: 'pic', items: '' },
+      decls: [['object-position', '30% 60%']],
+      base: [],
+      times: 1,
+      important: false,
+      cls: 'so-n-pic',
+      rule: null,
+      media: '(min-width: 1024px)'
+    });
+    await expect.poll(position).toBe('30% 60%');
+    await send('stylePreview', { id: 'focus', seq: 1, clear: true });
+    await expect.poll(position).toBe('50% 50%');
+  });
+});
