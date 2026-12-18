@@ -2,6 +2,7 @@
  * Measuring in the live preview: inspect_layout and inspect_component.
  */
 import type { z } from 'zod';
+import type { InspectionLayout } from '@shared/inspection';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -128,11 +129,15 @@ export function fitInspection<R>(envelope: Record<string, unknown>, report: R): 
   return r as R;
 }
 
-type MeasuredTarget = { elements?: Array<Record<string, unknown> & { layout?: object }>; omittedLayouts?: number; omittedWithin?: boolean };
+type MeasuredTarget = {
+  elements?: Array<Record<string, unknown> & { layout?: InspectionLayout }>;
+  omittedLayouts?: number;
+  omittedWithin?: boolean;
+};
 
 /**
  * The layouts in a narrowed report's `targets` (copied into `r`, so the report given stays as it was), in the order they
- * give way: `repeats`, the places after the first an element shows, and `firsts`, the last element asked for first.
+ * give way: `repeats`, the places after the first an element has one for, and `firsts`, the last element asked for first.
  */
 function targetLayouts(r: Record<string, unknown>) {
   const targets: MeasuredTarget[] = Array.isArray(r.targets)
@@ -142,7 +147,7 @@ function targetLayouts(r: Record<string, unknown>) {
       }))
     : [];
   if (targets.length) r.targets = targets;
-  const held = targets.flatMap((t) => (t.elements ?? []).flatMap((e, i) => (e.layout ? [{ t, e, i }] : []))).reverse();
+  const held = targets.flatMap((t) => (t.elements ?? []).filter((e) => e.layout).map((e, i) => ({ t, e, i }))).reverse();
   type At = (typeof held)[number];
   return {
     repeats: held.filter((h) => h.i > 0).sort((a, b) => b.i - a.i),
@@ -151,9 +156,17 @@ function targetLayouts(r: Record<string, unknown>) {
       delete e.layout;
       t.omittedLayouts = (t.omittedLayouts ?? 0) + 1;
     },
+    /** The ancestors go, but for the address of each one a reason names, which the reason then carries. */
     dropWithin: ({ t, e }: At) => {
-      if (!e.layout || !('within' in e.layout)) return;
-      const { within: _within, ...layout } = e.layout;
+      if (!e.layout?.within) return;
+      const { within, ...layout } = e.layout;
+      const address = new Map(within.map((a) => [a.element, a.ref]));
+      for (const side of ['above', 'below', 'left', 'right'] as const) {
+        const next = layout[side];
+        if (!next?.from) continue;
+        const from = next.from.map((f) => (!f.ref && address.get(f.by) ? { ...f, ref: address.get(f.by) } : f));
+        layout[side] = { ...next, from };
+      }
       e.layout = layout;
       t.omittedWithin = true;
     }
@@ -264,7 +277,13 @@ export async function inspectLayout(
       scope: 'elements' as const
     };
     const shaped = { ...measuredIn.rest, targets: measured.map((t, i) => ({ ...t, ref: targetRef(a.refs![i]) })) };
-    return { ok: true, content: { ...envelope, report: fitInspection(envelope, shaped) } };
+    const content = { ...envelope, report: fitInspection(envelope, shaped) };
+    // Nothing left to leave out: fewer elements, rather than a report cut off part way.
+    if (JSON.stringify(content).length > MAX_RESULT_CHARS - 200)
+      return toolError('VALIDATION_FAILED', 'The report is too long for one result. Pass fewer refs.', {
+        details: { pageId: resolved, viewport: a.viewport, ...scheme }
+      });
+    return { ok: true, content };
   } catch (e) {
     return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${(e as Error).message}`, {
       details: { pageId: resolved, viewport: a.viewport, ...scheme }

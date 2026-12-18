@@ -235,24 +235,34 @@ describe('inspect_layout with refs', () => {
     const ref = { owner: page, nodeId: grid.id, partId: 'heading' };
     const layout = () => ({
       padding: { top: 64, bottom: 64 },
-      below: { element: 'footer', ref, space: 312, from: [{ px: 312, cause: 'page-fills-window', by: 'main#main' }] },
+      below: { element: 'footer', ref, space: 312, from: [{ px: 312, cause: 'padding-bottom', by: 'div.so-wrap (7)' }] },
       within: Array.from({ length: 8 }, (_, i) => ({ element: `div.so-wrap (${i})`, ref, padding: { top: 24, bottom: 24 } }))
     });
-    const run = async (asked: number, places: number, findings = 0) => {
-      const { host } = hostFor(s, (targets) => ({
-        viewportWidth: 390,
-        viewportHeight: 900,
-        issues: Array.from({ length: findings }, () => ({ kind: 'low-contrast', ref, message: 'm'.repeat(300) })),
-        targets: targets!.map(() => ({
-          // Never taken for the element asked for, whatever the page says.
-          ref: { owner: page, nodeId: 'other' },
-          visible: true,
-          elements: Array.from({ length: places }, (_, i) => ({ ...measuredBox, ...(i < 3 ? { layout: layout() } : {}) })),
-          ...(places > 3 ? { omittedLayouts: places - 3 } : {})
-        }))
-      }));
+    const run = async (asked: number, places: number, findings = 0, hidden = false) => {
+      let sent: unknown;
+      let before = '';
+      const { host } = hostFor(s, (targets) => {
+        sent = {
+          viewportWidth: 390,
+          viewportHeight: 900,
+          issues: Array.from({ length: findings }, () => ({ kind: 'low-contrast', ref, message: 'm'.repeat(300) })),
+          targets: targets!.map(() => ({
+            // Never taken for the element asked for, whatever the page says.
+            ref: { owner: page, nodeId: 'other' },
+            visible: true,
+            elements: Array.from({ length: places }, (_, i) =>
+              hidden && i === 0 ? { ...measuredBox, visible: false } : { ...measuredBox, ...(i < 3 ? { layout: layout() } : {}) }
+            ),
+            ...(places > 3 ? { omittedLayouts: places - 3 } : {})
+          }))
+        };
+        before = JSON.stringify(sent);
+        return sent;
+      });
       const refs = Array.from({ length: asked }, () => ({ owner: page, nodeId: grid.id }));
       const r = await executeTool('inspect_layout', JSON.stringify({ pageId: '/', viewport: 'phone', refs }), host, 'c1');
+      // The report the preview gave is left as it was.
+      expect(JSON.stringify(sent)).toBe(before);
       const text = serializeResult(r.content);
       expect(text.length).toBeLessThanOrEqual(24000);
       const content = JSON.parse(text);
@@ -293,6 +303,26 @@ describe('inspect_layout with refs', () => {
     }
     expect(most.targets[0].elements[0].layout?.below).toEqual(layout().below);
     expect(most.targets[9].omittedWithin).toBe(true);
+    // A reason that named an ancestor left out keeps the address to change.
+    expect(most.targets[9].elements[0].layout?.below).toEqual({ ...layout().below, from: [{ ...layout().below.from[0], ref }] });
+    // Where the first place does not show, the first that does keeps what spaces it.
+    const later = await run(10, 10, 0, true);
+    expect(later.targets.every((t) => !!t.elements[1].layout?.below)).toBe(true);
+    // Too long with nothing left to leave out: refused, never a report cut off part way.
+    const { host } = hostFor(s, (targets) => ({
+      issues: [{ kind: 'low-contrast', message: 'm'.repeat(30000) }],
+      targets: targets!.map(() => ({ visible: true, elements: [measuredBox] }))
+    }));
+    const refused = await executeTool(
+      'inspect_layout',
+      JSON.stringify({ pageId: '/', viewport: 'phone', refs: [{ owner: page, nodeId: grid.id }] }),
+      host,
+      'c1'
+    );
+    expect(refused).toMatchObject({
+      ok: false,
+      content: { error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('fewer refs') } }
+    });
   });
 
   it('turns every ref a finding names back into the element the preview measured', () => {

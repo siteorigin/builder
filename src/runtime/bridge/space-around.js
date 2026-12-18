@@ -5,8 +5,8 @@
 import { margins } from './collapse.js';
 import { boxRect, CHILD_NODES, findingDesc, parentOf } from './readability.js';
 
-/** The most nodes one container is read for. */
-const MOST_NODES = 500;
+/** The most elements one container is read for. */
+const MOST_ELEMENTS = 500;
 /** Within this many pixels two lengths are the same: the page lays boxes out on fractions of a pixel. */
 const NEAR = 0.5;
 
@@ -41,15 +41,22 @@ function container(el) {
 }
 
 /**
- * The boxes a container lays out, in the page's order, each { node, rect }: past any laid out as their own children,
- * with text set straight in it, leaving out what is hidden, empty or taken out of the flow. Null for too many to read.
+ * What one report reads of the page, kept for all its elements: each container's boxes are worked out once, and none
+ * past `deadline`. `incomplete` is set once something was left unread.
  */
-function boxesIn(parent) {
+export const spaceReader = (deadline) => ({ deadline, kids: new Map(), incomplete: false });
+
+/**
+ * The boxes a container lays out, in the page's order, each { node, rect }: past any laid out as their own children,
+ * with text set straight in it, leaving out what is hidden, empty or (but with `placed`) taken out of the flow. Null
+ * for too many to read, or no time left to.
+ */
+function boxesIn(reader, parent, placed = false) {
+  if (!placed && reader.kids.has(parent)) return reader.kids.get(parent);
   const out = [];
   let looked = 0;
   const walk = (p) => {
     for (const n of CHILD_NODES.call(p)) {
-      if (++looked > MOST_NODES) return false;
       if (n.nodeType === 3) {
         if (!/[^ \t\n\r\f]/.test(n.data)) continue;
         const range = document.createRange();
@@ -59,8 +66,9 @@ function boxesIn(parent) {
         continue;
       }
       if (n.nodeType !== 1) continue;
+      if (++looked > MOST_ELEMENTS) return false;
       const s = getComputedStyle(n);
-      if (s.display === 'none' || outOfFlow(s)) continue;
+      if (s.display === 'none' || (!placed && outOfFlow(s))) continue;
       if (s.display === 'contents') {
         if (!walk(n)) return false;
         continue;
@@ -70,7 +78,10 @@ function boxesIn(parent) {
     }
     return true;
   };
-  return walk(parent) ? out : null;
+  const kids = Date.now() <= reader.deadline && walk(parent) ? out : null;
+  if (!kids) reader.incomplete = true;
+  if (!placed) reader.kids.set(parent, kids);
+  return kids;
 }
 
 /** An element in a few words: its tag and its ID or first class. */
@@ -110,7 +121,11 @@ function stretched(el, s, ps, axis) {
   // Along the rows of a grid it is justified; everywhere else aligned.
   const inline = isGrid(ps) && axis === 'width';
   const own = inline ? s.justifySelf : s.alignSelf;
-  return /^(normal|stretch)$/.test(own === 'auto' ? (inline ? ps.justifyItems : ps.alignItems) : own);
+  const how = own === 'auto' ? (inline ? ps.justifyItems : ps.alignItems) : own;
+  // A grid leaves a picture, or a box with a shape of its own, at its own size unless told to stretch it.
+  if (how === 'normal' && isGrid(ps) && (/^(img|video|canvas|svg|iframe)$/.test(el.localName) || !/^(auto)?$/.test(s.aspectRatio || '')))
+    return false;
+  return /^(normal|stretch)$/.test(how);
 }
 
 /** A box's own spacing and sizes as the browser computed them, and what its container does to its size. Nothing unset is listed. */
@@ -151,23 +166,34 @@ function ofThePage(el) {
   return !!main && CONTAINS.call(el, main) && !findingDesc(el);
 }
 
+/** The height inside a box's padding and borders. */
+function innerHeightOf(el) {
+  const s = getComputedStyle(el);
+  return boxRect(el).height - px(s.paddingTop) - px(s.paddingBottom) - px(s.borderTopWidth) - px(s.borderBottomWidth);
+}
+
 /**
- * Why a container is taller than what it holds: a height or minimum of its own, its container growing or stretching
- * it, or, for the page's own boxes (`main`, `body`), the page filling the window (LAYOUT_FILL_CSS).
+ * Why a container is taller than what it holds: a height or minimum of its own that it is as tall as, its container
+ * growing or stretching it, or, for the page's own boxes (`main`, `body`), the page filling the window
+ * (LAYOUT_FILL_CSS). `other` for anything else.
  */
 function heightCause(el) {
   const s = getComputedStyle(el);
   const height = boxRect(el).height;
   const outside =
     s.boxSizing === 'border-box' ? 0 : px(s.paddingTop) + px(s.paddingBottom) + px(s.borderTopWidth) + px(s.borderBottomWidth);
-  const least = s.minHeight.endsWith('px') ? px(s.minHeight) + outside : 0;
-  const set = !/^(auto)?$/.test(authored(el, 'height'));
-  const held = (least > 0 && Math.abs(least - height) <= 1) || (s.minHeight.endsWith('%') && px(s.minHeight) > 0);
-  if ((held || set) && ofThePage(el) && Math.abs(height - window.innerHeight) <= 1) return 'page-fills-window';
-  if (held) return 'min-height';
+  const p = container(el);
+  // A length, or a percentage of its container, that comes to the height it has: one that does not decides nothing.
+  const holds = (v) => {
+    const length = /^[\d.]+px$/.test(v) ? px(v) : /^[\d.]+%$/.test(v) ? (px(v) / 100) * (p ? innerHeightOf(p) : window.innerHeight) : 0;
+    return length > 0 && Math.abs(length + outside - height) <= 1;
+  };
+  const least = holds(s.minHeight);
+  const set = holds(authored(el, 'height'));
+  if ((least || set) && ofThePage(el) && Math.abs(height - window.innerHeight) <= 1) return 'page-fills-window';
+  if (least) return 'min-height';
   if (set) return 'height';
   if (s.aspectRatio && s.aspectRatio !== 'auto') return 'aspect-ratio';
-  const p = container(el);
   if (!p || outOfFlow(s)) return 'other';
   const ps = getComputedStyle(p);
   const grows = isColumn(ps) && px(s.flexGrow) > 0;
@@ -176,23 +202,42 @@ function heightCause(el) {
   return grows ? 'flex-grow' : 'stretch';
 }
 
+/**
+ * Whether a box is drawn away from where the layout puts it: transformed, offset, or stuck to an edge of the window.
+ * Its margins and its container's gaps then need not be what lies beside it.
+ */
+function moved(el) {
+  if (el.nodeType !== 1) return false;
+  const s = getComputedStyle(el);
+  if ([s.translate, s.scale, s.rotate].some((v) => v && v !== 'none')) return true;
+  if (s.transform !== 'none' && !new DOMMatrix(s.transform).isIdentity) return true;
+  if (s.position === 'relative') return ['top', 'right', 'bottom', 'left'].some((k) => px(s[k]) !== 0);
+  if (s.position !== 'sticky') return false;
+  const r = boxRect(el);
+  return (
+    (s.top !== 'auto' && Math.abs(r.top - px(s.top)) <= 1) ||
+    (s.bottom !== 'auto' && Math.abs(window.innerHeight - r.bottom - px(s.bottom)) <= 1)
+  );
+}
+
 /** One margin as a reason for a space. */
 const marginCause = (el, side) => (authored(el, `margin-${side}`) === 'auto' ? `auto-margin-${side}` : `margin-${side}`);
 const marginPx = (el, side) => (el.nodeType === 1 ? px(getComputedStyle(el)[`margin${cap(side)}`]) : 0);
 
 /**
- * The margins that collapse into one at `el`'s `side`, as the reason for a space: the largest, with the next largest it
- * hides (`over`), which would still hold the boxes that far apart without it. Null where margins do not collapse.
+ * The margins that collapse into one at `el`'s `side`, as the reasons for a space: the largest, with the next largest
+ * it hides (`over`), which would take its place without it, and the most negative, which is taken off it. Null where
+ * margins do not collapse; `unknown` where that cannot be told.
  */
 function collapsedMargin(el, side) {
   const met = el.nodeType === 1 ? margins(el, side) : null;
-  if (!met) return null;
+  if (!met || met === 'unknown') return met;
   const order = [...met].sort((a, b) => b.px - a.px);
-  const least = Math.min(0, ...met.map((m) => m.px));
-  const most = Math.max(0, order[0].px);
-  const by = most > 0 ? order[0] : order.at(-1);
-  const over = most > 0 && order[1]?.px > 0 ? round(order[1].px) : 0;
-  return { met, px: most + least, reason: { by: by.el, cause: `margin-${by.side}`, ...(over ? { over } : {}) } };
+  const reason = (m) => ({ px: m.px, by: m.el, cause: `margin-${m.side}` });
+  const reasons = [];
+  if (order[0].px > 0) reasons.push({ ...reason(order[0]), ...(order[1]?.px > 0 ? { over: round(order[1].px) } : {}) });
+  if (order.at(-1).px < 0) reasons.push(reason(order.at(-1)));
+  return { met, px: reasons.reduce((sum, m) => sum + m.px, 0), reasons };
 }
 
 /**
@@ -208,69 +253,107 @@ function toEdge(child, parent, kids, side, out) {
   const reach = kids.reduce((most, k) => (sign * (k.rect[side] - most) > 0 ? k.rect[side] : most), child.rect[side]);
   const past = sign * (reach - child.rect[side]);
   let room = sign * (inner - reach);
+  let told = !moved(child.node);
   if (past > NEAR) out.push({ px: past, by: parent, cause: 'taller-sibling' });
   else {
     const collapsed = collapsedMargin(child.node, side);
+    if (collapsed === 'unknown') told = false;
     // One that also meets the container's own margin goes outside it, and counts there.
-    if (!collapsed?.met.some((m) => m.el === parent)) {
-      const m = collapsed ? collapsed.px : marginPx(child.node, side);
-      const reason = collapsed ? collapsed.reason : { by: child.node, cause: m ? marginCause(child.node, side) : '' };
-      if (Math.abs(m) > NEAR && (m < 0 || room >= m - 1)) {
-        out.push({ px: m, ...reason });
-        room -= m;
-      }
+    else if (!collapsed?.met.some((m) => m.el === parent)) {
+      const own = marginPx(child.node, side);
+      const taken = collapsed ?? { px: own, reasons: own ? [{ px: own, by: child.node, cause: marginCause(child.node, side) }] : [] };
+      if (taken.px <= room + 1 || taken.px < 0) {
+        out.push(...taken.reasons);
+        room -= taken.px;
+      } else told = false;
     }
   }
-  if (Math.abs(room) > NEAR) out.push({ px: room, by: parent, cause: room > 0 ? heightCause(parent) : 'overflow' });
+  if (Math.abs(room) > NEAR) out.push({ px: room, by: parent, cause: !told ? 'other' : room > 0 ? heightCause(parent) : 'overflow' });
   if (pad) out.push({ px: pad, by: parent, cause: `padding-${side}` });
   if (border) out.push({ px: border, by: parent, cause: `border-${side}` });
 }
 
-/** What lies between two boxes one container lays out, the second on the first's `side`, as reasons that add up to it. */
-function between(a, b, parent, side, out) {
+/** The gap a flex or grid container keeps between its items along an axis; null for one that cannot be worked out. */
+function gapOf(parent, s, upright) {
+  if (!isFlex(s) && !isGrid(s)) return 0;
+  const v = upright ? s.rowGap : s.columnGap;
+  if (!v.includes('%')) return v === 'normal' || /^[\d.]+px$/.test(v) ? px(v) : null;
+  return upright || !/^[\d.]+%$/.test(v)
+    ? null
+    : (px(v) / 100) * (boxRect(parent).width - px(s.paddingLeft) - px(s.paddingRight) - px(s.borderLeftWidth) - px(s.borderRightWidth));
+}
+
+/**
+ * What lies between two of the boxes (`kids`) one container lays out, the second on the first's `side`, as reasons that
+ * add up to it. The margins and gap are only named where they come to no more than the space, with nothing between.
+ */
+function between(a, b, parent, kids, side, out) {
   const facing = OPPOSITE[side];
   const sign = side === 'bottom' || side === 'right' ? 1 : -1;
   const space = sign * (b.rect[facing] - a.rect[side]);
   const s = getComputedStyle(parent);
   const upright = side === 'top' || side === 'bottom';
-  const collapsed = upright ? (collapsedMargin(a.node, side) ?? collapsedMargin(b.node, facing)) : null;
+  const other = () => void (Math.abs(space) > NEAR && out.push({ px: space, by: parent, cause: 'other' }));
+  const among = (k) =>
+    k !== a && k !== b && sign * (k.rect[facing] - a.rect[side]) >= -NEAR && sign * (b.rect[facing] - k.rect[side]) >= -NEAR;
+  if (kids.some(among)) return other();
+  const beside = upright ? collapsedMargin(a.node, side) : null;
+  const collapsed = upright && !beside ? collapsedMargin(b.node, facing) : beside;
+  if (collapsed === 'unknown') return other();
   if (collapsed) {
-    if (Math.abs(collapsed.px - space) <= 1) {
-      if (Math.abs(space) > NEAR) out.push({ px: space, ...collapsed.reason });
-      return;
-    }
-    if (Math.abs(space) > NEAR) out.push({ px: space, by: parent, cause: 'other' });
+    if (Math.abs(collapsed.px - space) > 1) return other();
+    out.push(...collapsed.reasons);
     return;
   }
-  let left = space;
-  const take = (n, by, cause) => {
-    if (Math.abs(n) <= NEAR || (n > 0 && n > left + 1)) return;
-    out.push({ px: n, by, cause });
-    left -= n;
-  };
-  take(marginPx(a.node, side), a.node, a.node.nodeType === 1 ? marginCause(a.node, side) : '');
-  take(marginPx(b.node, facing), b.node, b.node.nodeType === 1 ? marginCause(b.node, facing) : '');
-  const laysOut = isFlex(s) || isGrid(s);
-  if (laysOut) take(px(upright ? s.rowGap : s.columnGap), parent, upright ? 'row-gap' : 'column-gap');
-  if (Math.abs(left) > NEAR) out.push({ px: left, by: parent, cause: laysOut && left > 0 ? 'alignment' : 'other' });
+  const gap = gapOf(parent, s, upright);
+  if (gap === null) return other();
+  const reasons = [
+    [a.node, side],
+    [b.node, facing]
+  ]
+    .map(([node, at]) => ({ px: marginPx(node, at), by: node, cause: node.nodeType === 1 ? marginCause(node, at) : '' }))
+    .concat({ px: gap, by: parent, cause: upright ? 'row-gap' : 'column-gap' })
+    .filter((r) => Math.abs(r.px) > NEAR);
+  const left = space - reasons.reduce((sum, r) => sum + r.px, 0);
+  const told = !moved(a.node) && !moved(b.node);
+  if (left < -1 || (left > 1 && !told)) return other();
+  out.push(...reasons);
+  if (left <= NEAR) return;
+  // Along a flex container's main axis, room its items are spread by; in a grid, room in its rows or columns.
+  const along = isFlex(s) && isColumn(s) === upright && a.node.nodeType === 1 && b.node.nodeType === 1;
+  out.push({ px: left, by: parent, cause: along ? 'alignment' : isGrid(s) ? 'grid-tracks' : 'other' });
 }
 
 const crosses = (a, b, start, end) => Math.min(a[end], b[end]) - Math.max(a[start], b[start]) > 1;
-/** The box nearest `a` on `side` among `kids`, level with `el`'s box; ones that overlap it a little (a negative margin) count. */
-function nearest(kids, a, box, side) {
+/**
+ * The box nearest `a` on `side` among the `kids` of `parent`. Where they are laid out one after another that way (a flex
+ * row or column, blocks), any of them; elsewhere one level with `el`'s box (`box`), as a grid's next row holds others
+ * too. One that overlaps `a` a little (a negative margin) counts.
+ */
+function nearest(kids, a, box, side, parent) {
   const upright = side === 'top' || side === 'bottom';
   const sign = side === 'bottom' || side === 'right' ? 1 : -1;
   const [start, end] = upright ? ['left', 'right'] : ['top', 'bottom'];
   const size = upright ? 'height' : 'width';
+  const s = getComputedStyle(parent);
+  const follow = isFlex(s) ? isColumn(s) === upright && s.flexWrap === 'nowrap' : upright && !isGrid(s);
   let found = null;
   for (const k of kids) {
-    if (k.node === a.node || !crosses(k.rect, box, start, end)) continue;
+    if (k.node === a.node) continue;
+    const level = crosses(k.rect, box, start, end);
     const space = sign * (k.rect[OPPOSITE[side]] - a.rect[side]);
+    if (!level && !(follow && space >= -1)) continue;
     const further = sign * (k.rect[side] - a.rect[side]) > 0;
     if (!further || space < -Math.max(1, Math.min(k.rect[size], a.rect[size]) / 2)) continue;
     if (!found || space < found.space) found = { box: k, space };
   }
   return found?.box ?? null;
+}
+
+/** Reasons that add up to `space`: what is left once those too small to name are left out, on many nested boxes, is said. */
+function reconciled(reasons, space, parent) {
+  const left = space - reasons.reduce((sum, r) => sum + r.px, 0);
+  return Math.abs(left) > 1 ? [...reasons, { px: left, by: parent, cause: 'other' }] : reasons;
 }
 
 /**
@@ -279,49 +362,52 @@ function nearest(kids, a, box, side) {
  * page's own around the editor's elements (`main`, a collection index's wrappers) is looked into, for the element of
  * them that faces this one. Null when there is none, or it cannot be told.
  */
-function beyond(el, side) {
+function beyond(reader, el, side) {
   const self = { node: el, rect: boxRect(el) };
   const facing = OPPOSITE[side];
   const reasons = [];
   let a = self;
   for (let p = container(el); p && p !== document.documentElement; p = container(p)) {
     if (outOfFlow(getComputedStyle(a.node))) return null;
-    const kids = boxesIn(p);
+    const kids = boxesIn(reader, p);
     if (!kids) return null;
-    let b = nearest(kids, a, self.rect, side);
+    let b = nearest(kids, a, self.rect, side, p);
     if (!b) {
       toEdge(a, p, kids, side, reasons);
       a = { node: p, rect: boxRect(p) };
       continue;
     }
-    between(a, b, p, side, reasons);
+    between(a, b, p, kids, side, reasons);
     const inside = [];
     while (b.node.nodeType === 1 && !findingDesc(b.node) && QUERY.call(b.node, '[data-so-node]')) {
-      const held = boxesIn(b.node);
+      const held = boxesIn(reader, b.node) ?? [];
       const sign = side === 'bottom' ? 1 : -1;
-      const next = held
-        ?.filter((k) => crosses(k.rect, self.rect, 'left', 'right'))
-        .reduce((best, k) => (!best || sign * (k.rect[facing] - best.rect[facing]) < 0 ? k : best), null);
+      const level = held.filter((k) => crosses(k.rect, self.rect, 'left', 'right'));
+      const next = (level.length ? level : held).reduce(
+        (best, k) => (!best || sign * (k.rect[facing] - best.rect[facing]) < 0 ? k : best),
+        null
+      );
       if (!next) break;
       const step = [];
       toEdge(next, b.node, held, facing, step);
       inside.unshift(...step);
       b = next;
     }
-    return { box: b, space: (side === 'bottom' ? 1 : -1) * (b.rect[facing] - self.rect[side]), reasons: [...reasons, ...inside.reverse()] };
+    const space = (side === 'bottom' ? 1 : -1) * (b.rect[facing] - self.rect[side]);
+    return { box: b, space, reasons: reconciled([...reasons, ...inside.reverse()], space, p) };
   }
   return null;
 }
 
 /** The box beside an element in its own container, and what makes the space between them. */
-function beside(el, side) {
+function beside(reader, el, side) {
   const p = container(el);
-  const kids = p && !outOfFlow(getComputedStyle(el)) && getComputedStyle(el).display !== 'inline' ? boxesIn(p) : null;
+  const kids = p && !outOfFlow(getComputedStyle(el)) && getComputedStyle(el).display !== 'inline' ? boxesIn(reader, p) : null;
   const self = { node: el, rect: boxRect(el) };
-  const b = kids && nearest(kids, self, self.rect, side);
+  const b = kids && nearest(kids, self, self.rect, side, p);
   if (!b) return null;
   const reasons = [];
-  between(self, b, p, side, reasons);
+  between(self, b, p, kids, side, reasons);
   const sign = side === 'right' ? 1 : -1;
   return { box: b, space: sign * (b.rect[OPPOSITE[side]] - self.rect[side]), reasons };
 }
@@ -331,16 +417,25 @@ function beside(el, side) {
  * nearest box on each side (`above`, `below`, and in its own container `left` and `right`) with the space to it and the
  * reasons for that space (`from`, which add up to it); and the ancestors up to the page's body that add space around it
  * (`within`). Null for one that lays out no box. A wrapper laid out as its children (a code component's) is measured by
- * the box inside it, and by its first and last where it has several, whose own spacing is then left out.
+ * the box inside it, and by the outermost on each side where it has several, whose own spacing is then left out.
+ * `incomplete` when a box on some side was not looked for: a container of too many, or no time left (`reader`).
  */
-export function spaceAround(el) {
+export function spaceAround(el, reader) {
+  reader.incomplete = false;
   const wrapper = getComputedStyle(el).display === 'contents';
-  const boxes = wrapper ? boxesIn(el)?.filter((b) => b.node.nodeType === 1) : [{ node: el, rect: boxRect(el) }];
+  const inside = wrapper ? boxesIn(reader, el) : null;
+  // A wrapper whose only boxes are taken out of the flow (a fixed header) is those.
+  const all = wrapper ? (inside?.length ? inside : boxesIn(reader, el, true)) : [{ node: el, rect: boxRect(el) }];
+  const boxes = all?.filter((b) => b.node.nodeType === 1);
   if (!boxes?.length) return null;
-  const high = boxes.reduce((a, b) => (b.rect.top < a.rect.top ? b : a)).node;
-  const low = boxes.reduce((a, b) => (b.rect.bottom > a.rect.bottom ? b : a)).node;
-  const found = { above: beyond(high, 'top'), below: beyond(low, 'bottom') };
-  if (boxes.length === 1) Object.assign(found, { left: beside(high, 'left'), right: beside(high, 'right') });
+  const outermost = (side, sign) => boxes.reduce((a, b) => (sign * (b.rect[side] - a.rect[side]) > 0 ? b : a)).node;
+  const high = outermost('top', -1);
+  const found = {
+    above: beyond(reader, high, 'top'),
+    below: beyond(reader, outermost('bottom', 1), 'bottom'),
+    left: beside(reader, outermost('left', -1), 'left'),
+    right: beside(reader, outermost('right', 1), 'right')
+  };
 
   // The ancestors that add space, the reasons' own among them, each by a name no other has.
   const blamed = new Set(Object.values(found).flatMap((f) => (f ? f.reasons.map((r) => r.by) : [])));
@@ -363,7 +458,7 @@ export function spaceAround(el) {
     const facing = { above: 'bottom', below: 'top', left: 'right', right: 'left' }[side];
     const padding = next.nodeType === 1 ? round(px(getComputedStyle(next)[`padding${cap(facing)}`])) : 0;
     const by = (n) => {
-      if (n === high || n === low) return { by: 'this' };
+      if (boxes.some((b) => b.node === n)) return { by: 'this' };
       if (n === next) return { by: 'neighbor' };
       if (names.has(n)) return { by: names.get(n) };
       const { element, ...address } = named(n);
@@ -377,5 +472,6 @@ export function spaceAround(el) {
     };
   }
   if (within.length) report.within = within;
+  if (reader.incomplete) report.incomplete = true;
   return report;
 }

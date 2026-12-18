@@ -26,6 +26,7 @@ interface Report {
   targets: Array<{
     elements: Array<{ box: { y: number; height: number } | null; layout?: InspectionLayout }>;
     omittedLayouts?: number;
+    omittedElements?: number;
   }>;
   /** What the browser computes for each element asked for, read by the test. */
   computed: Array<Record<string, string>>;
@@ -33,8 +34,8 @@ interface Report {
 
 let browser: Browser;
 
-/** The page `html` measured for `targets` at `width`, by the bridge, in a frame as tall as the measuring window. */
-async function inspect(html: string, targets: InspectionDesc[], width = 1280): Promise<Report> {
+/** The page `html` measured for `targets` by the bridge, in a frame as tall as the measuring window, or `height`. */
+async function inspect(html: string, targets: InspectionDesc[], height = HEIGHT): Promise<Report> {
   const page = await browser.newPage();
   try {
     await page.route(`${ORIGIN}/**`, (route) => {
@@ -49,7 +50,7 @@ async function inspect(html: string, targets: InspectionDesc[], width = 1280): P
       const frame = document.createElement('iframe');
       frame.name = 'so-test';
       frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
-      Object.assign(frame.style, { position: 'fixed', left: '-10000px', top: '0', width: '${width}px', height: '${HEIGHT}px', border: '0', visibility: 'hidden' });
+      Object.assign(frame.style, { position: 'fixed', left: '-10000px', top: '0', width: '1280px', height: '${height}px', border: '0', visibility: 'hidden' });
       const targets = ${JSON.stringify(targets)};
       window.addEventListener('message', (e) => {
         if (e.data?.sessionId !== 'so-test') return;
@@ -183,6 +184,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
       ['page-fills-window', 'main#main', 484],
       ['margin-bottom', 'neighbor', 16]
     ]);
+    const small = await inspect(shell(`<section ${so('last')} style="height:200px">Last</section>`), [at('last')], 700);
+    expect(small.viewportHeight).toBe(700);
+    expect(reasons(layoutOf(small, 0).below)).toEqual([['page-fills-window', 'main#main', 300]]);
     // The page's own boxes around it say how: <main> grows in a body at least as tall as the window.
     expect(layoutOf(r, 0).within).toEqual([
       { element: 'main#main', stretches: ['width'], grows: 'height' },
@@ -195,6 +199,12 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
     expect(reasons(layoutOf(long, 0).below)).toEqual([['margin-bottom', 'this', 40]]);
     const alone = await inspect(shell(`<section ${so('last')} style="height:200px">Last</section>`, '', false), [at('last')]);
     expect(layoutOf(alone, 0).below).toBeUndefined();
+    // A body made taller than the window by the site's own styles is not the window's doing, nor is a height <main> outgrows.
+    const section = `<section ${so('last')} style="height:200px">Last</section>`;
+    const tall = await inspect(shell(section, 'body{min-height:1500px !important}'), [at('last')]);
+    expect(reasons(layoutOf(tall, 0).below)).toEqual([['flex-grow', 'main#main', 1100]]);
+    const outgrown = await inspect(shell(section, 'main{height:200px}'), [at('last')]);
+    expect(reasons(layoutOf(outgrown, 0).below)).toEqual([['page-fills-window', 'main#main', 500]]);
     // The text of a section held open by its own minimum: part of the space is the section's, the rest the window's.
     const held = await inspect(
       shell(
@@ -223,11 +233,11 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
     } as NodeTree['nodes'][string];
     home.nodes.n_text = { id: 'n_text', kind: 'text', tag: 'p', text: 'Opening hours' } as NodeTree['nodes'][string];
     home.rootIds = ['n_band'];
-    start.tokens.stylePresets = { sp_roomyroom: { name: 'Roomy', styles: { paddingBlockEnd: '72px' } } };
+    start.tokens.stylePresets = { sp_roomyroom: { name: 'Roomy', styles: { paddingBlockEnd: '71.5px' } } };
     const { body, css } = await render(start, 'src/routes/+page.svelte');
     const r = await inspect(shell(body, css), [at('n_band', `page:${id}`)]);
-    expect(r.computed[0].paddingBottom).toBe('72px');
-    expect(layoutOf(r, 0).padding?.bottom).toBe(72);
+    expect(r.computed[0].paddingBottom).toBe('71.5px');
+    expect(layoutOf(r, 0).padding?.bottom).toBe(71.5);
   });
 
   it('says which spacing lies between the list and the closing band of a collection index with its own layout', async () => {
@@ -239,7 +249,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
       children,
       styles: { base }
     });
-    const text = (id: string, value: string) => ({ id, kind: 'text', tag: 'p', text: value });
+    const text = (id: string, value: unknown) => ({ id, kind: 'text', tag: 'p', text: value });
     const { state } = applyOperations(createStarterState('blank', 'Riverside Studio', false), [
       {
         type: 'collection.create',
@@ -260,13 +270,23 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
         draft: false
       },
       {
+        type: 'entry.create',
+        collectionId: 'studies',
+        entryId: 'en_two',
+        title: 'Study Two',
+        slug: 'study-02',
+        publishedAt: '2026-01-02',
+        draft: false
+      },
+      {
         type: 'collection.update',
         collectionId: 'studies',
         archiveTemplate: {
           rootIds: ['n_list', 'n_band'],
           nodes: {
             n_list: el('n_list', 'section', ['n_item'], { paddingBlockEnd: '40px', marginBlockEnd: '24px' }),
-            n_item: text('n_item', 'Study One'),
+            n_item: { id: 'n_item', kind: 'repeat', list: { $archive: true }, children: ['n_title'] },
+            n_title: text('n_title', { $item: 'title' }),
             n_band: el('n_band', 'section', ['n_close'], { paddingBlockStart: '56px', marginBlockStart: '64px' }),
             n_close: text('n_close', 'Talk to us')
           }
@@ -275,6 +295,8 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
     ] as EditOperation[]);
     const { body, css } = await render(state, 'src/routes/studies/+page.svelte');
     const r = await inspect(shell(body, css), [at('n_list', ctx), at('n_band', ctx)]);
+    expect(body).toContain('Study One');
+    expect(body).toContain('Study Two');
     const below = layoutOf(r, 0).below!;
     expect(below).toMatchObject({ desc: at('n_band', ctx), space: 64, paddingTop: 56 });
     // The band's margin holds them apart; the list's own, smaller, collapses into it.
@@ -319,6 +341,12 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
       ['column-gap', 'div', 20]
     ]);
     expect(two).toMatchObject({ grows: 'width', margin: { left: 12 } });
+    expect(two.left).toMatchObject({ desc: at('one'), space: 32 });
+    expect(reasons(two.left)).toEqual([
+      ['margin-left', 'this', 12],
+      ['column-gap', 'div', 20]
+    ]);
+    expect(three).toMatchObject({ width: '100px', height: '60px' });
     expect(reasons(three.below)).toEqual([
       ['taller-sibling', 'div', 240],
       ['padding-bottom', 'div', 10]
@@ -330,10 +358,56 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
     ]);
     expect(reasons(g1.below)).toEqual([
       ['row-gap', 'div', 30],
-      ['alignment', 'div', 100]
+      ['grid-tracks', 'div', 100]
     ]);
     expect(g3.stretches).toEqual(['width', 'height']);
     expect(g3.above).toMatchObject({ desc: at('g1'), space: 130 });
+  });
+
+  it('names margins and gaps only where they make the space, whatever their signs and wherever the boxes are drawn', async () => {
+    const r = await inspect(
+      shell(`
+      <section ${so('a')} style="margin-bottom:60px">A</section><div style="margin:30px 0 -20px"></div><section ${so('b')}>B</section>
+      <div ${so('row')} style="display:flex;gap:10%;width:1000px"><div ${so('r1')} style="width:100px;margin-right:50px">1</div><div ${so('r2')} style="width:100px;margin-left:-30px">2</div><div ${so('r3')} style="width:100px;transform:translateX(50px)">3</div></div>
+      <div ${so('cards')} style="display:flex;gap:24px;height:200px"><div ${so('c1')} style="width:100px;height:40px">1</div><div ${so('c2')} style="width:100px;height:40px;align-self:flex-end;border:2px solid;max-width:300px">2</div></div>
+      <div ${so('grid')} style="display:grid;grid-template-columns:1fr;row-gap:20px"><div ${so('g1')} style="height:50px">1</div><div style="grid-row:3;justify-self:start"><img ${so('pic')} alt="" width="40" height="30"></div></div>
+      <div style="display:grid;height:200px"><img ${so('own')} alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/%3E"></div>`),
+      ['a', 'r1', 'r2', 'c1', 'c2', 'g1', 'own'].map((n) => at(n))
+    );
+    const [a, r1, r2, c1, c2, g1, own] = r.targets.map((_, i) => layoutOf(r, i));
+    expect(a.below!.from).toMatchObject([
+      { px: 60, cause: 'margin-bottom', over: 30, by: 'this' },
+      { px: -20, cause: 'margin-bottom', by: 'div' }
+    ]);
+    expect(a.below!.space).toBe(40);
+    expect(reasons(r1.right)).toEqual([
+      ['margin-right', 'this', 50],
+      ['margin-left', 'neighbor', -30],
+      ['column-gap', 'div', 100]
+    ]);
+    // Drawn 50px away from where the row puts it.
+    expect(reasons(r2.right)).toEqual([['other', 'div', 150]]);
+    // Cards of one row, set at its top and its foot, are still beside each other.
+    expect(c1.right).toMatchObject({ desc: at('c2'), space: 24 });
+    expect(c2.left).toMatchObject({ desc: at('c1'), space: 24 });
+    expect(c2).toMatchObject({ border: { top: 2, right: 2, bottom: 2, left: 2 }, maxWidth: '300px' });
+    // An empty row between them.
+    expect(reasons(g1.below)).toEqual([
+      ['row-gap', 'div', 20],
+      ['grid-tracks', 'div', 20]
+    ]);
+    expect(own.stretches).toBeUndefined();
+  });
+
+  it('makes no guess at margins it cannot follow, and says when it did not look', async () => {
+    const run = (n: number, tag: string) => Array.from({ length: n }, () => `<${tag} style="height:1px"></${tag}>`).join('\n');
+    const pair = `<section ${so('a')} style="margin-bottom:20px">A</section><section ${so('b')} style="margin-top:60px">B</section>`;
+    const many = layoutOf(await inspect(shell(run(210, 'div') + pair), [at('a')]), 0);
+    expect(reasons(many.below)).toEqual([['other', 'main#main', 60]]);
+    expect(many.incomplete).toBeUndefined();
+    const more = layoutOf(await inspect(shell(run(510, 'div') + pair), [at('a')]), 0);
+    expect(more.below).toBeUndefined();
+    expect(more.incomplete).toBe(true);
   });
 
   it('measures a code component by the box inside its wrapper, and leaves out what is out of the flow', async () => {
@@ -347,6 +421,17 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
     expect(layoutOf(r, 0)).toMatchObject({ padding: { top: 33, bottom: 44 }, below: { desc: at('next'), space: 18 } });
     expect(layoutOf(r, 0).above).toMatchObject({ element: 'header', space: 0 });
     expect(layoutOf(r, 0).above).not.toHaveProperty('from');
+    const roots = await inspect(
+      shell(`<div ${so('two')} data-so-code="true" style="display:contents"><section>One</section><section style="margin-bottom:22px">Two</section></div>
+      <div ${so('bar')} data-so-code="true" style="display:contents"><nav style="position:fixed;top:0;left:0;padding:7px">Bar</nav></div><section ${so('next')}>Next</section>`),
+      [at('two'), at('bar')]
+    );
+    expect(layoutOf(roots, 0).below!).toMatchObject({
+      desc: at('next'),
+      space: 22,
+      from: [{ px: 22, cause: 'margin-bottom', by: 'this' }]
+    });
+    expect(layoutOf(roots, 1)).toMatchObject({ position: 'fixed', padding: { top: 7 } });
     const badge = layoutOf(r, 1);
     expect(badge).toMatchObject({ position: 'absolute', margin: { top: 5, bottom: 5 } });
     expect(badge.above ?? badge.below).toBeUndefined();
@@ -360,13 +445,15 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
       [at('a'), at('b')]
     );
     expect(reasons(layoutOf(r, 0).below)).toEqual([['margin-top', 'neighbor', -30]]);
+    expect(layoutOf(r, 1).above).toMatchObject({ desc: at('a'), space: -30 });
+    expect(reasons(layoutOf(r, 1).above)).toEqual([['margin-top', 'this', -30]]);
     expect(reasons(layoutOf(r, 1).below)).toEqual([['other', 'main#main', 25]]);
   });
 
   it('spaces the first few items of a list, saying how many more it left out', async () => {
-    const items = Array.from({ length: 6 }, (_, i) => `<li ${so('item')} data-so-items="i${i}">Item</li>`).join('');
+    const items = Array.from({ length: 12 }, (_, i) => `<li ${so('item')} data-so-items="i${i}">Item</li>`).join('');
     const r = await inspect(shell(`<ul ${so('list')}>${items}</ul>`), [at('item')]);
-    expect(r.targets[0].elements.map((e) => !!e.layout)).toEqual([true, true, true, false, false, false]);
-    expect(r.targets[0].omittedLayouts).toBe(3);
+    expect(r.targets[0].elements.map((e) => !!e.layout)).toEqual([true, true, true, ...Array(7).fill(false)]);
+    expect(r.targets[0]).toMatchObject({ omittedLayouts: 7, omittedElements: 2 });
   });
 });

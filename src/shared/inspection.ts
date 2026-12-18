@@ -107,7 +107,7 @@ export interface InspectionPlace {
  * Why some of a space is there. `by` is `this` (the element asked for), `neighbor` (the box the space is to) or
  * another element in a few words, an ancestor as `within` names it. `cause` is the property that makes it
  * (`margin-top`, `padding-bottom`, `row-gap`, `min-height`…), or `page-fills-window` (a short page stretched to the
- * window), `flex-grow`, `stretch`, `taller-sibling`, `alignment`, `overflow`, or `other` when it cannot be told.
+ * window), `flex-grow`, `stretch`, `taller-sibling`, `alignment`, `grid-tracks`, `overflow`, or `other` when it cannot be told.
  */
 export interface InspectionSpaceReason {
   px: number;
@@ -137,6 +137,8 @@ export interface InspectionLayout extends InspectionSizing {
   right?: InspectionNeighbour;
   /** The ancestors that add space around it, the nearest first, up to the page's body. */
   within?: Array<InspectionPlace & InspectionSizing>;
+  /** A box on some side was not looked for: a container held too many, or time ran out. */
+  incomplete?: boolean;
 }
 
 /** The notes on a page's rhythm: advice on composition, never a defect (see `InspectionRhythmNote`). */

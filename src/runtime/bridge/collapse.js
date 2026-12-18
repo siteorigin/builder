@@ -481,13 +481,13 @@ function adjoining(r, el, side) {
 
 /**
  * The margins that collapse into one with `el`'s margin on `side` (its own first), each as { el, side, px }, for saying
- * which one makes a space; null for a box whose margins never collapse, or when the walk cannot tell.
+ * which one makes a space. Null for a box whose margins never collapse, `'unknown'` when the walk cannot tell.
  */
 export function margins(el, side) {
   const r = reader();
-  if (!inFlowBlock(r, el)) return null;
+  if (!inFlowBlock(r, el)) return r.unknown ? 'unknown' : null;
   const walked = adjoining(r, el, side);
-  return walked && walked.all.map(([e, sd]) => ({ el: e, side: sd, px: marginOf(r, e, sd) }));
+  return walked ? walked.all.map(([e, sd]) => ({ el: e, side: sd, px: marginOf(r, e, sd) })) : 'unknown';
 }
 
 /**

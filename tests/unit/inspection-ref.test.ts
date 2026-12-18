@@ -329,7 +329,10 @@ describe('inspection references', () => {
                   space: 300,
                   from: [{ px: 300, cause: 'page-fills-window', by: 'main#main' }]
                 },
+                left: { element: 'h2', desc: heading, space: 4 },
+                right: { element: 'h2', desc: heading, space: 8 },
                 within: [
+                  { element: 'div', desc: { ctx: ctxOf(s), node: grid.id, items: '' } },
                   { element: 'section', desc: { ctx: ctxOf(s), node: 'gone', items: '' } },
                   { element: 'main#main', grows: 'height' }
                 ]
@@ -350,7 +353,9 @@ describe('inspection references', () => {
         space: 300,
         from: [{ px: 300, cause: 'page-fills-window', by: 'main#main' }]
       },
-      within: [{ element: 'section' }, { element: 'main#main', grows: 'height' }]
+      left: { element: 'h2', ref, space: 4 },
+      right: { element: 'h2', ref, space: 8 },
+      within: [{ element: 'div', ref: { owner: page, nodeId: grid.id } }, { element: 'section' }, { element: 'main#main', grows: 'height' }]
     });
     expect(JSON.stringify(report)).not.toContain('"desc"');
   });

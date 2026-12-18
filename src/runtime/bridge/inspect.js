@@ -9,7 +9,7 @@ import { imagePath, imageReport, previewState } from './layout.js';
 import { childrenOf, drawn, findingDesc, MAX_ISSUES, pickIssues, readability, stackGaps } from './readability.js';
 import { MAX_REPORT_CHARS, rhythm } from './rhythm.js';
 import { errors } from './reporting.js';
-import { spaceAround } from './space-around.js';
+import { spaceAround, spaceReader } from './space-around.js';
 import { visibleGridColumns } from './spacing.js';
 
 /**
@@ -142,6 +142,7 @@ export async function inspect(deadline, readableBy = deadline + 1500, opts = {})
     const ctx = el.getAttribute('data-so-ctx');
     sections.add(ctx.includes('|') ? ctx.split('|').slice(0, 2).join('|') : `${ctx}|${el.getAttribute('data-so-node')}`);
   }
+  const spacing = spaceReader(readableBy + 500);
   const report = {
     path: shownPath(),
     // Whether the page is a collection's index (its heading shows with its own layout or the ready-made cards), so the
@@ -161,7 +162,7 @@ export async function inspect(deadline, readableBy = deadline + 1500, opts = {})
     ...(notes ? { rhythm: notes } : {}),
     runtimeErrors: errors.slice(-10),
     runtimeErrorCount: errors.length,
-    ...(found ? { targets: found.map((els) => targetReport(els, opts.markup === true, readableBy + 500)) } : {}),
+    ...(found ? { targets: found.map((els) => targetReport(els, opts.markup === true, spacing)) } : {}),
     ...(preview ? { preview } : {}),
     ...(opts.gaps ? stackReport(readableBy + 500) : {})
   };
@@ -272,19 +273,19 @@ function withoutLayouts(targets) {
  * CSS pixels from the top left of the page, null when it lays out no box), the size of its content (scrollWidth and
  * scrollHeight) and whether it shows at this width. One that rendered nowhere has no elements and does not show. The
  * first few places also say what sizes the element and what makes the space around it (`layout`, see spaceAround),
- * until `deadline`; `omittedLayouts` counts the ones with a box that do not.
+ * until the reader's deadline (`spacing`); `omittedLayouts` counts the ones with a box that do not.
  */
 const SCROLL_WIDTH = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth').get;
 const SCROLL_HEIGHT = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight').get;
-function targetReport(els, markup, deadline) {
+function targetReport(els, markup, spacing) {
   let omittedLayouts = 0;
   const layoutOf = (el, i) => {
-    if (i >= MAX_TARGET_LAYOUTS || Date.now() > deadline) {
+    if (i >= MAX_TARGET_LAYOUTS || Date.now() > spacing.deadline) {
       omittedLayouts++;
       return {};
     }
     try {
-      const layout = spaceAround(el);
+      const layout = spaceAround(el, spacing);
       return layout ? { layout } : {};
     } catch {
       // Markup whose own properties are hidden (a form's named controls): its box is still measured.
