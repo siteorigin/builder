@@ -455,7 +455,8 @@
     align-items: flex-start;
     gap: 4px;
     min-height: 24px;
-    padding: 4px 6px 4px 0;
+    padding-block: 4px;
+    padding-inline: 0 6px;
     line-height: 16px;
     border: 0;
     border-radius: var(--r-sm);
