@@ -122,7 +122,8 @@ describe.skipIf(!browserInstalled)('a rich text toolbar button pressed right aft
 
   const field = () => page.getByRole('textbox', { name: 'Text' });
   const commits = () => page.evaluate<string[]>('window.commits');
-  const note = () => page.getByRole('status').first().textContent();
+  // The field's own note, not the link row's line about the destination above it.
+  const note = () => page.locator('.rich-note').textContent();
   /** Select `words` in the Text field, as dragging over them would. */
   const select = async (words: string) => {
     const text = await field().inputValue();
@@ -182,7 +183,11 @@ describe.skipIf(!browserInstalled)('a rich text toolbar button pressed right aft
     await select('with us.');
     await page.getByRole('button', { name: 'Bold' }).click();
     await lands(`${TEXT}\n\n**with us.**`);
-    await page.getByRole('button', { name: 'Change elsewhere' }).click();
+    // Leaving the field shows its words as the page reads them, which moves what is below it: focus the button first
+    // so the click lands where it settles, not where the button was when the mouse went down.
+    const elsewhere = page.getByRole('button', { name: 'Change elsewhere' });
+    await elsewhere.focus();
+    await elsewhere.click();
     await expect.poll(() => field().inputValue()).toBe('Something else.');
   });
 
