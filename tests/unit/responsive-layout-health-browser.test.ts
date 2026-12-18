@@ -709,6 +709,10 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await page.evaluate(`window.__answer(${json(found)})`);
     await expect.poll(() => rows().count()).toBe(4);
     expect(await section().textContent()).not.toContain(GONE);
+    // Removed afterwards, it has gone like any other.
+    await page.evaluate(`window.__project = ${json(after)}; window.__edit(4)`);
+    await expect.poll(() => rows().nth(0).textContent()).toContain(GONE);
+    expect(await rows().nth(0).getByRole('button').allTextContents()).toEqual(['Open page']);
   });
 
   it('says when the header an entry’s page showed has given way to its language’s own (#6983)', async () => {

@@ -82,11 +82,16 @@ function elementOn(state: ProjectState, pageId: string, ref: InspectionRef): Ele
   return !entry || collectionShowsNode(state, entry.collection.settings, part, node) ? el : null;
 }
 
-/** The element each finding is on, as the project has it now, by its row's key. */
-function rowTargets(state: ProjectState, pageId: string, rows: readonly ResponsiveRow[]): Record<string, ElementRef> {
+/**
+ * The element each finding is on, by its row's key: as the project was when the check was asked for or when it ended,
+ * whichever names it more closely, since an edit made meanwhile may or may not be in what was measured.
+ */
+function rowTargets(states: readonly ProjectState[], pageId: string, rows: readonly ResponsiveRow[]): Record<string, ElementRef> {
   return Object.fromEntries(
     rows.flatMap((row) => {
-      const el = row.ref && elementOn(state, pageId, row.ref);
+      const ref = row.ref;
+      const els = ref ? states.flatMap((state) => elementOn(state, pageId, ref) ?? []) : [];
+      const el = els.sort((a, b) => b.instancePath.length - a.instancePath.length)[0];
       return el ? [[row.key, el]] : [];
     })
   );
@@ -284,7 +289,8 @@ export function ResponsiveLayout({ state, onListed }: { state: ProjectState; onL
     if (!result.ok && result.stopped) return setRun({ status: 'idle' });
     // Nothing measured at any width: said, and the last completed check is still the one listed and come back to.
     if (!result.ok || result.widths.every((w) => w.error)) return setRun({ status: 'failed', ...at, result });
-    setState({ responsiveCheck: { ...at, result, targets: rowTargets(state, pageId, responsiveRows(result.widths)) } });
+    const targets = rowTargets([state, getState().snapshot?.state ?? state], pageId, responsiveRows(result.widths));
+    setState({ responsiveCheck: { ...at, result, targets } });
     setRun({ status: 'idle' });
   };
   const cancel = () => {
@@ -339,15 +345,15 @@ export function ResponsiveLayout({ state, onListed }: { state: ProjectState; onL
     const at = checkedPage(now.state, done.pageId);
     if (!at) return;
     const width = responsiveWidth(row.viewports[0]);
-    const el =
-      row.ref && !hasLeft(now.state, done.pageId, row, kept?.targets[row.key]) ? measuredElement(now.state, row.ref) : null;
+    const el = row.ref && !hasLeft(now.state, done.pageId, row, kept?.targets[row.key]) ? measuredElement(now.state, row.ref) : null;
     // Found at one small size on an element the author can style: shown as choosing that size shows it, with that size
     // styled alone, so a repair made there leaves the desktop as it was (#6975). Anything else only changes the width.
     const preset = findingPreset(row, !!el && !contentMode(now) && !now.readOnly && !selectionLock(now.state, el));
     if (!preset) setViewport(width);
     // A container width being edited on the element shown stays, also where opening its layout selects it again.
     const was = getState();
-    const keptScope = el && was.selection && refKey(was.selection) === refKey(el) && isContainerScope(was.styleScope) ? was.styleScope : null;
+    const keptScope =
+      el && was.selection && refKey(was.selection) === refKey(el) && isContainerScope(was.styleScope) ? was.styleScope : null;
     // An entry's page: its collection's layout on that entry, or, with no element to select or the design locked, the
     // page as visitors see it.
     if (at.collection && (!el || contentMode(now))) {
