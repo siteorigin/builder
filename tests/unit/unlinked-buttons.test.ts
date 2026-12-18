@@ -1116,6 +1116,23 @@ describe('buttons with a destination waiting for a label', () => {
     expect(waiting(s, hero)).toEqual([{ prop: 'secondaryLabel' }]);
   });
 
+  it('follows the conditions around a button to what a label would do', () => {
+    const s = fresh();
+    const def = heroDesign(s);
+    const actions = def.tree!.nodes.actions as { when?: unknown; unless?: unknown };
+    const hero = place(s, def, { primaryLabel: '', secondaryLabel: '', secondaryLink: email });
+    // A wrapper shown only with the label: the label brings both.
+    actions.when = { $prop: 'secondaryLabel' };
+    expect(waiting(s, hero)).toEqual([{ prop: 'secondaryLabel' }]);
+    // A wrapper the label would hide, and one only another field opens: a label shows nothing.
+    delete actions.when;
+    actions.unless = { $prop: 'secondaryLabel' };
+    expect(waiting(s, hero)).toEqual([]);
+    delete actions.unless;
+    actions.when = { $prop: 'primaryLabel' };
+    expect(waiting(s, hero)).toEqual([]);
+  });
+
   it('leaves quiet a link the component starts with, and a button no label would show', () => {
     const s = fresh();
     const def = heroDesign(s);
@@ -1138,5 +1155,13 @@ describe('buttons with a destination waiting for a label', () => {
     plans[1] = { ...plans[1], actionLabel: '', actionLink: email };
     pricing.props.plans = plans;
     expect(waiting(s, pricing)).toEqual([{ prop: 'plans', itemId: plans[1].id, field: 'actionLabel' }]);
+    // A sample row's destination keeps only that untouched row quiet, not one the author added with the same one.
+    const starts = def.properties.plans as { default: Array<Record<string, unknown>> };
+    starts.default[0] = { ...starts.default[0], actionLabel: '', actionLink: email };
+    pricing.props.plans = [
+      { ...starts.default[0], id: 'kept' },
+      { ...plans[1], id: 'added', name: 'Repairs' }
+    ];
+    expect(waiting(s, pricing)).toEqual([{ prop: 'plans', itemId: 'added', field: 'actionLabel' }]);
   });
 });

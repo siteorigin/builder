@@ -320,8 +320,6 @@ export interface Visit {
    * (`when` reads the value the image shows, with no `unless`). Everything around it renders.
    */
   hiddenImage?: (n: GraphNode & { kind: 'image' }, scope: Scope, reportId: string) => void;
-  /** A link or button its own condition leaves out; `def` is the definition it belongs to. */
-  hiddenLink?: (n: GraphNode & { kind: 'link' }, scope: Scope, reportId: string, def?: ComponentDefinition) => void;
   /** A text node about to render; `def` is the definition it belongs to, for a component's node. */
   text?: (n: GraphNode & { kind: 'text' }, scope: Scope, reportId: string, inDef: boolean, def?: ComponentDefinition) => void;
   /** An `id` attribute the generated markup will carry. */
@@ -644,7 +642,6 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
       (!frame.def && !frame.scope.item) ||
       !!frame.scope.unrowed ||
       ((!n.when || lets(n.when, false, frame.scope, state)) && (!n.unless || lets(n.unless, true, frame.scope, state)));
-    if (!shows && n.kind === 'link') visit.hiddenLink?.(n, frame.scope, frame.reportId ?? n.id, frame.def);
     if (!shows && !kept) {
       // An image its own condition leaves out while no image is chosen (a team member with no portrait yet).
       if (visit.hiddenImage && n.kind === 'image' && hidesWhileEmpty(n)) visit.hiddenImage(n, frame.scope, frame.reportId ?? n.id);
@@ -652,10 +649,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
     }
     // A kept panel its state hides is walked as hidden content, and so is everything inside it.
     if (!shows && !frame.scope.keptHidden) frame = { ...frame, scope: { ...frame.scope, keptHidden: true } };
-    const collapsed =
-      !!frame.def && !frame.scope.unrowed && n.kind === 'element' && !!n.collapseEmpty && !childRenders(state, frame, n, new Set());
-    // Buttons left out for want of a label may be all a collapsing group holds, so they are looked for in it too.
-    if (collapsed && !visit.hiddenLink) return;
+    if (frame.def && !frame.scope.unrowed && n.kind === 'element' && n.collapseEmpty && !childRenders(state, frame, n, new Set())) return;
     if (visit.prune?.(n, frame.scope, frame.reportId ?? n.id, frame.def)) return;
     active.add(key);
     const reportId = frame.reportId ?? n.id;
@@ -1624,7 +1618,7 @@ function bundledButtons(
     if (!marked.gate(path, { state, props, item: values, variant, hidden, handed })) return;
     if (unlabelled) {
       // Only where the source shows it asks for the label first: other markup may draw a button with no words.
-      const asks = new RegExp(`\\{#if[^}]*\\bhas\\(\\s*(?:[\\w$]+\\??\\.)?${label}\\s*\\)`);
+      const asks = new RegExp(`\\{#if\\s+has\\(\\s*(?:[\\w$]+\\??\\.)?${label}\\s*\\)\\s*(?:&&[^}|]*)?\\}`);
       if (named && field && asks.test(marked.shipped.source ?? '')) unlabelled(named, field, valueOf(schemas, values, link));
       return;
     }
@@ -1764,22 +1758,61 @@ export interface UnlabelledButton {
   label: PlacementField;
 }
 
-/** The destination the component itself starts a link field with; for a list's field, one of its rows'. */
-function startsWith(state: ProjectState, tree: NodeTree, nodeId: string, at: PlacementField, link: unknown): boolean {
-  const node = tree.nodes[nodeId];
-  const def = node?.kind === 'instance' ? state.components[node.definitionId] : undefined;
-  const schema = def && Object.hasOwn(def.properties, at.prop) ? def.properties[at.prop] : undefined;
+/**
+ * Whether a link is still where the component itself starts it. A list's row counts only while the whole row is as one
+ * of the component's own rows starts, so a row the author added keeps its own say over a destination a sample uses.
+ */
+function startsWith(def: ComponentDefinition, props: Record<string, unknown>, at: PlacementField, link: unknown): boolean {
+  const schema = Object.hasOwn(def.properties, at.prop) ? def.properties[at.prop] : undefined;
   if (!schema) return false;
   const field = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[at.field!] : undefined);
-  const starts =
-    at.field === undefined
-      ? [schema.default]
-      : schema.type === 'object'
-        ? [field(schema.default) ?? schema.fields[at.field]?.default]
-        : schema.type === 'list'
-          ? [schema.fields[at.field]?.default, ...(Array.isArray(schema.default) ? schema.default.map(field) : [])]
-          : [];
-  return starts.some((d) => sameValue(d, link));
+  if (at.field === undefined) return sameValue(schema.default, link);
+  if (schema.type === 'object') return sameValue(field(schema.default) ?? schema.fields[at.field]?.default, link);
+  if (schema.type !== 'list') return false;
+  if (sameValue(schema.fields[at.field]?.default, link)) return true;
+  const rest = (v: unknown) => ({ ...(v as Record<string, unknown>), id: undefined });
+  const rows: unknown = props[at.prop] ?? schema.default;
+  const row = Array.isArray(rows) ? rows.find((r) => r?.id === at.itemId) : undefined;
+  return !!row && Array.isArray(schema.default) && schema.default.some((d) => sameValue(rest(d), rest(row)));
+}
+
+/** Stands in for a label while working out what a button would do with one. */
+const SOME_WORDS = 'so-label-6845';
+
+const emptyWords = (v: unknown) => typeof v === 'string' && !v.trim();
+
+/** The placement's text fields left empty, each one that could be a button's label. */
+function emptyFields(def: ComponentDefinition, props: Record<string, unknown>): PlacementField[] {
+  return Object.entries(def.properties).flatMap(([prop, schema]): PlacementField[] => {
+    const value: unknown = Object.hasOwn(props, prop) ? props[prop] : schema.default;
+    if (schema.type === 'string') return emptyWords(value) ? [{ prop }] : [];
+    if (schema.type === 'object') {
+      if (!value || typeof value !== 'object') return [];
+      return Object.entries(schema.fields)
+        .filter(([k, f]) => f.type === 'string' && emptyWords((value as Record<string, unknown>)[k] ?? f.default))
+        .map(([field]) => ({ prop, field }));
+    }
+    if (schema.type !== 'list' || !Array.isArray(value)) return [];
+    return value.flatMap((item) =>
+      typeof item?.id === 'string' && item.id
+        ? Object.entries(schema.fields)
+            .filter(([k, f]) => f.type === 'string' && emptyWords(item[k] ?? f.default))
+            .map(([field]) => ({ prop, itemId: item.id as string, field }))
+        : []
+    );
+  });
+}
+
+/** The placement's values with words in these fields. */
+function withWords(def: ComponentDefinition, props: Record<string, unknown>, fields: PlacementField[]): Record<string, unknown> {
+  const out = { ...props };
+  for (const { prop, itemId, field } of fields) {
+    const value: unknown = Object.hasOwn(out, prop) ? out[prop] : def.properties[prop].default;
+    if (field === undefined) out[prop] = SOME_WORDS;
+    else if (itemId === undefined) out[prop] = { ...(value as object), [field]: SOME_WORDS };
+    else out[prop] = (value as Array<{ id?: string }>).map((i) => (i?.id === itemId ? { ...i, [field]: SOME_WORDS } : i));
+  }
+  return out;
 }
 
 /**
@@ -1789,33 +1822,67 @@ function startsWith(state: ProjectState, tree: NodeTree, nodeId: string, at: Pla
  * (an icon with a name of its own, a standalone button) is not one of them.
  */
 export function unlabelledButtonsAt(state: ProjectState, tree: NodeTree, nodeId: string): UnlabelledButton[] {
-  if (!tree.nodes[nodeId]) return [];
+  const node = Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
+  if (node?.kind !== 'instance') return [];
+  const def = state.components[node.definitionId];
+  if (!def) return [];
+  const empty = emptyFields(def, node.props);
+  if (!empty.length) return [];
   const out: UnlabelledButton[] = [];
-  const at = { ...tree, rootIds: [nodeId] };
-  const add = (reportId: string, label: PlacementField, to: PlacementField, link: unknown) => {
-    if (reportId !== nodeId || startsWith(state, tree, nodeId, to, link)) return;
+  const add = (label: PlacementField, to: PlacementField, link: unknown) => {
+    if (startsWith(def, node.props, to, link)) return;
     if (fieldSchema(state, tree, nodeId, label)?.type !== 'string' || fieldSchema(state, tree, nodeId, to)?.type !== 'link') return;
     if (!out.some((b) => sameValue(b.label, label))) out.push({ nodeId, label });
   };
+  /** The buttons the node shows with these values: the label field of each, and where its destination is set. */
+  const shownWith = (props: Record<string, unknown>) => {
+    const found: Array<{ words: boolean; label: PlacementField; to: PlacementField | undefined; link: LinkValue | undefined }> = [];
+    const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
+    walkRendered(
+      state,
+      { ...tree, rootIds: [nodeId], nodes: { ...tree.nodes, [nodeId]: { ...node, props: props as InstanceNode['props'] } } },
+      {
+        everyState: true,
+        outline: (d) => shippedButtonsOutline(state, d),
+        node: (n, scope, _reportId, _inDef, d) => void path.push({ n, scope, def: d }),
+        done: () => void path.pop(),
+        link: (n, scope, reportId) => {
+          const label = placementField(n.label, scope);
+          if (reportId !== nodeId || !label || !BUTTONS.has(String(evaluate(n.appearance, scope) ?? ''))) return;
+          if (hiddenOnPath(path)) return;
+          const link = evaluate(n.link, scope) as LinkValue | undefined;
+          found.push({ words: evaluate(n.label, scope) === SOME_WORDS, label, to: placementField(n.link, scope), link });
+        }
+      }
+    );
+    return found;
+  };
+  // The buttons the placement shows as it is: whatever their words, a label is not what they wait for.
+  const now = shownWith(node.props);
+  const waits = (label: PlacementField) => !now.some((b) => sameValue(b.label, label));
+  for (const maybe of shownWith(withWords(def, node.props, empty))) {
+    const field = empty.find((f) => sameValue(f, maybe.label));
+    if (!maybe.words || !field || !waits(maybe.label) || !resolveLink(maybe.link, { state })) continue;
+    // That field alone brings it back, whatever else is empty.
+    const alone = shownWith(withWords(def, node.props, [field])).find((b) => b.words && sameValue(b.label, field));
+    if (alone?.to) add(field, alone.to, alone.link);
+  }
+  // Another bundled theme's section is code the walk does not read: its source says which buttons ask for words.
   const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
-  walkRendered(state, at, {
-    everyState: true,
-    outline: (def) => shippedButtonsOutline(state, def),
-    node: (n, scope, _reportId, _inDef, def) => void path.push({ n, scope, def }),
-    done: () => void path.pop(),
-    hiddenLink: (n, scope, reportId, def) => {
-      // Only where the words are the button's one condition: whatever else leaves it out, a label would not show it.
-      if (!n.when || isComparison(n.when) || !sameBinding(n.when, n.label) || (n.unless && !lets(n.unless, true, scope, state))) return;
-      if (!BUTTONS.has(String(evaluate(n.appearance, scope) ?? '')) || String(evaluate(n.label, scope) ?? '').trim()) return;
-      const link = evaluate(n.link, scope) as LinkValue | undefined;
-      if (!resolveLink(link, { state }) || hiddenOnPath([...path, { n, scope, def }])) return;
-      const label = placementField(n.label, scope);
-      const to = placementField(n.link, scope);
-      if (label && to) add(reportId, label, to, link);
-    },
-    code: (def, props, reportId, _placement, n, scope, inDef) =>
-      void bundledButtons(state, tree, def, props, reportId, n, scope, inDef, (label, to, link) => add(reportId, label, to, link))
-  });
+  walkRendered(
+    state,
+    { ...tree, rootIds: [nodeId] },
+    {
+      everyState: true,
+      outline: (d) => shippedButtonsOutline(state, d),
+      node: (n, scope, _reportId, _inDef, d) => void path.push({ n, scope, def: d }),
+      done: () => void path.pop(),
+      code: (d, props, reportId, _placement, n, scope, inDef) => {
+        if (reportId !== nodeId || hiddenOnPath(path)) return;
+        bundledButtons(state, tree, d, props, reportId, n, scope, inDef, add);
+      }
+    }
+  );
   return out;
 }
 

@@ -1,5 +1,5 @@
 import { placementRuleFields, ruleHiddenProps } from '@shared/prop-rules';
-import { useState, useEffect, useId } from 'react';
+import { Fragment, useState, useEffect, useId } from 'react';
 import { Code, Component, List } from 'lucide-react';
 import type { ProjectState, ElementRef, ListProp, ListItem, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding, sameRef, styleScopeKey } from '@shared/types';
@@ -416,17 +416,18 @@ export function CodePartInspector({
                             const row = Array.isArray(list?.value) ? (list.value as ListItem[]).find((x) => x?.id === itemId) : undefined;
                             return row && list ? { value: row[f], revision: list.revision } : undefined;
                           }}
-                          hint={
-                            unlabelledNote(unlabelled, itemList!, itemId!, f) ??
-                            // A page card's text says where it comes from, and then what Site details replaces.
-                            (detail && teaser?.hint ? (
-                              <>
-                                {teaser.hint} {detail}
-                              </>
-                            ) : (
-                              (detail ?? teaser?.hint)
-                            ))
-                          }
+                          hint={(() => {
+                            // Why its button is hidden, where a page card's text comes from, then what Site details replaces.
+                            const said = [unlabelledNote(unlabelled, itemList!, itemId!, f), teaser?.hint, detail].filter(Boolean);
+                            return said.length
+                              ? said.map((x, i) => (
+                                  <Fragment key={i}>
+                                    {i ? ' ' : ''}
+                                    {x}
+                                  </Fragment>
+                                ))
+                              : undefined;
+                          })()}
                           placeholder={teaser?.placeholder}
                         />
                       </CountsLinks.Provider>

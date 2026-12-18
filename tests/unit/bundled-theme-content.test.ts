@@ -210,6 +210,12 @@ describe('another bundled theme’s sections (#3808)', () => {
       expect(unlabelledButtonsAt(state, home(state), grid)).toEqual([
         { nodeId: grid, label: { prop: 'items', itemId: items[0].id, field: 'linkLabel' } }
       ]);
+      // Markup that draws the button for its link alone does not wait for words.
+      const def = state.components[node(state, hero).definitionId];
+      const drawn = def.source!.replace('{#if has(secondaryLabel)}', '{#if has(secondaryLabel) || secondaryLink}');
+      expect(drawn).not.toBe(def.source);
+      def.source = drawn;
+      expect(unlabelledButtonsAt(state, home(state), hero)).toEqual([]);
     });
   });
 
