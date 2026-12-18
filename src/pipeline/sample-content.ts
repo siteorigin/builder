@@ -281,7 +281,7 @@ export function isStarterTagline(state: ProjectState, value: unknown): boolean {
   const { copy, made } = siteCopy(state);
   if (!copy || !made || typeof value !== 'string' || !value.trim()) return false;
   // Said with other spacing or line breaks, a tagline still follows the description (taglinePlacements' rule).
-  const description = shortWords(copy.siteDescription.split(NAME).join(made));
+  const description = shortWords(fillSiteName(copy.siteDescription.split(NAME).join('{siteName}'), made));
   return isStarterCopy(copy.fields.get(`shell.footer|${TAGLINE_PROP}|`), value, [made]) && shortWords(value) !== description;
 }
 
