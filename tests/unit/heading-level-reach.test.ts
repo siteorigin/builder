@@ -28,7 +28,7 @@ beforeAll(async () => {
 });
 
 /** The text shown for a price list whose items fall in these categories. */
-function shown(categories: string[]): string {
+function shown(categories: string[], heading = 'Repairs', headingLevel = 'h2'): string {
   const started = createStarterState('blank', 'Test Shop', false);
   const pageId = started.site.homePageId;
   const items = categories.map((category, i) => ({ id: `i${i}`, category, name: 'Tune-up', price: '$40', description: '' }));
@@ -37,7 +37,7 @@ function shown(categories: string[]): string {
       type: 'node.insert',
       owner: { kind: 'page', id: pageId },
       componentId: 'pricing.menu',
-      props: { heading: 'Repairs', headingLevel: 'h2', items }
+      props: { heading, headingLevel, items }
     } as EditOperation
   ]).state;
   const outline = pageOutline(state, pageId);
@@ -50,6 +50,16 @@ describe('the headings a price list’s Heading level sets', () => {
     const text = shown(['Bike repairs', 'Bike repairs', 'Bike repairs']);
     expect(text).toContain('Category heading, Heading 3');
     expect(text).toContain('Its category heading sits one level below its heading. Its look stays the same.');
+  });
+
+  it.each([
+    ['Repairs', 'h5'],
+    ['Repairs', 'h6'],
+    ['', 'h2']
+  ])('does so with the title “%s” at %s', (heading, level) => {
+    const text = shown(['Bike repairs'], heading, level);
+    expect(text).toContain('Its look stays the same.');
+    expect(text).not.toContain('category headings');
   });
 
   it('keeps the plural for several categories', () => {

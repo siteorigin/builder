@@ -1011,7 +1011,7 @@ describe('a section setting that chooses several headings’ levels together (#6
     expect(groupRule(g)).toBe('With no heading of its own, only its card title shows, one level below the level chosen here.');
   });
 
-  it.each([
+  it.each<[string, string, (n: string) => Record<string, string>]>([
     ['pricing.menu', 'category heading', (n: string) => ({ id: n, category: n, name: 'Tune-up', price: '$40', description: '' })],
     ['content.schedule', 'day heading', (n: string) => ({ id: n, day: n, time: '9am', title: 'Repairs' })]
   ])('speaks of the one heading %s makes from a plural part name as one (#6853)', (componentId, one, item) => {
@@ -1033,6 +1033,8 @@ describe('a section setting that chooses several headings’ levels together (#6
       `With no heading of its own, only its ${one} shows, one level below the level chosen here.`
     );
     const two = about('Repairs', 'h2', ['Monday', 'Tuesday']);
+    // The noun stays singular among several, where one of them is named ("the other category heading").
+    expect(two.noun).toBe(one);
     expect(groupItems(two)).toBe(`both ${one}s`);
     expect(groupRule(two)).toBe(`Its ${one}s sit one level below its heading.`);
   });
