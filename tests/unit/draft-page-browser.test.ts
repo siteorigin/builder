@@ -1,7 +1,8 @@
 /**
  * Make draft for a page the website links to (#6500), in a real browser: the Pages menu and the Inspector's Keep as
  * draft both list the links that would stop the export before anything is saved, Keep published saves nothing, Make
- * draft sends one change that leaves the links alone, and a page nothing links to is set aside at once.
+ * draft sends one change that points them at Home or the page chosen (#6928), or leaves them alone when the author says
+ * so, and a page nothing links to is set aside at once.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -94,6 +95,8 @@ const state: ProjectState = applyOperations(createStarterState('business', 'Harb
 const ABOUT = state.site.pageOrder.find((id) => state.pages[id].title === 'About')!;
 const ALONE = 'pg_alone001';
 const LINKS = draftBlockers(state, ABOUT).length;
+const CONTACT = state.site.pageOrder.find((id) => state.pages[id].title === 'Contact')!;
+const HOME_TITLE = state.pages[state.site.homePageId].title;
 
 const makeDraft = async (page: Page, id: string) => {
   await page.locator(`.pages-list [data-page="${id}"]`).click({ button: 'right' });
@@ -144,16 +147,50 @@ describe.skipIf(!browserInstalled)('Make draft for a linked page (#6500)', { tim
       await makeDraft(page, ABOUT);
       await dialog(page).waitFor();
       expect(await dialog(page).locator('.page-dialog-list li').count()).toBe(LINKS);
+      // Home takes them unless another page is chosen, and the menus' items go (#6928).
+      expect(await dialog(page).textContent()).toContain(`will open “${HOME_TITLE}” instead`);
+      expect(await dialog(page).textContent()).toContain('menu items are taken out');
+      await dialog(page).getByRole('radio', { name: 'Leave them as they are' }).check();
+      expect(await dialog(page).locator('.page-dialog-list li').count()).toBe(LINKS);
       expect(await dialog(page).textContent()).toContain('will stop the website export');
+      await dialog(page).getByRole('button', { name: 'Keep published' }).focus();
       // The safe choice has focus, so a second Enter changes nothing.
       await page.keyboard.press('Enter');
       await dialog(page).waitFor({ state: 'detached' });
       expect(await sent(page)).toEqual([]);
     }));
 
-  it('makes the draft in one change on Make draft', () =>
+  it('makes the draft with its links pointed at Home in one change on Make draft (#6928)', () =>
     withPanel(async (page) => {
       await makeDraft(page, ABOUT);
+      await dialog(page).getByRole('button', { name: 'Make draft' }).click();
+      await expect.poll(() => sent(page)).toHaveLength(1);
+      const call = JSON.stringify((await sent(page))[0]);
+      expect(call).toContain('"expectedRevision":1');
+      expect(call).toContain(
+        JSON.stringify([{ type: 'page.update', pageId: ABOUT, draft: true, linksTo: state.site.homePageId, dropMenuItems: true }])
+      );
+      expect(call).toContain('Make page About a draft');
+    }));
+
+  it('sends the links to the page chosen, its menu items kept when asked', () =>
+    withPanel(async (page) => {
+      await makeDraft(page, ABOUT);
+      await dialog(page).getByRole('combobox', { name: /^Send its/ }).selectOption(CONTACT);
+      await dialog(page).getByRole('checkbox', { name: 'Take its header and footer menu items out' }).uncheck();
+      expect(await dialog(page).textContent()).toContain('will open “Contact” instead');
+      expect(await dialog(page).textContent()).not.toContain('menu items are taken out');
+      await dialog(page).getByRole('button', { name: 'Make draft' }).click();
+      await expect.poll(() => sent(page)).toHaveLength(1);
+      expect(JSON.stringify((await sent(page))[0])).toContain(
+        JSON.stringify([{ type: 'page.update', pageId: ABOUT, draft: true, linksTo: CONTACT }])
+      );
+    }));
+
+  it('makes the draft alone, its links left as they are, when the author says so', () =>
+    withPanel(async (page) => {
+      await makeDraft(page, ABOUT);
+      await dialog(page).getByRole('radio', { name: 'Leave them as they are' }).check();
       await dialog(page).getByRole('button', { name: 'Make draft' }).click();
       await expect.poll(() => sent(page)).toHaveLength(1);
       // The draft alone, its links left as they are, under the name the menu's step has in History.

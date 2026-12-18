@@ -3132,8 +3132,8 @@ export function DraftPageModal({ pageId, label, opening }: { pageId: string; lab
             <span id="draft-page-moved">
               {count(plan.moved.length)} will open <strong>“{target!.title}”</strong> instead.{' '}
               <span className="page-dialog-quiet">
-                {plan.moved.length === 1 ? 'Its' : 'Their'} words stay as they are. A section {target!.title} doesn’t have opens the top of
-                the page.
+                {plan.moved.length === 1 ? 'Its' : 'Their'} words stay as they are.
+                {plan.moved.some((l) => l.anchor) && ` A section “${target!.title}” doesn’t have opens the top of the page.`}
               </span>
             </span>
             <ScrollList className="page-dialog-list" labelledBy="draft-page-moved">

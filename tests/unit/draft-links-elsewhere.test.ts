@@ -12,7 +12,7 @@ import { pageIds, publicationPlan } from '@generator/checks';
 import { pageLinkUses } from '@engine/page-links';
 import { shellMenus } from '@engine/tree';
 import { menuItems } from '@engine/header-order';
-import { draftBlockers } from '../../src/renderer/src/lib/draft-page';
+import { draftBlockers, planDraftLinks } from '../../src/renderer/src/lib/draft-page';
 
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 
@@ -120,5 +120,41 @@ describe('making a page a draft with its links pointed elsewhere (#6928)', () =>
     expect(refused({ draft: true, linksTo: 'pg_missing' })).toThrow(/does not exist/);
     const drafted = apply(s, [{ type: 'page.update', pageId: 'pg_linker01', draft: true }]);
     expect(() => apply(drafted, [{ type: 'page.update', pageId: about, draft: true, linksTo: 'pg_linker01' }])).toThrow(/is a draft too/);
+  });
+});
+
+describe('what Make draft lists before pointing the links elsewhere (#6928)', () => {
+  it('is what the change does: links that move, menu items taken out, and none left', () => {
+    const { s, about, home } = site();
+    const blockers = draftBlockers(s, about);
+    const plan = planDraftLinks(s, about, home, true)!;
+    expect(plan.operation).toEqual({ type: 'page.update', pageId: about, draft: true, linksTo: home, dropMenuItems: true });
+    expect(plan.hasMenuItems).toBe(true);
+    expect(plan.removed.length).toBeGreaterThan(0);
+    expect(plan.removed.every((l) => l.owner.kind === 'shell')).toBe(true);
+    expect(plan.moved.length + plan.removed.length).toBe(blockers.length);
+    expect(plan.remaining).toEqual([]);
+    // Kept in the menus, they move with the rest.
+    const kept = planDraftLinks(s, about, home, false)!;
+    expect(kept.operation).toEqual({ type: 'page.update', pageId: about, draft: true, linksTo: home });
+    expect(kept.removed).toEqual([]);
+    expect(kept.moved).toHaveLength(blockers.length);
+  });
+
+  it('lists a link the change can’t reach as still stopping the export', () => {
+    const { s: base, about, home } = site();
+    const s = apply(base, [
+      setLink('pg_linker01', 'n_link0001', { type: 'page', target: about }),
+      { type: 'node.setLocked', owner: { kind: 'page', id: 'pg_linker01' }, nodeId: 'n_link0001', locked: true }
+    ]);
+    const plan = planDraftLinks(s, about, home, true)!;
+    expect(plan.remaining.map((l) => l.nodeId)).toEqual(['n_link0001']);
+    expect(plan.moved.some((l) => l.nodeId === 'n_link0001')).toBe(false);
+  });
+
+  it('is nothing for a page no link stops, or a choice the project refuses', () => {
+    const { s, about } = site();
+    expect(planDraftLinks(s, 'pg_linker01', s.site.homePageId, true)).toBeNull();
+    expect(planDraftLinks(s, about, about, true)).toBeNull();
   });
 });
