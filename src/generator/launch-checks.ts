@@ -1,5 +1,5 @@
 /** Checks shared by Project health, the export review and the assistant's read-only site audit. */
-import type { Diagnostic } from '@pipeline/validate';
+import type { Diagnostic } from '@engine/diagnostics';
 import type { ProjectState } from '@shared/types';
 import { isRuleOff } from '@shared/health-rules';
 import { todayDate } from '@shared/dates';
