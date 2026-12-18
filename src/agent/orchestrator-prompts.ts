@@ -383,8 +383,9 @@ export function retryKeyFor(name: string, args: string): string | null {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     // Freshness is the call's own, at its top: a code patch may name a property `expectedHash` of its own.
     const asked: Record<string, unknown> = Object.fromEntries(Object.entries(parsed).filter(([k]) => !FRESHNESS.has(k)));
-    // A call's own `value` is set on what its other fields name (a selected style's property, a table's cell).
-    if ('value' in asked) asked.value = valueShape(asked.value);
+    // A call's own `value` is set on what its other fields name (a selected style's property, a table's cell), but for
+    // an insert, where it is what the new row or column is: a column of another name is another column.
+    if ('value' in asked && !String(asked.action ?? '').startsWith('insert')) asked.value = valueShape(asked.value);
     for (const list of SETS_BY_SIBLINGS)
       if (Array.isArray(asked[list]))
         asked[list] = (asked[list] as unknown[]).map((x) =>

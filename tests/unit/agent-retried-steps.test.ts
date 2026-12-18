@@ -135,6 +135,10 @@ describe('retryKeyFor', () => {
     const size = (property: string, value: string) => retryKeyFor('set_selected_style', JSON.stringify({ property, value }));
     expect(size('fontSize', '200vw')).toBe(size('fontSize', '20px'));
     expect(size('fontSize', '20px')).not.toBe(size('lineHeight', '20px'));
+    const table = (action: string, value: string) =>
+      retryKeyFor('edit_selected_table', JSON.stringify({ prop: 'table', action, columnId: 'c1', value }));
+    expect(table('setCell', '[Book](/nowhere/)')).toBe(table('setCell', 'Book now'));
+    expect(table('insertColumn', 'Price')).not.toBe(table('insertColumn', 'Notes'));
     // What a value names stays: a list sent with item A is not one sent with item B, nor a picture another picture.
     const items = (id: string) =>
       retryKeyFor(
