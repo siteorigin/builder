@@ -189,7 +189,7 @@ describe('exporting the editable project with published content only (#2140)', (
     const out = join(temp('out'), 'handoff');
     const r = await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true });
     expect(r.ok, r.message).toBe(true);
-    expect(r.message).toContain('drafts, unused library files and the originals of cropped or rotated images were left out');
+    expect(r.contents?.join(' ')).toContain('Drafts, unused library files and the originals of cropped or rotated images were left out');
 
     // No draft page, its generated route, or a word of the draft entry anywhere in the handoff.
     expect(existsSync(join(out, 'siteorigin/pages/pg_winter01.json'))).toBe(false);
@@ -400,8 +400,8 @@ describe('exporting the editable project with published content only (#2140)', (
     const out = join(temp('out'), 'handoff');
     const r = await c.exportSourceTo(out, 'folder', { brief: true, tasks: true }, { publishedOnly: true });
     expect(r.ok, r.message).toBe(true);
-    expect(r.message).toContain('drafts, unused library files and the originals of cropped or rotated images were left out');
-    expect(r.message).toContain('The project brief and to-do list are included: anyone with this copy can read them.');
+    expect(r.contents?.join(' ')).toContain('Drafts, unused library files and the originals of cropped or rotated images were left out');
+    expect(r.contents).toContain('The project brief and to-do list are included: anyone with this copy can read them.');
     expect(existsSync(join(out, 'siteorigin/pages/pg_winter01.json'))).toBe(false);
     expect(c.snapshot()!.recentExports[0]).toMatchObject({ privateNotes: true });
     const successor = await open(out);

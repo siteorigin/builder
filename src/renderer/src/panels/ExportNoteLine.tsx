@@ -1,10 +1,40 @@
 import { useId } from 'react';
-import { ChevronRight, CircleCheck } from 'lucide-react';
+import { ChevronRight, CircleCheck, TriangleAlert } from 'lucide-react';
 import type { ExportNote } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import type { websiteTrees } from '@pipeline/validate';
 import { destinationLabel, noteState } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
+
+/**
+ * A note to read before the files go to anyone (#6865): what visitors to the exported website can't do (a form they
+ * can't send, a search that can't answer, a shop with nothing in it) or who can open it. Said with its warning mark
+ * before anything else worth checking, on every export it is true of.
+ */
+export function beforeSharing(note: ExportNote): boolean {
+  const d = note.destination;
+  return (
+    !!note.beforeSharing ||
+    d?.kind === 'form' ||
+    (d?.kind === 'site' && d.field === 'search') ||
+    (d?.kind === 'siteSection' && d.section === 'site-shopify')
+  );
+}
+
+/**
+ * A note as an export in Recent exports says it (#6865): a form's in its parts when its cause says what the form is not ("The
+ * contact form on Contact is not connected to a form service."), else without its remedy when the message ends with it.
+ */
+function briefMessage(note: ExportNote): string {
+  if (note.place && note.subject && note.cause?.startsWith('Not ')) {
+    // What it is not, without what follows from it, which the full note above says: its warning mark says the rest.
+    const cause = note.cause.replace(/, so .*$/, '.').replace(/\.?$/, '.');
+    return `The ${note.subject} on ${note.place} is ${cause.charAt(0).toLowerCase()}${cause.slice(1)}`;
+  }
+  const remedy = note.remedy?.trim();
+  const message = note.message.trim();
+  return remedy && message.endsWith(remedy) && message.length > remedy.length ? message.slice(0, -remedy.length).trimEnd() : message;
+}
 
 /** What a note says once what it describes was put right afterwards: the website needs exporting or publishing again. */
 function fixedSince(note: ExportNote, state: 'fixed' | 'gone', by: 'export' | 'publish'): string {
@@ -40,6 +70,9 @@ export function ExportNoteLine({
   trees,
   disabled,
   by = 'export',
+  warn,
+  brief,
+  repeat,
   onLeave
 }: {
   note: ExportNote;
@@ -48,13 +81,21 @@ export function ExportNoteLine({
   trees: ReturnType<typeof websiteTrees>;
   disabled: boolean;
   by?: 'export' | 'publish';
+  /** Drawn as a warning while what it describes still holds (beforeSharing). */
+  warn?: boolean;
+  /** What is wrong, without what to do about it, which its link leads to: in Recent exports, which keep a record. */
+  brief?: boolean;
+  /** Said already above it, about another export: its mark keeps the warning, its words step back. */
+  repeat?: boolean;
   /** Called before its button takes the author away from the dialog. */ onLeave?: () => void;
 }) {
   const lineId = useId();
   const now = project ? noteState(project, note, forms, trees) : null;
+  const warned = warn && now === 'open';
   return (
-    <p className="export-note-line">
-      <span id={lineId}>{note.message}</span>
+    <p className={`export-note-line${warned ? ' warn' : ''}${repeat ? ' is-repeat' : ''}`}>
+      {warned && <TriangleAlert aria-hidden />}
+      <span id={lineId}>{brief ? briefMessage(note) : note.message}</span>
       {now === 'open' && note.destination && (
         <>
           {' '}

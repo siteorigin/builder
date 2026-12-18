@@ -69,6 +69,7 @@ import {
   laterWebsiteEdits,
   unexportedChanges,
   websitePrint,
+  websiteSum,
   withEndpoints,
   type WebsitePrint
 } from '../later-edits';
@@ -93,6 +94,7 @@ import { archivePages, deliveredArchives } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount, publicUrlNote } from '@generator/checks';
 import { isRuleOff } from '@shared/health-rules';
+import { sampleContactMatches } from '@shared/find-content';
 import { otherHostsFiles, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { publishDeployTarget, runsOnNode } from '@shared/deploy-target';
 import {
@@ -366,9 +368,9 @@ import { figmaTokens } from '../figma';
 /** Said with every editable project export: a statement, never a note to review, since nothing needs doing about it. */
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
 
-/** What a published-only editable export (#2140) says it left out. */
+/** What a published-only editable export (#2140) says it left out, under its Published content only mark. */
 const PUBLISHED_ONLY_LEFT_OUT =
-  'It holds only the published content: drafts, unused library files and the originals of cropped or rotated images were left out, and photos no longer say where they were taken.';
+  'Drafts, unused library files and the originals of cropped or rotated images were left out, and photos no longer say where they were taken.';
 
 /** How an editable project is exported: with `publishedOnly`, only what the website publishes (#2140). */
 export interface SourceExportOptions {
@@ -752,6 +754,18 @@ export class ExportCoordinator {
 
   /** The open project's website as it was last delivered from this computer (#2137), which what changed since is compared with. */
   websiteBaseline: WebsiteBaseline | null = null;
+
+  /** The Recent exports outdatedExports last found outdated: for the project and the list they were worked out for. */
+  /** When this opening first saw a change outdatedExports' digests leave out, against the website export it was. */
+  private unseenSince: { baseline: WebsiteBaseline; at: number } | null = null;
+  private outdatedFor: {
+    state: ProjectState;
+    exports: RecentExport[];
+    changes: UnexportedChanges | null;
+    clock: string;
+    day: string;
+    outdated: string[];
+  } | null = null;
 
   /** What changed since websiteBaseline, last worked out: for the project and baseline it was worked out for. */
   private unexportedFor: {
@@ -1292,9 +1306,11 @@ export class ExportCoordinator {
       // Password protected (#2618): the project itself checks no password; only the website SiteOrigin Studio exports
       // as a Node.js server does.
       if (passwordProtected(snap.state.site))
-        warn(
-          `Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export it from SiteOrigin Studio for Cloudflare Pages or as a Node.js server, or publish it to Cloudflare, to keep visitors out.${options.publishedOnly ? ' Published content only leaves the password out: set it again under Site visibility before exporting the website.' : ''}`
-        );
+        notes.push({
+          message: `Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export it from SiteOrigin Studio for Cloudflare Pages or as a Node.js server, or publish it to Cloudflare, to keep visitors out.${options.publishedOnly ? ' Published content only leaves the password out: set it again under Site visibility before exporting the website.' : ''}`,
+          // Who can open what is built from it: said before the files go to anyone (#6865).
+          beforeSharing: true
+        });
       // Anyone who edits the handoff in SiteOrigin Studio needs the installed theme it uses (#1477).
       const theme = installedThemeRequirement(snap.state);
       if (theme) warn(installedThemeNote(theme));
@@ -1408,19 +1424,20 @@ export class ExportCoordinator {
         revision: snap.revision,
         exportedAt: new Date().toISOString(),
         notes,
-        ...(included ? { privateNotes: true as const } : {})
+        ...(included ? { privateNotes: true as const } : {}),
+        ...(clean ? { publishedOnly: true as const } : {}),
+        // The website built from it, to tell later whether it still is the project's (#6865).
+        sum: websiteSum(websitePrint(snap.state)),
+        ...this.sampleContactsIn(snap.state)
       });
       return {
         ok: true,
         path: dest,
-        message: [
-          format === 'zip' ? 'Source project exported as a ZIP file.' : 'Source project exported.',
-          clean ? PUBLISHED_ONLY_LEFT_OUT : null,
-          PRIVATE_FILES_LEFT_OUT,
-          included
-        ]
-          .filter(Boolean)
-          .join(' '),
+        // The verdict alone: what the copy holds and leaves out is said under its file (#6865).
+        // The file under it says whether it is a ZIP file (#6865).
+        message: 'Editable project exported.',
+        contents: [clean ? PUBLISHED_ONLY_LEFT_OUT : null, PRIVATE_FILES_LEFT_OUT, included].filter((line): line is string => !!line),
+        ...(clean ? { publishedOnly: true as const } : {}),
         warnings: notes.map((n) => n.message),
         notes,
         revision: snap.revision
@@ -2799,7 +2816,8 @@ export class ExportCoordinator {
         destination: { kind: 'siteSection', section: 'site-endpoints' }
       });
     if (!opts.review && !opts.deploy && hostChecks && passwordProtected(live.site))
-      notes.push({ message: HOST_PASSWORD_EXPORT_NOTE, destination: { kind: 'site', field: 'visibility' } });
+      // Who can open the files decides what they are fit for: said before they go to anyone (#6865).
+      notes.push({ message: HOST_PASSWORD_EXPORT_NOTE, destination: { kind: 'site', field: 'visibility' }, beforeSharing: true });
     notes.push(...hostRuleMessages(live).map((message): ExportNote => ({ message, destination: { kind: 'site', field: 'redirects' } })));
     // Only Apache and LiteSpeed read .htaccess: a full site's host would serve one the build carries (the project's own,
     // in static/; a site with a server gets none generated) as a public file (#2643), and its build has already listed
@@ -3164,6 +3182,7 @@ export class ExportCoordinator {
       }
       if (!opts.deploy)
         notes.push({
+          beforeSharing: true,
           message: locked
             ? `Password protected is on: the website’s _worker.js asks for the password on Cloudflare Pages, and nowhere else. Upload the whole folder to a Pages project (by Direct Upload or wrangler pages deploy), and set the project to Fail closed in its settings, so it stays locked once the account’s free requests run out. ${CLOUDFLARE_PASSWORD_COST}`
             : `Some pages are password protected: the website’s _worker.js asks for the password at their addresses on Cloudflare Pages, and nowhere else, and sends the rest of the site as it is. Upload the whole folder to a Pages project (by Direct Upload or wrangler pages deploy), and set the project to Fail closed in its settings, so those pages stay locked once the account’s free requests run out. ${CLOUDFLARE_PASSWORD_COST}`
@@ -3382,12 +3401,16 @@ export class ExportCoordinator {
         exportedAt,
         notes,
         ...(browserCheck ? { browserCheck } : {}),
+        ...(node ? { server: true as const } : {}),
+        ...(holding ? { holding: true as const } : {}),
+        sum: websiteSum(exportedPrint),
+        ...(holding ? {} : this.sampleContactsIn(state)),
         ...later
       });
       return {
         ok: true,
         path: dest,
-        message: `${updated ? 'Updated the website folder with' : 'Exported'} ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`,
+        message: `${updated ? 'Updated the website folder with' : 'Exported'} ${exported}${node ? ' as a Node.js server' : ''}.`,
         warnings: warnings(),
         notes,
         revision,
@@ -3411,7 +3434,10 @@ export class ExportCoordinator {
         exportedAt,
         notes,
         ...(netlifyForms ? { netlifyForms } : {}),
-        ...(browserCheck ? { browserCheck } : {})
+        ...(browserCheck ? { browserCheck } : {}),
+        ...(holding ? { holding: true as const } : {}),
+        sum: websiteSum(exportedPrint),
+        ...(holding ? {} : this.sampleContactsIn(state))
       },
       basePath(state),
       exportedPrint,
@@ -4052,7 +4078,16 @@ export class ExportCoordinator {
    */
   private keepWebsiteBaseline(s: ProjectSession, baseline: WebsiteBaseline) {
     if (this.context.session !== s) return;
-    this.websiteBaseline = baseline;
+    // What the exports made before a library file or endpoint changed are missing goes on being said once this export
+    // has it, as their digests can't say it (outdatedExports).
+    const was = this.websiteBaseline;
+    const seen = this.unseenSince && this.unseenSince.baseline === was ? new Date(this.unseenSince.at).toISOString() : undefined;
+    const before = [was?.outdatedBefore, seen]
+      .filter((t): t is string => !!t)
+      .sort()
+      .pop();
+    this.websiteBaseline = before ? { ...baseline, outdatedBefore: before } : baseline;
+    this.unseenSince = null;
     this.saveExportHistory(s);
   }
 
@@ -4097,6 +4132,62 @@ export class ExportCoordinator {
     const changes = found && { exportedAt: baseline.exportedAt, path: baseline.path, format: baseline.format, ...found };
     this.unexportedFor = { state: s.state, baseline, endpoints, clock, day, changes };
     return changes;
+  }
+
+  /**
+   * The Recent exports whose website is no longer the one the project builds now (#6865), by path and time: each export
+   * holds the website as it was made, whatever was exported after it. Worked out once for each change of the project.
+   */
+  outdatedExports(s: ProjectSession): string[] {
+    const clock = scheduleClock(s.state);
+    const day = generationDay(s.state);
+    // What the last website export left out, which also says what the digest can't see.
+    const changes = this.websiteBaseline ? this.unexported(s) : null;
+    const known = this.outdatedFor;
+    if (
+      known &&
+      known.state === s.state &&
+      known.exports === this.recentExports &&
+      known.changes === changes &&
+      known.clock === clock &&
+      known.day === day
+    )
+      return known.outdated;
+    let now: string | undefined;
+    const sum = () => (now ??= websiteSum(websitePrint(s.state)));
+    const baseline = this.websiteBaseline;
+    // A library file or an endpoint changed since the last website export, which the digest leaves out: every export
+    // made before the change was first seen is missing it (one made since has it), and still is once a later website
+    // export has it (outdatedBefore). The time it was first seen in this opening; in a later one, its start.
+    const unseen = !!changes && changes.shared.some((p) => p.kind === 'media' || p.kind === 'endpoint' || p.kind === 'address');
+    if (!unseen) this.unseenSince = null;
+    else if (this.unseenSince?.baseline !== baseline) this.unseenSince = { baseline: baseline!, at: Date.now() };
+    const seenAt = this.unseenSince?.at ?? NaN;
+    const before = baseline?.outdatedBefore ? Date.parse(baseline.outdatedBefore) : NaN;
+    const by = baseline ? Date.parse(baseline.exportedAt) : NaN;
+    const outdated = this.recentExports.flatMap((e) => {
+      const made = Date.parse(e.exportedAt);
+      const differs = e.sum ? e.sum !== sum() : !!changes && made <= by;
+      return differs || made < seenAt || made < before ? [`${e.path}\n${e.exportedAt}`] : [];
+    });
+    this.outdatedFor = { state: s.state, exports: this.recentExports, changes, clock, day, outdated };
+    return outdated;
+  }
+
+  /**
+   * The starter's sample contact details the website built from `state` still shows, less those the author kept on
+   * purpose (#6865): kept with its export, which goes on holding them after they are replaced in the project.
+   */
+  private sampleContactsIn(state: ProjectState): { sampleContacts?: string[] } {
+    if (isRuleOff(state.manifest, 'SAMPLE_CONTACT')) return {};
+    try {
+      // Kept on purpose in this project's workspace, as the Export dialog and Project health leave them out.
+      const kept = new Set(this.peers.lifecycle.localState.keptSamples ?? []);
+      const values = [...new Set(sampleContactMatches(state).map((g) => g.value))].filter((v) => !kept.has(v));
+      return values.length ? { sampleContacts: values.slice(0, 50) } : {};
+    } catch {
+      return {};
+    }
   }
 
   /** The snapshot's publish status (#2649): none without a bound target, nor for a project open read-only. */
@@ -4481,6 +4572,8 @@ export class ExportCoordinator {
     this.recentExports = [];
     this.websiteBaseline = null;
     this.unexportedFor = null;
+    this.outdatedFor = null;
+    this.unseenSince = null;
     this.endpointPrint = null;
     this.endpointQueued = null;
     if (this.endpointTimer) clearTimeout(this.endpointTimer);

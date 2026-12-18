@@ -120,9 +120,10 @@ assert.match(await result.innerText(), /^Exported \d+ pages/, `the website expor
 const out = join(exportsDir, 'lookbook-studio-site');
 assert.match(readFileSync(join(out, 'lookbook', 'index.html'), 'utf8'), /<form[\s>]/, 'the Lookbook page was exported with its form');
 assert.equal(existsSync(join(out, 'sitemap.xml')), false, 'no sitemap without a public URL');
-const latest = modal.locator('.export-outcome-notes');
+// The receipt (#6865): what keeps visitors from the site before you share it, the rest under Also worth checking.
+const latest = modal.locator('.export-done');
 await latest.waitFor();
-const toggle = latest.getByRole('button', { name: /\d+ notes about this export/ });
+const toggle = latest.getByRole('button', { name: /\d+ (more )?notes? about this export/ });
 if (await toggle.count()) await toggle.click();
 const formNote = latest.locator('.export-note-line', { hasText: 'Lookbook: the contact form is not connected' });
 const urlNote = latest.locator('.export-note-line', { hasText: 'No public site URL is set' });
@@ -131,8 +132,10 @@ assert.equal(await urlNote.count(), 1, 'the export says it has no public URL');
 assert.match(await urlNote.innerText(), /add it as the Public URL in Site settings › Site details/, 'the note names where the field is');
 assert.equal(await formNote.getByRole('button', { name: 'Go to form' }).count(), 1);
 assert.equal(await urlNote.getByRole('button', { name: 'Go to Public URL' }).count(), 1);
-// The form's note leads the notes: failed enquiries matter most.
-assert.match(await latest.locator('.export-note-line').first().innerText(), /contact form/);
+// The form's note is with what to see to before sharing: failed enquiries matter most.
+const inSection = (section, text) => latest.locator(`${section} .export-note-line`, { hasText: text }).count();
+assert.equal(await inSection('.export-before', 'Lookbook: the contact form is not connected'), 1, 'the form note comes before the rest');
+assert.equal(await inSection('.export-also', 'No public site URL is set'), 1, 'the Public URL note is among the rest');
 await modal.screenshot({ path: join(SHOTS, 'export-readiness-result.png') });
 await formNote.getByRole('button', { name: 'Go to form' }).click();
 await expectAtForm('from the export result');
@@ -142,7 +145,15 @@ await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true
 await win.getByRole('tab', { name: 'Export files' }).click();
 const kept = modal.getByRole('region', { name: 'Recent exports' }).getByRole('listitem').first();
 await kept.locator('.export-note-line', { hasText: 'No public site URL is set' }).waitFor();
-assert.equal(await kept.locator('.export-note-line').count(), 2, 'the form and the public URL, and not the notes with nothing to fix');
+// In view: the starter's contact details it still has, the form and the public URL, each with the way to its fix.
+const inView = await kept.locator('.export-note-line:visible').allInnerTexts();
+assert.deepEqual(
+  inView.map(
+    (line) => line.match(/^It has the starter’s sample contact details|^The contact form on Lookbook|^No public site URL is set/)?.[0]
+  ),
+  ['It has the starter’s sample contact details', 'The contact form on Lookbook', 'No public site URL is set'],
+  `what leads to a fix, and not the notes with nothing to fix: ${inView.join(' | ')}`
+);
 await kept.locator('.export-note-line', { hasText: 'No public site URL is set' }).getByRole('button', { name: 'Go to Public URL' }).click();
 await modal.waitFor({ state: 'detached' });
 const urlField = win.locator('.site-settings-view').getByRole('textbox', { name: 'Public URL', exact: true });

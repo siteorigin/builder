@@ -336,7 +336,7 @@ try {
   assert.equal(made.length, 1, `one export folder: ${made.join(', ')}`);
   assert.ok(existsSync(join(exportsDir, made[0], 'index.html')), 'the website has its home page');
   assert.ok((await result.innerText()).includes(join(exportsDir, made[0])), 'the result gives the exported folder');
-  await result.getByRole('button', { name: 'Show in folder' }).waitFor();
+  await dialog.locator('.export-done').getByRole('button', { name: 'Show in folder' }).waitFor();
   await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
   await dialog.waitFor({ state: 'hidden' });
 

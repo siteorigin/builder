@@ -1,13 +1,30 @@
 import { Fragment, type CSSProperties } from 'react';
 import { Tooltip } from '../components/Tooltip';
 
+/** A path's folder (with its last separator) and the file or folder it ends in. */
+export function splitExportPath(path: string): { dir: string; name: string } {
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1;
+  return { dir: path.slice(0, cut), name: path.slice(cut) };
+}
+
 /**
  * A full path that wraps at its separators, with the file or folder it ends in standing out. `compact` keeps it to one
  * line for an earlier export: the folder gives way from its start, the name always shows whole, and the text (selected,
- * copied, or read aloud) is still the full path.
+ * copied, or read aloud) is still the full path. `part="dir"` shows only the folder it is in, on one line, under an
+ * earlier export's name (ExportFile), where the name is already said: the whole path is still its tooltip.
  */
-export function ExportPath({ path, id, compact }: { path: string; id?: string; compact?: boolean }) {
-  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1;
+export function ExportPath({ path, id, compact, part }: { path: string; id?: string; compact?: boolean; part?: 'dir' }) {
+  const { dir, name } = splitExportPath(path);
+  if (part === 'dir')
+    return (
+      <Tooltip label={path}>
+        <span className="export-path is-compact is-dir" id={id} dir="ltr">
+          <span className="export-path-dir">
+            <bdi dir="ltr">{dir}</bdi>
+          </span>
+        </span>
+      </Tooltip>
+    );
   if (compact)
     return (
       <Tooltip label={path}>
@@ -16,29 +33,26 @@ export function ExportPath({ path, id, compact }: { path: string; id?: string; c
           id={id}
           // A path reads left to right, its file name last, whichever way the editor reads (#4564).
           dir="ltr"
-          style={{ '--name': `${path.length - cut + 0.5}ch` } as CSSProperties}
+          style={{ '--name': `${name.length + 0.5}ch` } as CSSProperties}
         >
-          {cut > 0 && (
+          {dir && (
             <span className="export-path-dir">
-              <bdi dir="ltr">{path.slice(0, cut)}</bdi>
+              <bdi dir="ltr">{dir}</bdi>
             </span>
           )}
-          <strong>{path.slice(cut)}</strong>
+          <strong>{name}</strong>
         </span>
       </Tooltip>
     );
   return (
     <span className="export-path" id={id} dir="ltr">
-      {path
-        .slice(0, cut)
-        .split(/(?<=[/\\])/)
-        .map((part, i) => (
-          <Fragment key={i}>
-            {part}
-            <wbr />
-          </Fragment>
-        ))}
-      <strong>{path.slice(cut)}</strong>
+      {dir.split(/(?<=[/\\])/).map((piece, i) => (
+        <Fragment key={i}>
+          {piece}
+          <wbr />
+        </Fragment>
+      ))}
+      <strong>{name}</strong>
     </span>
   );
 }

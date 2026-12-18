@@ -94,7 +94,7 @@ try {
     'the export went ahead with the details under review'
   );
   assert.match(
-    await exportDialog.locator('.export-result').innerText(),
+    await exportDialog.locator('.export-done').innerText(),
     /Your website still includes sample contact details\. hello@example\.com, \+1 555 0134 and 12 Harbor Lane, Millbrook came with the starter\. Visitors who use the sample email or phone details may not reach you\./,
     'the result repeats the details the dialog listed'
   );
@@ -200,7 +200,7 @@ try {
   await kept.getByRole('button', { name: 'Stop keeping it' }).click();
   await address.waitFor();
   const business = await exportWebsite('business');
-  const result = exportDialog.locator('.export-result');
+  const result = exportDialog.locator('.export-done');
   assert.deepEqual(
     await result.locator('.export-note-line.warn strong').allInnerTexts(),
     ['Your website still includes a sample street address.'],

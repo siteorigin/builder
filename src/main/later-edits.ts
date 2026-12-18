@@ -202,6 +202,23 @@ export function changedParts(then: WebsitePrint, now: WebsitePrint): string[] {
 }
 
 /**
+ * A digest of a delivered website's print, for telling whether an earlier export still has the website as it is now
+ * (#6865) without keeping its whole print: the same for two prints changedParts finds no change between. Library files
+ * count by content once the website uses them (a font always), as there; what a later export takes over, and the
+ * project's own endpoint files (read only while a website export is kept), are left to the latest website export's
+ * own comparison (unexportedChanges).
+ */
+export function websiteSum(print: WebsitePrint): string {
+  const hash = createHash('sha256');
+  for (const key of Object.keys(print).sort()) {
+    const part = print[key];
+    if (key.startsWith(TAKEN) || key.startsWith(ENDPOINT) || (key.startsWith('asset:') && !part.f)) continue;
+    hash.update(`${key}\n${part.h}\n`);
+  }
+  return hash.digest('base64').slice(0, 22);
+}
+
+/**
  * What the website the project would build now has that the one printed `then` does not, said in parts the author
  * knows: the pages and entries by title (those gone from the website said to be), and the rest by what it is. Null when
  * nothing a visitor gets has changed, as after an edit is undone.

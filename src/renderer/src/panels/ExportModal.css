@@ -1041,34 +1041,287 @@
   .export-failure > .scope-note.export-result {
     background: none;
   }
-  /* A success is one green card too: the verdict, where the files went and the way to them, then what is worth checking,
-     the browser check's pages and the export's own notes, in the text column under the verdict. */
+  /* A success is the file it made (#6865), on a card of its own: the verdict, the file as Recent exports will list it
+     and the way to it, on green; then, on the card's plain ground under hairlines, what to see to before it goes to
+     anyone and what else is worth checking, in the file's column, so they belong to it without reading as the verdict. */
   .export-done {
-    border-radius: var(--r-sm);
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--border);
+    overflow: hidden;
+  }
+  .export-receipt-top {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px 14px;
     background: var(--green-soft);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 22%, transparent);
   }
-  .export-done > .scope-note.shared.export-result {
+  .export-done > .export-receipt-top:not(:last-child) {
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--green) 22%, transparent);
+  }
+  .export-receipt-status {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 0;
+    border-radius: var(--r-sm);
+  }
+  .export-receipt-status:focus:not(:focus-visible) {
+    outline: none;
+  }
+  /* The verdict's check sits in the mark's column, so the verdict and the file's name start at one edge. */
+  .export-receipt-verdict {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: center;
+  }
+  .export-receipt-verdict > svg {
+    justify-self: center;
+    width: 16px;
+    height: 16px;
+    color: var(--green);
+  }
+  .export-receipt-verdict > strong {
+    font-size: 13px;
+    color: var(--text);
+  }
+  .export-receipt-status > .export-note-line,
+  .export-receipt-top > .export-clean,
+  .export-receipt-top > .export-receipt-contents,
+  .export-done .export-receipt {
+    margin-inline-start: 42px;
+  }
+  .export-receipt-status > .export-note-line.warn {
+    position: relative;
+    padding-inline-start: 18px;
+    color: var(--text);
+  }
+  .export-receipt-status > .export-note-line.warn > svg {
+    position: absolute;
+    inset-inline-start: 0;
+    top: 0.2em;
+    width: 13px;
+    height: 13px;
+    color: var(--amber);
+  }
+  .export-receipt-top > .export-clean {
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+  /* What comes after the green, each under a hairline, in the file's column. */
+  .export-outcome-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-block: 10px 12px;
+    padding-inline: 56px 14px;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .export-outcome-section + .export-outcome-section {
+    border-top: 1px solid var(--border);
+  }
+  .export-outcome-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .export-done > .export-result-browser.export-outcome-section {
+    margin: 0;
+    border-radius: 0;
     background: none;
     box-shadow: none;
+  }
+  /* Lines in a section or among an export's notes, bulleted; a warning keeps its mark in the bullet's place. */
+  :is(.export-outcome-section, .export-row-notes) .export-note-line {
+    position: relative;
+    margin: 0;
+    padding-inline-start: 14px;
+    text-indent: 0;
+    text-wrap: pretty;
+    color: var(--text-2);
+  }
+  :is(.export-outcome-section, .export-row-notes) .export-note-line::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 3px;
+    top: 0.62em;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--text-3);
+  }
+  :is(.export-outcome-section, .export-row-notes) .export-note-line.warn {
+    color: var(--text);
+  }
+  /* Said again on an earlier export, after it was said in full above: its mark keeps the warning, its words step back. */
+  .export-row-notes .export-note-line.warn.is-repeat {
+    color: var(--text-2);
+  }
+  :is(.export-outcome-section, .export-row-notes) .export-note-line.warn::before {
+    content: none;
+  }
+  :is(.export-outcome-section, .export-row-notes) .export-note-line.warn > svg {
+    position: absolute;
+    inset-inline-start: -1px;
+    top: 0.22em;
+    width: 12px;
+    height: 12px;
+    color: var(--amber);
+  }
+  /* A link to the fix stays with the end of its sentence rather than taking a line of its own. */
+  :is(.export-outcome-section, .export-row-notes, .export-unexported) :is(.export-health-go, .export-note-go) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 0;
+    white-space: nowrap;
+    vertical-align: baseline;
+  }
+
+  /* Project health's counts, under its name once: each count beside the way to it, the ways in a column of their own. */
+  .export-health-intro {
+    color: var(--text-2);
+  }
+  .export-health-checks {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
+    gap: 2px 16px;
+    padding-inline-start: 14px;
+  }
+  .export-health-count {
+    position: relative;
+    color: var(--text-2);
+  }
+  .export-health-count::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -11px;
+    top: 0.62em;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--text-3);
+  }
+  .export-health-checks > .export-health-line {
+    grid-column: 1 / -1;
+    color: var(--text-2);
+  }
+  .export-health-link {
+    min-width: 0;
+  }
+
+  /* An export as the author knows it (ExportFile, #6865), the same in the result and in Recent exports: the choice
+     card's mark, then its name with what kind of copy it is and whether it still has the website, when it was made and
+     the folder it is in; what comes with it follows in the same column, so the marks lead and the names line up. */
+  .export-file {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: start;
+  }
+  .export-file-mark {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    color: var(--text-2);
+  }
+  .export-file-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .export-file-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .export-file-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 20px;
+  }
+  .export-file-name {
+    min-width: 0;
+    font-family: var(--mono);
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .export-file-facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .export-file .export-path.is-dir {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  /* The export just made: its whole path, one address to select, its name already said above it in full weight. On
+     the green the path takes the facts' colour, which keeps its contrast in dark. */
+  .export-file.is-full .export-path {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .export-file.is-full .export-path strong {
+    display: inline;
+    font-weight: inherit;
+    color: inherit;
+  }
+  /* The first fact says what the export is: it reads as the kind, the time and revision after it stay muted. */
+  .export-file-kind {
+    font-weight: 500;
+    color: var(--text);
+  }
+  /* A neutral badge on the green keeps its contrast with the text colour. */
+  .export-receipt-top .badge:not(.amber) {
+    color: var(--text);
+  }
+  .export-file-contents {
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .export-receipt-contents {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  /* An earlier export named in a note, in the type Recent exports gives its name. */
+  .export-unexported .export-file-name {
+    font-size: 12.5px;
   }
   .export-result-check > .export-browser-check {
     padding-block: 0;
     padding-inline: 14px 0;
     margin: -2px 0 6px;
   }
-  /* This export's own notes, under a hairline in the card, however they are headed. */
-  .export-outcome-notes {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin-block: 0;
-    margin-inline: 34px 12px;
-    padding: 8px 0 10px;
-    border-top: 1px solid color-mix(in srgb, var(--green) 22%, transparent);
-  }
-  .export-outcome-notes > .disclosure-trigger {
+  /* The fold's mark hangs in the bullets' column, so its words start where theirs do. */
+  .export-outcome-section > .disclosure-trigger,
+  .export-row-notes-wrap > .disclosure-trigger {
     align-self: flex-start;
+    margin-inline-start: -9px;
   }
   /* Show in folder, and the preview beside it: the dialog's one primary action once the export is done. */
   .export-receipt {
@@ -1076,9 +1329,9 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin: 6px 0 4px;
   }
-  .scope-note.shared.export-result .export-note-body > .export-receipt > span {
+  .export-receipt > span {
+    font-size: 12px;
     color: var(--text-2);
   }
   .export-failure > .build-details {
@@ -1115,6 +1368,10 @@
   }
   .export-path-dir bdi {
     unicode-bidi: isolate;
+  }
+  /* Only the folder, under an export's name: on one line it gives way from its start too. */
+  .export-path.is-compact.is-dir .export-path-dir {
+    max-width: 100%;
   }
   .export-path.is-compact strong {
     vertical-align: top;
@@ -1155,12 +1412,10 @@
     display: flex;
     flex-direction: column;
   }
-  /* Rows on hairlines, as a list is: no tile, no lift. */
+  /* Rows on hairlines, as a list is: no tile, no lift. Each is an export as the result showed it (ExportFile). */
   .export-history > ul > li {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 10px 0;
+    display: block;
+    padding: 12px 0;
     font-size: 12px;
     line-height: 1.45;
   }
@@ -1170,32 +1425,52 @@
   .export-history > ul > li + li {
     border-top: 1px solid var(--border);
   }
-  .export-history-head {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-  }
-  .export-history-head strong {
-    flex: 1;
-    min-width: 0;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text);
-  }
-  .export-history-head span {
-    flex: none;
-    color: var(--text-2);
-    font-variant-numeric: tabular-nums;
-  }
   .export-history-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin-top: 2px;
+  }
+  /* A row is its export: the name and its badges across the row, then its facts and folder with its actions at the end
+     beside them, so the list reads down the names rather than down the buttons; what comes with it (the preview's
+     lifetime, its notes) spans the row under them. */
+  .export-history .export-file-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    row-gap: 2px;
+  }
+  .export-history .export-file-head {
+    display: contents;
+  }
+  .export-history .export-file-title {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .export-history .export-file-facts {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .export-history .export-file-head > .export-path {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .export-history .export-file-body > .export-history-actions {
+    grid-column: 2;
+    grid-row: 2 / span 2;
+    align-self: center;
+    flex-wrap: nowrap;
+  }
+  .export-history .export-file-body > :not(.export-file-head, .export-history-actions) {
+    grid-column: 1 / -1;
+    margin-top: 6px;
+  }
+  /* In a row, a heading over its other notes stays under the warnings above it. */
+  .export-history .export-row-notes-title:not(.warn) {
+    font-weight: 500;
+    color: var(--text-2);
   }
   .export-history-hint {
-    margin-inline-start: 2px;
     color: var(--text-2);
   }
   .export-row-notes-wrap {

@@ -243,7 +243,7 @@ try {
   mark = await cursor();
   const save = await answer([{ dialog: 'save', path: 'exports/harbour-bakery-source.zip' }]);
   await exportSourceZip();
-  await modal.getByRole('status').filter({ hasText: 'Source project exported as a ZIP file.' }).waitFor({ timeout: 120000 });
+  await modal.getByRole('status').filter({ hasText: 'Editable project exported.' }).waitFor({ timeout: 120000 });
   const saved = await nextChooser(mark);
   assert.deepEqual(
     [saved.dialog, saved.outcome, saved.answer, saved.result.path, saved.title],
@@ -268,7 +268,7 @@ try {
       'and the imported image'
     );
   } else console.log('(no unzip here: the ZIP file’s contents are not listed)');
-  const receipt = modal.locator('.export-result');
+  const receipt = modal.locator('.export-done');
   const history = modal.getByRole('region', { name: 'Recent exports' });
   assert.ok((await receipt.innerText()).includes(zip), 'the result lists where it went');
 
@@ -302,7 +302,7 @@ try {
   mark = await cursor();
   const replace = await answer([{ dialog: 'save', path: 'exports/harbour-bakery-source.zip', overwrite: 'replace' }]);
   await exportSourceZip();
-  await modal.getByRole('status').filter({ hasText: 'Source project exported as a ZIP file.' }).waitFor({ timeout: 120000 });
+  await modal.getByRole('status').filter({ hasText: 'Editable project exported.' }).waitFor({ timeout: 120000 });
   const replaced = await nextChooser(mark);
   assert.deepEqual([replaced.outcome, replaced.answer, replaced.result.path], ['chosen', replace.ids[0], zip]);
   assert.ok(statSync(zip).mtimeMs > writtenAt, 'the ZIP file was written again');
@@ -311,7 +311,8 @@ try {
   await ok('menu.invoke', { path: ['File', 'Export…'] });
   await history.waitFor();
   assert.equal(await history.getByRole('listitem').count(), 1, 'the destination is listed once');
-  assert.ok((await history.getByRole('listitem').first().innerText()).includes(zip), 'for the ZIP file');
+  // The row names the file and its folder; its whole path is what its buttons describe (#6865).
+  assert.equal(await history.getByRole('listitem').first().locator('span[hidden][id$="-path"]').textContent(), zip, 'for the ZIP file');
   assert.deepEqual(
     (await ok('files.list')).entries.map((e) => e.name),
     ['harbour-bakery-source.zip'],
