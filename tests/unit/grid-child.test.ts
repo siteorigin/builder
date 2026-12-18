@@ -609,6 +609,9 @@ describe('the Inspector’s style rows for a grid item', () => {
       'textAlign',
       'color'
     ]);
+    // Opened, it is still beside Alignment, ahead of the rows the group tucks.
+    const type = groups.find((g) => g.g === 'typography')!.rel.map((p) => p.id);
+    expect(type.indexOf('color')).toBe(type.indexOf('textAlign') + 1);
     const appearance = groups.find((g) => g.g === 'appearance')!;
     expect(appearance.visible).toEqual([]);
     expect(appearance.rel.map((p) => p.id)).not.toContain('color');
