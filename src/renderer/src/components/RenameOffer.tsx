@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { getState, inPageEditor, setState, updateRenameLabels, useStore } from '../store';
 import { renameAddressNote, renameLabels } from '../lib/page-navigation';
-import { handOffNoticeFocus } from './ui';
+import { useOfferFocus } from './offer-focus';
 import './RenameOffer.css';
 
 /**
@@ -20,9 +20,6 @@ export function RenameOffer() {
   // The author's ticks, by label: a label not in here keeps its preselection.
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [busy, setBusy] = useState(false);
-  // The card while focus is in it: answered (or gone by itself) then, focus goes on to the next notice, or back where
-  // it came from, never dropping onto the page.
-  const focusedCard = useRef<HTMLElement | null>(null);
   useEffect(() => setTicks(new Map()), [offer]);
   // The project as the rename left it, or later: an older snapshot has not caught up with it yet.
   const arrived = !!offer && snap?.workspaceKey === offer.opening && snap.revision >= offer.revision;
@@ -39,20 +36,7 @@ export function RenameOffer() {
     if (offer && arrived && !(live && found.length) && getState().renameOffer === offer) setState({ renameOffer: null });
   }, [offer, arrived, live, found.length]);
   const visible = !!(here && offer && snap && page && found.length);
-  useEffect(() => {
-    const el = focusedCard.current;
-    if (visible || !el) return;
-    focusedCard.current = null;
-    if (!document.activeElement || document.activeElement === document.body) handOffNoticeFocus(el);
-  }, [visible]);
-  // An update that did not go through keeps the card: focus that dropped as its buttons were disabled goes back to its
-  // answer, never staying on the page.
-  useEffect(() => {
-    const el = focusedCard.current;
-    if (busy || !el?.isConnected) return;
-    if (document.activeElement && document.activeElement !== document.body) return;
-    (el.querySelector<HTMLElement>('.btn-primary:not(:disabled)') ?? el.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
-  }, [busy]);
+  const focus = useOfferFocus(visible, busy);
   if (!here || !offer || !snap || !page || !found.length) return null;
   const ticked = (key: string, preselect: boolean) => ticks.get(key) ?? preselect;
   const picked = found.filter((l) => ticked(l.key, l.preselect));
@@ -71,20 +55,7 @@ export function RenameOffer() {
   const id = `rename-offer-${offer.pageId}`;
   const one = found.length === 1;
   return (
-    <div
-      className="toast rename-offer"
-      role="group"
-      aria-labelledby={`${id}-title`}
-      onFocus={(e) => (focusedCard.current = e.currentTarget)}
-      onBlur={(e) => {
-        // Moving out of the card on purpose; a button removed under focus moves nowhere.
-        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) focusedCard.current = null;
-      }}
-      // An answer that arrived from another notice by Enter never takes that key's repeats.
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && e.repeat) e.preventDefault();
-      }}
-    >
+    <div className="toast rename-offer" role="group" aria-labelledby={`${id}-title`} {...focus}>
       <Pencil />
       <div className="grow rename-offer-body">
         <span className="rename-offer-title" id={`${id}-title`}>

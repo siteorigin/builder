@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext, ProjectSnapshot, RunStatus } from '@shared/api';
-import type { EditOperation } from '@shared/ops';
+import type { DetailDeparture, EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -107,6 +107,7 @@ interface StoreState {
   pendingSave: number;
   toasts: Array<{ text: string; kind: string; action?: { label: string }; here?: true }>;
   renameOffer: { opening: string; pageId: string; from: string; to: string; route: string; revision: number; also?: string } | null;
+  detailDepartures: Array<DetailDeparture & { opening: string; revision: number }>;
   workspace: string | null;
 }
 interface StoreModule {
@@ -289,6 +290,7 @@ afterEach(async () => {
     runSaveable: false,
     pendingSave: 0,
     renameOffer: null,
+    detailDepartures: [],
     toasts: [],
     workspace: null
   });
@@ -864,6 +866,128 @@ describe('Stop AI and apply my edit', () => {
     expect(store.getState().toasts.at(-1)?.action?.label).toBe('Stop AI');
     expect(applyCalls).toBe(0);
     g.release();
+  });
+});
+
+describe('a contact detail changed in one place on a page (#6839)', () => {
+  const OLD = 'bookings@spoke.example';
+  const NEW = 'repairs@spoke.example';
+  let answer: {
+    applyDetailEverywhere(departure: StoreState['detailDepartures'][number], to: string): Promise<boolean>;
+  };
+  beforeAll(async () => {
+    answer = await import(/* @vite-ignore */ join(process.cwd(), 'src/renderer/src/lib/detail-offer.ts'));
+  });
+
+  /** The business starter with an email address in Site details, and how often its pages and shared parts say each address. */
+  async function withEmail(turns: Turn[] = []) {
+    const made = await setup(turns);
+    const { session } = made;
+    expect(
+      (await session.apply({ operations: [{ type: 'site.update', identity: { email: OLD } }] }, { label: 'Email', source: 'user' })).ok
+    ).toBe(true);
+    store.setState({ snapshot: snapshot() });
+    const says = (email: string) => JSON.stringify([session.state.pages, session.state.site.shell]).split(email).length - 1;
+    return { ...made, says };
+  }
+  /** The Contact page's email row given another text, as typing on the page saves it. */
+  function emailRow(state: ProjectState, value: string): EditOperation {
+    const page = Object.values(state.pages).find((p) => p.route === '/contact/')!;
+    for (const node of Object.values(page.nodes)) {
+      const items = node.kind === 'instance' ? node.props.items : undefined;
+      const item = Array.isArray(items)
+        ? (items as Array<{ id: string; value?: unknown }>).find((i) => String(i.value).includes('@'))
+        : null;
+      if (item)
+        return {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: page.id },
+          nodeId: node.id,
+          prop: 'items',
+          itemId: item.id,
+          field: 'value',
+          value
+        };
+    }
+    throw new Error('No email row');
+  }
+  const departure = () => store.getState().detailDepartures[0];
+
+  it('is offered once it is saved, and taken to every other place as one step Undo takes back', async () => {
+    const { session, says } = await withEmail();
+    const all = says(OLD);
+    await typeAndCommit(emailRow(session.state, NEW), 'Edit email');
+    store.setState({ snapshot: snapshot() });
+    expect(departure()).toMatchObject({ detail: 'email', from: OLD, opening: `${current!.dir}#1`, revision: session.revision });
+    const left = says(OLD);
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThan(all);
+
+    expect(await answer.applyDetailEverywhere(departure(), NEW)).toBe(true);
+    expect(store.getState().detailDepartures).toEqual([]);
+    expect(says(OLD)).toBe(0);
+    expect(says(NEW)).toBe(all);
+    expect(session.state.site.identity).toMatchObject({ email: NEW });
+
+    expect((await session.undo()).ok).toBe(true);
+    expect(says(OLD)).toBe(left);
+    expect(session.state.site.identity).toMatchObject({ email: OLD });
+  });
+
+  it('is worked out again when the project moved on, and never takes a value the author was not shown', async () => {
+    const { session, about, says } = await withEmail();
+    await typeAndCommit(emailRow(session.state, NEW), 'Edit email');
+    store.setState({ snapshot: snapshot() });
+    // Saved meanwhile, unseen by this window: another edit, which changes nothing offered.
+    beforeApply = async () => {
+      await session.apply(
+        { operations: [{ type: 'page.update', pageId: about, title: 'Our story' }] },
+        { label: 'Rename', source: 'user' }
+      );
+    };
+    expect(await answer.applyDetailEverywhere(departure(), NEW)).toBe(true);
+    expect(says(OLD)).toBe(0);
+    expect(session.state.pages[about].title).toBe('Our story');
+
+    store.setState({ snapshot: snapshot() });
+    await typeAndCommit(emailRow(session.state, 'third@spoke.example'), 'Edit email');
+    store.setState({ snapshot: snapshot() });
+    // The same row typed in again, saved as the button was pressed.
+    beforeApply = async () => {
+      await session.apply({ operations: [emailRow(session.state, 'fourth@spoke.example')] }, { label: 'Edit email', source: 'user' });
+    };
+    expect(await answer.applyDetailEverywhere(departure(), 'third@spoke.example')).toBe(false);
+    expect(session.state.site.identity).toMatchObject({ email: NEW });
+    // Still there, to offer what the row shows now.
+    expect(departure()).toMatchObject({ from: NEW });
+  });
+
+  it('keeps the first edit’s places while the address is typed on', async () => {
+    const { session, says } = await withEmail();
+    await typeAndCommit(emailRow(session.state, 'repairs@'), 'Edit email');
+    store.setState({ snapshot: snapshot() });
+    await typeAndCommit(emailRow(session.state, NEW), 'Edit email');
+    store.setState({ snapshot: snapshot() });
+    expect(store.getState().detailDepartures).toHaveLength(1);
+    expect(await answer.applyDetailEverywhere(departure(), NEW)).toBe(true);
+    expect(says(OLD)).toBe(0);
+  });
+
+  it('is offered for an edit held while the AI works only once it is saved, and never for the AI’s own', async () => {
+    const g = gate();
+    const { session, send } = await withEmail([g.turn]);
+    await send('Think about it');
+    store.setState({ snapshot: snapshot() });
+    await typeAndCommit(emailRow(session.state, NEW), 'Edit email');
+    expect(store.getState().detailDepartures).toEqual([]);
+    const applying = stopAndApply(store.getState().heldEdits.at(-1)!.id);
+    g.release();
+    await applying;
+    expect(departure()).toMatchObject({ detail: 'email', from: OLD, revision: session.revision });
+    expect(
+      (await session.apply({ operations: [emailRow(session.state, OLD)] }, { label: 'Back', source: 'user' })).departed
+    ).toBeUndefined();
+    expect((await session.apply({ operations: [emailRow(session.state, NEW)] }, { label: 'AI', source: 'ai' })).departed).toBeUndefined();
   });
 });
 

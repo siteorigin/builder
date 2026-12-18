@@ -50,7 +50,8 @@ describe('what the editor’s page evaluates to show Welcome', () => {
       'src/generator/resolve.ts',
       'src/generator/prepare-loops.ts',
       'src/renderer/src/lib/page-navigation.ts',
-      'src/renderer/src/components/RenameOffer.tsx'
+      'src/renderer/src/components/RenameOffer.tsx',
+      'src/renderer/src/components/DetailOffers.tsx'
     ])
       expect(files).not.toContain(file);
     const editor = atLaunch('src/renderer/src/editor-entry.ts');

@@ -33,7 +33,8 @@ import type {
   SiteDoc
 } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { openingHoursText, patchIdentity, sitePublisher } from '@shared/site-identity';
+import type { DetailDeparture, EditOperation } from '@shared/ops';
+import { checkEmail, checkTelephone, openingHoursText, patchIdentity, sitePublisher, type IdentityPatch } from '@shared/site-identity';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
 import { contactInLink, contactInText, dialString, numberAt, numbersInText, sameContact } from '@shared/contact-links';
 import { siteLanguage } from '@shared/languages';
@@ -1156,13 +1157,17 @@ export function detailPlaces(
  * "the footer and “Contact”": where places are, the shared parts first, then the rest by title. More than `most`
  * titles are only counted.
  */
-function whereList(places: readonly Pick<DetailPlace, 'owner' | 'where'>[], most = 3): string {
+const whereList = (places: readonly Pick<DetailPlace, 'owner' | 'where'>[], most = 3): string => listed(whereParts(places, most));
+
+const listed = (parts: readonly string[]) =>
+  parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+
+function whereParts(places: readonly Pick<DetailPlace, 'owner' | 'where'>[], most: number): string[] {
   const shared = [...new Set(places.filter((p) => p.owner.kind === 'shell').map((p) => `the ${p.where.toLowerCase()}`))];
   const others = new Map<string, string>();
   for (const p of places) if (p.owner.kind !== 'shell') others.set(`${p.owner.kind}:${p.owner.id}`, p.where);
   const titles = [...others.values()];
-  const parts = [...shared, ...(titles.length > most ? [`${titles.length} more places`] : titles.map((t) => `“${t}”`))];
-  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  return [...shared, ...(titles.length > most ? [`${titles.length} more places`] : titles.map((t) => `“${t}”`))];
 }
 
 const capitalized = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -1406,6 +1411,141 @@ export function clearedDetailNotes(state: ProjectState): Partial<Record<Business
       };
   }
   return out;
+}
+
+/** The placement `nodeId` of `owner`, when its tree is one that shows the site's details. */
+function placement(state: ProjectState, owner: OwnerRef, nodeId: string): { owner: OwnerRef; node: InstanceNode } | null {
+  const found = trees(state).find((t) => t.owner.kind === owner.kind && t.owner.id === owner.id);
+  const node = found && Object.hasOwn(found.tree.nodes, nodeId) ? found.tree.nodes[nodeId] : undefined;
+  return found && node?.kind === 'instance' ? { owner: found.owner, node } : null;
+}
+
+/** Each text and link a placement shows, by its name there. */
+function spotsOf(state: ProjectState, at: { owner: OwnerRef; node: InstanceNode } | null): Map<string, Spot> {
+  const out = new Map<string, Spot>();
+  if (at) visitNode(state, at.owner, at.node, (spot) => void out.set(spot.key, spot));
+  return out;
+}
+
+/**
+ * The site's email address and telephone number that an author's edit stopped a place from showing (#6839), from the
+ * project before and after it: the places among the placements `ops` write that followed Site details and now show
+ * something else. An address and opening hours are left out: Site details keeps each in parts (a street and a position, a
+ * schedule and a note) that words typed on a page don't give.
+ */
+export function departedDetails(before: ProjectState, after: ProjectState, ops: readonly EditOperation[]): DetailDeparture[] {
+  const was = detailTexts(before.site);
+  const now = detailTexts(after.site);
+  const details = OFFERED.filter((d) => was[d] && was[d] === now[d]);
+  const out = new Map<BusinessDetail, DetailDeparture>();
+  const seen = new Set<string>();
+  for (const op of details.length ? ops : []) {
+    if (op.type !== 'instance.setProp') continue;
+    const id = JSON.stringify([op.owner.kind, op.owner.id, op.nodeId]);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const old = placement(before, op.owner, op.nodeId);
+    if (!old) continue;
+    const kept = keptOf(old.node);
+    const spots = spotsOf(after, placement(after, op.owner, op.nodeId));
+    for (const [key, spot] of spotsOf(before, old))
+      for (const detail of details) {
+        const next = spots.get(key);
+        const site = was[detail]!;
+        if (!next || kept.has(keepKey(detail, key)) || !showsIn(detail, spot, site) || showsIn(detail, next, site)) continue;
+        const departure = out.get(detail) ?? { detail, from: site, spots: [] };
+        const ref = { owner: old.owner, nodeId: old.node.id, key };
+        if (spot.kind === 'text') departure.spots.unshift(ref);
+        else departure.spots.push(ref);
+        out.set(detail, departure);
+      }
+  }
+  return [...out.values()];
+}
+
+const OFFERED: ReadonlyArray<DetailDeparture['detail']> = ['email', 'telephone'];
+
+const showsIn = (detail: BusinessDetail, spot: Spot, as: string) =>
+  (spot.kind === 'text' || linkable(detail)) && shows(detail, spot.kind, spot.value, as, spot.link);
+
+/** The email address or number a text or link gives, as Site details would keep it; null for one that gives none, or part of one. */
+function detailGiven(detail: DetailDeparture['detail'], spot: Spot): string | null {
+  const check = detail === 'email' ? checkEmail : checkTelephone;
+  const usable = (text: string) => {
+    const checked = check(text);
+    return checked.ok && checked.value ? checked.value : null;
+  };
+  if (spot.kind === 'link') {
+    if (!isLink(spot.value) || spot.value.type !== (detail === 'email' ? 'email' : 'tel')) return null;
+    return usable(spot.value.target.split('?')[0]);
+  }
+  if (typeof spot.value !== 'string') return null;
+  const whole = usable(spot.value);
+  if (whole || detail === 'email') return whole;
+  // The one number among a call button's words, which its link dials.
+  const numbers = numbersInText(spot.value);
+  const at = numbers.length === 1 ? numberIn(spot.value, spot.link, spot.value.slice(numbers[0].start, numbers[0].end)) : null;
+  return at && usable(spot.value.slice(at.start, at.end));
+}
+
+/** What an author who gave a place a contact detail of its own is offered (detailOffer). */
+export interface DetailOffer {
+  /** What the place shows now; null while it shows no address or number to use (one half typed). */
+  to: string | null;
+  /** Says where the site's value still shows: "Other parts of “Contact” and the footer still use bookings@…". */
+  still: string;
+  /** Makes `to` the site's, as one change: every place that follows Site details shows it, those edited included. */
+  operations: EditOperation[];
+}
+
+/**
+ * What is left to offer of a contact detail a place stopped showing (#6839), in the project as it is: null once nothing
+ * is, the site's value having changed, the places edited showing it again (or gone), or nothing else showing it.
+ *
+ * The places edited are first put back to the site's value, in the same change, so they follow it to the new one as every
+ * other place does. Left showing the new value, they would be taken for the author's own (see planSwaps) and stay behind
+ * the next time Site details changes.
+ */
+export function detailOffer(state: ProjectState, { detail, from, spots }: DetailDeparture): DetailOffer | null {
+  if (detailTexts(state.site)[detail] !== from) return null;
+  const read = new Map<string, Map<string, Spot>>();
+  const left = spots.flatMap(({ owner, nodeId, key }) => {
+    const id = JSON.stringify([owner.kind, owner.id, nodeId]);
+    if (!read.has(id)) read.set(id, spotsOf(state, placement(state, owner, nodeId)));
+    const spot = read.get(id)!.get(key);
+    return spot && !showsIn(detail, spot, from) ? [{ owner, nodeId, spot }] : [];
+  });
+  const places = left.length ? detailPlaces(state).filter((p) => p.detail === detail && p.shows === 'site' && !p.kept) : [];
+  if (!places.length) return null;
+  const source = left.find(({ spot }) => detailGiven(detail, spot));
+  const to = source ? detailGiven(detail, source.spot) : null;
+  const { owner } = source ?? left[0];
+  const here = places.filter((p) => p.owner.kind === owner.kind && p.owner.id === owner.id);
+  const parts = whereParts(
+    places.filter((p) => !here.includes(p)),
+    3
+  );
+  const where = listed([...(here.length ? [`other parts of ${whereList(here)}`] : []), ...parts]);
+  const still = `${capitalized(where)} still ${!here.length && onePlace(places) ? 'uses' : 'use'} ${from}.`;
+  if (!to) return { to, still, operations: [] };
+  const back = left.flatMap(({ owner, nodeId, spot }): EditOperation[] => {
+    if (!showsIn(detail, spot, to)) return [];
+    const value = nextValue({ detail, from: [to], to: from, keepOwn: false }, spot);
+    if (value === undefined) return [];
+    const { prop, itemId, field } = spot;
+    return [
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId,
+        prop,
+        ...(itemId !== undefined ? { itemId } : {}),
+        ...(field !== undefined ? { field } : {}),
+        value
+      } as EditOperation
+    ];
+  });
+  return { to, still, operations: [...back, { type: 'site.update', identity: { [detail]: to } } as EditOperation] };
 }
 
 /** Whether the site's publisher is a local business, the only kind whose Site details has an Opening hours field. */

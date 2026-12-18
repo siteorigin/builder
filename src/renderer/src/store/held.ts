@@ -11,7 +11,7 @@ import { api } from './api';
 import { getState, setState } from './instance';
 import { fieldOf, errorText, retireRefusals, toast, retireCopyOffers, toastMark } from './toasts';
 import { sendPicksAhead } from './drafts';
-import { unfinishedSaves, sendEdit, keptOnLeave, refusalNote, saveKind, heldNote } from './sending';
+import { noteDepartures, unfinishedSaves, sendEdit, keptOnLeave, refusalNote, saveKind, heldNote } from './sending';
 import { stopAiRun } from './conversations';
 
 /**
@@ -486,6 +486,7 @@ export async function saveHeldNow(id: number): Promise<void> {
   if (!live()) return setState({ pendingSave });
   if (r.ok) {
     setState({ pendingSave, heldEdits: removeHeld(id), ...landedRename(id, r, shownField(held.operations[0], held.base[0])) });
+    noteDepartures(held.workspace, r);
     retireRefusals(held.workspace, held.operations, sent);
     // Answered while it was saved, the AI is on its way again: only a question still waiting is said to be.
     toast(getState().runSaveable ? 'Your edit is saved. The AI is still waiting for your answer.' : 'Your edit is saved.', 'success');
