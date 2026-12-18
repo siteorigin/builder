@@ -18,7 +18,7 @@
   .get-started {
     container-type: inline-size;
     flex: none;
-    margin: 4px 10px 10px;
+    margin: 4px 14px 10px;
     padding: 4px 4px 6px;
     border-radius: var(--r-md);
     background: var(--raised);

@@ -68,6 +68,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { altUnchecked, libraryAlt } from '@shared/asset-alt';
 import { useAltWriter } from '../components/AltWriter';
 import { setOpenAsset } from '../lib/open-asset';
+import { thinScrollbarGutter } from '../lib/scrollbar-gutter';
 import { isValidFontAsset } from '@shared/fonts';
 import { FontList } from './FontFiles';
 import { FontLibraryDialog } from './FontLibraryDialog';
@@ -1864,9 +1865,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   }, [counted, !!snap, sel?.id, replacing, shownSource]);
   // A kind's list scrolled under its search and filter: the divider under them shows (#6827). Scroll events don't
   // bubble, so the host listens for them on the way down; an image's details beside the grid scroll on their own.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    // The scrollbar's gutter, which the lists' and the tools' 14px end inset includes (AssetsPanel.css, --asset-end).
+    host.style.setProperty('--gutter', `${thinScrollbarGutter()}px`);
     const mark = (e: Event) => {
       const body = e.target;
       if (!(body instanceof HTMLElement) || !body.classList.contains('panel-body') || body.classList.contains('asset-inspector-body')) return;

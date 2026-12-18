@@ -80,7 +80,8 @@ async function measure(rootSelector, listSelector) {
       const headBox = head?.getBoundingClientRect();
       // Whatever the row holds sits on one line: the centres of its items agree.
       const centres = head ? [...head.children].filter(shown).map((c) => { const r = c.getBoundingClientRect(); return r.top + r.height / 2; }) : [];
-      const wrapped = centres.length > 1 && Math.max(...centres) - Math.min(...centres) > 8;
+      // Content's collection head is two rows by design: the way back, then the collection's name.
+      const wrapped = !head?.classList.contains('posts-head') && centres.length > 1 && Math.max(...centres) - Math.min(...centres) > 8;
       const list = listSelector ? [...root.querySelectorAll(listSelector)].filter(shown) : [];
       const listTop = list.length ? list[0].getBoundingClientRect().top : box.top + 230;
       const bandTop = headBox ? headBox.bottom : box.top;
@@ -154,7 +155,7 @@ function check(name, m) {
   if (name.startsWith('insert')) return;
   for (const f of m.fields) if (!near(f.left) || !near(f.right)) failures.push(`${name}: field ${f.name} at ${f.left}/${f.right}`);
   if (m.tab && !near(m.tab.label)) failures.push(`${name}: first tab label at ${m.tab.label}`);
-  if (!['inspect', 'styles', 'ai'].includes(name)) for (const r of m.rows) if (!near(r.left) || !near(r.right)) failures.push(`${name}: row "${r.text}" at ${r.left}/${r.right}`);
+  if (!['inspect', 'styles', 'styles-section', 'ai'].includes(name)) for (const r of m.rows) if (!near(r.left) || !near(r.right)) failures.push(`${name}: row "${r.text}" at ${r.left}/${r.right}`);
 }
 
 async function clipOf(selector) {
@@ -200,6 +201,12 @@ async function leftPanels(width) {
   for (const [id, rows] of Object.entries(LEFT)) {
     await showLeft(id);
     await capture(`${id}-${width}`, '.side-panel-view:not([hidden])', rows, '.side-panel');
+    // Content shows the collection it opened; its index lists the collections.
+    if (id === 'posts') {
+      await win.getByRole('button', { name: 'Browse collections' }).click();
+      await win.locator('.posts-index').waitFor();
+      await capture(`posts-index-${width}`, '.side-panel-view:not([hidden])', rows, '.side-panel');
+    }
   }
 }
 
@@ -211,6 +218,13 @@ await win.evaluate(
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
+
+// A collection, so Content lists one.
+const made = await win.evaluate(() =>
+  window.builder.project.apply({ operations: [{ type: 'collection.create', collectionId: 'posts', name: 'Journal', route: '/journal/' }] }, { label: 'Add Journal' })
+);
+if (!made?.ok) throw new Error(`Add Journal failed: ${JSON.stringify(made?.error)}`);
+await pause(800);
 
 await leftPanels('default');
 
@@ -227,6 +241,10 @@ for (const [id, rows] of [
   await win.locator(`#dock-panel-${id}`).waitFor();
   await capture(`${id}`, `#dock-panel-${id}`, rows, '#editor-dock');
 }
+// A section of Site styles open, under its own head.
+await win.locator('#dock-panel-styles #site-styles-row-tok-basics').click();
+await win.locator('#dock-panel-styles #site-styles-section-tok-basics').waitFor();
+await capture('styles-section', '#dock-panel-styles', '#site-styles-section-tok-basics .ss-section-head ~ *', '#editor-dock');
 const ai = win.locator('.rail-right [data-rail="ai"]');
 if ((await ai.getAttribute('aria-pressed')) !== 'true') await ai.click();
 await capture('ai', '#editor-ai', ':scope > :not(.col-head)', '#editor-ai');
