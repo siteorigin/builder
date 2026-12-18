@@ -14,6 +14,8 @@ export type VisitorPrints = Partial<Record<VisitorGoal, string>>;
  */
 export interface ExportedForms extends VisitorPrints {
   host?: 'cloudflare';
+  /** Each page the files show a shared header's or footer's form on (visitor-action reachOf). */
+  reach?: string[];
 }
 
 /** What a project keeps about making its main visitor action work (#5878). */

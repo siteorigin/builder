@@ -45,6 +45,7 @@ export function routeFor(
     exported?.contact,
     exported?.signup,
     exported?.host,
+    exported?.reach?.join(),
     scheduleClock(state)
   ];
   if (last && last.args.every((a, i) => a === args[i])) return last.route;

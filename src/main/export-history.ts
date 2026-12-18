@@ -117,7 +117,14 @@ const WEBSITE = z
     format: FORMAT,
     revision: z.number().int().nonnegative(),
     print: z.record(z.string().max(512), PART),
-    forms: z.object({ contact: z.string().optional(), signup: z.string().optional(), host: z.literal('cloudflare').optional() }).strict(),
+    forms: z
+      .object({
+        contact: z.string().optional(),
+        signup: z.string().optional(),
+        host: z.literal('cloudflare').optional(),
+        reach: z.array(z.string()).optional()
+      })
+      .strict(),
     holding: z.literal(true).optional()
   })
   .strict();

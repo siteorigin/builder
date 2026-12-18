@@ -294,20 +294,31 @@ describe('the plumber’s quote form (#5878)', () => {
     expect(stageOf(s, signup)).toBe('exported');
   });
 
-  it('asks for another export once the footer’s form is first reached from a page the files don’t show it on (#6859)', () => {
-    const { s } = plumbing();
-    s.pages.pg_quote.nodes = {};
-    s.pages.pg_quote.rootIds = [];
-    place(s, s.site.shell.footer, 'contact.form', QUOTES);
-    const home = s.pages[s.site.homePageId];
-    home.showFooter = false;
-    const exported = record(s, { online: true, outcome: 'exported' });
-    const files = exportedPrints(s);
-    expect(stageOf(s, exported, null, files)).toBe('exported');
-    home.showFooter = true;
-    expect(visitorPlaces(s, 'contact')[0].at?.route).toBe('/');
-    expect(stageOf(s, exported, null, files)).toBe('unexported');
-  });
+  it.each(['header', 'footer'] as const)(
+    'asks for another export once the %s’s form is sent to from a page the files don’t show it on (#6859)',
+    (part) => {
+      const { s, form } = plumbing();
+      delete s.pages.pg_quote.nodes[form.id];
+      s.pages.pg_quote.rootIds = [];
+      place(s, s.site.shell[part], 'contact.form', QUOTES);
+      const home = s.pages[s.site.homePageId];
+      const shows = part === 'header' ? 'showHeader' : 'showFooter';
+      home[shows] = false;
+      const exported = record(s, { online: true, outcome: 'exported' });
+      const files = exportedPrints(s);
+      const route = () => visitorPlaces(s, 'contact')[0].at?.route;
+      expect(route()).toBe('/services/');
+      expect(stageOf(s, exported, null, files)).toBe('exported');
+      // Pages put in another order: the files show it on the one now first too.
+      s.site.pageOrder = [s.site.homePageId, 'pg_areas', 'pg_services', 'pg_quote'];
+      expect(route()).toBe('/areas/');
+      expect(stageOf(s, exported, null, files)).toBe('exported');
+      home[shows] = true;
+      expect(route()).toBe('/');
+      expect(stageOf(s, exported, null, files)).toBe('unexported');
+      expect(stageOf(s, exported)).toBe('exported');
+    }
+  );
 
   it('takes exported files’ forms as the host they were made for can (#6859)', () => {
     const { s } = plumbing({ provider: 'netlify', formName: 'quotes' });
@@ -316,6 +327,12 @@ describe('the plumber’s quote form (#5878)', () => {
     // Exporting again wouldn't help: the form has no service that works there.
     expect(stageOf(s, exported, null, exportedPrints(s, 'cloudflare'))).toBe('setup');
     expect(stageOf(s, exported)).toBe('exported');
+    // One place that can't send keeps the whole goal out of the files' record.
+    expect(exportedPrints(s).contact).toBeTruthy();
+    const unset = place(s, s.pages.pg_areas, 'contact.form');
+    expect(exportedPrints(s)).toEqual({});
+    unset.props = { ...unset.props, ...QUOTES };
+    expect(exportedPrints(s).contact).toBeTruthy();
   });
 
   it('links to the live page the form is on, and to the live site itself for a form on its home page', () => {

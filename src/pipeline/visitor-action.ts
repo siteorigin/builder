@@ -248,26 +248,35 @@ export function visitorPrints(state: ProjectState, provider: string | null): Vis
   return Object.fromEntries(visitorGoals(state).map((g) => [g, visitorPrint(g, visitorPlaces(state, g, provider))]));
 }
 
-/**
- * The goal's places as an export is compared by them: where each sends and, for the shared header's or footer's, the page
- * a visitor opens to reach it, which an export made before that page showed it doesn't have it on.
- */
-function exportPrint(goal: VisitorGoal, places: readonly VisitorPlace[]): string {
-  const shared = places.filter((p) => p.owner.kind === 'shell').map((p) => `${p.owner.id}:${p.nodeId}:${p.at?.route ?? ''}`);
-  return JSON.stringify([visitorPrint(goal, places), ...[...new Set(shared)].sort()]);
-}
+/** The shared header's or footer's form as a page has it, for what an export shows and where (ExportedForms.reach). */
+const reachOf = (p: Pick<VisitorPlace, 'owner' | 'nodeId'>, route: string) => `${p.owner.id}:${p.nodeId}:${route}`;
 
 /**
  * Where the forms in a website export of `state` send (#6859): only of a goal whose every place can send from those
  * files, since one fixed since has to be exported again before it can be tested. `host` is the host they are made for.
  */
 export function exportedPrints(state: ProjectState, host?: ExportedForms['host']): ExportedForms {
-  const prints = visitorGoals(state).flatMap((g) => {
-    const places = visitorPlaces(state, g, host ?? null);
-    return places.some((p) => p.problem) ? [] : [[g, exportPrint(g, places)]];
-  });
-  return { ...Object.fromEntries(prints), ...(host ? { host } : {}) };
+  const live = publishedState(state);
+  const out: ExportedForms = host ? { host } : {};
+  const reach = new Set<string>();
+  for (const goal of visitorGoals(state)) {
+    const places = visitorPlaces(state, goal, host ?? null);
+    if (places.some((p) => p.problem)) continue;
+    out[goal] = visitorPrint(goal, places);
+    for (const p of places) {
+      if (p.owner.kind !== 'shell') continue;
+      const pages = pagesShowing(live, p.owner.id as 'header' | 'footer', p.nodeId);
+      // With no page of its own showing it, it is reached from an entry's.
+      for (const page of pages.length ? pages : p.at ? [p.at] : []) reach.add(reachOf(p, page.route));
+    }
+  }
+  return reach.size ? { ...out, reach: [...reach] } : out;
 }
+
+/** Whether an export has the goal's forms as they are now, each shared one on the page a visitor is sent to for it too. */
+const exportHas = (exported: ExportedForms | undefined, goal: VisitorGoal, places: readonly VisitorPlace[], print: string): boolean =>
+  exported?.[goal] === print &&
+  places.every((p) => p.owner.kind !== 'shell' || !p.at || !!exported.reach?.includes(reachOf(p, p.at.route)));
 
 /** The goal the route follows: the owner's choice while the site still shows that kind, else the only kind it shows. */
 export function chosenGoal(goals: readonly VisitorGoal[], record: VisitorActionRecord | undefined): VisitorGoal | null {
@@ -301,7 +310,7 @@ export function visitorStage(
   if (!goal) return 'choose';
   if (!places.length || places.some((p) => p.problem)) return 'setup';
   if (host?.url && record?.live?.[goal] !== route.print) return 'unpublished';
-  if (outcome === 'exported' && !host?.url && exported?.[goal] !== exportPrint(goal, places)) return 'unexported';
+  if (outcome === 'exported' && !host?.url && !exportHas(exported, goal, places, route.print)) return 'unexported';
   const left = untested(places, record);
   if (!left.length) return 'confirmed';
   const now = new Set(places.map((p) => p.print));

@@ -169,6 +169,29 @@ describe('the editor’s record of the form’s route (#5878)', () => {
     expect(lib.currentRoute()!.stage).toBe('confirmed');
   });
 
+  it('works the route out again once a scheduled entry’s time comes, whose form the exported files don’t have (#6859)', () => {
+    const { state: quotes } = site(QUOTES);
+    const state = applyOperations(quotes, [
+      { type: 'collection.create', collectionId: 'jobs', name: 'Jobs' },
+      { type: 'entry.create', collectionId: 'jobs', entryId: 'en_job1', title: 'A new boiler', draft: false }
+    ]).state;
+    const form = makeInstance(state.components[installComponent(state, 'contact.form')], QUOTES);
+    const layout = state.collections.jobs.settings.template!;
+    layout.nodes[form.id] = form;
+    layout.rootIds.push(form.id);
+    state.collections.jobs.entries.en_job1.publishAt = '2026-12-20T09:00:00.000Z';
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-19T09:00:00.000Z') });
+    try {
+      const files = exportedPrints(state);
+      const now = () => lib.routeFor(state, undefined, 'exported', null, files);
+      expect(now().stage).toBe('exported');
+      vi.setSystemTime(new Date('2026-12-20T09:00:01.000Z'));
+      expect(now().stage).toBe('unexported');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reads the host from the publish status, and works the route out once for the same project', () => {
     expect(lib.visitorHostOf(null)).toBeNull();
     expect(
