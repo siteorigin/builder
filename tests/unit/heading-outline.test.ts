@@ -2928,6 +2928,22 @@ describe('collection layouts (#2305)', () => {
     delete after.when;
     after.unless = { $entry: 'field.lead' };
     expect(headingWarnings(s)).toEqual([]);
+    delete after.unless;
+    // Shown in either branch, one asking for a lead as a comparison: every entry shows the text.
+    design({});
+    const def = s.components['lead-aside'];
+    def.tree!.rootIds = ['top'];
+    def.tree!.nodes.top = { id: 'top', kind: 'element', tag: 'div', children: ['root', 'lead'] } as GraphNode;
+    def.tree!.nodes.root = { ...def.tree!.nodes.root, unless: { $prop: 'lead' } } as GraphNode;
+    def.tree!.nodes.lead = {
+      id: 'lead',
+      kind: 'element',
+      tag: 'div',
+      children: ['b2'],
+      when: { ref: { $prop: 'lead' }, eq: true }
+    } as GraphNode;
+    def.tree!.nodes.b2 = { id: 'b2', kind: 'slot', slot: 'body' } as GraphNode;
+    expect(headingWarnings(s)).toEqual([]);
   });
 
   it('judges no level across the entry’s text that every entry sees through slots shown again inside others (#6969)', () => {
@@ -2972,36 +2988,6 @@ describe('collection layouts (#2305)', () => {
       n_after: heading('n_after', 'h3', 'After')
     };
     expect(headingWarnings(s)).toEqual([]);
-  });
-
-  it('judges a level from every heading an entry may step from, not only the nearest (#6969)', () => {
-    const { s, layout } = team();
-    layout.rootIds = ['n_top', 'n_sub', 'n_after'];
-    layout.nodes = {
-      n_top: heading('n_top', 'h1', 'Top'),
-      n_sub: { ...heading('n_sub', 'h2', 'For a role'), when: { $entry: 'field.role' } },
-      n_after: heading('n_after', 'h3', 'After')
-    };
-    // An entry without a role goes from the Heading 1 to the Heading 3: the level suggested settles every entry.
-    expect(pageOutline(s, template).review.skips).toEqual([{ index: 2, after: 1, suggest: 2 }]);
-    // At every size, also where the Heading 2 shows only on phones.
-    const phoneOnly = { base: { hidden: true }, phone: { hidden: false } } as never;
-    layout.nodes.n_sub.styles = phoneOnly;
-    const skipOf = () => pageOutline(s, template).rows.find((r) => r.heading.nodeId === 'n_after')!.skip;
-    expect(skipOf()).toEqual({ after: 1, suggest: 2 });
-    // Phones show a Heading 2 to every entry, one with a role and one without, below a title of their own.
-    layout.nodes.n_ptop = { ...heading('n_ptop', 'h1', 'On phones'), styles: phoneOnly };
-    layout.nodes.n_other = { ...heading('n_other', 'h2', 'Without one'), unless: { $entry: 'field.role' }, styles: phoneOnly };
-    (layout.nodes.n_top as TextNode).styles = { phone: { hidden: true } } as never;
-    layout.rootIds = ['n_ptop', 'n_sub', 'n_other', 'n_top', 'n_after'];
-    expect(skipOf()).toEqual({ after: 1, suggest: 2, at: ['tablet', 'desktop', 'wide'] });
-    layout.rootIds = ['n_top', 'n_sub', 'n_after'];
-    delete layout.nodes.n_sub.styles;
-    delete (layout.nodes.n_top as TextNode).styles;
-    // Every entry shows a Heading 2 before it.
-    layout.nodes.n_other = { ...heading('n_other', 'h2', 'Without one'), unless: { $entry: 'field.role' } };
-    layout.rootIds.splice(2, 0, 'n_other');
-    expect(pageOutline(s, template).review.skips).toEqual([]);
   });
 
   it('judges no level across an index’s list of entries, whose cards each entry fills', () => {

@@ -836,27 +836,21 @@ export function reviewHeadings(
   const titleGaps = opts.titled ? [] : SIZES.filter((z) => !titles.some((i) => at(i, z)));
   const skips: HeadingReview['skips'] = [];
   // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
-  const breaksIn = (from: number, to: number) =>
-    (opts.breaks ?? []).filter((b) => b.at > from && b.at <= to).map((b) => b.conditions ?? []);
   own.forEach(({ h, index }, k) => {
-    // Each heading before it that an entry showing it may step from: one it shows, with none of the headings between
-    // and none of the breaks. Where entries step from different ones, the one furthest up: the level suggested settles
-    // every entry.
-    let from: number | undefined;
-    const step = (after: number, gone: EntryCondition[], rest: ReadonlyArray<readonly EntryCondition[]>) => {
-      if (after && h.level > after + 1 && (from === undefined || after < from) && canLeaveNone([gone], rest)) from = after;
-    };
-    const between: Array<readonly EntryCondition[]> = [];
+    // The nearest heading before it that a page showing it can show, one only some of those pages have taken as shown.
     let j = k - 1;
-    for (; j >= 0; j--) {
-      const { h: p, index: i } = own[j];
-      if (showTogether(p, h)) step(p.level, [...(p.conditions ?? []), ...(h.conditions ?? [])], [...between, ...breaksIn(i, index)]);
-      // Shown on every entry's page: no entry steps from further up.
-      if (!p.conditions?.length) break;
-      between.push(p.conditions);
-    }
-    if (j < 0) step(opts.titled ? 1 : 0, [...(h.conditions ?? [])], [...between, ...breaksIn(-1, index)]);
-    if (from !== undefined) skips.push({ index, after: from, suggest: from + 1 });
+    while (j >= 0 && !showTogether(own[j].h, h)) j--;
+    const before = j >= 0 ? own[j] : undefined;
+    const after = before?.h.level ?? (opts.titled ? 1 : 0);
+    // Unknown for the entries that show a break between: judged where an entry showing both may show none of them.
+    const between = (opts.breaks ?? []).filter((b) => b.at > (before?.index ?? -1) && b.at <= index);
+    const unknown =
+      between.length > 0 &&
+      !canLeaveNone(
+        [[...(before?.h.conditions ?? []), ...(h.conditions ?? [])]],
+        between.map((b) => b.conditions ?? [])
+      );
+    if (after && !unknown && h.level > after + 1) skips.push({ index, after, suggest: after + 1 });
   });
   // Code whose headings cannot be read may hold the title, at the sizes it shows at (every size, when not said).
   const unread = opts.uninspectedAt ?? (uninspected ? SIZES : []);

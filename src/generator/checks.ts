@@ -550,9 +550,10 @@ function lets(c: Condition, negate: boolean, scope: Scope, state: ProjectState):
     return !gate || holds(gate, scope, state);
   }
   // What shows only without an entry's field (Visit.entryValues) may show: an entry may leave any but its title empty.
-  if (negate && !isComparison(c)) {
+  // So may what shows only for some of its values: the condition on the entry says which (Scope.conditions).
+  if (negate || isComparison(c)) {
     const v = evaluate(ref, scope);
-    if (isEntryBinding(v) && v.$entry !== 'title') return true;
+    if (isEntryBinding(v) && (isComparison(c) || v.$entry !== 'title')) return true;
   }
   return holds(c, scope, state) !== negate;
 }
