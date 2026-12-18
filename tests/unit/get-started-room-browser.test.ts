@@ -853,7 +853,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     try {
       // The record first, then each export on its own, as the editor hears of one; never folded by the author.
       await page.evaluate(
-        `window.store.setState((s) => ({ firstSteps: { ...s.firstSteps, previewed: true, online: true, outcome: 'exported', folded: undefined, visitor: { goal: 'contact' }, start: { ...s.firstSteps.start, heading: { ...s.firstSteps.start.heading, value: 'Before' }, headings: ['Before'], colors: '', pages: s.firstSteps.start.pages.slice(1) } } }))`
+        `window.store.setState((s) => ({ firstSteps: { ...s.firstSteps, previewed: true, online: true, outcome: 'exported', folded: undefined, visitor: { goal: 'contact' }, start: { ...s.firstSteps.start, heading: { ...s.firstSteps.start.heading, value: 'Before' }, headings: ['Before'], colors: '', pages: s.firstSteps.start.pages.slice(1), sampleContacts: false } } }))`
       );
       const exportedForms = (forms: ExportedForms) =>
         page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, exportedForms: ${json(forms)} } }))`);
