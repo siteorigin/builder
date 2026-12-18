@@ -24,9 +24,9 @@ try {
     const page = Object.values(state.pages).find((p) => p.title === title);
     return page.rootIds.map((id) => state.components[page.nodes[id].definitionId].componentId);
   };
-  const headerLinks = async () => {
+  const headerLinks = async (part = 'header') => {
     const { state } = await snapshot();
-    const header = state.site.shell.header;
+    const header = state.site.shell[part];
     return header.nodes[header.rootIds[0]].props.links.map((l) => l.label);
   };
   const addPage = async (title, starter) => {
@@ -84,6 +84,9 @@ try {
   await startsWith.selectOption('');
   assert.equal(await form.getByLabel('Publication date').count(), 0);
   assert.equal(await navBox.isChecked(), true, 'a blank page joins the menu');
+  // A blank site of one page has no menu to itself (#6866), so the form says Home's link comes with the new page's.
+  assert.deepEqual(await headerLinks(), []);
+  await form.getByText('The header menu and footer links are empty, so a link to Home joins too.', { exact: true }).waitFor();
   await form.getByRole('button', { name: 'Cancel' }).click();
   await form.waitFor({ state: 'detached' });
 
@@ -91,6 +94,7 @@ try {
   await addPage('Wholesale', '');
   assert.deepEqual(await sectionsOf('Wholesale'), []);
   assert.deepEqual(await headerLinks(), ['Home', 'Wholesale']);
+  assert.deepEqual(await headerLinks('footer'), ['Home', 'Wholesale']);
   // The same first actions sit in the page card when it fits, or in the canvas strip when the measured room is short.
   const startActions = win.locator('[data-testid="canvas-empty-page"], [data-testid="canvas-start-strip"]').first();
   await startActions.waitFor({ timeout: 30000 });

@@ -7,6 +7,7 @@ import type { InstanceNode, LinkValue, ProjectState } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { homeIsOnlyPage } from '@engine/home-link';
 import { shellMenu } from '@engine/tree';
 import { followNote, followsSiteDescription, siteDescriptionNote } from '@shared/site-name';
 import { visibleReach } from '@agent/preview-check';
@@ -34,7 +35,9 @@ const setFooterLinks = (s: ProjectState, value: unknown) =>
 describe('pages and collections added to the site menus', () => {
   it('fills a Blank site’s footer links as its header menu fills, the blog’s link included', () => {
     let s = createStarterState('blank', 'Harbour Bakery', false);
-    expect(labels(s, 'footer')).toEqual(['Home']);
+    // One page has no menu to itself (#6866); the first page added brings Home's link with its own.
+    expect(labels(s, 'header')).toEqual([]);
+    expect(labels(s, 'footer')).toEqual([]);
     const about = apply(s, { type: 'page.create', title: 'About', addToNavigation: true });
     expect(about.results[0]).toMatchObject({ addedToNavigation: true, addedToFooter: true });
     s = run(about.state, { type: 'page.create', title: 'Contact', addToNavigation: true });
@@ -43,12 +46,82 @@ describe('pages and collections added to the site menus', () => {
     s = made.state;
     expect(labels(s, 'header')).toEqual(['Home', 'About', 'Contact', 'Blog']);
     expect(labels(s, 'footer')).toEqual(['Home', 'About', 'Contact', 'Blog']);
+    for (const part of ['header', 'footer'] as const)
+      expect(
+        links(s, part)
+          .map((l) => l.link.target)
+          .slice(0, 2)
+      ).toEqual([s.site.homePageId, about.results[0].pageId]);
     const row = links(s, 'footer')[1];
     expect(row.link).toEqual({ type: 'page', target: about.results[0].pageId });
     expect(row.sub).not.toBe(true);
     expect(links(s, 'footer')[3].link).toEqual({ type: 'collection', target: 'posts' });
     // Each row is the footer's own, with an ID of its own.
     expect(new Set(links(s, 'footer').map((l) => l.id)).size).toBe(4);
+  });
+
+  it('brings Home’s link into an empty menu with the first new page or collection, and only into the menus it joins (#6866)', () => {
+    const s = createStarterState('blank', 'Harbour Bakery', false);
+    const home = { label: 'Home', link: { type: 'page', target: s.site.homePageId } };
+    const blog = run(s, { type: 'collection.create', collectionId: 'posts', addToNavigation: true });
+    for (const part of ['header', 'footer'] as const) {
+      expect(labels(blog, part)).toEqual(['Home', 'Blog']);
+      expect(links(blog, part)[0]).toMatchObject(home);
+      expect(links(blog, part)[1].link).toEqual({ type: 'collection', target: 'posts' });
+    }
+    const terms = run(s, { type: 'page.create', title: 'Terms', addToFooter: true });
+    expect(labels(terms, 'footer')).toEqual(['Home', 'Terms']);
+    expect(labels(terms, 'header')).toEqual([]);
+    // Home goes in as its menus name it.
+    const named = run(s, { type: 'page.update', pageId: s.site.homePageId, navLabel: 'Start' });
+    expect(labels(run(named, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'header')).toEqual(['Start', 'Prices']);
+    // A page's link to a menu that follows the pages goes after Home's too.
+    const follows = run(s, { type: 'site.update', headerMenuOrder: 'follow' });
+    expect(labels(run(follows, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'header')).toEqual(['Home', 'Prices']);
+  });
+
+  it('leaves Home’s link out where it would stand alone, where it isn’t asked for, and where it doesn’t fit (#6866)', () => {
+    const s = createStarterState('blank', 'Harbour Bakery', false);
+    // The website leaves out a draft's link, so Home's would be the only one there.
+    expect(labels(run(s, { type: 'page.create', title: 'Prices', draft: true, addToNavigation: true }), 'header')).toEqual(['Prices']);
+    // A page in another language than Home's.
+    expect(labels(run(s, { type: 'page.create', title: 'Precios', language: 'es', addToNavigation: true }), 'header')).toEqual(['Precios']);
+    // A page the author adds to the menu later goes in alone.
+    const made = apply(s, { type: 'page.create', title: 'Prices' });
+    const pageId = made.results[0].pageId as string;
+    expect(labels(run(made.state, { type: 'page.setHeaderMenu', pageId, inMenu: true }), 'header')).toEqual(['Prices']);
+    // A link the author put there keeps the menu theirs.
+    const booking = setFooterLinks(s, [{ label: 'Book', link: { type: 'url', target: 'https://example.com/book' } }]);
+    expect(labels(run(booking, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'footer')).toEqual(['Book', 'Prices']);
+    // A menu whose rows can't hold Home's name takes the new page's link alone.
+    const short = structuredClone(run(s, { type: 'page.update', pageId: s.site.homePageId, navLabel: 'Welcome aboard' }));
+    const rows = short.components[footer(short).definitionId].properties.links as unknown as { fields: { label: { maxLength?: number } } };
+    rows.fields.label.maxLength = 8;
+    expect(labels(run(short, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'footer')).toEqual(['Prices']);
+    // A header that shows one link at its top level.
+    const bar = structuredClone(s);
+    const header = bar.site.shell.header.nodes[bar.site.shell.header.rootIds[0]] as InstanceNode;
+    (bar.components[header.definitionId].properties.links as { maxTopLevel?: number }).maxTopLevel = 1;
+    expect(labels(run(bar, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'header')).toEqual(['Prices']);
+    // A menu with room for one link takes the new page's.
+    const small = structuredClone(s);
+    const menu = small.components[footer(small).definitionId].properties.links as { max?: number };
+    menu.max = 1;
+    expect(labels(run(small, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'footer')).toEqual(['Prices']);
+  });
+
+  it('knows when the website has nothing but Home to link to (#6866)', () => {
+    const s = createStarterState('blank', 'Harbour Bakery', false);
+    expect(homeIsOnlyPage(s)).toBe(true);
+    expect(homeIsOnlyPage(run(s, { type: 'page.create', title: 'Prices', draft: true }))).toBe(true);
+    expect(homeIsOnlyPage(run(s, { type: 'page.create', title: 'Prices' }))).toBe(false);
+    const made = run(s, { type: 'collection.create', collectionId: 'posts' });
+    expect(homeIsOnlyPage(made)).toBe(false);
+    // Posts with pages of their own count without an index; with none published, Home is all there is.
+    const unlisted = run(made, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } });
+    expect(homeIsOnlyPage(unlisted)).toBe(true);
+    const post = run(unlisted, { type: 'entry.create', collectionId: 'posts', title: 'Opening day', draft: false });
+    expect(homeIsOnlyPage(post)).toBe(false);
   });
 
   it('adds a new page’s link once, in the footer column asked for, and leaves the rest alone (#6435)', () => {

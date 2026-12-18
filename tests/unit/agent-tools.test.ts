@@ -412,6 +412,74 @@ describe('upsert_page_with_sections', () => {
     expect(((footer.nodes[footer.rootIds[0]] as InstanceNode).props.links as Array<{ sub?: boolean }>)[3]).not.toHaveProperty('sub');
   });
 
+  it('gives a one-page site no menu of Home alone, and brings Home’s link in with the next page’s (#6866)', async () => {
+    let first: string[] = [];
+    const { session, run } = await setup(
+      [
+        () => [
+          call('c1', 'upsert_page_with_sections', {
+            slug: '/',
+            title: 'Home',
+            addToHeaderNav: true,
+            addToFooterNav: true,
+            sections: [{ componentId: 'intro.page', props: { heading: 'Plumbing in Durbanville' } }]
+          })
+        ],
+        (req) => {
+          first = (['header', 'footer'] as const).flatMap((part) => shellLinks(session.state, part).map((l) => String(l.label)));
+          const said = JSON.stringify(req);
+          expect(said).toContain('only_page');
+          expect(said).toContain('Home is the site');
+          return [
+            call('c2', 'upsert_page_with_sections', {
+              slug: '/prices/',
+              title: 'Prices',
+              addToHeaderNav: true,
+              addToFooterNav: true,
+              sections: [{ componentId: 'intro.page', props: { heading: 'Prices' } }]
+            })
+          ];
+        },
+        () => finish()
+      ],
+      {},
+      'blank'
+    );
+    await run('Build my website: a home page and a prices page');
+    expect(first).toEqual([]);
+    for (const part of ['header', 'footer'] as const) {
+      const rows = shellLinks(session.state, part);
+      expect(rows.map((l) => l.label)).toEqual(['Home', 'Prices']);
+      expect(rows.map((l) => l.link)).toEqual([
+        { type: 'page', target: session.state.site.homePageId },
+        { type: 'page', target: pageAt(session.state, '/prices/')!.id }
+      ]);
+    }
+  });
+
+  it('makes a page whose menu cannot hold Home’s name, or shows links from somewhere else (#6866)', async () => {
+    const page = (slug: string, title: string) =>
+      call(slug, 'upsert_page_with_sections', {
+        slug,
+        title,
+        addToHeaderNav: true,
+        addToFooterNav: true,
+        sections: [{ componentId: 'intro.page', props: { heading: title } }]
+      });
+    const { session, run } = await setup([() => [page('prices', 'Prices')], () => finish()], {}, 'blank', (s) => {
+      s.pages[s.site.homePageId].navLabel = 'Welcome aboard';
+      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+      const rows = s.components[footer.definitionId].properties.links as unknown as { fields: { label: { maxLength?: number } } };
+      rows.fields.label.maxLength = 8;
+      const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
+      header.listSources = { links: { collectionId: 'posts' } } as unknown as InstanceNode['listSources'];
+    });
+    await run('Add a prices page');
+    expect(pageAt(session.state, '/prices/')).toBeDefined();
+    expect(shellLinks(session.state, 'footer').map((l) => l.label)).toEqual(['Prices']);
+    expect(shellLinks(session.state, 'header')).toEqual([]);
+  });
+
   it('puts a child page’s header link in a submenu of a full top level, and leaves a top-level page out (#1931)', async () => {
     // Ten links at the top level: About and Contact, and eight more.
     const fill = (s: ProjectState) => {

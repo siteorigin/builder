@@ -178,18 +178,26 @@ export function createStarterState(
 
   if (starter === 'blank') {
     // Nothing the author did not write is published: the page starts with no sections (the canvas offers to add the
-    // first one, in the editor only), and the footer has no tagline or contact links to fill in.
+    // first one, in the editor only), and the footer has no tagline or contact links to fill in. Neither menu links to
+    // Home: on a site of one page that is a menu to the page it is on (#6866). Home's link joins with the first new
+    // page's (engine/home-link.ts).
     s.pages[home] = page(home, 'Home', '/', []);
     s.site.homePageId = home;
     s.site.pageOrder = [home];
-    if (shellComponent(s, 'header'))
-      s.site.shell.header = tree(inst(s, 'shell.header', { siteName, links: [{ id: 'i1', label: 'Home', link: pageLink(home) }] }));
+    const links = (part: 'header' | 'footer') => {
+      const schema = shellComponent(s, part)?.properties.links;
+      // A theme whose menu must hold a link gets the only one there is.
+      return schema?.type === 'list' && (schema.required || (schema.min ?? 0) > 0)
+        ? [{ id: 'i1', label: 'Home', link: pageLink(home) }]
+        : [];
+    };
+    if (shellComponent(s, 'header')) s.site.shell.header = tree(inst(s, 'shell.header', { siteName, links: links('header') }));
     if (shellComponent(s, 'footer'))
       s.site.shell.footer = tree(
         inst(s, 'shell.footer', {
           siteName,
           tagline: '',
-          links: [{ id: 'i1', label: 'Home', link: pageLink(home) }],
+          links: links('footer'),
           contact: [],
           copyright: fillSiteName('© {year} {siteName}.', siteName)
         })

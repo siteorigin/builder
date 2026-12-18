@@ -38,7 +38,8 @@ import { FORM_SERVICES, NEWSLETTER_PROVIDERS, PLACEHOLDER_NAME, TURNSTILE_PROP, 
 import { applyOperation } from '@pipeline/apply';
 import { definitionPack } from '@engine/install';
 import { sameValue } from '@engine/restore';
-import { anchorCapable, anchorsInUse, displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
+import { homeIsOnlyPage, homeLinkFirst } from '@engine/home-link';
+import { anchorCapable, anchorsInUse, displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu, shellMenuRoom } from '@engine/tree';
 import { sectionLinkShape, sectionLinkUses } from '@engine/page-links';
 import { lockedAt, lockedInside } from '@engine/locks';
 import { definitionRole } from '@engine/insert-role';
@@ -746,14 +747,18 @@ function navOps(
   state: ProjectState,
   shell: 'header' | 'footer',
   pageId: string,
-  label: string
-): { ops: EditOperation[]; status: 'added' | 'present' | 'locked' | 'full' | 'unavailable' } {
+  label: string,
+  isNew: boolean
+): { ops: EditOperation[]; status: 'added' | 'present' | 'locked' | 'full' | 'unavailable' | 'only_page' } {
   const menu = shellLinks(state, shell, pageId);
-  if (!menu) return { ops: [], status: 'unavailable' };
+  // A list filled from somewhere else shows no link put in it.
+  if (!menu || !shellMenuRoom(state, shell, pageLanguage(state.site, state.pages[pageId]))) return { ops: [], status: 'unavailable' };
   if (menu.items.some((i) => (i.link as LinkValue | undefined)?.type === 'page' && (i.link as LinkValue).target === pageId))
     return { ops: [], status: 'present' };
   // A menu its author locked (#2404) takes no link, however much room it has: the lock is the reason to give.
   if (lockedAt(state.site.shell[shell], menu.node.id)) return { ops: [], status: 'locked' };
+  // A site of one page has no use for a menu of Home alone (#6866): Home's link joins with the next page's.
+  if (pageId === state.site.homePageId && !menu.items.length && homeIsOnlyPage(state)) return { ops: [], status: 'only_page' };
   // In the header, a page inside another goes under that page's link, as Add page puts it (see headerMenuSlot).
   const slot = shell === 'header' ? headerMenuSlot(state, menu.items, pageId, menu) : { index: menu.items.length, sub: false };
   // A full bar still takes a link in a submenu, and the other way round (#1931).
@@ -761,10 +766,17 @@ function navOps(
   if (!(slot.sub ? room.sub : room.top)) return { ops: [], status: 'full' };
   const item = { label, link: { type: 'page', target: pageId }, ...(slot.sub ? { sub: true } : {}) };
   const at = slot.index < menu.items.length ? { index: slot.index } : {};
-  return {
-    status: 'added',
-    ops: [{ type: 'instance.listInsert', owner: { kind: 'shell', id: shell }, nodeId: menu.node.id, prop: 'links', ...at, item }]
-  };
+  const insert = (row: Record<string, unknown>, where: { index?: number } = {}): EditOperation => ({
+    type: 'instance.listInsert',
+    owner: { kind: 'shell', id: shell },
+    nodeId: menu.node.id,
+    prop: 'links',
+    ...where,
+    item: row
+  });
+  // A new page brings Home's link into a menu with none, as Add page does.
+  const home = isNew ? homeLinkFirst(state, menu.schema, menu.items, state.pages[pageId]) : null;
+  return { status: 'added', ops: [...(home ? [insert(home)] : []), insert(item, at)] };
 }
 
 // ---------------------------------------------------------------------------
@@ -1108,6 +1120,8 @@ function planSections(
 }
 
 /** What a page call says of a menu its author locked (#2404), which took no link. */
+const onlyPageWarning = (menus: string[]) =>
+  `Home is the site's only page, so no link to it was added to the ${menus.join(' and ')}: the menu would lead only to the page it is on. Home's link joins by itself with the first other page added to the menu.`;
 const lockedMenuWarning = (menus: string[]) =>
   `The ${menus.join(' and ')} is locked by the author, so no link was added to its menu. Tell the author they can unlock it in the editor.`;
 
@@ -1917,7 +1931,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     ['footer', args.addToFooterNav]
   ] as const) {
     if (!wanted) continue;
-    const r = navOps(scratch, shell, pageId, label);
+    const r = navOps(scratch, shell, pageId, label, !!createOp);
     // A locked menu has no operations: the page is built without a link, and the result says why.
     nav[shell] = r.status;
     for (const op of r.ops) {
@@ -1934,6 +1948,9 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       navigation.push(op);
     }
   }
+  const onlyPageNav = Object.entries(nav)
+    .filter(([, s]) => s === 'only_page')
+    .map(([k]) => k);
   const pending = pendingLinkOps(scratch, memory, route, pageId, superseded, limit?.pageId);
   for (const op of pending.ops) push(op);
 
@@ -1972,6 +1989,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     const lockedMenus = Object.entries(nav)
       .filter(([, s]) => s === 'locked')
       .map(([k]) => k);
+    const warnings = [
+      ...(lockedMenus.length ? [lockedMenuWarning(lockedMenus)] : []),
+      ...(onlyPageNav.length ? [onlyPageWarning(onlyPageNav)] : [])
+    ];
     return {
       ok: true,
       content: {
@@ -1983,7 +2004,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         ...(good.length ? { sections: placed() } : {}),
         ...(Object.keys(nav).length ? { navigation: nav } : {}),
         ...lockedNote(),
-        ...(lockedMenus.length ? { warnings: [lockedMenuWarning(lockedMenus)] } : {}),
+        ...(warnings.length ? { warnings } : {}),
         note: 'Nothing needed to change.'
       }
     };
@@ -2072,11 +2093,12 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     ...lockedNote(),
     ...(waiting.length ? { linksWaitingForPages: waiting } : {}),
     ...samplesNote(),
-    ...(fullNav.length || lockedNav.length
+    ...(fullNav.length || lockedNav.length || onlyPageNav.length
       ? {
           warnings: [
             ...(fullNav.length ? [`The ${fullNav.join(' and ')} navigation is full, so no link was added.`] : []),
-            ...(lockedNav.length ? [lockedMenuWarning(lockedNav)] : [])
+            ...(lockedNav.length ? [lockedMenuWarning(lockedNav)] : []),
+            ...(onlyPageNav.length ? [onlyPageWarning(onlyPageNav)] : [])
           ]
         }
       : {})

@@ -24,7 +24,7 @@ const JOURNAL = '.siteorigin/journal.json';
  * there was a save) changes it: read the trace the failure prints, and pin the new digest once it is what the change
  * meant. It must never differ between machines or operating systems.
  */
-const PINNED = { seed: 1, steps: 40, digest: '382142fa0b355ce63b866803665f7e23438d5c972540aa58f61cc5c80a384c2c' };
+const PINNED = { seed: 1, steps: 40, digest: 'a42e25e86b2f53dda6db255dc52a8c0f3cd2e01f63db4446cde692007e9fbae8' };
 
 const title = (pageId: string, value: string) => ({ type: 'page.update', pageId, title: value }) as EditOperation;
 /** `text`, a page document, with its title changed: the bytes a save of that title alone writes. */
