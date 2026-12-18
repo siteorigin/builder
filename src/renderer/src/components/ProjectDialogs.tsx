@@ -48,7 +48,7 @@ import { importOnceOpen, importPlatformOnceOpen } from '../lib/wordpress-start-p
 import type { ImportPlatformId } from '@shared/import-routes';
 import { createFromCatalogue, downloadBlockedText, type CatalogueProjectRun } from '../lib/catalogue-project';
 import { formatBytes } from '../lib/storage';
-import { designDownloadsFirst, designKey, type Design, type DesignTheme } from '../lib/design-gallery';
+import { designDownloadsFirst, designKey, designSteps, type Design, type DesignTheme } from '../lib/design-gallery';
 import {
   DesignGallery,
   DesignPreview,
@@ -1345,6 +1345,8 @@ function NewProjectForm({
     discovery: gallery.discovery,
     matches: gallery.matches
   });
+  // The designs as the gallery lists them: a redesign keeps its own order, the theme chosen for it first.
+  const listed = redesign ? found : ordered;
   // What the author told the startup assistant (#5341), when the design arrived from one of its recommendations and is
   // still the one chosen (a design picked in the gallery since has none), and whether it goes into the project.
   const startupBrief = !redesign && !wordpress && !website ? arrival?.startupBrief : undefined;
@@ -1354,6 +1356,9 @@ function NewProjectForm({
   const [view, setView] = useState<'gallery' | 'preview' | 'name'>(design ? 'name' : 'gallery');
   // The page and device the design's preview was left on, so Back from naming the site finds it as it was.
   const [place, setPlace] = useState<PreviewPlace>({ page: null, device: null });
+  // The results the design on show was opened from, by key, in the order the gallery had them: what its preview steps
+  // through (#6988). None for one opened another way (a blank site, a design chosen elsewhere).
+  const [results, setResults] = useState<readonly string[]>([]);
   // A theme to download that can't be now (#5137): a design of a saved copy of the catalogue, or one chosen before a check
   // found it out of reach. The design stays on show and says so, with Try again, and neither step goes on until it can.
   const download = !!pickedTheme && designDownloadsFirst(pickedTheme, (id) => !!findTheme(id));
@@ -1689,24 +1694,34 @@ function NewProjectForm({
     returnTo.current = { key: d.key, scroll: body?.scrollTop ?? 0 };
     // A design opened from its card is shown in the style its card pictures, as in the Themes view.
     choose(d.theme.id, d.kit.id);
+    setResults(listed.map((r) => r.key));
     setPlace({ page: null, device: null });
     setLost(null);
     setView('preview');
   };
+  // To another of the results, in its own style and on its first page as its card opens it, on the device chosen: kept
+  // while a design has no picture on it, for the next that does.
+  const stepTo = (d: Design | null | undefined) =>
+    d
+      ? () => {
+          choose(d.theme.id, d.kit.id);
+          setPlace((was) => ({ ...was, page: null }));
+        }
+      : undefined;
   const openStarter = (theme: DesignTheme | null, starter: 'blank' | 'showcase') => {
     if (!theme) return;
     returnTo.current = null;
     choose(theme.id, starter);
+    setResults([]);
     setPlace({ page: null, device: null });
     setLost(null);
     setView('preview');
   };
   const backToGallery = () => {
-    // The card the design was opened from, or, when it was picked another way, the search.
-    if (returnTo.current === null && picked) {
-      const key = designKey(picked.themeId, picked.starter);
-      if (found.some((d) => d.key === key)) returnTo.current = { key, scroll: null };
-    }
+    // The card of the design on show, whichever way it was come to from the one opened; when the gallery lists no such
+    // card, the one opened, or else the search.
+    const key = picked && designKey(picked.themeId, picked.starter);
+    if (key && found.some((d) => d.key === key)) returnTo.current = { key, scroll: returnTo.current?.scroll ?? null };
     // From here the design is one picked in the gallery, of the release it offers.
     endArrival();
     setView('gallery');
@@ -2075,7 +2090,7 @@ function NewProjectForm({
             grid={grid}
             searching={gallery.searching}
             designs={gallery.designs}
-            found={redesign ? found : ordered}
+            found={listed}
             types={gallery.types}
             type={gallery.type}
             onType={gallery.setType}
@@ -2113,6 +2128,7 @@ function NewProjectForm({
     const starterThemes =
       picked.starter === 'blank' ? themes.filter((t) => t.blank) : picked.starter === 'showcase' ? themes.filter((t) => t.showcase) : [];
     const generic = picked.starter;
+    const steps = designSteps(results, gallery.designs, designKey(picked.themeId, picked.starter));
     return (
       <Modal
         title={title}
@@ -2155,6 +2171,11 @@ function NewProjectForm({
             blocked={blockedNote}
             place={place}
             onPlace={setPlace}
+            steps={
+              steps
+                ? { position: steps.position, count: steps.count, onPrevious: stepTo(steps.previous), onNext: stepTo(steps.next) }
+                : undefined
+            }
             revealDetails
             {...(website ? { blankAs: THEME_SHELL } : {})}
           />

@@ -21,6 +21,7 @@ import {
   designInstalled,
   designKey,
   designRelease,
+  designSteps,
   pickedDesignTheme,
   designThemes,
   filterGallery,
@@ -908,5 +909,33 @@ describe('a shorter search when every word together finds nothing (#6818)', () =
     expect(shorterSearches(many, {}, searchTerms('qqqa 商店'), [finds(), finds(photographer.key)])).toEqual([
       { query: '商店', dropped: ['qqqa'], count: 1 }
     ]);
+  });
+});
+
+describe('stepping through the results a design was opened from (#6988)', () => {
+  const design = (key: string) => ({ key }) as Design;
+  const [a, b, c, late] = ['a', 'b', 'c', 'late'].map(design);
+
+  it('goes by the order the gallery showed, not the order on offer, and stops at either end', () => {
+    const steps = (current: string) => designSteps(['c', 'a', 'b'], [a, b, c], current);
+    expect(steps('c')).toEqual({ position: 1, count: 3, previous: null, next: a });
+    expect(steps('a')).toEqual({ position: 2, count: 3, previous: c, next: b });
+    expect(steps('b')).toEqual({ position: 3, count: 3, previous: a, next: null });
+  });
+
+  it('passes over a design no longer on offer, and takes none that came since', () => {
+    expect(designSteps(['a', 'b', 'c'], [late, c, a], 'a')).toEqual({ position: 1, count: 2, previous: null, next: c });
+  });
+
+  it('goes to the design as it is offered now', () => {
+    const now = { ...b };
+    expect(designSteps(['a', 'b'], [a, now], 'a')?.next).toBe(now);
+  });
+
+  it('has nowhere to go from a lone result, or from a design that is none of the results', () => {
+    expect(designSteps(['a'], [a, b], 'a')).toBeNull();
+    expect(designSteps(['a', 'b'], [a], 'a')).toBeNull();
+    expect(designSteps(['a', 'b'], [a, b, c], 'c')).toBeNull();
+    expect(designSteps([], [a, b], 'a')).toBeNull();
   });
 });

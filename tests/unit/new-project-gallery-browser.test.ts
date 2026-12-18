@@ -944,6 +944,139 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(() => page.locator('.kit-stage-pane').count()).toBeGreaterThan(0);
   });
 
+  describe('steps through the results from a preview (#6988)', () => {
+    // Three themes' designs one search finds, offered out of their names' order, and one it doesn't.
+    const inn = (id: string, name: string, n: number) =>
+      entry(id, `${name} House`, [{ id: 'site', name, types: ['hospitality'], tags: ['lodging'] }], n);
+    const INNS = [inn('third', 'Cedar', 21), inn('first', 'Alder', 22), inn('second', 'Birch', 23)];
+    /** `theme` with no picture of any page on a phone. */
+    const desktopOnly = (theme: ThemeCatalogueEntry): ThemeCatalogueEntry => ({
+      ...theme,
+      releases: theme.releases.map((r) => ({
+        ...r,
+        offers: { ...r.offers, covers: r.offers.covers!.filter((c) => c.viewport === 'desktop') }
+      }))
+    });
+    const search = () => page.getByRole('combobox', { name: 'Search theme designs' });
+    const steps = () => page.locator('.np-stage-steps');
+    const previous = () => page.getByRole('button', { name: 'Previous design' });
+    const next = () => page.getByRole('button', { name: 'Next design' });
+    const heading = (name: string) => page.getByRole('heading', { name, exact: true });
+    const focusedCard = () => page.locator('.design-card:focus strong').allInnerTexts();
+    const unavailable = (button: ReturnType<typeof next>) => button.getAttribute('aria-disabled');
+    const alts = () =>
+      page.evaluate<string[]>(
+        `[...document.querySelectorAll('.kit-stage-layer:not([data-hidden]) img')].map((i) => i.getAttribute('alt'))`
+      );
+    const find = async (themes: ThemeCatalogueEntry[]) => {
+      await open({ installed: [], catalogue: view([HARBOR, ...themes]) });
+      await search().fill('lodging');
+      await expect.poll(async () => (await cards()).length).toBe(3);
+      await choose(sortFacet(), 'Name');
+      await expect.poll(cards).toEqual(['Alder', 'Birch', 'Cedar']);
+    };
+
+    it('goes on to the next theme’s design in the gallery’s order, uses that one, and goes back to its card', async () => {
+      await find(INNS);
+      await card('Birch').click();
+      await heading('Birch').waitFor();
+      expect(await steps().getAttribute('aria-label')).toBe('Design 2 of 3');
+      expect(await page.locator('.np-stage-position > span').innerText()).toBe('2 of 3');
+      // On a phone, on another page and in another style: the phone goes along, the page and the style are Birch's own.
+      await device('Phone').click();
+      await page.getByRole('combobox', { name: 'Page' }).selectOption('menu');
+      await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' }).click();
+      await expect.poll(alts).toEqual(['Birch menu on a phone in night']);
+      const at = await next().boundingBox();
+      await next().click();
+      await heading('Cedar').waitFor();
+      expect(await steps().getAttribute('aria-label')).toBe('Design 3 of 3');
+      await expect.poll(alts).toEqual(['Cedar home on a phone']);
+      expect(await device('Phone').getAttribute('aria-checked')).toBe('true');
+      expect(await chosenStyle('Cedar House default').count()).toBe(1);
+      expect(await steps().locator('xpath=following-sibling::*[@role="status"]').textContent()).toBe(
+        'Cedar from Cedar House, design 3 of 3'
+      );
+      // At the end, Next stays where it was, unavailable, with the focus still on it.
+      expect(await next().boundingBox()).toEqual(at);
+      expect(await unavailable(next())).toBe('true');
+      expect(await unavailable(previous())).toBeNull();
+      await expect.poll(focused).toBe('Next design');
+      await page.getByRole('button', { name: 'Use this design' }).click();
+      await page.locator('#new-project-name').waitFor();
+      expect(await page.locator('.np-summary').innerText()).toContain('Cedar');
+      // Back from naming the site finds it as it was, its steps included.
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await heading('Cedar').waitFor();
+      expect(await steps().getAttribute('aria-label')).toBe('Design 3 of 3');
+      await page.getByRole('button', { name: 'Back to designs' }).click();
+      await expect.poll(focusedCard).toEqual(['Cedar']);
+      expect(await search().inputValue()).toBe('lodging');
+      expect(await cards()).toEqual(['Alder', 'Birch', 'Cedar']);
+    });
+
+    it('steps by the arrow keys from the design’s name, and leaves them to the controls that use them', async () => {
+      await find(INNS);
+      await card('Birch').click();
+      await heading('Birch').waitFor();
+      await expect.poll(focused).toBe('Birch');
+      await page.keyboard.press('ArrowLeft');
+      await heading('Alder').waitFor();
+      // Stopped at the first.
+      await page.keyboard.press('ArrowLeft');
+      expect(await heading('Alder').count()).toBe(1);
+      await page.keyboard.press('ArrowRight');
+      await heading('Birch').waitFor();
+      await next().focus();
+      await page.keyboard.press('Enter');
+      await heading('Cedar').waitFor();
+      await page.keyboard.press('ArrowLeft');
+      await heading('Birch').waitFor();
+      // The device and the styles keep their own arrows.
+      await device('Desktop').focus();
+      await page.keyboard.press('ArrowRight');
+      expect(await device('Desktop').getAttribute('aria-checked')).toBe('false');
+      await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { checked: true }).focus();
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(() => chosenStyle('Night').count()).toBe(1);
+      expect(await heading('Birch').count()).toBe(1);
+    });
+
+    it('keeps the phone chosen past a design with no picture on one', async () => {
+      await find([INNS[0], INNS[1], desktopOnly(INNS[2])]);
+      await card('Alder').click();
+      await heading('Alder').waitFor();
+      await device('Phone').click();
+      await next().click();
+      await heading('Birch').waitFor();
+      await expect.poll(alts).toEqual(['Birch home on a desktop']);
+      await next().click();
+      await heading('Cedar').waitFor();
+      await expect.poll(alts).toEqual(['Cedar home on a phone']);
+    });
+
+    it('offers no steps from a lone result or a blank site', async () => {
+      await find(INNS);
+      await search().fill('Birch');
+      await expect.poll(cards).toEqual(['Birch']);
+      await card('Birch').click();
+      await heading('Birch').waitFor();
+      expect(await steps().count()).toBe(0);
+      await page.keyboard.press('ArrowRight');
+      expect(await heading('Birch').count()).toBe(1);
+      // A blank site, opened after a design that had them, is none of the results.
+      await page.getByRole('button', { name: 'Back to designs' }).click();
+      await search().fill('lodging');
+      await expect.poll(async () => (await cards()).length).toBe(3);
+      await card('Birch').click();
+      await steps().waitFor();
+      await details();
+      await page.getByRole('button', { name: 'Blank site', exact: true }).click();
+      await heading('Blank site').waitFor();
+      expect(await steps().count()).toBe(0);
+    });
+  });
+
   it('redraws an installed design’s pages in the style chosen from what the catalogue lists of its release, and shows a style without covers by its specimen (#5133, #5209)', async () => {
     // The catalogue lists the installed Foundation's kits in their own style and in Night; none in its other styles. This
     // release carries no pictures of its own (kit-covers.ts): every one is the catalogue's.
@@ -1913,6 +2046,17 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await page.getByRole('button', { name: 'Back to designs' }).click();
       await expect.poll(() => page.locator('.design-card:focus strong').allInnerTexts()).toEqual([name]);
       expect((await placed()).on).toContain(name);
+
+      // Stepped from it to designs whose cards are past those drawn round it (#6988): back on the last one's card.
+      await card(name).click();
+      const far = Number(name.slice(4)) + 40;
+      for (let n = far - 39; n <= far; n++) {
+        await page.getByRole('button', { name: 'Next design' }).click();
+        await page.getByRole('heading', { name: `Kit ${n}`, exact: true }).waitFor();
+      }
+      await page.getByRole('button', { name: 'Back to designs' }).click();
+      await expect.poll(() => page.locator('.design-card:focus strong').allInnerTexts()).toEqual([`Kit ${far}`]);
+      expect((await placed()).on).toContain(`Kit ${far}`);
     });
 
     it('asks main four at a time, and drops the asks of the cards scrolled past before they went out', async () => {
