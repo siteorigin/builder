@@ -295,6 +295,8 @@ export function aiChatUnavailable(s: ViewState): string | null {
  */
 const GUEST_COMMANDS: ReadonlySet<string> = new Set([
   'find',
+  // Studio Help (#5809), which is this computer's own.
+  'studio-help',
   // The alt text list (#4143): a guest's holds are said on each image there.
   'alt-text',
   'preview',

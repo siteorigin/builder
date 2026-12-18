@@ -196,6 +196,11 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
       await settle();
       expect(await page.getByRole('option', { name: /AI chat guide|Switch AI chats|Compare AI designs/ }).count()).toBe(0);
     }
+    // The manual needs no AI, so "help" still finds it (#6860).
+    await search.fill('help');
+    await page.getByRole('option', { name: /Studio Help/ }).click();
+    await expect.poll(async () => (await seen()).modal?.kind).toBe('help');
+    await page.evaluate('window.__reopen()');
     await search.fill('AI assistant settings');
     await page.getByRole('option', { name: /AI assistant settings/ }).waitFor();
     expect(errors).toEqual([]);

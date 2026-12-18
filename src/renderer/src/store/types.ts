@@ -154,7 +154,11 @@ export type Modal =
   | { kind: 'health'; section?: 'seo' | 'warnings' | 'samples' | 'updates' | 'wordpress-migration' }
   | { kind: 'packages' }
   /** Studio Help (#5809): its topics, or the article `ref` names, at the section it names (`importing.wordpress#pictures`). */
-  | { kind: 'help'; ref?: string }
+  | {
+      kind: 'help';
+      ref?: string;
+      /** What focus goes back to, when what asked for Help is gone by then (the Command Menu's field). */ opener?: HTMLElement | null;
+    }
   | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] }
   | {
       kind: 'import';

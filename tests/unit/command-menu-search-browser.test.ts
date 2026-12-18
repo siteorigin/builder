@@ -26,6 +26,7 @@ const ENTRY = [
   `import { CommandMenu } from ${renderer('panels/CommandMenu')};`,
   `import { SiteSettingsView } from ${renderer('panels/SiteSettings')};`,
   `import { ShareControl } from ${renderer('panels/SharePopover')};`,
+  `import { HelpReader } from ${renderer('components/StudioHelp')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
@@ -38,7 +39,7 @@ const ENTRY = [
   'window.__history = (history) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, history } })));',
   // Site settings, built once the menu opens it, so where a row lands can be read.
   "function Centre() { const on = useStore((s) => s.workspace === 'site'); return on ? h('div', { style: { height: '600px', display: 'flex' } }, h(SiteSettingsView, { shown: true })) : null; }",
-  "function Modals() { const kind = useStore((s) => s.modal?.kind); return kind === 'export' ? h(ExportModal) : kind === 'cmdk' ? h(CommandMenu) : null; }",
+  "function Modals() { const kind = useStore((s) => s.modal?.kind); return kind === 'export' ? h(ExportModal) : kind === 'cmdk' ? h(CommandMenu) : kind === 'help' ? h(HelpReader) : null; }",
   // The toolbar's Share button, at its compact size, with the popover it opens.
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(ShareControl, { compact: true }), h(Modals), h(Centre))));"
 ].join('\n');
@@ -56,7 +57,8 @@ const BRIDGE = `
     key === 'gitRemoteStatus' ? async () => ({ ok: true, remote: null })
     : key === 'gitPublicationAuthor' ? async () => ({ ok: true, saved: null, suggested: {} })
     : any('project.' + String(key)) });
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
+  const help = { list: async () => ({ status: 'ok', sections: [{ ref: 'help:a.one', article: 'a.one', anchor: null, articleTitle: 'First topic', heading: 'First topic', locale: 'en' }] }) };
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'help' ? help : key === 'then' ? undefined : any(String(key))) });
 `;
 
 async function bundle(): Promise<{ script: string; styles: string; workers: Record<string, string> }> {
@@ -355,6 +357,35 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
       expect((await pick(query)).modal).toEqual({ kind: 'settings', tab: 'shortcuts', focus: 'keyboard-shortcuts' });
     }
   );
+
+  // The manual is found by its name and by "help", apart from the AI chat's guide and the shortcuts (#6860).
+  it.each(['Studio Help', 'studio help', 'manual', 'documentation'])('"%s" opens Studio Help', async (query) => {
+    expect((await pick(query)).modal).toMatchObject({ kind: 'help' });
+    expect(errors).toEqual([]);
+  });
+
+  it('Studio Help opens ready to search, and closes back to what the menu was opened from', async () => {
+    // Any menu or dialog an earlier test left open is closed, so the button can take focus before the menu opens.
+    await page.evaluate('window.__reopen()');
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    const share = page.getByRole('button', { name: /Share/ });
+    await share.focus();
+    await pick('Studio Help');
+    const field = page.getByRole('dialog', { name: 'Studio Help' }).getByRole('searchbox');
+    await expect.poll(() => field.and(page.locator(':focus')).count()).toBe(1);
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog', { name: 'Studio Help' }).waitFor({ state: 'detached' });
+    await expect.poll(() => share.and(page.locator(':focus')).count()).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it('"help" lists Studio Help first, with the AI chat guide and Keyboard shortcuts beside it', async () => {
+    await page.evaluate('window.__reopen()');
+    await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('help');
+    await expect.poll(() => page.getByRole('option').first().textContent()).toContain('Studio Help');
+    for (const name of [/AI chat guide/, /Keyboard shortcuts/]) expect(await page.getByRole('option', { name }).count()).toBe(1);
+  });
 
   it('"OpenAI" opens Settings at the AI tab', async () => {
     expect((await pick('OpenAI')).modal).toEqual({ kind: 'settings', tab: 'ai' });
