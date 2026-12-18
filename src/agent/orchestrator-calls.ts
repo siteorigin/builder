@@ -56,6 +56,7 @@ import {
   retryKeyFor,
   draftKeyFor,
   repairsDraft,
+  sendsSections,
   sectionInsertKey,
   mutatingCall,
   tasksReadOutside,
@@ -478,7 +479,9 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
     } else if (!outcome.ok) {
       const failed = { step: activity, ...from };
       attempt.failedChanges.set(retryKey, [...(attempt.failedChanges.get(retryKey) ?? []), failed]);
-      if (draftKey) attempt.failedChanges.set(draftKey, repair ? [...(attempt.failedChanges.get(draftKey) ?? []), failed] : [failed]);
+      // Only a refused send of sections leaves a new draft; a repair refused is one more try at the draft held.
+      if (draftKey && (repair || sendsSections(args)))
+        attempt.failedChanges.set(draftKey, repair ? [...(attempt.failedChanges.get(draftKey) ?? []), failed] : [failed]);
     }
   }
   // A page the author asked to go to opens now. The editor moves, the site does not: nothing is recorded as a change.

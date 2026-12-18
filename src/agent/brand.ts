@@ -371,7 +371,7 @@ export function fontsourceHint(
  * batch applied.
  */
 /** What the author reads for a change refused after the fonts it chose were added (#6941). */
-export const FONTS_ADDED = 'The fonts this change chose were added, but the rest of it was not applied.';
+export const FONTS_ADDED = 'The change was not applied, though a font it needed was added to the project.';
 
 export async function addLibraryFontsFor(
   ops: EditOperation[],

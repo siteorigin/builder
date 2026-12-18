@@ -192,7 +192,7 @@ export async function streamStep(
     // went wrong, no longer that it is retrying.
     if (retrying) {
       retrying.step.status = 'error';
-      retrying.step.label = failed?.message ?? retrying.message;
+      retrying.step.label = retrying.message;
       owner.emitMessage(run, msg);
     }
   }

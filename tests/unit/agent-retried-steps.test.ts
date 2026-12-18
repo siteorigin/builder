@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectSession } from '../../src/main/project/session';
 import type { ChatActivity } from '@shared/api';
 import { plainFailure, repeatedFailureSummary } from '@agent/orchestrator';
-import { draftKeyFor, repairsDraft, retryKeyFor } from '@agent/orchestrator-prompts';
+import { draftKeyFor, repairsDraft, retryKeyFor, sendsSections } from '@agent/orchestrator-prompts';
 import { TOOL_ERROR_CODES } from '@shared/ops';
 import { setup, call, finish, useTempDirs } from './helpers/agent-harness';
 
@@ -124,24 +124,18 @@ describe('retryKeyFor', () => {
     ).not.toBe(tokenSet(1));
   });
 
-  it('leaves out every value it sends, wherever it sends one, and keeps what each names (a row’s id)', () => {
+  it('leaves out the value a style sets, and keeps every other value a call sends, which can name a target', () => {
     const style = (value: unknown) =>
       retryKeyFor('style_selected_element', JSON.stringify({ scope: 'base', styles: [{ property: 'color', value }] }));
     expect(style('#zzz')).toBe(style('#123456'));
-    const entry = (rowId: string, caption: string) =>
+    // A field's value can hold rows, links and references: a row's title is not its caption.
+    const entry = (cells: unknown) =>
       retryKeyFor(
         'upsert_collection_entry',
-        JSON.stringify({
-          collectionId: 'work',
-          entryId: 'e1',
-          values: [{ field: 'gallery', value: [{ id: rowId, caption, assetIds: ['a1'] }] }]
-        })
+        JSON.stringify({ collectionId: 'work', entryId: 'e1', values: [{ field: 'details', value: [{ id: 'r1', cells }] }] })
       );
-    expect(entry('a', 'One')).toBe(entry('a', 'Two'));
-    expect(entry('a', 'One')).not.toBe(entry('b', 'One'));
-    const ids = (assetIds: string[]) =>
-      retryKeyFor('upsert_collection_entry', JSON.stringify({ values: [{ field: 'gallery', value: [{ id: 'a', assetIds }] }] }));
-    expect(ids(['a1'])).not.toBe(ids(['a2']));
+    expect(entry([{ field: 'title', text: 'One' }])).not.toBe(entry([{ field: 'caption', text: 'One' }]));
+    expect(entry([{ field: 'title', text: 'One' }])).toBe(entry([{ field: 'title', text: 'One' }]));
     expect(
       retryKeyFor('apply_operations', JSON.stringify({ operations: [{ type: 'token.set', tokenId: 'x', value: { token: 'a', mix: 1 } }] }))
     ).not.toBe(retryKeyFor('apply_operations', JSON.stringify({ operations: [{ type: 'token.set', tokenId: 'x', value: '#000' }] })));
@@ -151,6 +145,9 @@ describe('retryKeyFor', () => {
     const patch = (name: string) =>
       retryKeyFor('apply_source_patch', JSON.stringify({ definitionId: 'd1', expectedHash: 'h1', edits: [{ [name]: 1 }] }));
     expect(patch('expectedRevision')).not.toBe(patch('expectedHash'));
+    const nested = (hash: string) =>
+      retryKeyFor('apply_source_patch', JSON.stringify({ definitionId: 'd1', edits: [{ expectedHash: hash }] }));
+    expect(nested('h1')).not.toBe(nested('h2'));
     expect(retryKeyFor('apply_source_patch', JSON.stringify({ definitionId: 'd1', expectedHash: 'h1' }))).toBe(
       retryKeyFor('apply_source_patch', JSON.stringify({ definitionId: 'd1', expectedHash: 'h2' }))
     );
@@ -167,6 +164,8 @@ describe('retryKeyFor', () => {
     expect(repairsDraft('upsert_page_with_sections', '{"slug":"services"}')).toBe(false);
     expect(repairsDraft('upsert_page_with_sections', '{"slug":"services","repair":"yes"}')).toBe(false);
     expect(draftKeyFor('apply_operations', '{"slug":"services"}')).toBeNull();
+    expect(sendsSections('{"slug":"services","sections":[{"componentId":"hero.split"}]}')).toBe(true);
+    expect(sendsSections('{"slug":"services","language":"xx"}')).toBe(false);
   });
 
   it('never matches a History step or a restore', () => {
@@ -195,6 +194,8 @@ describe('plainFailure', () => {
     // A failed save may have been partly written, and a stale revision says so already.
     expect(plainFailure('SAVE_FAILED', true, true)).not.toMatch(/None of it/);
     expect(plainFailure('CANCELLED', true, true)).toBe('This was canceled.');
+    // A read is never a change, all or nothing or not.
+    expect(plainFailure('VALIDATION_FAILED', false, true)).toBe('This did not pass the site’s checks.');
     expect(plainFailure('STALE_REVISION', true, true)).toBe('The site changed in the meantime, so this was not applied.');
   });
 
