@@ -62,6 +62,18 @@ const ENTRY = [
   '    createPortal(h("div", { style: { position: "fixed", right: "10px", top: "10px", zIndex: 99999 } }, h(Tooltip, { label: "Dismiss" }, button("dismiss", "Dismiss"))), document.body),',
   '    dialog && h(Modal, { title: "Commands", onClose: () => setDialog(false) }, h(Tooltip, { label: "Clear search" }, button("clear", "Clear search")), button("after", "After")));',
   '}',
+  // A field whose arrows highlight its options while the focus stays in it (Insert's search, #6831): the highlighted one
+  // says its words at once, and the others stay silent until the pointer moves or presses again.
+  'function Listbox() {',
+  '  const [active, setActive] = useState(0);',
+  '  const [keyed, setKeyed] = useState(false);',
+  '  const [typing, setTyping] = useState(false);',
+  '  const step = (e) => { if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return; e.preventDefault(); setActive((a) => Math.max(0, Math.min(2, a + (e.key === "ArrowDown" ? 1 : -1)))); setKeyed(true); };',
+  '  return h("div", { style: { position: "fixed", left: "300px", top: "300px", width: "160px" } },',
+  '    h("input", { id: "field", "aria-label": "Find", onFocus: () => setTyping(true), onBlur: () => setTyping(false), onKeyDown: step }),',
+  '    ["One", "Two", "Three"].map((name, i) => h(Tooltip, { key: name, side: "right", state: name + " in words", show: typing && keyed && i === active, silent: typing && keyed && i !== active },',
+  '      h("div", { id: "opt-" + i, role: "option", "aria-selected": i === active, style: { height: "24px" }, onMouseMove: () => { setKeyed(false); setActive(i); }, onMouseDown: (e) => { e.preventDefault(); setKeyed(false); } }, name))));',
+  '}',
   'window.attachment = [];',
   'const attached = (el) => { window.attachment.push(el.id); return () => window.attachment.push("detached"); };',
   'function Fixture() {',
@@ -118,6 +130,7 @@ const ENTRY = [
   '    h("div", { id: "side", style: { position: "fixed", left: "0", bottom: "0", width: "120px", height: "100px", overflow: "auto" } }, h("div", { style: { height: "1000px" } }, "Side")),',
   // The preview frame: the pointer's moves inside it never reach the window (#3762).
   '    h("iframe", { id: "frame", srcDoc: "<p>Page</p>", style: { position: "fixed", left: "700px", bottom: "10px", width: "200px", height: "100px", border: "0" } }),',
+  '    h(Listbox),',
   '    menu.node);',
   '}',
   'const root = createRoot(document.getElementById("root"));',
@@ -497,6 +510,43 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await page.mouse.move((await centre('alpha')).x + 2, (await centre('alpha')).y, { steps: 2 });
     await wait(times.delay * 3);
     expect(await tip().count()).toBe(0);
+  });
+
+  it('shows the words of an option the arrows highlight at once, focus staying in its field, until Escape (#6831)', async () => {
+    await page.locator('#field').focus();
+    expect(await tip().count()).toBe(0);
+    await page.keyboard.press('ArrowDown');
+    expect(await tipText()).toBe('Two in words');
+    expect(await activeId()).toBe('field');
+    await page.keyboard.press('ArrowUp');
+    expect(await tipText()).toBe('One in words');
+    // Escape closes it and is the tooltip's alone; the highlight staying put brings nothing back.
+    await page.keyboard.press('Escape');
+    expect(await tip().count()).toBe(0);
+    expect(await win('escapes')).toBe(0);
+    await wait(times.delay * 2);
+    expect(await tip().count()).toBe(0);
+    // The next arrow shows the next option's.
+    await page.keyboard.press('ArrowDown');
+    expect(await tipText()).toBe('Two in words');
+    // Leaving the field takes it down.
+    await page.locator('#plain').focus();
+    expect(await tip().count()).toBe(0);
+  });
+
+  it("keeps the highlighted option's words over a pointer resting on another, until the pointer moves again (#6831)", async () => {
+    await page.locator('#field').focus();
+    // The pointer's wait starts on One, then the arrows move on before it is up.
+    await hover('opt-0');
+    await wait(times.delay - 100);
+    await page.keyboard.press('ArrowDown');
+    expect(await tipText()).toBe('Two in words');
+    await wait(times.delay * 3);
+    expect(await tipText()).toBe('Two in words');
+    // Moving again hands the list back to the pointer: Three's words show as a hover's do.
+    await hover('opt-2');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Three in words');
   });
 
   it('closes on scroll', async () => {

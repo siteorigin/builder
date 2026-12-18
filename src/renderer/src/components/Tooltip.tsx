@@ -545,12 +545,13 @@ export function Tooltip({
     [settle, vetoed, nameCut, clipped, detail, cutWords, alignOffset, offset, me]
   );
 
-  // An option the arrows highlight shows its tooltip as the keyboard's focus would, and gives it up as they move on. Not
-  // while it is silent or has nothing to say, nor over a press or a drag. The caller keeps the other options silent
-  // while the keyboard holds the highlight, so no pointer's wait or arrival elsewhere takes it over.
+  // An option the arrows highlight shows its tooltip as the keyboard's focus would, and gives it up as they move on, in
+  // the same frame as the highlight. Not while it is silent or has nothing to say, nor over a press or a drag. The caller
+  // keeps the other options silent while the keyboard holds the highlight, so no pointer's wait or arrival elsewhere
+  // takes it over.
   const changeRef = useRef(change);
   changeRef.current = change;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (show === undefined) return;
     if (!show) {
       if (shownRef.current) me.close();
@@ -563,9 +564,11 @@ export function Tooltip({
     changeRef.current(true);
   }, [show, muted, me, settle]);
 
-  // Silent while the pointer moved onto it (another option's highlight held the keyboard's), it speaks again where the
-  // pointer now rests: its wait starts as if the pointer had just moved there, as it would have, had it not been silent.
+  // An option silent while the pointer moved onto it (another option's highlight held the keyboard's) speaks again where
+  // the pointer now rests: its wait starts as if the pointer had just moved there, as it would have, had it not been
+  // silent. Only for an option a highlight shows (`show` set): any other control waits for the pointer's next move.
   const quietAt = useRef<{ x: number; y: number } | null>(null);
+  const highlighted = show !== undefined;
   useEffect(() => {
     if (muted) {
       quietAt.current = { ...pointerAt };
@@ -574,10 +577,11 @@ export function Tooltip({
     const was = quietAt.current;
     quietAt.current = null;
     const el = trigger.current;
-    if (!was || !el || still || (was.x === pointerAt.x && was.y === pointerAt.y) || !el.matches(':hover')) return;
+    if (!highlighted || !was || !el || still || (held && performance.now() - heldAt < HELD_LAPSE)) return;
+    if ((was.x === pointerAt.x && was.y === pointerAt.y) || !el.matches(':hover')) return;
     const { x: clientX, y: clientY } = pointerAt;
     el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX, clientY, pointerType: 'mouse' }));
-  }, [muted]);
+  }, [muted, highlighted]);
 
   const own = children.props;
   // Only a button with something to say is kept focusable when unavailable; any other control keeps its native `disabled`.
