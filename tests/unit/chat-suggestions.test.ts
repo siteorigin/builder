@@ -1366,7 +1366,7 @@ describe('Studio One, chosen for the chat, is offered one small edit to what the
     // Locking one leaves the other's opening shared all the same: the page still shows both.
     second.locked = true;
     expect(focused(site, siteHome)).toEqual([]);
-    second.locked = false;
+    delete second.locked;
     (second as { text: string }).text = 'A short line';
     expect(texts(focused(site, siteHome))).toEqual([expect.stringMatching(/^Shorten the text that starts “A long opening/)]);
     // Text inside a locked section is locked too.
@@ -1408,6 +1408,25 @@ describe('Studio One, chosen for the chat, is offered one small edit to what the
     expect(focused(business, bHome, { selection: { owner: { kind: 'page', id: bHome }, instancePath: [], nodeId: hero.id } })).toEqual([
       { kind: 'selection', text: 'Shorten the text in the Split hero so it is easier to scan, keeping its facts' }
     ]);
+  });
+
+  it('reads a section’s object field as its own words', () => {
+    const state = createStarterState('business', 'Harbour Lane', false);
+    const visit = applyOperations(state, [{ type: 'page.create', title: 'Visit', layoutId: 'intro', addToNavigation: true }]);
+    const site = visit.state;
+    const page = site.pages[visit.results[0].pageId as string];
+    page.nodes = {};
+    page.rootIds = [];
+    const def = site.components[installComponent(site, 'features.bento')];
+    const featured = def.properties.featured;
+    expect(featured.type).toBe('object');
+    const description = 'A slow morning menu served until two, with bread baked on site and coffee roasted a street away. '.repeat(2);
+    const bento = makeInstance(def, { featured: { ...(featured.default as object), description } });
+    page.nodes[bento.id] = bento;
+    page.rootIds.push(bento.id);
+    expect(texts(focused(site, page.id))[0]).toBe(
+      `Shorten the text that starts ${quoted(description)} on the “Visit” page, keeping its facts`
+    );
   });
 
   it('asks for the author’s words on a blank page, and offers nothing there in Content mode', () => {

@@ -958,7 +958,8 @@ function focusPieces(state: ProjectState, page: PageDoc): Array<{ text: string; 
   };
   const out: Array<{ text: string; editable: boolean }> = [];
   for (const c of content) {
-    if (c.kind !== 'text' || c.alt || c.standby) continue;
+    // Only words the page is known to show: a custom component's or a computed list's may not be.
+    if (c.kind !== 'text' || c.alt || c.standby || !known.has(c) || c.custom || c.computed) continue;
     const text = plainOf(c.value).replace(/\s+/g, ' ').trim();
     if (text) out.push({ text, editable: editable(c) });
   }
