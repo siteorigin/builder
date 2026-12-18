@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { EditorModelStatus } from '@shared/editor-models';
 import { useStore } from '../store';
 import { aiFeaturesOn } from './ai-features';
@@ -35,7 +35,7 @@ export function usePersonalizeModel(follow: boolean) {
   const editor = useEditorModels(follow && aiOn);
   const active = !!editor?.active;
   const latestActive = useRef(active);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestActive.current = active;
   }, [active]);
   const ready = bundled.state === 'ready' || active;

@@ -751,7 +751,7 @@ export function CommandMenu() {
   const personalizeHere = useStore(personalizeWritable);
   const personalizeModel = usePersonalizeModel(personalizeHere);
   const personalizeReady = personalizeModel.ready || personalizeModel.warming;
-  const personalizeSetup = personalizeModel.setup;
+  const personalizeNeeds = !personalizeReady && personalizeModel.setup ? PERSONALIZE_SETUP[personalizeModel.setup] : null;
   // A guest's AI is the host's, so its own providers say nothing.
   const setupIssue = useEditorSetupIssue();
   const noAi = setupIssue === 'editor' ? ' (start Studio One in Downloads)' : setupIssue ? ' (no AI provider connected yet)' : '';
@@ -986,23 +986,18 @@ export function CommandMenu() {
           ]),
       // The brief, after the card has given way to an edit or been closed (#6816): while the starter's words are left.
       // Before its model is ready, the row says what is needed and opens Downloads, where the author does it (#6993).
-      ...(personalizeHere && (personalizeReady || personalizeSetup) && personalizeReopenable(st)
+      ...(personalizeHere && (personalizeReady || personalizeNeeds) && personalizeReopenable(st)
         ? [
             {
               id: 'ai:personalize',
               keywords: 'rewrite starter sample words business brief draft local model',
               group: 'AI',
               icon: <Sparkles />,
-              ...(personalizeReady || !personalizeSetup
-                ? {
-                    label: 'Personalize with AI…',
-                    action: 'Answer a few questions and have the AI model on this computer rewrite the starter’s words',
-                    run: () => (claimDialogFocus(), reopenPersonalize())
-                  }
-                : {
-                    ...PERSONALIZE_SETUP[personalizeSetup],
-                    run: () => setState({ modal: { kind: 'settings', tab: 'downloads' } })
-                  })
+              label: personalizeNeeds?.label ?? 'Personalize with AI…',
+              action:
+                personalizeNeeds?.action ?? 'Answer a few questions and have the AI model on this computer rewrite the starter’s words',
+              run: () =>
+                personalizeNeeds ? setState({ modal: { kind: 'settings', tab: 'downloads' } }) : (claimDialogFocus(), reopenPersonalize())
             }
           ]
         : []),
@@ -1823,7 +1818,7 @@ export function CommandMenu() {
     noAi,
     personalizeHere,
     personalizeReady,
-    personalizeSetup,
+    personalizeNeeds,
     gridShown,
     studio,
     compareSizes,

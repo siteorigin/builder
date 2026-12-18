@@ -5718,7 +5718,7 @@ export const INTERACTIONS: Interaction[] = [
     routes: ['command:ai:personalize'],
     outcome:
       'Before the offline editor is ready, the row says what it needs and opens Downloads, starting nothing. Once it is ready, the brief opens on the home page with its first question focused and nothing sent; Personalize my site drafts only the parts still as the kit made it, and the rewritten opening is never offered on its own',
-    scenario: 'Business starter with a scripted bundled model',
+    scenario: 'Business starter with a scripted on-device model',
     proof: [
       {
         test: 'tests/unit/personalize-card-browser.test.ts',

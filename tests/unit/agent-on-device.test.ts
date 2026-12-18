@@ -254,6 +254,32 @@ describe('SiteOrigin Studio’s own model loader', () => {
     expect(heard).toEqual(['ready', 'unavailable']);
   });
 
+  it('drafts Personalize with bundled weights when the offline editor isn’t started, and prefers the editor when it is (#6993)', async () => {
+    const personalize = createBundledModel();
+    personalize.attach(personalizeDevice);
+    const p = createPersonalizer({ model: personalize, aiOn: () => true });
+    const session = { state: createStarterState('business', 'Coffee', false), revision: 3, readOnly: null };
+    const asked: string[] = [];
+    const weights = (name: string) =>
+      loaded(async function* () {
+        asked.push(name);
+        yield {
+          ...reply,
+          text: JSON.stringify({ eyebrow: 'Daily roast', heading: 'Fresh coffee', lead: 'We roast coffee.', primaryLabel: 'Order beans' })
+        };
+      });
+    const draft = (requestId: string) =>
+      p.draft(session, { requestId, opening: 'w', revision: 3, doing: 'We roast coffee', next: 'Order beans' }, () => true);
+    onTestFinished(onDeviceModels.attach(weights('bundled')));
+    expect(await draft('r1')).toMatchObject({ ok: true });
+    const stop = editorDevice.attach(weights('editor'));
+    onTestFinished(stop);
+    expect(await draft('r2')).toMatchObject({ ok: true });
+    stop();
+    expect(await draft('r3')).toMatchObject({ ok: true });
+    expect(asked).toEqual(['bundled', 'editor', 'bundled']);
+  });
+
   it('offers the loaded weights only, respects their window and sends native messages', async () => {
     const device = new DeviceModels();
     expect(device.target).toBeNull();

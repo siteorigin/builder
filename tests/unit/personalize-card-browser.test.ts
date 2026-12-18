@@ -1007,7 +1007,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
             memory: { total: 8, available: 4 },
             recommended: null,
             active,
-            models: []
+            models: [{ target: 'local-2b', version: '1', bytes: 1, received: 1, phase: active ? 'ready' : 'installed' }]
           });
         const aiBusy = (busy: boolean) =>
           page.evaluate((b) => {
@@ -1024,6 +1024,12 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
         await expect.poll(() => line('The AI is editing your site.')).toBe(1);
         expect((await t()).requests).toHaveLength(0);
         await aiBusy(false);
+        await expect.poll(() => line('The AI is editing your site.')).toBe(0);
+        // Stopped before the draft: the brief says where to start it, until it is started again.
+        await editor(null, 2);
+        await expect.poll(() => line('Start Studio One in App settings, under Downloads, to draft.')).toBe(1);
+        await editor('local-2b', 3);
+        await expect.poll(() => page.locator('.personalize-problem').count()).toBe(0);
         await page.getByRole('button', { name: 'Personalize my site' }).click();
         await expect.poll(async () => (await t()).requests.length).toBe(1);
       });

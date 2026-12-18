@@ -271,7 +271,8 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
         ['no download access', status([{ phase: 'available' }], { downloads: false }), {}],
         ['read-only', first(), { snapshot: { readOnly: { reason: 'locked' } } }],
         ['AI off', first(), { settings: { ai: { enabled: false } } }],
-        ['nothing left to draft', readyNow(), { snapshot: { state: done } }]
+        ['nothing left to draft', readyNow(), { snapshot: { state: done } }],
+        ['nothing left to set up for', first(), { snapshot: { state: done } }]
       ] as const) {
         await open(s, patch);
         expect(await option().count(), why).toBe(0);
@@ -280,10 +281,11 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
       // A guest's window shows the host's project: it offers no setup of this computer's.
       await open(first(), {
         remote: { phase: 'admitted', role: 'collaborator', joinId: 'j1' },
+        remoteAi: { joinId: 'j1', access: { allowed: true, turnsLeft: 5 } },
         snapshot: { workspaceKey: remoteOpening('j1') }
       });
       expect(await option().count(), 'guest').toBe(0);
-      await open(first(), { remote: { phase: 'idle', ended: null }, snapshot: { workspaceKey: 'w1' } });
+      await open(first(), { remote: { phase: 'idle', ended: null }, remoteAi: null, snapshot: { workspaceKey: 'w1' } });
       await expect.poll(() => option().count()).toBe(1);
       expect(errors).toEqual([]);
     });
