@@ -454,7 +454,13 @@ describe('query containers', () => {
       'flex-basis: 50%',
       'width: 240px',
       'min-width: min(100%, 20rem)',
-      'color: red; flex: 2 1 calc(50% - 1rem)'
+      'color: red; flex: 2 1 calc(50% - 1rem)',
+      'flex: 0 0 calc(50% - 1rem)',
+      'flex: max-content',
+      'flex: 0 0 calc(20rem + var(--so-space-l))',
+      'width: CALC(20rem)',
+      'width: 240px; flex: none',
+      'width: 240px; flex-basis: auto'
     ])
       expect(custom(css), css).toBe(false);
     for (const css of [
@@ -470,7 +476,11 @@ describe('query containers', () => {
       'width: auto',
       'width: fit-content',
       'min-width: 0',
-      'flex-shrink: 1'
+      'flex-shrink: 1',
+      'width: 240px; flex: 0',
+      'width: 240px; width: auto',
+      'min-width: 240px; min-width: 0',
+      'flex: 1; flex-grow: 0'
     ])
       expect(custom(css), css).toBe(true);
     // The last declaration wins, and custom CSS is written after the style properties.
@@ -484,7 +494,8 @@ describe('query containers', () => {
     delete home(s).nodes.n_main.styles!.base!.flexGrow;
     // Custom CSS's width replaces Fit content.
     home(s).nodes.n_main.styles!.base!.width = 'fit';
-    expect(custom('width: 100%')).toBe(false);
+    for (const css of ['width: 100%', 'min-width: 240px', 'flex: 0 0 240px', 'flex-grow: 1']) expect(custom(css), css).toBe(false);
+    expect(custom('width: fit-content')).toBe(true);
     delete home(s).nodes.n_main.styles!.base!.width;
     // A width reaches across a grid's column sized by its content.
     home(s).nodes.n_grid.styles = { base: { layout: 'grid', gridTemplate: 'auto 1fr' } };
@@ -494,6 +505,11 @@ describe('query containers', () => {
     home(s).nodes.n_grid.styles = { base: { layout: 'stack', align: 'center' } };
     expect(custom('flex: 1 1 22rem')).toBe(true);
     expect(custom('width: 100%')).toBe(false);
+    home(s).nodes.n_grid.styles = { base: { layout: 'stack', align: 'stretch' } };
+    expect(custom('width: max-content')).toBe(true);
+    home(s).nodes.n_main.styles!.base!.width = 'fit';
+    expect(custom('flex: 1')).toBe(true);
+    expect(custom('min-width: 240px')).toBe(false);
   });
 
   it('are reported in a stack that centres its items and in a grid with a column sized by its content', () => {

@@ -3382,10 +3382,13 @@ const nodeLabel = (n: GraphNode) =>
   n.name ? `“${n.name}”` : n.kind === 'link' ? 'a button' : n.kind === 'instance' ? 'a nested component' : `a ${n.kind} element`;
 
 /**
- * A width or flex basis in custom CSS that is room of its own: a length above zero, math on lengths, or a site
- * token's variable. Never a keyword (auto, max-content), which leaves the width to the content.
+ * A width or flex basis in custom CSS that is room of its own: a length above zero, or math on lengths. A site
+ * token's variable stands for a length. Never a keyword (auto, max-content), which leaves the width to the content.
  */
-const givesRoom = (value: string) => isPositiveLength(value) || /^var\(/i.test(value) || (/\(/.test(value) && isTokenLength(value));
+function givesRoom(value: string): boolean {
+  const length = value.toLowerCase().replace(/var\([^)]*\)/g, '1px');
+  return isPositiveLength(length) || (length.includes('(') && isTokenLength(length));
+}
 
 /** What a `flex` shorthand sets: whether it grows the box, and whether its basis is room (null: auto, the width's). */
 function flexParts(value: string): { grow: boolean; basis: boolean | null } {
@@ -3418,7 +3421,7 @@ function roomOf(r: StyleProps) {
     const value = decl.slice(at + 2);
     if (prop === 'width') {
       room.width = givesRoom(value);
-      room.fit = false;
+      room.fit = /^(min-content|max-content|fit-content)/i.test(value);
     } else if (prop === 'min-width') room.minWidth = givesRoom(value);
     else if (prop === 'flex-grow') room.grow = Number(value) > 0 || /\(/.test(value);
     else if (prop === 'flex-basis') room.basis = value.toLowerCase() === 'auto' ? null : givesRoom(value);
@@ -3441,15 +3444,17 @@ function queryContainerCollapse(n: GraphNode & { kind: 'element' }, parentOf: Ma
   const own = resting(n.styles);
   if (!own.some((r) => r.containerType === 'inline-size')) return null;
   const rooms = own.map(roomOf);
-  if (rooms.some((r) => r.fit)) return 'that fits its content';
   let parent = parentOf.get(n.id);
   for (let hops = 0; parent?.kind === 'repeat' && hops < 50; hops++) parent = parentOf.get(parent.id);
+  const around = parent?.kind === 'element' ? resting(parent.styles) : [];
+  const row = around.some((r) => r.layout === 'row');
+  // A minimum width holds a box that fits its content open anywhere; grow or a basis does in a horizontal stack.
+  const minimum = rooms.some((r) => r.minWidth);
+  if (rooms.some((r) => r.fit) && !minimum && !(row && rooms.some((r) => r.grow || r.basis))) return 'that fits its content';
   if (parent?.kind !== 'element') return null;
-  const around = resting(parent.styles);
-  const width = rooms.some((r) => r.width || r.minWidth);
+  const width = minimum || rooms.some((r) => r.width);
   // Flex sizes the width in a horizontal stack only (in a vertical one, the height), where a basis replaces the width.
-  if (around.some((r) => r.layout === 'row') && !rooms.some((r) => r.grow || r.minWidth || (r.basis ?? r.width)))
-    return 'in a horizontal stack that sizes it to its content';
+  if (row && !minimum && !rooms.some((r) => r.grow || (r.basis ?? r.width))) return 'in a horizontal stack that sizes it to its content';
   if (
     around.some((r) => r.layout === 'stack') &&
     around.some((r) => typeof r.align === 'string' && r.align !== 'stretch') &&
