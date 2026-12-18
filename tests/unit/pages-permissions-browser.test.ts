@@ -248,10 +248,10 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       await form(page).waitFor();
     }));
 
-  // #6827: with a contribution waiting for review, the narrow sidebar's head keeps its 15px title whole, and the badge,
-  // Add page and Pages options inside the panel: the badge shows its count and Add page its +, each keeping its name.
+  // #6827: with a contribution waiting for review, the head keeps its 15px title whole, and the badge, Add page and Pages
+  // options inside the panel: the badge shows its count, and in a narrow sidebar Add page its +, each keeping its name.
   for (const [width, narrow] of [
-    [280, false],
+    [260, false],
     [200, true]
   ] as const)
     it(`keeps Pages' title row inside a ${width}px sidebar with work waiting for review`, () =>
@@ -277,7 +277,11 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
               words: word.width > 1
             };
           })()`);
-          expect(head).toEqual({ inside: true, titleWhole: true, size: '15px', words: !narrow });
+          expect(head).toEqual({ inside: true, titleWhole: true, size: '15px', words: false });
+          // Add page's name shows wherever there is room for it.
+          expect(
+            await page.locator('.pages-head-add-word').evaluate((el) => (el as unknown as { offsetWidth: number }).offsetWidth > 1)
+          ).toBe(!narrow);
         },
         `window.__inbox = ${json({ waiting: { all: 1, entries: 0, pages: 1, byCollection: {} }, threads: [] })};`
       ));

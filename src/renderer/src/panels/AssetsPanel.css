@@ -198,7 +198,7 @@
     scrollbar-width: thin;
   }
   .asset-tools:has(~ .panel-body[data-scrolled], ~ .asset-split > .asset-split-main > .panel-body[data-scrolled]),
-  .asset-replace-top:has(~ .panel-body[data-scrolled]) .asset-tools {
+  .asset-replace-top:has(~ .asset-split > .asset-split-main > .panel-body[data-scrolled]) .asset-tools {
     border-bottom-color: var(--border);
   }
   .asset-replace-top .asset-tools {

@@ -110,11 +110,12 @@
   .pages-panel .panel-head {
     gap: 2px;
   }
-  /* With a contribution waiting for review, a narrow sidebar has no room for the badge's words and Add page's name
-     beside the 15px title (#6827): the badge shows its count and Add page its +, each still saying its whole name to a
-     screen reader (the badge's tooltip says it too). Should the row still run short, the title gives way, with an
-     ellipsis, before anything is pushed past the panel's edge. */
-  .side-panel.narrow .pages-panel .panel-head:has(.review-badge) :is(.review-badge-word, .pages-head-add-word) {
+  /* With a contribution waiting for review, the title row has no room for the badge's words beside the 15px title and
+     Add page (#6827), with wider system type especially: the badge shows its count, and in a narrow sidebar Add page
+     its +. Each still says its whole name to a screen reader, and the badge's tooltip says it too. Should the row still
+     run short, the title gives way, with an ellipsis, before anything is pushed past the panel's edge. */
+  .pages-panel .panel-head .review-badge-word,
+  .side-panel.narrow .pages-panel .panel-head:has(.review-badge) .pages-head-add-word {
     position: absolute;
     width: 1px;
     height: 1px;
