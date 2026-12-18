@@ -28,11 +28,14 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
     scrollMemory,
     nav,
     session,
+    sessionNow,
     reloadFrame
   } = canvas.frame;
   const { retrying, reverting, frameError, setFrameError, setRetrying } = canvas.problem;
   const { studioDefName } = canvas.load;
 
+  /** The recovery that tried as often as it does with the page still not there, by its number in `recoverySeq`. */
+  const gaveUp = useRef<number | null>(null);
   const recoverRoute = (route: string, revision: number, openingSession: string) => {
     const seq = ++recoverySeq.current;
     void (async () => {
@@ -71,8 +74,20 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
         // A newly added route can still hit SvelteKit's transient hydration error on the first reload. Keep checking
         // until its frame reports the route, within this bounded recovery window.
       }
+      gaveUp.current = seq;
     })();
   };
+  /**
+   * The page the editor asked for never came, and its recovery gave up: a change made since may be what brings it, so it
+   * is tried again. The page before it stays on screen, out of reach, until then.
+   */
+  const tryAgain = () => {
+    const request = nav.current.request;
+    const revision = getState().snapshot?.revision;
+    if (request && revision !== undefined && gaveUp.current === recoverySeq.current && !showsStudio())
+      recoverRoute(request.path, revision, sessionNow.current);
+  };
+  useEffect(tryAgain, [snapshot?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
   /**
    * The way back from a build error on the page (#4509, lib/build-error-recovery): Vite's overlay, or an update that
    * failed to compile. `buildIssue` is the problem shown for it; while it is the canvas's problem, the preview is asked
@@ -206,7 +221,7 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
     [origin, session]
   ); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { recoverRoute, buildIssue, buildWhere, buildRecovery };
+  return { recoverRoute, tryAgain, buildIssue, buildWhere, buildRecovery };
 }
 
 export type FrameRecovery = ReturnType<typeof useFrameRecovery>;

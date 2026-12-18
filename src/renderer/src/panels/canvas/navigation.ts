@@ -3,6 +3,7 @@ import { activeWorkspace, canvasCovered } from '../../lib/workspace';
 import { getState } from '../../store';
 import { siteAddresses } from '../../lib/preview-history';
 import { settlePageClick } from '../../lib/page-clicks';
+import { samePath } from '../../lib/frame-nav';
 
 /**
  * Open a page chosen in Pages a moment ago that is still waiting to (see settlePageClick): true when that takes the
@@ -32,6 +33,8 @@ let frameVisit: ((path: string | null, fullReload?: boolean) => boolean) | null 
 /** The address visitAddress asked for, until showEditedPage: a new frame (the preview restarted) opens it again. */
 export let visitWanted: string | null = null;
 export let visitWantedReload = false;
+/** Its address has changed since: a frame goes there once the preview serves it. */
+export let visitWantedMoved = false;
 /**
  * Show `path` in the preview, as the editor asks for a page: the editor's page stays the one it shows, and asking for
  * that page again (showEditedPage) overtakes this request even before the frame gets there. False while the preview
@@ -41,6 +44,7 @@ export function visitAddress(path: string, fullReload = false): boolean {
   // Wanted either way: a preview still starting opens it once its frame is ready.
   visitWanted = path;
   visitWantedReload = fullReload;
+  visitWantedMoved = false;
   return frameVisit?.(path, fullReload) ?? false;
 }
 /** Back to the page the editor shows, from an address visitAddress opened. */
@@ -56,6 +60,12 @@ export function setVisitorStep(step: typeof visitorStep): void {
 /** The canvas shown sets how it is asked for an address (see visitAddress), and takes it away when it goes. */
 export function setFrameVisit(to: typeof frameVisit): void {
   frameVisit = to;
+}
+/** What visitAddress opened at `from` is at `path` now: its address changed, and a new frame opens it there. */
+export function moveWantedVisit(from: string, path: string): void {
+  if (visitWanted === null || !samePath(visitWanted, from)) return;
+  visitWanted = path;
+  visitWantedReload = visitWantedMoved = true;
 }
 /** The address visitAddress asked for is no longer wanted. */
 export function clearWantedVisit(): void {

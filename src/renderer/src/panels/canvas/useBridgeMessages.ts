@@ -115,7 +115,7 @@ import { closeCursorChat, slashOnPage } from '../../lib/live-cursor';
 import { addressPath, frameEntry, movedOn, observe, type FrameEntry, type VisitorHistory } from '../../lib/preview-history';
 import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
-import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
+import { leavingForPage, visitWanted, visitWantedMoved, visitWantedReload } from './navigation';
 import { editDescKey, frameTextFocus, type PendingTextEdit, type TypeHint } from './inline-edit-state';
 import {
   canvasDraftCommitted,
@@ -288,6 +288,8 @@ export interface BridgeContext {
   pick: (chain: BridgeDesc[], deep: boolean, hovering?: boolean) => ElementRef | null;
   post: (type: string, payload?: unknown) => void;
   recoverRoute: (route: string, revision: number, openingSession: string) => void;
+  /** The frame's page is about to load again for a change, unless the editor is taking it to another (#6937). */
+  reloadHeld: (navigationId: string) => Promise<void>;
   resolveHover: () => void;
   setFrameError: (m: string | null) => void;
   setJourney: (h: VisitorHistory) => void;
@@ -305,7 +307,7 @@ export interface BridgeContext {
   syncTrack: () => void;
   syncTypedText: () => void;
   viewNow: () => FrameView | null;
-  visit: (path: string, fullReload?: boolean) => boolean;
+  visit: (path: string, fullReload?: boolean, whenServed?: boolean) => boolean;
   visitorAt: (at: FrameEntry) => void;
   /** The page reported where the pointer is, or that it left (#4645): for the others in a live session. */
   shareCursorAt: (p: Record<string, unknown>) => void;
@@ -452,6 +454,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       pick,
       post,
       recoverRoute,
+      reloadHeld,
       resolveHover,
       setFrameError,
       setJourney,
@@ -850,7 +853,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             if (!pendingForShown) {
               nav.current.request = null;
               // An address visitAddress opened (a post previewed) is opened again in the new frame.
-              if (visitWanted) visit(visitWanted, visitWantedReload);
+              if (visitWanted) visit(visitWanted, visitWantedReload, visitWantedMoved);
               else if (viewKey(s)) openShownPage();
               else {
                 syncPage(path);
@@ -860,7 +863,12 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           } else if (request) {
             // A new document loaded while the editor's request was on its way (the request's own fallback, or a
             // visitor's link): the request still stands, and goes to the new document if it is not there already.
-            if (samePath(path, request.path)) {
+            if (request.unsent) {
+              // The preview does not serve it yet, so a page there already came from before the change: what is on its
+              // way goes there once it does (#6937).
+              frameAt.current = null;
+              setState({ frameReady: false });
+            } else if (samePath(path, request.path)) {
               nav.current.request = null;
               noteSitePreviewAt(path);
             } else {
@@ -882,6 +890,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (!nav.current.request && !s.definitionMode?.studio) noteCanvasAt(path, p.address, brokenPage);
           break;
         }
+        // The preview server asked the page to load again for a change (#6937): whether it does is the editor's to say.
+        case 'reloadHeld':
+          void reloadHeld(m.navigationId);
+          break;
         case 'history': {
           if (showsStudio() || s.definitionMode?.studio) break;
           const at = frameEntry(p);

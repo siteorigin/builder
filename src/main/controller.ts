@@ -1011,6 +1011,11 @@ export class Controller {
     return this.snapshots.forgetEditorCopy();
   }
 
+  /** The revision the open project is at now, or null with none open. */
+  projectRevision(): number | null {
+    return this.session?.revision ?? null;
+  }
+
   resyncEditor(): boolean {
     return this.snapshots.resyncEditor();
   }

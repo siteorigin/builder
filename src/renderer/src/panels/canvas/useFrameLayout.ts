@@ -4,6 +4,7 @@ import { descOf } from '@shared/model';
 import { titleOnlyPage } from '../../lib/page-start';
 import { useTransitionAnnouncement } from '../../lib/announce';
 import { editReach } from '../../lib/edit-reach';
+import { samePath } from '../../lib/frame-nav';
 import { showsPart } from '@shared/page-shell';
 import { shownView } from '@shared/template-view';
 import { layoutScope, layoutTitle } from './TemplateStrip';
@@ -33,7 +34,7 @@ export function useFrameLayout(canvas: {
 }) {
   const { templateMode, mode, state, url, frameReady, runtime, studioView, view, definitionMode, page, snapshot, pageId, viewport } =
     canvas.site;
-  const { session, wrapRef, post, formsView, applied } = canvas.frame;
+  const { session, wrapRef, post, formsView, applied, nav } = canvas.frame;
   const { retrying, frameError, setRetrying, setFrameError, markTimedOut } = canvas.problem;
   const { editing, openEdit } = canvas.edits;
   const { studioDefName } = canvas.load;
@@ -64,23 +65,43 @@ export function useFrameLayout(canvas: {
 
   // While editing, a page that never says it has opened (no reply, no error) is reported as a problem after a while,
   // so the canvas offers Try again instead of saying "Opening…" for ever with the page closed to picks. A restart
-  // (Try again) gets the same deadline, and its expiry hands Try again back, in Preview too. Otherwise Preview keeps its
-  // own recovery: a visitor's own navigation is never timed.
+  // (Try again) gets the same deadline, and its expiry hands Try again back, in Preview too. So does a page the editor
+  // asked for there, which keeps the page before it out of reach (#6937); a visitor's own navigation is never timed.
   useEffect(() => {
     // Component Studio's preview is the editor's own to open, in Preview as in Edit: nothing there is a visitor's step.
-    if (!url || frameReady || runtime.state !== 'ready' || (mode !== 'edit' && !retrying && !studioView) || !(retrying || !frameError))
+    if (
+      !url ||
+      frameReady ||
+      runtime.state !== 'ready' ||
+      (mode !== 'edit' && !retrying && !studioView && !nav.current.request) ||
+      !(retrying || !frameError)
+    )
       return;
-    const t = setTimeout(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      const id = nav.current.request?.id;
+      t = setTimeout(() => {
+        const now = nav.current.request?.id;
+        // In Preview the wait is for the page asked for: one asked for since has its own.
+        if (mode !== 'edit' && now !== undefined && now !== id) wait();
+        else tookTooLong();
+      }, 20000);
+    };
+    const tookTooLong = () => {
       if (getState().frameReady) return;
       setRetrying(false);
       const s = getState();
       const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
       const name = s.definitionMode?.studio ? studioDefName() : undefined;
+      // An address visited (a post previewed) is not the page under it, which is not named for it.
+      const asked = nav.current.request?.path;
+      const visiting = !!asked && !samePath(asked, shown?.route ?? null);
       setFrameError(
-        `${name ?? (shown?.template ? `The ${shown.title}` : shown ? `The ${shown.title} page` : 'The page')} took too long to open.`
+        `${name ?? (visiting ? 'The page' : shown?.template ? `The ${shown.title}` : shown ? `The ${shown.title} page` : 'The page')} took too long to open.`
       );
       markTimedOut(true);
-    }, 20000);
+    };
+    wait();
     return () => clearTimeout(t);
   }, [url, session, view?.key, frameReady, frameError, retrying, mode, !!studioView, runtime.state]); // eslint-disable-line react-hooks/exhaustive-deps
 

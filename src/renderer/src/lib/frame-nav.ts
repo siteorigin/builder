@@ -7,8 +7,11 @@
  */
 export interface FrameNav {
   seq: number;
-  /** The editor's latest request, until the frame reports landing on it. */
-  request: { path: string; id: number } | null;
+  /**
+   * The editor's latest request, until the frame reports landing on it. `unsent`: the preview has not said it serves
+   * the address yet, so the frame has not been sent there, nor may a page that loads in it meanwhile be (#6937).
+   */
+  request: { path: string; id: number; unsent?: boolean } | null;
   /** The page the frame was last asked for or followed to. A different page shown in the editor was chosen
    *  there and has not been asked for yet (its request follows the render that shows it). */
   asked: string | null;

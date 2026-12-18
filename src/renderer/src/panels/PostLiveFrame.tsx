@@ -11,14 +11,16 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import type { Collection, EntryDoc, ProjectState, RichText } from '@shared/types';
 import type { ProjectSnapshot } from '@shared/api';
 import type { BridgeDesc } from '@shared/model';
-import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
-import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
+import { acceptMessage, documentOf, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
+import { LIVE_SESSION_PREFIX } from '@shared/measuring-frame';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { canvasLinkPages } from '../lib/link-suggestions';
-import { copyTextAction, getState, toast, useStore } from '../store';
+import { api, copyTextAction, getState, toast, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { inlineLinkProblem } from '../lib/link-problems';
 import { createPageGate } from '../lib/page-gate';
+import { sendsFrame } from '../lib/frame-nav';
+import { caughtUp } from '../lib/held-reload';
 import { registerUnsent } from '../lib/pending';
 import { entryNounLower } from '@shared/content';
 import { isRemoteShell, loadedRevision } from '../lib/remote-session';
@@ -95,9 +97,20 @@ export interface LiveHandle {
 
 /** How long a hand-back waits for the page before the writer goes on without it (the edit stays open on the page). */
 const HAND_BACK_MS = 2000;
+/**
+ * The same as the page is left for the post's new address: long enough for a composition under way to end, since its text
+ * is handed back only then.
+ */
+const COMPOSING_MS = 60_000;
 /** How often, and how many times, a press held for the page or the writer to catch up is taken again. */
 const RETRY_MS = 100;
 const RETRIES = 40;
+/** How long until the preview is asked again whether it serves the post's new address. */
+const ASK_AGAIN_MS = 1000;
+/** How long a page the preview never serves is waited for: opened then, it says why (a build error, say). */
+const UNSERVED_MS = 20_000;
+/** How long the page the post had is shown for the one at its new address before the wait is said over it. */
+const OVERDUE_MS = 10_000;
 
 interface OpenEdit {
   field: LiveField;
@@ -142,11 +155,32 @@ export const PostLiveFrame = forwardRef<
 >(function PostLiveFrame({ collection, entry, route, devUrl, title, hidden, writing }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
   const view = useRef<FrameView | null>(null);
-  const session = useMemo(() => `${MEASURING_SESSION_PREFIX}live-${newSessionId()}`, []);
+  const session = useMemo(() => LIVE_SESSION_PREFIX + newSessionId(), []);
   const origin = devUrl ? new URL(devUrl).origin : null;
   const [ready, setReady] = useState(false);
+  /**
+   * The address the frame was given, on which server, and those it was sent on from since it last arrived. A page is given once the preview serves
+   * it; until then the frame keeps the one it has (#6937), or with none (a server just started) there is no frame.
+   */
+  const [given, setGiven] = useState<{ url: string; route: string; from: string[] } | null>(null);
+  const at = given && given.url === devUrl ? given.route : null;
+  /**
+   * The post's address has changed since the page shown was loaded: `waiting` for the preview to serve the new one, then
+   * `going` there. Changed back while waiting, it is waited for all the same, since the site was without it meanwhile.
+   */
+  const [move, setMove] = useState<'waiting' | 'going' | null>(null);
+  const moving = at !== null && (move !== null || !samePath(at, route));
+  const movingNow = useRef(false);
+  movingNow.current = moving;
+  const moveNow = useRef(move);
+  moveNow.current = move;
+  const givenNow = useRef(given);
+  givenNow.current = given;
+  /** The new address is taking long enough that the page kept on screen says nothing: the wait is said over it. */
+  const [overdue, setOverdue] = useState(false);
+  const holder = useRef<HTMLDivElement>(null);
   const readyNow = useRef(false);
-  readyNow.current = ready;
+  readyNow.current = ready && at !== null && !moving;
   /** A field the strip asked to type in before the page was ready. */
   const wanted = useRef<LiveField | null>(null);
   /** The edits begun on the page and not ended yet, by ID. */
@@ -187,7 +221,8 @@ export const PostLiveFrame = forwardRef<
   postNow.current = post;
   /** Load the post's page again, in the same frame: its `ready` says when it shows. */
   const reload = () => {
-    if (!devUrl || !frame.current) return;
+    // On its way to the post's new address: that page comes as the project is now.
+    if (!devUrl || !frame.current || movingNow.current) return;
     reloadOwed.current = false;
     setReady(false);
     frame.current.src = new URL(latest.current.route, devUrl).href;
@@ -205,7 +240,7 @@ export const PostLiveFrame = forwardRef<
    * the element it was typed in may show the other page's text by then; the page is asked to end the edit too.
    */
   const followed = (path: string | null) => {
-    onRoute.current = path !== null && samePath(path, latest.current.route);
+    onRoute.current = path !== null && samePath(path, givenNow.current?.route ?? latest.current.route);
     if (onRoute.current || !edits.current.size) return;
     endAll();
     post('commitTextEdit');
@@ -214,6 +249,31 @@ export const PostLiveFrame = forwardRef<
     const e = edits.current.get(editId);
     edits.current.delete(editId);
     return e;
+  };
+
+  /** Ask for every edit open on the page back: answered once they are saved, false if one was refused meanwhile. */
+  const handBack = (how: Record<string, unknown> = {}, wait = HAND_BACK_MS): Promise<boolean> => {
+    if (!edits.current.size && !saving.current) return Promise.resolve(true);
+    const from = refusals.current;
+    // The edits asked back: one begun after (a press meanwhile) is the page's to hand back in its own time.
+    const asked = [...edits.current.keys()];
+    if (asked.length) post('commitTextEdit', how);
+    return new Promise<boolean>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        waiters.current.delete(done);
+        // Handed back and saved: a save refused meanwhile (changed elsewhere, too long) is not.
+        resolve(!edits.current.size && !saving.current && refusals.current === from);
+      };
+      // Never handed back (the page went somewhere with no bridge, or hangs): the edit ends with what the page last
+      // reported, as a page that goes ends it, and this answers once that is saved.
+      const timer = setTimeout(() => {
+        if (!asked.some((id) => edits.current.has(id))) return done();
+        endAll(asked);
+        setTimeout(done, HAND_BACK_MS);
+      }, wait);
+      waiters.current.add(done);
+    });
   };
 
   useImperativeHandle(ref, () => ({
@@ -226,29 +286,7 @@ export const PostLiveFrame = forwardRef<
       }
       return editNow(field);
     },
-    handBack: () => {
-      if (!edits.current.size && !saving.current) return Promise.resolve(true);
-      const from = refusals.current;
-      // The edits asked back: one begun after (a press meanwhile) is the page's to hand back in its own time.
-      const asked = [...edits.current.keys()];
-      if (asked.length) post('commitTextEdit');
-      return new Promise<boolean>((resolve) => {
-        const done = () => {
-          clearTimeout(timer);
-          waiters.current.delete(done);
-          // Handed back and saved: a save refused meanwhile (changed elsewhere, too long) is not.
-          resolve(!edits.current.size && !saving.current && refusals.current === from);
-        };
-        // Never handed back (the page went somewhere with no bridge, or hangs): the edit ends with what the page last
-        // reported, as a page that goes ends it, and this answers once that is saved.
-        const timer = setTimeout(() => {
-          if (!asked.some((id) => edits.current.has(id))) return done();
-          endAll(asked);
-          setTimeout(done, HAND_BACK_MS);
-        }, HAND_BACK_MS);
-        waiters.current.add(done);
-      });
-    }
+    handBack: () => handBack()
   }));
 
   /** The caret put in `field` on the page, from the keyboard: the frame has the keyboard first, so the page can give it on. */
@@ -319,8 +357,9 @@ export const PostLiveFrame = forwardRef<
   const begin = (chain: unknown, hit: unknown, tries = 0, held?: { seq: number; at: LivePress }) => {
     if (!Array.isArray(chain) || chain.length > 200) return;
     const { collection: c, entry: e, writing: w } = latest.current;
-    // Another post's page shows the same layout's elements: a press there must never write this post.
-    if (!onRoute.current) return;
+    // Another post's page shows the same layout's elements: a press there must never write this post. Nor is a page
+    // being left for the post's new address written in.
+    if (!onRoute.current || movingNow.current) return;
     // A press held to be taken again that another press has followed is the page's past: dropped.
     const seq = held?.seq ?? ++presses.current;
     if (seq !== presses.current) return;
@@ -410,13 +449,28 @@ export const PostLiveFrame = forwardRef<
           // press held for the one before is not taken on this one.
           dropRetries();
           endAll();
-          onRoute.current = samePath(p.path, latest.current.route);
+          onRoute.current = samePath(p.path, givenNow.current?.route ?? latest.current.route);
           // It shows the project as the preview served it.
           gate.shown(loadedRevision(getState()));
           // Edit mode: a press on the page picks instead of following a link, and its text can be typed in.
           post('mode', { mode: 'edit' });
+          // A page the frame was sent on from, heard from as it goes: the one it was sent to is still to come.
+          if (moveNow.current === 'going' && !onRoute.current && givenNow.current?.from.some((left) => samePath(p.path, left))) break;
           setReady(true);
+          if (moveNow.current === 'going') {
+            setMove(null);
+            moveNow.current = null;
+            movingNow.current = !samePath(givenNow.current?.route, latest.current.route);
+            setGiven((was) => was && { ...was, from: [] });
+          }
+          // Still the page being left: what was asked for on it waits for the one after it.
+          if (movingNow.current) break;
           readyNow.current = true;
+          // The host's preview changed while the page was on its way: it may have come from before that.
+          if (reloadOwed.current) {
+            reload();
+            break;
+          }
           {
             const f = wanted.current;
             wanted.current = null;
@@ -442,6 +496,17 @@ export const PostLiveFrame = forwardRef<
         case 'history':
           followed(pathOf(p.address));
           break;
+        // The page is about to load again for a change: it stays as it is when the post's address is what changed, until
+        // the page at the new one takes its place (#6937).
+        case 'reloadHeld': {
+          const asking = documentOf(m.navigationId);
+          void caughtUp().then(() => {
+            // Another page in the frame since: what it asks is answered for itself.
+            if (view.current && documentOf(view.current.navigationId) === asking)
+              postNow.current('reloadAnswer', { keep: movingNow.current });
+          });
+          break;
+        }
         case 'revisionApplied':
           if (typeof p.revision === 'number' && Number.isSafeInteger(p.revision)) gate.shown(p.revision);
           break;
@@ -545,6 +610,57 @@ export const PostLiveFrame = forwardRef<
     return () => window.removeEventListener('message', onMessage);
   }, [origin, session]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The post's page, opened once the preview serves it, so a page that is not found is never shown (#6937). When the
+  // post's address changes, what is being typed on its page is handed back first, and that page stays on screen, out of
+  // reach, until the one at the new address can take its place.
+  useEffect(() => {
+    if (!devUrl) {
+      setGiven(null);
+      setMove(null);
+      return;
+    }
+    if (at !== null && samePath(at, route) && move !== 'waiting') return;
+    let wanted = true;
+    dropRetries();
+    setMove(at === null ? null : 'waiting');
+    void (async () => {
+      if (at !== null) {
+        await handBack({ afterComposition: true }, COMPOSING_MS);
+        if (!wanted) return;
+        // Nothing is typed on a page being left: the keyboard stays with the writer.
+        if (frame.current && document.activeElement === frame.current) holder.current?.focus({ preventScroll: true });
+      }
+      const until = Date.now() + UNSERVED_MS;
+      while (wanted) {
+        const s = getState();
+        const served = await api.project.previewRouteReady(route, s.snapshot?.revision ?? 0).catch(() => false);
+        if (!wanted) return;
+        if (sendsFrame(served, isRemoteShell(s)) || Date.now() > until) break;
+        await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN_MS));
+      }
+      if (!wanted) return;
+      setReady(false);
+      if (at !== null) {
+        setMove('going');
+        // Back at the address the frame has: loaded again, since the page missed what changed meanwhile.
+        if (at === route && frame.current) frame.current.src = new URL(route, devUrl).href;
+      }
+      setGiven((was) => ({ url: devUrl, route, from: at === null ? [] : [...(was?.from ?? []), at] }));
+    })();
+    return () => {
+      wanted = false;
+    };
+  }, [route, devUrl, at]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!moving) return setOverdue(false);
+    // Never over text still being typed (a composition the page hands back as it ends).
+    const say = () => {
+      if (edits.current.size) timer = setTimeout(say, ASK_AGAIN_MS);
+      else setOverdue(true);
+    };
+    let timer = setTimeout(say, OVERDUE_MS);
+    return () => clearTimeout(timer);
+  }, [moving]);
   // Edit → Undo and Redo while the page has the keyboard: the page's own inside text being typed (App).
   useEffect(() => setLiveEditing(() => edits.current.size > 0), []);
   // An address the page showed as text began to be typed on it goes elsewhere now (a page moved, removed, or another
@@ -596,7 +712,8 @@ export const PostLiveFrame = forwardRef<
     if (seenReload.current === remoteReload) return;
     seenReload.current = remoteReload;
     if (!remoteReload) return;
-    if (edits.current.size) reloadOwed.current = true;
+    // The page on its way to the post's new address may have been asked for before the host's had it.
+    if (edits.current.size || movingNow.current) reloadOwed.current = true;
     else reload();
   }, [remoteReload]); // eslint-disable-line react-hooks/exhaustive-deps
   // The preview stopped (its page is gone with it): edits open on it end as a reload ends them, and the next page
@@ -622,17 +739,26 @@ export const PostLiveFrame = forwardRef<
   );
 
   return (
-    <div className="post-live-page" data-testid="post-live-frame" hidden={hidden} aria-busy={!ready || undefined}>
-      {devUrl ? (
+    <div
+      ref={holder}
+      tabIndex={-1}
+      className="post-live-page"
+      data-testid="post-live-frame"
+      hidden={hidden}
+      aria-busy={!ready || at === null || moving || undefined}
+    >
+      {devUrl && at !== null ? (
         <iframe
           ref={frame}
           name={session}
           title={`${title} on its page`}
-          src={new URL(route, devUrl).href}
+          src={new URL(at, devUrl).href}
           sandbox="allow-scripts allow-same-origin allow-forms"
+          style={moving ? { pointerEvents: 'none' } : undefined}
+          tabIndex={moving ? -1 : undefined}
         />
       ) : null}
-      {(!devUrl || !ready) && (
+      {(at === null || overdue || (!ready && !moving)) && (
         <div className="post-live-wait" role="status">
           <Spinner decorative />
           <span>{devUrl ? `Opening the ${collection.settings.name.toLowerCase()} layout…` : 'The preview is starting…'}</span>

@@ -400,6 +400,7 @@
     min-height: 0;
     display: flex;
     background: var(--canvas);
+    outline: none;
   }
   .post-live-page[hidden] {
     display: none;

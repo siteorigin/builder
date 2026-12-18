@@ -58,6 +58,30 @@ export function previewPlace(state: ProjectState, path: string): PreviewPlace {
 }
 
 /**
+ * Where what is at `path` in the project `before` is in `after`, when its address has changed: an entry or a page by its
+ * own address, and anywhere else under a collection's (its index, a category's archive) by the collection's. Null when
+ * it has no address now; undefined when it is where it was, or is nothing the project has.
+ */
+export function movedAddress(before: ProjectState, after: ProjectState, path: string): string | null | undefined {
+  const slashed = (at: string) => (at.endsWith('/') ? at : `${at}/`);
+  const from = slashed(path);
+  const at = viewAt(before, null, path);
+  let to: string | null | undefined;
+  if (at) to = ('pageId' in at ? shownView(after, at.pageId, null) : shownView(after, null, at.templateMode))?.route;
+  else {
+    // The collection whose addresses hold it: the longest, where one's are inside another's.
+    const [under] = Object.values(before.collections)
+      .filter((c) => c.settings.route && from.startsWith(slashed(c.settings.route)))
+      .sort((a, b) => b.settings.route!.length - a.settings.route!.length);
+    if (!under) return undefined;
+    const now = Object.hasOwn(after.collections, under.settings.id) ? after.collections[under.settings.id].settings.route : undefined;
+    to = now && slashed(now) + from.slice(slashed(under.settings.route!).length);
+  }
+  if (!to) return null;
+  return slashed(to) !== from ? to : undefined;
+}
+
+/**
  * What the frame's arrival at `path` makes the site's preview address (sitePreviewAt): the address itself when the
  * site is previewed and it is no page or entry of the editor's, nor the address of the view already shown (a
  * collection's index layout open on its index); null anywhere else, where the editor names its own view.
