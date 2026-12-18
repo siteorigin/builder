@@ -738,7 +738,7 @@ describe('upsert_page_with_sections', () => {
         { componentId: 'cta.banner', variant: 'nope', props: { headline: 'Ready?' } }
       ]
     };
-    const { session, adapter, run } = await setup([
+    const { session, adapter, run, events } = await setup([
       () => [call('b1', 'upsert_page_with_sections', bad)],
       (req) => {
         const r = lastResult(req);
@@ -769,6 +769,11 @@ describe('upsert_page_with_sections', () => {
     expect((page.nodes[page.rootIds[0]] as InstanceNode).props.heading).toBe('What we do');
     expect(shellLinks(session.state, 'header').some((l) => l.link.target === page.id)).toBe(true);
     expect(adapter.requests).toHaveLength(3);
+    // The repair finished the refused draft, so the refused step reads as tried again (#6941).
+    const steps = [...events].reverse().find((e) => e.message?.result)?.message?.activities ?? [];
+    const [refused, repaired] = steps.filter((a) => a.tool === 'upsert_page_with_sections');
+    expect(refused).toMatchObject({ status: 'error', retriedBy: repaired.id });
+    expect(repaired.status).toBe('done');
   });
 
   it('updates matching sections in place and keeps the others unless asked to remove them', async () => {

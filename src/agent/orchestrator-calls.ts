@@ -53,12 +53,25 @@ import {
   REPEATED_READ,
   RERUN_READS,
   assignmentKeyFor,
+  retryKeyFor,
+  draftKeyFor,
+  repairsDraft,
+  sendsSections,
   sectionInsertKey,
   mutatingCall,
   tasksReadOutside,
   viewOutside
 } from './orchestrator-prompts';
-import { LIMITS, NO_SPAN, OVERLAPPING_TOOLS, QUESTION_TOOLS, plainFailure, repeatedFailureSummary } from './orchestrator-shared';
+import {
+  ALL_OR_NOTHING,
+  IMPLICIT_TARGET,
+  LIMITS,
+  NO_SPAN,
+  OVERLAPPING_TOOLS,
+  QUESTION_TOOLS,
+  plainFailure,
+  repeatedFailureSummary
+} from './orchestrator-shared';
 import { isLocalStudent } from '@shared/ai-students';
 import { projectReadWindow, repeatedProjectReads, repeatsProjectReadCycle } from './read-guard';
 import type { ModelReply } from './orchestrator-stream';
@@ -405,6 +418,14 @@ function refusedByOffer(attempt: RunAttempt, batch: CallBatch, asked: AskedCall,
   return outside;
 }
 
+/** What the author reads for a step the run did not offer the model: no tool's wording, and not the model's (#6941). */
+function unofferedStep(ask: boolean, mutating: boolean): string {
+  if (ask && mutating) return 'This was a read-only question, so the change was not made.';
+  return mutating
+    ? 'This change was not available to the assistant here, so it was not made.'
+    : 'This was not available to the assistant here.';
+}
+
 /** Take in what a call came to: the run's account of its changes, the turn's activity and the model's next request. */
 function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Promise<void> | null {
   const { call, args, mutating, assignmentKey, activity, offered, snapshot, repeat, outcome } = ran;
@@ -435,6 +456,34 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   }
   if (signal.aborted) throw new Error('Canceled');
   activity.status = outcome.ok ? 'done' : 'error';
+  // A change refused and then made after all, to the same target, reads as tried again rather than failed (#6941). One
+  // whose target is the selection or the section read matches only from the same reach and read.
+  const retryKey = mutating ? retryKeyFor(call.name, args) : null;
+  if (retryKey) {
+    const implicit = IMPLICIT_TARGET.has(call.name);
+    const r = implicit ? sectionRead(attempt) : undefined;
+    const from = { reach: implicit ? attempt.authority : null, read: r ? JSON.stringify([r.pageId, r.shared ?? null, r.wholePage]) : '' };
+    // A page upsert's repair finishes the draft its page's last refusal left: that refusal and the repairs refused since.
+    const draftKey = draftKeyFor(call.name, args);
+    const repair = repairsDraft(call.name, args);
+    if (outcome.ok && outcome.mutated) {
+      for (const key of [retryKey, ...(draftKey && repair ? [draftKey] : [])]) {
+        const pending = attempt.failedChanges.get(key) ?? [];
+        const same = pending.filter((f) => f.reach === from.reach && f.read === from.read);
+        for (const f of same) f.step.retriedBy ??= activity.id;
+        attempt.failedChanges.set(
+          key,
+          pending.filter((f) => !same.includes(f))
+        );
+      }
+    } else if (!outcome.ok) {
+      const failed = { step: activity, ...from };
+      attempt.failedChanges.set(retryKey, [...(attempt.failedChanges.get(retryKey) ?? []), failed]);
+      // Only a refused send of sections leaves a new draft; a repair refused is one more try at the draft held.
+      if (draftKey && (repair || sendsSections(args)))
+        attempt.failedChanges.set(draftKey, repair ? [...(attempt.failedChanges.get(draftKey) ?? []), failed] : [failed]);
+    }
+  }
   // A page the author asked to go to opens now. The editor moves, the site does not: nothing is recorded as a change.
   // An attempt handed on (#3866) opens nothing the one before it already opened: the author may have moved since.
   if (outcome.ok && outcome.openPage && firstOpening(attempt, { page: outcome.openPage })) {
@@ -478,7 +527,9 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
     if (outcome.mutated || (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined)) attempt.deviceWriteFailures = 0;
   } else {
     // The author is told in their own words where the failure has some; the model's message is the model's.
-    activity.detail = outcome.content.ok ? undefined : (outcome.content.error.author ?? plainFailure(outcome.content.error.code));
+    activity.detail = outcome.content.ok
+      ? undefined
+      : (outcome.content.error.author ?? plainFailure(outcome.content.error.code, mutating, ALL_OR_NOTHING.has(call.name)));
     // Only a change that keeps failing ends the run; a read or check that fails (a preview that is
     // not running) costs a step but never throws away the work.
     // A tool this step did not offer never ran, so it says nothing about the change itself.
@@ -669,14 +720,19 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
         ? rerun
         : protectedDesign
           ? stamp(
-              toolError('SCOPE_MISMATCH', protectedDesign, { recoverable: false, details: CONTENT_MODE_DETAILS }),
+              toolError('SCOPE_MISMATCH', protectedDesign, {
+                recoverable: false,
+                details: CONTENT_MODE_DETAILS,
+                author: 'The site’s design is protected in Content mode, so this was not made.'
+              }),
               readRevision(attempt)
             )
           : !offered
             ? // A question is never offered a change, so none can be made in it; elsewhere one may be offered once the scope widens.
               stamp(
                 toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".${groupHint(tools, call.name)}`, {
-                  recoverable: !(ask && mutating)
+                  recoverable: !(ask && mutating),
+                  author: unofferedStep(ask, mutating)
                 }),
                 readRevision(attempt)
               )

@@ -94,13 +94,14 @@ const RECOVERABLE: Record<ToolErrorCode, boolean> = {
 export function toolError(
   code: ToolErrorCode,
   message: string,
-  opts: { details?: unknown; recoverable?: boolean; revision?: number } = {}
+  opts: { details?: unknown; recoverable?: boolean; revision?: number; author?: string } = {}
 ): Extract<ToolOutcome, { ok: false }> {
   const error: ToolError = {
     code,
     message,
     recoverable: opts.recoverable ?? RECOVERABLE[code],
-    ...(opts.details !== undefined ? { details: opts.details } : {})
+    ...(opts.details !== undefined ? { details: opts.details } : {}),
+    ...(opts.author !== undefined ? { author: opts.author } : {})
   };
   return { ok: false, content: { ...(opts.revision !== undefined ? { revision: opts.revision } : {}), error } };
 }

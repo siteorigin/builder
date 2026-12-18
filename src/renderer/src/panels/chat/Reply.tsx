@@ -11,7 +11,7 @@ import { outcome, summaryOf, TokenCount } from './turn';
 import { Md } from './Markdown';
 import { Locations } from './Locations';
 import { GeneratedFiles } from './GeneratedFiles';
-import { DeveloperModeOffer, Steps, HandledBy } from './TurnParts';
+import { DeveloperModeOffer, Steps, HandledBy, shownDetail } from './TurnParts';
 import { putRequestBack } from './putBack';
 import { useFindOpens, useRevealOnOpen } from './layout';
 import { ForkFromHere } from './TurnFork';
@@ -42,7 +42,7 @@ export function Reply({
   const steps = m.activities ?? [];
   const { passes } = checksOf(r);
   // Find in the transcript opens the details while they hold what it looks for (#4541).
-  const found = useFindOpens(() => [...steps.flatMap((a) => [a.label, a.detail]), ...passes]);
+  const found = useFindOpens(() => [...steps.flatMap((a) => [a.label, shownDetail(a)]), ...passes]);
   const open = opened || found;
   const locations = storedLocations(r.locations);
   const files = storedGeneratedFiles(r.files);

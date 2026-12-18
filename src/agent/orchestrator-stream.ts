@@ -14,7 +14,8 @@ import { type Leave, type Round, failForContext, revertAndFinish, stopAtLimit } 
 import { dropRouted, runTools } from './orchestrator-groups';
 import { addActivity, changedHere, readRevision, readState } from './orchestrator-project';
 import { UNCHANGED, hasPrivateContext } from './orchestrator-prompts';
-import { LIMITS, RETRY_WAIT_CAP_MS, addUsage, sleep } from './orchestrator-shared';
+import { LIMITS, type ProviderRetryCode, RETRY_WAIT_CAP_MS, addUsage, providerRecovered, sleep } from './orchestrator-shared';
+import type { ChatActivity } from '@shared/api';
 import { type SentStep, foldForRefusal, narrowTools, restoreHistory } from './orchestrator-window';
 
 /** Why a request's model over the network was not asked (#5178). */
@@ -83,6 +84,8 @@ export async function streamStep(
     expired = true;
     turn.abort();
   }, remaining());
+  // A provider retry still waiting to hear whether asking again worked (#6941): the model's first answer says it did.
+  let retrying: { step: ChatActivity; code: ProviderRetryCode; message: string } | null = null;
   try {
     for (let tries = 0; ; tries++) {
       let turnText = '';
@@ -141,7 +144,16 @@ export async function streamStep(
       }
       if (signal.aborted) throw new Error('Canceled');
       // A reply that finished in time is used; one cut off by the limit is not.
-      if (done) break;
+      if (done) {
+        // The provider answered in full, so the retry worked: its step says so, not the error it was retrying (#6941).
+        if (retrying) {
+          retrying.step.label = providerRecovered(retrying.code);
+          retrying.step.status = 'done';
+          retrying = null;
+          owner.emitMessage(run, msg);
+        }
+        break;
+      }
       if (expired) break;
       if (!err || err.code === 'cancelled') throw new Error('Canceled');
       // The free SiteOrigin tier's wait is the service's own (#3865): asking again sooner only meets another refusal,
@@ -153,18 +165,21 @@ export async function streamStep(
       const retries = teacher && err.stalled ? 1 : LIMITS.providerRetries;
       if (!hostLimited && ['rate_limit', 'overloaded', 'network'].includes(err.code) && tries < retries && fits) {
         const wait = asked ?? Math.min(err.retryAfterMs ?? 1000 * 3 ** tries, RETRY_WAIT_CAP_MS);
-        const a = addActivity(
-          attempt,
-          wait > RETRY_WAIT_CAP_MS ? `${err.message} Retrying in ${Math.ceil(wait / 1000)} seconds…` : `${err.message} Retrying…`,
-          'provider'
-        );
+        const label =
+          wait > RETRY_WAIT_CAP_MS ? `${err.message} Retrying in ${Math.ceil(wait / 1000)} seconds…` : `${err.message} Retrying…`;
+        // One step for every retry until the provider answers: it is in progress while the run waits and asks again.
+        if (retrying) {
+          retrying.step.label = label;
+          owner.emitMessage(run, msg);
+        }
+        const a: ChatActivity = retrying?.step ?? addActivity(attempt, label, 'provider');
+        retrying = { step: a, code: err.code as ProviderRetryCode, message: err.message };
         await sleep(wait, turn.signal);
         if (signal.aborted) throw new Error('Canceled');
         if (expired || remaining() <= 0) {
           expired = true;
           break;
         }
-        a.status = 'done';
         continue;
       }
       failed = err;
@@ -173,6 +188,13 @@ export async function streamStep(
   } finally {
     clearTimeout(deadline);
     signal.removeEventListener('abort', forwardStop);
+    // A retry the provider never answered did not work, whatever the run keeps or however it ends: its step says what
+    // went wrong, no longer that it is retrying.
+    if (retrying) {
+      retrying.step.status = 'error';
+      retrying.step.label = retrying.message;
+      owner.emitMessage(run, msg);
+    }
   }
   if (expired && !done) {
     // Valid work so far is kept, as at any other limit.

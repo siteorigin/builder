@@ -6,7 +6,7 @@ import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { addressSlug, normalizeRoute } from '@shared/routes';
 import { altUnchecked } from '@shared/asset-alt';
-import { addLibraryFontsFor, fontsourceHint } from './brand';
+import { FONTS_ADDED, addLibraryFontsFor, fontsourceHint } from './brand';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import { scrollMotionRefusal } from './selection';
 import { changedComponents, componentWarnings, introducedReusability } from './reusability';
@@ -251,7 +251,11 @@ export async function applyOperations(
     const hint = dependent
       ? 'Nothing in this batch was applied, including its page.create. A new page cannot be referred to in the batch that creates it: create the page alone, then fill it in your next step with the pageId and revision that call returns.'
       : (spacingRepair(ops, res.error?.message ?? '') ?? fontsourceHint(ops, host, res.error));
-    return applyFailure(res, hint);
+    const failed = applyFailure(res, hint);
+    // The fonts it chose were added first, in a write of their own, and stay (#6941).
+    return fonts.ops.length
+      ? { ...failed, content: { ...failed.content, error: { ...failed.content.error, author: FONTS_ADDED } } }
+      : failed;
   }
   // A component this batch made or changed that every placement would show the same way is said now, while the
   // model still has its node IDs to hand.

@@ -19,6 +19,7 @@ import { CODE_PROPERTIES_HELP, CODE_TEXT_NOTE, TABLE_CODE_CONTRACT, type EditOpe
 import { codeWriterSystem } from './code-writer';
 import { blogOf, headerDefinition, inlineBuilderHelp, COLLECTION_LIST_FIELDS_SHORT, COLLECTION_BROWSE_SHORT } from './builder-help';
 import type { ProjectState } from '@shared/types';
+import { normalizeRoute } from '@shared/routes';
 import { isSyncedCollection } from '@shared/collections';
 import { siteTheme, type ThemePack } from '@catalogue/index';
 import type { ToolDefinition } from './types';
@@ -344,6 +345,92 @@ export function sectionInsertKey(args: string, pageId: string, route: string, co
     return null;
   }
 }
+
+/** Changes whose later success says nothing about an earlier failure of the same name: each moves the whole site. */
+const NOT_RETRIES = new Set(['step_history', 'restore_version']);
+/** Fields that only say how fresh the read behind a call was: a retry sends them anew for the same change. */
+const FRESHNESS = new Set(['expectedRevision', 'expectedHash', 'expectedPropertiesHash']);
+
+/** A key inside a value that names what it is, not what it is set to: a list item's `id`, an `assetId`, a `rowId`. */
+const NAMES_TARGET = /^(id|.+Id|.+Ids)$/;
+
+/**
+ * What a value sets, without what it sets it to: an object keeps its keys (a text style's `{ weight }` is not its
+ * `{ size }`) and what each key naming a target names (a list's items by `id`, a picture's `assetId`), a list its length.
+ * A link to a token (`{ token }`) is a value like any other.
+ */
+const valueShape = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(valueShape)
+    : v && typeof v === 'object' && !(Object.keys(v).length === 1 && 'token' in v)
+      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, NAMES_TARGET.test(k) ? x : valueShape(x)]))
+      : '*';
+
+/** The lists whose entries name their target beside the `value` they set it to: an operation, or one style of several. */
+const SETS_BY_SIBLINGS = ['operations', 'styles'];
+
+/**
+ * What a change does and where (#6941), to tell a later call that made it after an earlier one was refused: the tool and
+ * everything it was sent, but for how fresh its read was and the `value` it, an operation or a style sets a target to, so
+ * a corrected value sent again to the same target counts and a call that changes anything else, or less, does not.
+ * Anything else a call sends must match: what a value holds elsewhere can name a target. Null for a call that is never
+ * the same change twice.
+ */
+export function retryKeyFor(name: string, args: string): string | null {
+  if (NOT_RETRIES.has(name)) return null;
+  try {
+    const parsed = JSON.parse(args) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    // Freshness is the call's own, at its top: a code patch may name a property `expectedHash` of its own.
+    const asked: Record<string, unknown> = Object.fromEntries(Object.entries(parsed).filter(([k]) => !FRESHNESS.has(k)));
+    // A call's own `value` is set on what its other fields name (a selected style's property, a table's cell), but for
+    // an insert, where it is what the new row or column is: a column of another name is another column.
+    if ('value' in asked && !String(asked.action ?? '').startsWith('insert')) asked.value = valueShape(asked.value);
+    for (const list of SETS_BY_SIBLINGS)
+      if (Array.isArray(asked[list]))
+        asked[list] = (asked[list] as unknown[]).map((x) =>
+          x && typeof x === 'object' && !Array.isArray(x) && 'value' in x ? { ...x, value: valueShape(x.value) } : x
+        );
+    return `${name}:${sortedJson(asked)}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The page a page upsert's draft is held for (#6941): a repair sends only the corrected sections, and finishes the draft
+ * the last refused upsert of that page left, so it is the same change however little it sends again.
+ */
+export function draftKeyFor(name: string, args: string): string | null {
+  if (name !== 'upsert_page_with_sections') return null;
+  try {
+    const { slug } = JSON.parse(args) as { slug?: unknown };
+    if (typeof slug !== 'string' || !slug.trim()) return null;
+    return `${name}#draft:${slug.trim().toLowerCase() === 'home' ? 'home' : normalizeRoute(slug)}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a page upsert sends sections, which its refusal holds as the page's draft. */
+export const sendsSections = (args: string): boolean => {
+  try {
+    const { sections } = JSON.parse(args) as { sections?: unknown };
+    return Array.isArray(sections) && sections.length > 0;
+  } catch {
+    return false;
+  }
+};
+
+/** Whether a page upsert repairs the draft its page's last refusal left. */
+export const repairsDraft = (name: string, args: string): boolean => {
+  if (name !== 'upsert_page_with_sections') return false;
+  try {
+    return (JSON.parse(args) as { repair?: unknown }).repair === true;
+  } catch {
+    return false;
+  }
+};
 
 /** A confirmed assignment or page upsert can be acknowledged twice at the same revision. Inserts can add two items. */
 export function assignmentKeyFor(name: string, args: string, revision: number): string | null {

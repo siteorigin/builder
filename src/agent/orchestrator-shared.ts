@@ -64,27 +64,83 @@ import { type Recipient } from '@shared/turn-model';
  * reaches one with valid work keeps that work and ends partial (see stopAtLimit) so the user can say "continue".
  */
 
-const GENERIC_FAILURE = 'This step did not work.';
-
-/** The summary of a run that stopped on a repeated failure: it points to the steps only when a step says more than the fallback. */
+/** The summary of a run that stopped on a repeated failure: it points to the steps when a step says what went wrong. */
 export function repeatedFailureSummary(detail: string | undefined): string {
-  return detail && detail !== GENERIC_FAILURE
+  return detail
     ? 'Stopped because the same step failed twice. The details are in the steps.'
     : 'Stopped because the same step failed twice.';
 }
 
-/** What the author reads for a failed step with no wording of its own: the model's message speaks to the model (#1975). */
-export function plainFailure(code: ToolErrorCode): string {
-  switch (code) {
-    case 'STALE_REVISION':
-      return 'The site changed in the meantime, so this was not applied.';
-    case 'SAVE_FAILED':
-      return 'The change could not be saved to the project folder.';
-    case 'CANCELLED':
-      return 'This was canceled.';
-    default:
-      return GENERIC_FAILURE;
-  }
+/**
+ * What the author reads for a failed step with no wording of its own (#6941): what kind of problem it was, from its code,
+ * never the model's message (#1975). `change`: the step was a change. `allOrNothing`: one that is made in a single write
+ * or refused whole, so a refusal can say that none of it landed.
+ */
+export function plainFailure(code: ToolErrorCode, change = false, allOrNothing = false): string {
+  const said = PLAIN_FAILURES[code](change);
+  return change && allOrNothing && !SAYS_WHAT_LANDED.has(code) ? `${said} None of it was applied.` : said;
+}
+
+const PLAIN_FAILURES: Record<ToolErrorCode, (change: boolean) => string> = {
+  INVALID_ARGUMENT: (change) =>
+    change
+      ? 'The assistant sent this change in a form that could not be used.'
+      : 'The assistant asked for this in a form that could not be used.',
+  STALE_REVISION: () => 'The site changed in the meantime, so this was not applied.',
+  SCOPE_MISMATCH: (change) => (change ? 'This went beyond what the request may change.' : 'This went beyond what the request may look at.'),
+  PATH_DENIED: () => 'This needed a file the request may not use.',
+  VALIDATION_FAILED: (change) => (change ? 'The change did not pass the site’s checks.' : 'This did not pass the site’s checks.'),
+  CONFLICT: () => 'This could not go ahead as things stood.',
+  CANCELLED: () => 'This was canceled.',
+  BUSY: () => 'Something this step needed was busy at the time.',
+  ONE_CHANGE_PER_TURN: () => 'Another change was being made at the same time, so this one waited.',
+  UPDATE_HELD: () => 'This needs a theme update the project cannot take yet.',
+  SAVE_FAILED: () => 'The change could not be saved to the project folder.'
+};
+
+/** Codes whose wording already says what came of the change, or for which no more can be said for sure. */
+const SAYS_WHAT_LANDED = new Set<ToolErrorCode>(['STALE_REVISION', 'CANCELLED', 'SAVE_FAILED']);
+
+/**
+ * The changes made in one write of their operations, or refused whole before anything lands (#6941). A tool that writes
+ * anything first (a font it adds, one of several files) says so in its own wording when the rest is refused.
+ */
+/**
+ * The changes whose target is not all in what they send (#6941): the request's pinned selection, or the section last read.
+ * The same words aim elsewhere once the request's reach widens or another section is read.
+ */
+export const IMPLICIT_TARGET = new Set([
+  'set_selected_style',
+  'set_selected_text',
+  'update_selected_props',
+  'edit_selected_list',
+  'edit_selected_table',
+  'style_selected_element',
+  'edit_section',
+  'add_section',
+  'move_section'
+]);
+
+export const ALL_OR_NOTHING = new Set([
+  'apply_operations',
+  'set_selected_style',
+  'set_selected_text',
+  'update_selected_props',
+  'edit_selected_list',
+  'edit_selected_table',
+  'style_selected_element',
+  'edit_section',
+  'add_section',
+  'move_section',
+  'upsert_page_with_sections'
+]);
+
+/** The temporary provider errors a run asks again after. */
+export type ProviderRetryCode = 'rate_limit' | 'overloaded' | 'network';
+
+/** What a provider retry's step says once asking again worked (#6941): the problem is over, so its error is not repeated. */
+export function providerRecovered(code: ProviderRetryCode): string {
+  return code === 'network' ? 'The connection to the provider came back.' : 'The provider was busy for a moment, then answered.';
 }
 
 export const LIMITS = {

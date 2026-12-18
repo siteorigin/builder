@@ -168,6 +168,57 @@ describe('run budget, parallel calls and validation', () => {
     expect(Date.now() - started).toBeLessThan(3000);
   });
 
+  it('says the connection came back once a provider retry is answered, not the error beside a check (#6941)', async () => {
+    const lost = () => [
+      { type: 'error', code: 'network', message: 'Could not reach the provider. Check your network connection.', retryAfterMs: 0 }
+    ];
+    const { run, events } = await setup([lost, lost, () => finish('Done.')] as Turn[]);
+    const { result } = await run('Say hello');
+    expect(result?.status).not.toBe('failed');
+    const last = [...events].reverse().find((e) => e.message?.activities?.length)?.message;
+    // One step for both retries, and none left with the error beside a check.
+    expect(last?.activities?.filter((a) => a.tool === 'provider')).toEqual([
+      expect.objectContaining({ status: 'done', label: 'The connection to the provider came back.' })
+    ]);
+  });
+
+  it('marks a provider retry that was never answered as failed, not done', async () => {
+    const busy = () => [{ type: 'error', code: 'overloaded', message: 'The provider is overloaded.', retryAfterMs: 0 }];
+    const { run, events } = await setup(Array.from({ length: LIMITS.providerRetries + 1 }, () => busy) as Turn[]);
+    const { result } = await run('Say hello');
+    expect(result?.status).toBe('failed');
+    const last = [...events].reverse().find((e) => e.message?.activities?.length)?.message;
+    // It says what went wrong, no longer that it is retrying.
+    expect(last?.activities?.filter((a) => a.tool === 'provider')).toEqual([
+      expect.objectContaining({ status: 'error', label: 'The provider is overloaded.' })
+    ]);
+  });
+
+  it('keeps a provider retry in progress until the retried request is answered', async () => {
+    let whileAsked: unknown;
+    const env = await setup([
+      () => [{ type: 'error', code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs: 0 }],
+      () => {
+        const shown = [...env.events].reverse().find((e) => e.message?.activities?.some((a) => a.tool === 'provider'));
+        whileAsked = structuredClone(shown?.message?.activities?.find((a) => a.tool === 'provider'));
+        return finish('Done.');
+      }
+    ]);
+    await env.run('Do something');
+    expect(whileAsked).toMatchObject({ status: 'running', label: expect.stringMatching(/rate limiting requests\. Retrying/) });
+  });
+
+  it('keeps one provider step when a retried reply breaks off part way and is asked again', async () => {
+    const lost = { type: 'error', code: 'network', message: 'Could not reach the provider.', retryAfterMs: 0 } as const;
+    const { run, events } = await setup([() => [lost], () => [{ type: 'text', delta: 'Half' }, lost], () => finish('Done.')]);
+    const { result } = await run('Say hello');
+    expect(result?.status).not.toBe('failed');
+    const last = [...events].reverse().find((e) => e.message?.activities?.length)?.message;
+    expect(last?.activities?.filter((a) => a.tool === 'provider')).toEqual([
+      expect.objectContaining({ status: 'done', label: 'The connection to the provider came back.' })
+    ]);
+  });
+
   /**
    * The real component compiler, plus one project rule the engine does not enforce on its own (a page must
    * have content), so a run can leave the project valid-but-failing and the repair loop has work to do.
@@ -1441,8 +1492,7 @@ describe('a run stopped at its time limit (#741)', () => {
 });
 
 describe('repeatedFailureSummary', () => {
-  it('never points to step details that only carry the generic fallback', () => {
-    expect(repeatedFailureSummary(plainFailure('VALIDATION_FAILED'))).not.toMatch(/details are in the steps/);
+  it('never points to step details when the step has none', () => {
     expect(repeatedFailureSummary(undefined)).not.toMatch(/details are in the steps/);
   });
   it('points to the steps when a step says more', () => {
