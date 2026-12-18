@@ -863,7 +863,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           } else if (request) {
             // A new document loaded while the editor's request was on its way (the request's own fallback, or a
             // visitor's link): the request still stands, and goes to the new document if it is not there already.
-            if (request.unsent) {
+            // Sent there once the preview said it serves it, so an error is no answer yet: its recovery loads it again. A
+            // guest's frame goes unchecked, and an error under Vite's overlay is build recovery's.
+            const notYet = request.unsent === false && brokenPage && !buildError && !isRemoteShell(s) && samePath(path, request.path);
+            if (request.unsent || notYet) {
               // The preview does not serve it yet, so a page there already came from before the change: what is on its
               // way goes there once it does (#6937).
               frameAt.current = null;

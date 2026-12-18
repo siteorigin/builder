@@ -978,6 +978,20 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
       await expect.poll(navigates).toEqual(['/blog/opening-the-kiln/', '/welcome/']);
     });
 
+    it('loads a post again when its new address, served a moment ago, answers an error', async () => {
+      await previewPost();
+      await served(true);
+      await land([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', slug: 'the-kiln-opens' }]);
+      const to = '/blog/the-kiln-opens/';
+      await expect.poll(navigates).toEqual(['/blog/opening-the-kiln/', to]);
+      await send('ready', { path: to, title: 'Nothing here', status: 404 });
+      await page.waitForTimeout(300);
+      expect(await reachable()).toBe('none');
+      await expect.poll(() => new URL(frame.url()).pathname, { timeout: 5_000 }).toBe(to);
+      await send('ready', { path: to, title: 'Opening the kiln', status: 200 });
+      await expect.poll(reachable).toBe('auto');
+    });
+
     it('tries again with the next change once it had stopped asking for a page that never came', { timeout: 40_000 }, async () => {
       const other = await openOther();
       await mode('preview');
