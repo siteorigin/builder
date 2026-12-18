@@ -643,6 +643,25 @@ describe('pinned notes in AI chat (#2000)', () => {
     expect((await env.stored())[0].resolved).toBe(true);
   });
 
+  it('ends partial, its notes kept, when Stop and keep comes as they are being kept (#6943)', async () => {
+    const env = await setup([() => [call('c1', 'resolve_notes', { ids: ['n-keep0001'] })], () => finish('Resolved it.')], (s) => [
+      guestNote('n-keep0001', home(s), 'Fix it')
+    ]);
+    const complete = env.session.completeRun.bind(env.session);
+    env.session.completeRun = (...args: Parameters<typeof complete>) => {
+      void env.orch.stopRun(env.events.find((e) => e.kind === 'status')!.runId, 'keep');
+      return complete(...args);
+    };
+    const { runId, result } = await env.run('Resolve the pinned note');
+    expect(result).toMatchObject({ status: 'partial', incomplete: true, canUndo: true });
+    expect(result?.summary).toMatch(/^This request was stopped before it finished\. Its note changes are kept/);
+    expect(result?.changes).toHaveLength(1);
+    expect((await env.stored())[0].resolved).toBe(true);
+    expect(await env.orch.undoTurn(runId)).toEqual({ ok: true });
+    await env.settle();
+    expect((await env.stored())[0].resolved).toBe(false);
+  });
+
   it('refuses to step History once it has changed notes, which are kept with its own step', async () => {
     let refused: Record<string, unknown> | null = null;
     const env = await setup(

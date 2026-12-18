@@ -220,7 +220,8 @@ describe('in an AI turn', () => {
     expect(r.message).toBeUndefined();
     while (orch.busy) await new Promise((res) => setTimeout(res, 10));
     expect(ended.at(-1)).toBe('cancelled');
-    expect(asked).toHaveLength(2);
+    // One host for the run, what it reads ended by this stop and its changes not.
+    expect(asked.map((a) => a.aborted)).toEqual([false, true]);
 
     // What only reads or tests a source is called off by that signal alone, and a sync, a change, by the other.
     const called: Record<string, AbortSignal> = {};

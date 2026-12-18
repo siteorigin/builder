@@ -2,6 +2,7 @@
  * Stop and keep (#6943): the author stops a running edit and keeps what it finished. The kept work is checked as the work
  * of a run stopped at a limit is, and the turn ends partial; Stop and undo still rolls everything back, until the end.
  */
+import { promises as fs } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { AiEvent } from '@shared/api';
 import type { AgentLibrary } from '@agent/orchestrator';
@@ -34,6 +35,9 @@ const gap = (id: string, session: ProjectSession, token = 'space.lg', nodeIndex 
       }
     ]
   });
+/** The files requests made that are kept with the project's conversations. */
+const madeFiles = async (session: ProjectSession) =>
+  (await fs.readdir(session.local(), { recursive: true })).filter((f) => /[\\/]files[\\/]gf.*\.md$/.test(f));
 const until = async (done: () => unknown) => {
   for (let i = 0; !done(); i++) {
     if (i > 2000) throw new Error('never came');
@@ -485,6 +489,8 @@ describe('Stop and keep (#6943)', () => {
       incomplete: true,
       summary: 'This request was stopped before it finished. Reply "continue" to carry on.'
     });
+    expect(await madeFiles(kept.session)).toHaveLength(1);
+    expect(ended.result?.checks).toContainEqual(expect.objectContaining({ text: 'Stopped before the request was finished, as asked.' }));
 
     const env = await setup((e) => [() => [file()], silent(() => void e.keep())]);
     const abort = env.session.abortRun.bind(env.session);
@@ -521,6 +527,8 @@ describe('Stop and keep (#6943)', () => {
     expect(result?.files).toBeUndefined();
     expect(result?.checks).toBeUndefined();
     expect(result?.incomplete).toBeUndefined();
+    // Nor is it left in the project's chat history.
+    expect(await madeFiles(env.session)).toEqual([]);
   });
 
   it('ends partial when it comes as the checked changes are being kept, without the version to save after them', async () => {
