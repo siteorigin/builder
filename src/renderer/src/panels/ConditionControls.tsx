@@ -2,7 +2,7 @@ import { useEffect, useId, useRef } from 'react';
 import type { ComponentDefinition, ConditionValue, GraphNode, OwnerRef } from '@shared/types';
 import { applyOps } from '../store';
 import { stateEnterClearOps } from '@shared/ui-state';
-import { DraftInput, Section, SwitchRow } from '../components/ui';
+import { DraftInput, Section, SwitchRow, type DraftProblem } from '../components/ui';
 import {
   bindingName,
   comparisonInput,
@@ -180,20 +180,39 @@ export function ConditionValueInput({
   value,
   label,
   onChange,
-  testId
+  testId,
+  id,
+  describedBy,
+  list,
+  check,
+  onProblem,
+  invalid
 }: {
   source: ConditionSource;
   value: ConditionValue | undefined;
   label: string;
   onChange: (v: ConditionValue) => void;
   testId?: string;
+  /** The control's id, for a visible label outside it. */
+  id?: string;
+  /** The id of what says how it is matched, read with the control. */
+  describedBy?: string;
+  /** The id of a `<datalist>` of values a text comparison suggests. */
+  list?: string;
+  /** Refuses typed text with a reason (DraftInput's own check), kept in the field until corrected. */
+  check?: (v: string) => DraftProblem | null;
+  onProblem?: (problem: DraftProblem | null) => void;
+  /** The value shown is refused (its reason is in `describedBy`). */
+  invalid?: boolean;
 }) {
   const input = comparisonInput(source.schema);
   if (!input) return null;
+  const wired = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid || undefined };
   switch (input.kind) {
     case 'boolean':
       return (
         <select
+          {...wired}
           className="select"
           aria-label={label}
           data-testid={testId}
@@ -207,6 +226,7 @@ export function ConditionValueInput({
     case 'choice':
       return (
         <select
+          {...wired}
           className="select"
           aria-label={label}
           data-testid={testId}
@@ -224,7 +244,10 @@ export function ConditionValueInput({
     case 'number':
       return (
         <DraftInput
+          {...wired}
           type="number"
+          check={check}
+          onProblem={onProblem}
           ariaLabel={label}
           value={typeof value === 'number' ? String(value) : ''}
           onCommit={(v) => {
@@ -240,6 +263,10 @@ export function ConditionValueInput({
       const multiline = source.schema.type === 'string' && !!source.schema.multiline;
       return (
         <DraftInput
+          {...wired}
+          check={check}
+          onProblem={onProblem}
+          list={multiline ? undefined : list}
           ariaLabel={label}
           multiline={multiline}
           rows={multiline ? 2 : undefined}

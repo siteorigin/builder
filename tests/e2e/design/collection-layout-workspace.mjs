@@ -207,8 +207,8 @@ await pause(900);
 // 4. Its Excerpt selected on the short post and made conditional (shown only where the entry has one), then on the
 //    illustrated story.
 await selectText(plain.excerpt, 'Excerpt');
-const when = win.locator('[data-testid="entry-field-when"]');
-await when.selectOption({ label: (await when.locator('option').allTextContents()).find((t) => /with an excerpt/i.test(t)) });
+// Choosing the field alone shows it only where the entry has one (#6854).
+await win.locator('[data-testid="entry-field-when"]').selectOption('excerpt');
 await pause(1500);
 await shot('excerpt-plain', inspectorNames('Excerpt'), { themes: LIGHT });
 await clearSelection();

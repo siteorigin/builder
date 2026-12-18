@@ -35,7 +35,7 @@ import {
 } from '../../lib/actions';
 import { unlinkedAt } from '../../lib/unlinked';
 import { EntryFieldsSection, EntryBoundNote, EntryShow, EntrySource, entryPlaced } from '../EntryFields';
-import { partSource } from '../../lib/layout-parts';
+import { partSource, rowListOf } from '../../lib/layout-parts';
 import { entryNounLower } from '@shared/content';
 import { LoopSourceControls } from '../CollectionListControls';
 import { elementKind, Header, LEVEL, Problem, Problems, Section, type Tokens } from './chrome';
@@ -192,6 +192,8 @@ export function PrimitiveInspector({
   // A place's editor, on its own: shown as it is, or under the choice of what it shows of each entry (EntrySource).
   const inline = entryPlaced(state, owner, node);
   const source = partSource(state, { owner, instancePath: selection.instancePath, nodeId: node.id });
+  // A part repeated for each row of a list field is the same in every row, not on every entry.
+  const rowList = source === 'fixed' && owner.kind === 'template' ? rowListOf(state, owner.id, node.id) : null;
   const tagChoice = node.kind === 'text' && !node.rich && !isBinding(node.tag) && (
     <TagField state={state} owner={owner} node={node} onChange={(v) => content('tag', v)} />
   );
@@ -296,7 +298,9 @@ export function PrimitiveInspector({
           // In a collection's layout, what it shows of each entry leads: a field of the entry is told from a fixed part
           // of the design (#5922).
           source === 'fixed'
-            ? `${kind.name}, the same on every ${entryNounLower(state.collections[owner.id])}`
+            ? rowList
+              ? `${kind.name}, the same in every ${rowList.item}`
+              : `${kind.name}, the same on every ${entryNounLower(state.collections[owner.id])}`
             : source
               ? `${kind.name}, from ${source.full}`
               : title.toLowerCase().startsWith(kind.name.toLowerCase())
@@ -326,7 +330,7 @@ export function PrimitiveInspector({
           <LoopSourceControls state={state} owner={owner} node={node} />
         </Section>
       )}
-      {!inline && <EntryFieldsSection state={state} owner={owner} node={node} />}
+      {inline ? <EntryShow state={state} owner={owner} node={node} /> : <EntryFieldsSection state={state} owner={owner} node={node} />}
       <Section title="Content" id="prim-content" level={LEVEL}>
         {!inline && (
           <EntryBoundNote
@@ -435,8 +439,6 @@ export function PrimitiveInspector({
             <AddExpandableButton state={state} owner={owner} node={node} />
           </>
         )}
-        {/* Which entries show it, last: it is about the whole element, after what it shows. */}
-        {inline && <EntryShow state={state} owner={owner} node={node} />}
       </Section>
       {node.kind === 'link' && (
         <Section

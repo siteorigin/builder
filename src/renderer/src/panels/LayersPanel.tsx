@@ -1,6 +1,6 @@
 import './LayersPanel.css';
 import { entryNounLower } from '@shared/content';
-import { hiddenBecause, partRules, partShown } from '../lib/layout-parts';
+import { hiddenWords } from '../lib/layout-parts';
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDocumentSnapshot } from '../lib/document-snapshot';
 import { flushSync } from 'react-dom';
@@ -2895,9 +2895,8 @@ function LayerRowBody({
     if (owner.kind !== 'template' || layoutSample?.collectionId !== owner.id || !layoutSample.entryId) return '';
     const c = Object.hasOwn(state.collections, owner.id) ? state.collections[owner.id] : undefined;
     const entry = c && Object.hasOwn(c.entries, layoutSample.entryId) ? c.entries[layoutSample.entryId] : undefined;
-    const rules = c && entry ? partRules(state, owner.id, id) : [];
-    const shown = rules.length && c && entry ? partShown(state, c, entry, rules) : null;
-    return shown && !shown.shown && c ? `Hidden on this ${entryNounLower(c)}: ${hiddenBecause(c, shown.failed)}` : '';
+    const why = c && entry ? hiddenWords(state, owner.id, id, entry) : '';
+    return why && c ? `Hidden on this ${entryNounLower(c)}: ${why}` : '';
   })();
   // The entrance the layer gets and where from (engine/entrance.ts). The row tags only an exception to Site styles: an
   // entrance chosen or turned off here, or its design's own. One that follows the site would read the same on every

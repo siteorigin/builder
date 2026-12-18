@@ -141,25 +141,25 @@ const BUILT_IN: Record<(typeof ENTRY_FIELD_NAMES)[number], PropSchema> = {
   // Every entry has a title: a layout can pass it on to a property that requires one.
   title: { ...text('Title'), required: true },
   // Every entry has a slug: a layout can pass it on to a property that requires one.
-  slug: { ...text('Slug', "The last segment of the entry's address."), required: true },
+  slug: { ...text('Slug', 'The last segment of the entry’s address.'), required: true },
   // Empty for an entry no source wrote, so never one a required property can count on.
   externalId: text('External ID', 'The ID of the record this entry was synced from, in its external source.'),
   publishedAt: text('Publication date'),
   updatedAt: text('Last updated'),
   author: text('Author'),
-  'author.name': text("Author's name", 'The first author the entry credits.'),
-  'author.role': text("Author's role", "The first author's role, when they are one of the site's authors."),
-  'author.bio': text("Author's bio", "The first author's bio, when they are one of the site's authors."),
+  'author.name': text('Author’s name', 'The first author the entry credits.'),
+  'author.role': text('Author’s role', 'The first author’s role, when they are one of the site’s authors.'),
+  'author.bio': text('Author’s bio', 'The first author’s bio, when they are one of the site’s authors.'),
   'author.avatar': {
     type: 'image',
-    label: "Author's portrait",
-    description: "The first author's portrait, when they are one of the site's authors.",
+    label: 'Author’s portrait',
+    description: 'The first author’s portrait, when they are one of the site’s authors.',
     default: { assetId: null, alt: '' }
   },
   'author.url': {
     type: 'link',
-    label: "Author's website",
-    description: "The first author's own website, when they are one of the site's authors.",
+    label: 'Author’s website',
+    description: 'The first author’s own website, when they are one of the site’s authors.',
     default: { type: 'none', target: '' }
   },
   'authors.links': {
@@ -183,11 +183,11 @@ const BUILT_IN: Record<(typeof ENTRY_FIELD_NAMES)[number], PropSchema> = {
     description: 'Minutes the text takes to read, shown as "4 min read".'
   },
   prevEntry: { type: 'link', label: 'Previous entry', default: { type: 'none', target: '' } },
-  'prevEntry.title': text("Previous entry's title"),
-  'prevEntry.label': text("Previous entry's link text"),
+  'prevEntry.title': text('Previous entry’s title'),
+  'prevEntry.label': text('Previous entry’s link text'),
   nextEntry: { type: 'link', label: 'Next entry', default: { type: 'none', target: '' } },
-  'nextEntry.title': text("Next entry's title"),
-  'nextEntry.label': text("Next entry's link text"),
+  'nextEntry.title': text('Next entry’s title'),
+  'nextEntry.label': text('Next entry’s link text'),
   entryNavLabel: text('Name of the previous and next links')
 };
 
