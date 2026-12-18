@@ -1765,7 +1765,8 @@ export const HISTORY_SCROLL_JS = `/**
  * restores as it shows again.
  *
  * A jump still scrolling when the visitor goes Back stops, or it would carry the page on past the position put back;
- * Chromium still takes the jump's last step in the next frame, so that frame puts the position back again.
+ * Chromium still takes the jump's last step in the next frame, so that frame puts the position back again. A link
+ * followed during a jump is the same, though there the jump goes on until SvelteKit scrolls, as a move can ask it not to.
  *
  * A page that comes back shorter than the visitor left it, its content still arriving (a collection's expanded results
  * loading again, #6431), stops at its end; the position is put back once the page has grown to reach it, unless the
@@ -1779,6 +1780,8 @@ const holds = new Set();
 let kept = ['', ''];
 // The window's own scrollTo, from before anything here stood in for it.
 let native = null;
+// Every element's own scrollIntoView, likewise.
+let nativeInto = null;
 // A scroll is under way (a smooth jump): one was heard and has not ended since.
 let moving = false;
 // Whether this hold stopped a jump, which takes one more step after it stops.
@@ -1791,9 +1794,11 @@ function cancelCorrection() {
 	correction = 0;
 }
 
-/** The window's own scrollTo back in its place, once nothing holds and no correction is to come. */
+/** The browser's own scrollTo and scrollIntoView back in their place, once nothing holds and no correction is to come. */
 function putBack() {
-	if (!holds.size && !correction && window.scrollTo === restore) window.scrollTo = native;
+	if (holds.size || correction) return;
+	if (window.scrollTo === restore) window.scrollTo = native;
+	if (Element.prototype.scrollIntoView === into) Element.prototype.scrollIntoView = nativeInto;
 }
 
 /**
@@ -1826,6 +1831,27 @@ function restore(...args) {
 	// Held, only a smooth scroll asked for is smooth; after the holds, only an instant one is instant.
 	const instant = held ? behavior !== 'smooth' : behavior === 'instant';
 	if (!stopped || !instant) return putBack();
+	correct();
+}
+
+/**
+ * Every element's scrollIntoView while a link's move is held, which SvelteKit puts a section of another page in place
+ * with: the browser's own, whose position after a stopped jump is put back as restore's is. One that has not moved the
+ * page, such as one for a panel within it, changes nothing else.
+ */
+function into(...args) {
+	const left = scrollX;
+	const top = scrollY;
+	nativeInto.apply(this, args);
+	if (scrollX === left && scrollY === top) return;
+	const due = holds.size > 0 || correction !== 0;
+	cancelCorrection();
+	if (stopped && due) correct();
+	else putBack();
+}
+
+/** Puts the page back where it is now in the next frame, once a stopped jump has taken its last step. */
+function correct() {
 	const left = scrollX;
 	const top = scrollY;
 	correction = requestAnimationFrame(() => {
@@ -1835,8 +1861,11 @@ function restore(...args) {
 	});
 }
 
-/** Makes the page scroll instantly until the returned function is called, and every other hold has ended too. */
-function hold() {
+/**
+ * Makes the page scroll instantly until the returned function is called, and every other hold has ended too. A jump
+ * under way stops at once, or with \`stop\` false only once a scroll is asked for.
+ */
+function hold(stop = true) {
 	if (!holds.size) {
 		const style = document.documentElement.style;
 		kept = [style.getPropertyValue('scroll-behavior'), style.getPropertyPriority('scroll-behavior')];
@@ -1844,14 +1873,15 @@ function hold() {
 		// Only in place of the window's own: a stand-in some other code has put there is left as it is.
 		if (window.scrollTo === native) window.scrollTo = restore;
 		stopped = moving;
-		if (stopped) native.call(window, { left: scrollX, top: scrollY, behavior: 'instant' });
+		if (stop && stopped) native.call(window, { left: scrollX, top: scrollY, behavior: 'instant' });
 	}
-	// A newer hold owns the page: the frame an earlier one left to put its position back would undo where this one
-	// puts it (a section's scrollIntoView never passes through restore). The stopped jump's last step may still be
-	// to come.
+	if (!stop && Element.prototype.scrollIntoView === nativeInto) Element.prototype.scrollIntoView = into;
+	// A newer hold owns the page: the frame an earlier one left to put its position back would undo where this one puts
+	// it. A link's leaves it until SvelteKit scrolls, as its move may keep the page where the earlier one put it. The
+	// stopped jump's last step may still be to come.
 	if (correction) {
 		stopped = true;
-		cancelCorrection();
+		if (stop) cancelCorrection();
 	}
 	const key = {};
 	holds.add(key);
@@ -1945,7 +1975,8 @@ export function keepHistoryScroll() {
 		if (!navigation?.complete || navigation.willUnload) return;
 		const back = navigation.type === 'popstate';
 		if (!back && !toAnotherPage(navigation)) return;
-		const release = hold();
+		// A link or goto may keep the page where it is, which SvelteKit does not say here: a scroll under way goes on.
+		const release = hold(back);
 		asked = null;
 		const done = () => {
 			release();
@@ -1956,6 +1987,11 @@ export function keepHistoryScroll() {
 			() => {
 				// Only while this is still the latest navigation and the layout is still here.
 				const current = navigating === done;
+				// Where the new page's own focus or scripts have moved it since is the position to keep.
+				if (current && correction) {
+					cancelCorrection();
+					correct();
+				}
 				done();
 				if (back && current && asked) reach(asked);
 			},
@@ -1964,6 +2000,7 @@ export function keepHistoryScroll() {
 	});
 	onMount(() => {
 		native = window.scrollTo;
+		nativeInto = Element.prototype.scrollIntoView;
 		// Only an entry SvelteKit keeps a position for: following a link to a section is the browser's own popstate,
 		// whose jump stays smooth.
 		const popped = (event) => {
