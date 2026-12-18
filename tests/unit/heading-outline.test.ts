@@ -1011,6 +1011,34 @@ describe('a section setting that chooses several headings’ levels together (#6
     expect(groupRule(g)).toBe('With no heading of its own, only its card title shows, one level below the level chosen here.');
   });
 
+  it.each<[string, string, (n: string) => Record<string, string>]>([
+    ['pricing.menu', 'category heading', (n: string) => ({ id: n, category: n, name: 'Tune-up', price: '$40', description: '' })],
+    ['content.schedule', 'day heading', (n: string) => ({ id: n, day: n, time: '9am', title: 'Repairs' })]
+  ])('speaks of the one heading %s makes from a plural part name as one (#6853)', (componentId, one, item) => {
+    const about = (heading: string, headingLevel: string, days: string[]) => {
+      const s = fresh();
+      const page = pageAt(s, '/about/');
+      const r = applyOperations(s, [
+        { type: 'node.insert', owner: { kind: 'page', id: page.id }, componentId, props: { heading, headingLevel, items: days.map(item) } }
+      ]).state;
+      const node = r.pages[page.id].rootIds.at(-1);
+      return Object.values(pageOutline(r, page.id).groups).find((x) => x.nodeId === node)!;
+    };
+    const g = about('Repairs', 'h2', ['Monday']);
+    expect(groupItems(g)).toBe(`its ${one}`);
+    expect(groupRule(g)).toBe(`Its ${one} sits one level below its heading.`);
+    expect(groupRule(about('Repairs', 'h5', ['Monday']))).toContain(`Its ${one} is Heading 6, the lowest level`);
+    expect(groupRule(about('Repairs', 'h6', ['Monday']))).toBe(`Heading 6 is the lowest level, so its ${one} is Heading 6 too.`);
+    expect(groupRule(about('', 'h2', ['Monday']))).toBe(
+      `With no heading of its own, only its ${one} shows, one level below the level chosen here.`
+    );
+    const two = about('Repairs', 'h2', ['Monday', 'Tuesday']);
+    // The noun stays singular among several, where one of them is named ("the other category heading").
+    expect(two.noun).toBe(one);
+    expect(groupItems(two)).toBe(`both ${one}s`);
+    expect(groupRule(two)).toBe(`Its ${one}s sit one level below its heading.`);
+  });
+
   it('knows the section from its placement, a card title in it, or neither', () => {
     const { s, pageId, grid } = withGrid({ heading: 'Choose an instrument', headingLevel: 'h2' });
     const outline = pageOutline(s, pageId);
