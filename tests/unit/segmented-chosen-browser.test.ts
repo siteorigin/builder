@@ -404,15 +404,12 @@ describe.skipIf(!browserInstalled)('A segmented control’s chosen option', { ti
       expect(t.edge, t.tray).toEqual(['1px', strong]);
       expect(t.chosen.slice(1), t.tray).toEqual([ink, 'none']);
       // The pointer changes nothing on an option that cannot be chosen.
-      const option = `[data-tray="${t.tray}"] [data-size][aria-checked="false"] >> nth=-1`;
+      const option = `[data-tray="${t.tray}"] [data-size="${t.tray.includes('Phone') ? 'Desktop' : 'Phone'}"]`;
       await page.hover(option);
-      expect(
-        await page.locator(option).evaluate((el) => {
-          const s = getComputedStyle(el);
-          return [(el as HTMLElement).matches(':hover'), s.backgroundColor, s.color];
-        }),
-        t.tray
-      ).toEqual([true, 'rgba(0, 0, 0, 0)', ink]);
+      expect([await styleOf(`${option}:hover`, 'backgroundColor'), await styleOf(`${option}:hover`, 'color')], t.tray).toEqual([
+        'rgba(0, 0, 0, 0)',
+        ink
+      ]);
     }
     // Dark component design has a dot colour of its own, which the system's has to win over.
     await openSizes('dark', true);
