@@ -329,6 +329,7 @@ export function applyAiEvent(e: AiEvent) {
         now.snapshot.workspaceKey === key &&
         now.conversation?.id === e.conversationId &&
         (trackedRun(now, e.runId)?.status ?? 'stopping') !== 'stopping' &&
+        !trackedRun(now, e.runId)?.keeping &&
         openingInSite(now.snapshot.state, opening)
       );
     };
@@ -461,6 +462,7 @@ const sameRun = (a: RunState | undefined, b: RunState) =>
   a.conversationId === b.conversationId &&
   !!a.saveable === !!b.saveable &&
   !!a.capturing === !!b.capturing &&
+  !!a.keeping === !!b.keeping &&
   a.target === b.target;
 
 /** Moves between conversations, counted: only the latest one asked for shows its conversation. */

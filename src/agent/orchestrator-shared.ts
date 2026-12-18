@@ -669,9 +669,10 @@ export interface OrchestratorDeps {
   endpoints?(session: RunSession, runId: string, signal: AbortSignal): EndpointToolHost | null;
   /**
    * The site's Shopify store as the Shopify tools connect, read and install it (#3222), for run `runId` in `session`,
-   * ended with `signal`: null when that project is no longer open. Without it the tools are never offered.
+   * ended with `signal`, and what only reads the store with `reads` (#6943): null when that project is no longer open.
+   * Without it the tools are never offered.
    */
-  shopify?(session: RunSession, runId: string, signal: AbortSignal): ShopifyToolHost | null;
+  shopify?(session: RunSession, runId: string, signal: AbortSignal, reads: AbortSignal): ShopifyToolHost | null;
   /** One run's reads of the web pages its author names (#3270), ended with `signal`; without it the tool is never offered. */
   webPages?(signal: AbortSignal): WebPageHost;
   /**

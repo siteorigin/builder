@@ -44,8 +44,10 @@ export interface AgentShopifySession {
 export interface AgentShopifyDeps {
   session: AgentShopifySession;
   runId: string;
-  /** The run's Stop: a request under way is called off with it. */
+  /** The run's Stop and undo: an install under way is called off with it. */
   signal: AbortSignal;
+  /** Either of its stops (#6943): a request to the store under way, which changes nothing, is called off with it. */
+  reads?: AbortSignal;
   /**
    * Why the run may not use the store now (another project, closing), or null. `write`: the project must be writable
    * too; `code`: the endpoints also need Developer mode, as it was when the run started.
@@ -178,7 +180,7 @@ const failed = (e: unknown, connection: ShopifyConnection, signal: AbortSignal):
 
 /** The Shopify tools' host for one run. */
 export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
-  const { session, runId, signal } = deps;
+  const { session, runId, signal, reads = deps.signal } = deps;
   const transportOptions = { ...(deps.fetch ? { fetch: deps.fetch } : {}), ...(deps.wait ? { wait: deps.wait } : {}), retries: 1 };
   /** What the run did here, by file or name, as its card lists it. */
   const done = new Map<string, string>();
@@ -187,8 +189,8 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
   async function request<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const abort = new AbortController();
     const off = () => abort.abort();
-    if (signal.aborted) abort.abort();
-    signal.addEventListener('abort', off, { once: true });
+    if (reads.aborted) abort.abort();
+    reads.addEventListener('abort', off, { once: true });
     const forget = deps.track(abort);
     try {
       return await task(abort.signal);
@@ -196,7 +198,7 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
       // Whatever the task left going (a request beside one that failed) ends with it.
       abort.abort();
       forget();
-      signal.removeEventListener('abort', off);
+      reads.removeEventListener('abort', off);
     }
   }
 
@@ -256,7 +258,7 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
       const made = draftShopifyConnection(now, { mode: 'mock', shopDomain: domain });
       if ('message' in made) return { ok: false, message: made.message };
       const tested = await request((s) => testShopifyConnection(made.connection, { ...transportOptions, signal: s }));
-      if (signal.aborted) return { ok: false, message: 'Canceled.', canceled: true };
+      if (reads.aborted) return { ok: false, message: 'Canceled.', canceled: true };
       if (!tested.ok) return { ok: false, message: tested.message, ...(tested.canceled ? { canceled: true } : {}) };
       // Its own words for what it found, never the store's: a demo that read its catalogue, or an empty one.
       if (tested.check.state !== 'connected-demo' && tested.check.state !== 'empty-catalog')
@@ -305,7 +307,7 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
           return { ok: false, message: 'The site’s Shopify store changed while it was read. Read it again.' };
         return { ok: true, connectionId: c.connectionId, items, after: cursor };
       } catch (e) {
-        return { ok: false, message: failed(e, c, signal) };
+        return { ok: false, message: failed(e, c, reads) };
       }
     },
 
@@ -326,7 +328,7 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
           kind === 'product' ? client.getProduct({ ...lookup, signal: s }) : client.getCollection({ ...lookup, first: 1, signal: s })
         );
       } catch (e) {
-        return { ok: false, message: failed(e, c, signal) };
+        return { ok: false, message: failed(e, c, reads) };
       }
       // Exactly the one asked for, as the store names it: never another found by a looser match.
       if (

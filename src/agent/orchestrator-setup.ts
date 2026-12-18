@@ -386,7 +386,7 @@ export async function setUpAttempt(attempt: RunAttempt) {
   attempt.imageLibrary = attempt.delegation || ask ? null : (runHost.images?.() ?? null);
   attempt.endpointHost =
     !attempt.delegation && attempt.codeEnabled && deps.codeEnabled && runHost.endpoints ? runHost.endpoints(session, runId, signal) : null;
-  attempt.shopifyHost = !attempt.delegation && runHost.shopify ? runHost.shopify(session, runId, signal) : null;
+  attempt.shopifyHost = !attempt.delegation && runHost.shopify ? runHost.shopify(session, runId, signal, attempt.work) : null;
   attempt.describer =
     !attempt.delegation && !teacher && !ad.onDevice && deps.describer && runHost.describeImage
       ? await deps

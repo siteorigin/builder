@@ -26,9 +26,9 @@ async function landSaved(
   place: SavedInsertPlace,
   revision: number
 ): Promise<Inserted> {
-  const { runId, signal, session, library } = attempt;
+  const { runId, signal, work, session, library } = attempt;
 
-  if (signal.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
+  if (work.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
   if (attempt.restored) return refused(attempt, 'CONFLICT', restoredNothingMore(attempt.restored), false);
   if (attempt.authority.kind !== 'site') {
     const widen = attempt.current.tools.some((t) => t.name === 'request_wider_scope')
@@ -59,7 +59,8 @@ async function landSaved(
     (pageId, viewport, scheme) => measureLive(attempt, pageId, viewport, undefined, scheme),
     (pageId, viewport, scheme) => attempt.inspections.fresh(pageId, viewport, scheme)
   );
-  if (signal.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
+  // Stopped either way while the preview measured (#6943): nothing is begun.
+  if (work.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
   const before = session.state;
   const at = session.revision;
   const r = await library!.insert(runId, saved.id, saved.digest, place, revision, signal);
@@ -155,12 +156,12 @@ export async function addLibraryFont(
 
 /** Fontsource's families (#5569), to find one the model names: asked of Fontsource once a session, until the run stops. */
 export async function fontsourceFamilies(attempt: RunAttempt): ReturnType<NonNullable<ToolHost['fontsourceFamilies']>> {
-  const { signal, fontLibrary } = attempt;
+  const { work, fontLibrary } = attempt;
 
   const refusal = fontRefusal(attempt);
   if (refusal) return refusal;
-  const r = await fontLibrary!.fontsource(signal);
-  return signal.aborted ? refused(attempt, 'CANCELLED', 'Canceled', false) : r;
+  const r = await fontLibrary!.fontsource(work);
+  return work.aborted ? refused(attempt, 'CANCELLED', 'Canceled', false) : r;
 }
 
 /**

@@ -170,10 +170,13 @@ export function RemoteChat() {
   const modeMenu = useMenu();
   /** The answer and the stop on their way to the host: a second press waits for the first, and the panel shows it. */
   const answering = useRef<string | null>(null);
-  const stopSent = useRef<StopAsked | null>(null);
+  const stopSent = useRef<StopAsked[]>([]);
   const [answerPending, setAnswerPending] = useState<string | null>(null);
-  /** The request this guest pressed Stop on, and which: its question closes at once, rather than when the host's stop arrives. */
-  const [stopAsked, setStopAsked] = useState<StopAsked | null>(null);
+  /**
+   * The stops this guest pressed for a request, but for one that did not reach it: its question closes at once, rather
+   * than when the host's stop arrives. Stop and undo may follow Stop and keep, and either may fail alone.
+   */
+  const [stopsAsked, setStopsAsked] = useState<StopAsked[]>([]);
   const spentNote = useRef<HTMLDivElement>(null);
   const mine = ai && remote && ai.joinId === remote.joinId ? ai : null;
   const turns = mine?.turns ?? [];
@@ -192,9 +195,10 @@ export function RemoteChat() {
     }
   }, [sentTurns, mine?.joinId]);
   const running = mine?.activeRunId ? (turns.find((t) => t.runId === mine.activeRunId) ?? null) : null;
-  const stoppingNow = !!running && (running.status === 'stopping' || (stopAsked?.runId === running.runId && stopAsked.how === 'undo'));
+  const pressed = (how: StopMode) => !!running && stopsAsked.some((s) => s.runId === running.runId && s.how === how);
+  const stoppingNow = !!running && (running.status === 'stopping' || pressed('undo'));
   // Stopped, what it finished being checked and kept (#6943): only Stop and undo is left to press.
-  const keepingNow = !!running && !stoppingNow && (!!running.keeping || stopAsked?.runId === running.runId);
+  const keepingNow = !!running && !stoppingNow && (!!running.keeping || pressed('keep'));
   const asking =
     running && !running.result && running.question && !stoppingNow && !keepingNow ? { turn: running, question: running.question } : null;
   const answerKey = asking ? `${asking.turn.runId}:${asking.question.id}` : '';
@@ -239,6 +243,7 @@ export function RemoteChat() {
       );
     else if (stoppingNow)
       say(`${running.runId}:stopping`, running.ask ? 'Stopping the question.' : 'Stopping. Its changes are being undone.');
+    else if (keepingNow) say(`${running.runId}:keeping`, 'Stopping. Its changes so far are being checked, then kept.');
     // Answered, it goes back to work, and says how far it may now reach when the answer widened it.
     else if (running.answers?.length) {
       // How far it may reach is said when it widens, once; any later answer only says the work goes on.
@@ -249,7 +254,7 @@ export function RemoteChat() {
         widens ? 'Answer received. This request may now change the whole site.' : 'Answer received. The host’s AI is working again.'
       );
     } else say(`${running.runId}:start`, running.ask ? 'The host’s AI is reading the site.' : 'The host’s AI started on your request.');
-  }, [running?.runId, stoppingNow, asking?.question.id, running?.answers?.length, running?.widened, last?.result]);
+  }, [running?.runId, stoppingNow, keepingNow, asking?.question.id, running?.answers?.length, running?.widened, last?.result]);
   // The last request ending takes the box away when nothing is written in it: focus goes to the note that says so.
   const spentIdle = !!mine?.access.allowed && mine.access.turnsLeft === 0 && !running && !text.trim();
   useLayoutEffect(() => {
@@ -669,7 +674,7 @@ export function RemoteChat() {
           !now.result &&
           now.status !== 'stopping' &&
           !now.keeping &&
-          stopSent.current?.runId !== turn.runId;
+          !stopSent.current.some((s) => s.runId === turn.runId);
         toast(
           waits ? 'Your answer couldn’t be sent. Try again.' : 'That question is no longer waiting for an answer.',
           waits ? 'error' : 'info'
@@ -681,18 +686,28 @@ export function RemoteChat() {
   const stop = (runId: string, how: StopMode) => {
     focusComposer();
     // A second press of the same Stop waits for the first; Stop and undo can still follow Stop and keep.
-    if (stopSent.current?.runId === runId && (stopSent.current.how === how || how === 'keep')) return;
+    const before = stopSent.current.filter((s) => s.runId === runId);
+    if (before.some((s) => s.how === how || how === 'keep')) return;
     const asked: StopAsked = { runId, how };
-    stopSent.current = asked;
-    setStopAsked(asked);
+    const stands = (stops: StopAsked[]) => {
+      stopSent.current = stops;
+      setStopsAsked(stops);
+    };
+    stands([...before, asked]);
     void (how === 'keep' ? api.remote.aiStop(remote.joinId, runId, how) : api.remote.aiStop(remote.joinId, runId))
       .catch(() => false)
       .then((ok) => {
-        if (stopSent.current === asked) stopSent.current = null;
-        if (ok || getState().remoteAi?.activeRunId !== runId) return;
-        // Not stopped: its question, if it has one, can be answered again.
-        setStopAsked((s) => (s === asked ? null : s));
-        toast('It couldn’t be stopped. Try again.', 'error');
+        if (ok) return;
+        // Not stopped by this one: without another, its question, if it has one, can be answered again.
+        const others = stopSent.current.filter((s) => s !== asked);
+        if (others.length !== stopSent.current.length) stands(others);
+        if (getState().remoteAi?.activeRunId !== runId) return;
+        // A Stop and keep that failed says nothing once Stop and undo was pressed: that one says how it went.
+        if (others.some((s) => s.runId === runId && s.how === 'undo')) return;
+        toast(
+          others.some((s) => s.runId === runId) ? 'Its changes couldn’t be undone. Try again.' : 'It couldn’t be stopped. Try again.',
+          'error'
+        );
       });
   };
   let strip: ReactNode = null;

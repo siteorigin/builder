@@ -365,7 +365,7 @@ export interface Toast {
    *  edits: a later save of the field retires it (retireRefusals). */
   refused?: Record<string, number>;
   /** A notice can outlive what its action is for, so the action is withdrawn once that has gone: `stops` names the
-   *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to; `live`
+   *  AI request its stop is for, and `opening` the opening of the project whose content the action goes to; `live`
    *  marks an Update live site (#3068), offered only while the store holds it (lib/publish-changes.ts takes it down). */
   action?: {
     label: string;

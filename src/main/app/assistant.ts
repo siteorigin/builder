@@ -252,7 +252,7 @@ function liveRunHost(session: NonNullable<typeof controller.session>): RunHost {
     },
     sources: (signal, runId) => controller.agentSources(signal, runId),
     endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
-    shopify: (session, runId, signal) => controller.agentShopify(session, runId, signal),
+    shopify: (session, runId, signal, reads) => controller.agentShopify(session, runId, signal, reads),
     library: () => controller.agentLibrary(),
     fontLibrary: () => controller.agentFontLibrary(),
     images: () => controller.agentImages()

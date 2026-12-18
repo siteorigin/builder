@@ -3413,7 +3413,7 @@ function DraftField({
 
 const HELD_LABELS: Record<HeldAction, string> = {
   'save-now': 'Save now',
-  'stop-apply': 'Stop AI and apply my edit',
+  'stop-apply': 'Undo the AI’s changes and apply my edit',
   apply: 'Apply my edit',
   replace: 'Replace with my edit',
   copy: 'Copy text',
@@ -3785,7 +3785,7 @@ const KEEPS_EDIT = new Set<HeldAction>(['save-now', 'stop-apply', 'apply', 'repl
 /** A typed edit that could not be saved as it was made (the AI was working, or its field changed somewhere else
  *  meanwhile): kept, with what can be done with it now. */
 function HeldEditRow({ h, aiRunId }: { h: HeldEdit; aiRunId: string | null }) {
-  const phase = useStore((s) => runPhase(editRunStatus(s)));
+  const phase = useStore((s) => (s.runKeeping && s.activeRunId === aiRunId ? 'keeping' : runPhase(editRunStatus(s))));
   const saveable = useStore((s) => s.runSaveable && s.runMode !== 'ask' && s.activeRunId === aiRunId);
   const { message, actions } = heldPrompt(h, !!aiRunId, phase, saveable);
   const row = useRef<HTMLDivElement>(null);
@@ -3807,7 +3807,7 @@ function HeldEditRow({ h, aiRunId }: { h: HeldEdit; aiRunId: string | null }) {
     // Saved beside the question the AI waits on: nothing is stopped.
     else if (a === 'save-now') void saveHeldNow(h.id);
     else if (a === 'copy') copy(h.text ?? '');
-    // Only "Stop AI and apply my edit" stops anything, and only the request the row showed.
+    // Only "Undo the AI’s changes and apply my edit" stops anything, and only the request the row showed.
     else void applyHeld(h.id, { replace: a === 'replace', stopRunId: a === 'stop-apply' ? (aiRunId ?? undefined) : undefined });
   };
   return (
@@ -4037,7 +4037,7 @@ export function Toasts({ children }: { children?: ReactNode }) {
     return prev.view === 'cards' ? `${things(useStore.getState().unsentTexts.length)} kept ${where}.` : null;
   });
   const snapshot = useStore((s) => s.snapshot);
-  // Stop AI applies to the request still running, and never once AI features are off (#3385): that already stopped it.
+  // A stop applies to the request still running, and never once AI features are off (#3385): that already stopped it.
   const aiRunId = useStore((s) => (s.snapshot?.aiBusy && s.settings?.ai?.enabled !== false ? (s.snapshot.aiRunId ?? null) : null));
   const dialogOpen = useDialogOpen();
   const previewing = useStore((s) => s.mode === 'preview');

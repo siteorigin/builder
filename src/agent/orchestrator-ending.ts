@@ -309,7 +309,7 @@ export async function endBeforeWork(
  * the run is decided: one taken away while it finished leaves nothing of it.
  */
 export async function completeRun(attempt: RunAttempt, named: string, versions: string[] = []) {
-  const { run, signal, runHost, session, savedVersions, versionsQueued, versionChecks, noteStage, delegation, executedOps } = attempt;
+  const { run, work, runHost, session, savedVersions, versionsQueued, versionChecks, noteStage, delegation, executedOps } = attempt;
 
   // A run that changed only the brief is named for that, never with the request's (or the reply's) private words.
   const label = briefOnly(executedOps) ? BRIEF_RUN_LABEL : tasksOnly(executedOps) ? TASK_RUN_LABEL : named;
@@ -341,7 +341,7 @@ export async function completeRun(attempt: RunAttempt, named: string, versions: 
   if (!versions.length || !session.completeRunWithVersions) return session.completeRun(label, undefined, stillWanted, notes);
   // The versions are saved in the same turn of the project's queue as the commit: no edit of the author's lands
   // between the changes and the version that holds them. Stopped once the changes are kept, those not saved yet are not.
-  const r = await session.completeRunWithVersions(label, versions, stillWanted, () => signal.aborted, notes);
+  const r = await session.completeRunWithVersions(label, versions, stillWanted, () => work.aborted, notes);
   if (!r.committed)
     versionsNotSaved(
       attempt,
@@ -484,6 +484,8 @@ export async function revertAndFinish(
 
   run.steerable = false;
   const handOff = escalate && status === 'failed' && (await readyToHandOff(attempt)) ? escalate : null;
+  // Asked to stop and keep (#6943) as it failed, or while the next tier was got ready: its work is still in place.
+  if (escalate && attempt.keepAsked && !attempt.endingAsAsked) return stopAsAsked(attempt);
   // A question holds nothing and changed nothing, so it just ends.
   if (ask) {
     await finish(attempt, status, summary, { error, usage: attempt.usage, ...sendAgain(repair) });
@@ -635,6 +637,8 @@ export async function revertAndFinish(
   // would make twice, and was not stopped meanwhile (#3974).
   // A request that ends changing nothing (#2838) says so only once its changes are confirmed undone.
   const unconfirmed = status === 'no-changes' && attempt.mutated && !r.restored;
+  // Stop and undo came while a run stopped to keep only the file it made (#6943) let go of the project: nor is that kept.
+  const undone = status === 'no-changes' && attempt.endingAsAsked && signal.aborted;
   const outcome =
     attempt.mutated && r.restored
       ? ' The project was restored to how it was before this request.'
@@ -645,7 +649,7 @@ export async function revertAndFinish(
           : repair && !attempt.mutated
             ? ` ${UNCHANGED}`
             : '';
-  await finish(attempt, unconfirmed ? 'failed' : status, `${summary}${outcome}`, {
+  await finish(attempt, unconfirmed ? 'failed' : undone ? 'cancelled' : status, `${undone ? 'Stopped.' : summary}${outcome}`, {
     error,
     usage: attempt.usage,
     ...sendAgain(
@@ -712,6 +716,7 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
     await revertAndFinish(attempt, 'failed', `Stopped after ${what}.`, error, undefined, [], stall);
     return;
   }
+  if (attempt.keepAsked) return stopAsAsked(attempt);
   if (!changedHere(attempt)) {
     // A History step the run took is a change, which the card names (see revertAndFinish).
     await revertAndFinish(
@@ -886,11 +891,13 @@ async function keepSoFar(attempt: RunAttempt, { stopped, early, here, nothing, r
     attempt.rebuildPin?.made && Object.hasOwn(session.state.components, attempt.rebuildPin.made)
       ? session.state.components[attempt.rebuildPin.made].name
       : null;
+  // A variation's changes are its branch's (#5176), never a step of the site's History: no undo is offered for them.
+  const undo = (it: string) => (run.target === 'draft' ? '' : `, and you can undo ${it} in one step`);
   if (attempt.rebuild && kept) {
     await finish(
       attempt,
       'partial',
-      `${early}. “${kept}” is built, shows at phone and desktop widths and is kept in Your components, and you can undo it in one step. Ask for any change still to make to it in a new request, or edit it in Component Studio.`,
+      `${early}. “${kept}” is built, shows at phone and desktop widths and is kept in Your components${undo('it')}. Ask for any change still to make to it in a new request, or edit it in Component Studio.`,
       {
         changes: [...stepChanges(attempt), ...changes],
         checks: [...buildChecks(attempt, diags, unresolved), ...(rebuilt ? [rebuilt.row] : []), ...motion.rows, row],
@@ -904,7 +911,7 @@ async function keepSoFar(attempt: RunAttempt, { stopped, early, here, nothing, r
   await finish(
     attempt,
     'partial',
-    `${early}${here}. The changes so far are checked and kept, and you can undo them in one step. Reply "continue" to carry on.`,
+    `${early}${here}. The changes so far are checked and kept${undo('them')}. Reply "continue" to carry on.`,
     {
       changes: [...stepChanges(attempt), ...changes],
       checks: [

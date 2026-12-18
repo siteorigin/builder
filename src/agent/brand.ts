@@ -71,7 +71,7 @@ import {
 import { fieldError, type FieldIssue } from './macros';
 import type { JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
-import { applyFailure, toolError } from './result';
+import { applyFailure, leaving, toolError } from './result';
 
 /** The site's motion style (#3499): an entrance for the top-level sections of its pages and collection layouts, or "" to remove the style. */
 const MOTION_ENTRANCE_CHOICES = ['', 'none', ...APPEAR_PRESETS] as ['', 'none', ...string[]];
@@ -390,7 +390,8 @@ export async function addLibraryFontsFor(
     ).values()
   ];
   if (!wanted.length) return { ok: true, revision: expectedRevision, ops: [], families: [] };
-  const refuse = (outcome: ToolOutcome) => ({ ok: false as const, outcome });
+  const added: EditOperation[] = [];
+  const refuse = (outcome: ToolOutcome) => ({ ok: false as const, outcome: leaving(outcome, added) });
   if (!host.addLibraryFont)
     return refuse(
       toolError('SCOPE_MISMATCH', `${wanted.map(cannotAdd).join(' ')} Nothing in this batch was applied.`, {
@@ -410,7 +411,6 @@ export async function addLibraryFontsFor(
     );
   const reach = host.outsideReach?.(ops);
   if (reach) return refuse(toolError('SCOPE_MISMATCH', reach, { revision: host.revision() }));
-  const added: EditOperation[] = [];
   // The families whose files this batch brought, by the name the project gives them.
   const landed: string[] = [];
   // A refusal after a font has landed says so to the author (#6941): that font stays.
@@ -1039,16 +1039,19 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
       if (!r.ok) {
         const before = landed.length ? ` The fonts added before it (${landed.join(', ')}) stay in the project.` : '';
         const from = ref.source === 'fontsource' ? 'downloaded from Fontsource' : 'added from the font library';
-        return {
-          ok: false,
-          content: {
-            revision: r.revision,
-            error: {
-              ...r.error,
-              message: `${name} could not be ${from}, so nothing else in this call was applied: ${r.error.message}${before}`
+        return leaving(
+          {
+            ok: false,
+            content: {
+              revision: r.revision,
+              error: {
+                ...r.error,
+                message: `${name} could not be ${from}, so nothing else in this call was applied: ${r.error.message}${before}`
+              }
             }
-          }
-        };
+          },
+          added
+        );
       }
       added.push(...r.ops);
       if (r.ops.length) landed.push(r.family);
@@ -1068,9 +1071,9 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     ? await host.apply(ops, expected, 'Update site brand', callId)
     : { ok: true as const, revision: expected, results: [] };
   if (!res.ok)
-    return applyFailure(
-      res,
-      landed.length ? `The fonts added from the font library (${landed.join(', ')}) stay in the project.` : undefined
+    return leaving(
+      applyFailure(res, landed.length ? `The fonts added from the font library (${landed.join(', ')}) stay in the project.` : undefined),
+      added
     );
   return {
     ok: true,

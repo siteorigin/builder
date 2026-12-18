@@ -2135,8 +2135,8 @@ export class Controller {
     return this.shopify.shopifyRemap(request, opening);
   }
 
-  agentShopify(session: unknown, runId: string, signal: AbortSignal): ShopifyToolHost | null {
-    return this.shopify.agentShopify(session, runId, signal);
+  agentShopify(session: unknown, runId: string, signal: AbortSignal, reads?: AbortSignal): ShopifyToolHost | null {
+    return this.shopify.agentShopify(session, runId, signal, reads);
   }
 
   agentSources(signal: AbortSignal, runId?: string): SourceToolHost {

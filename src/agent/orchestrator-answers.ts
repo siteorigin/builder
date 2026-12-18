@@ -44,6 +44,7 @@ import {
   revertAndFinish,
   reviewFields,
   reviewSaid,
+  stopAsAsked,
   versionsNotSaved
 } from './orchestrator-ending';
 import {
@@ -156,6 +157,7 @@ export async function judgeEdit(attempt: RunAttempt): Promise<Round> {
   const carried = !changedHere(attempt) && macros.pendingLinks.length ? await connectLinks(attempt) : null;
   const waiting = carried?.missing ?? [];
   if (signal.aborted) throw new Error('Canceled');
+  if (attempt.keepAsked) return ended(stopAsAsked(attempt));
   // A page that was rejected or skipped and never retried counts even if nothing else changed.
   if (!attempt.restored && !changedHere(attempt) && (macros.drafts.size || missing(attempt).length || waiting.length) && !attempt.nudged) {
     resumeForNudge(
@@ -182,6 +184,8 @@ export async function judgeEdit(attempt: RunAttempt): Promise<Round> {
 /**
  * Check what the run changed: its links, its build, the pages and shop sections it left unfinished, and the preview.
  * What it finds goes back to the model while there is room to fix it; otherwise the changes are kept, with it said.
+ * Asked to stop and keep them at any point of it (#6943), the run ends as stopAsAsked ends one: the checks have their own
+ * time there, and nothing it had still to do (a version to save, a review edition) is begun.
  */
 async function checkChanges(attempt: RunAttempt): Promise<Round> {
   const { run, msg, signal, runHost, session, briefAllowance, taskAllowance, macros, requestText, items, stubsNamed, owner } = attempt;
@@ -192,6 +196,7 @@ async function checkChanges(attempt: RunAttempt): Promise<Round> {
   if (signal.aborted) throw new Error('Canceled');
   const diags = [...projectDiagnostics(attempt), ...(await untilStopped(runHost.compileAll(), signal))];
   if (signal.aborted) throw new Error('Canceled');
+  if (attempt.keepAsked) return ended(stopAsAsked(attempt));
   const { fresh } = sortErrors(attempt, diags);
   if (fresh.length) {
     v.status = 'error';
@@ -325,13 +330,8 @@ async function checkChanges(attempt: RunAttempt): Promise<Round> {
   if (canChoose) unfinished.push(...unchosen.map((e) => emptyShopifyIssue(e)));
   // The application checks the pages the run changed in the preview itself (#742). What the run broke goes back
   // to the model on the validation errors' repair budget.
-  // One asked to stop meanwhile (#6943) has the time a run stopped at a limit has for it, however little is left.
-  const { broke, unresolved } = await previewCheck(
-    attempt,
-    attempt.keepAsked
-      ? Date.now() + Math.max(attempt.limitMs - (attempt.activeMs + Date.now() - attempt.lastResume), LIMITS.finalCheckMs)
-      : undefined
-  );
+  const { broke, unresolved } = await previewCheck(attempt);
+  if (attempt.keepAsked) return ended(stopAsAsked(attempt));
   if (broke.length) {
     if (attempt.repairs >= LIMITS.repairPasses) {
       // What the run brought in is shown with the rollback: the changes it describes are gone.
@@ -360,6 +360,7 @@ async function checkChanges(attempt: RunAttempt): Promise<Round> {
   // A design made one's own (#3478) is kept only once both widths show it. What they find goes back to the model
   // on the repair budget; a check that cannot run, or problems left once it is spent, keep nothing.
   const rebuilt = await rebuildCheck(attempt);
+  if (attempt.keepAsked) return ended(stopAsAsked(attempt));
   if (rebuilt?.unchecked) {
     await revertAndFinish(
       attempt,
@@ -399,6 +400,7 @@ async function checkChanges(attempt: RunAttempt): Promise<Round> {
   // budget of its own (never the repairs a broken page needs); what is left after that is listed, never rolled
   // back: the check may misread a page, and nothing measured it before the run.
   const motion = await motionCheck(attempt);
+  if (attempt.keepAsked) return ended(stopAsAsked(attempt));
   if (motion.problems.length && !attempt.motionNudged && roomToFix(attempt)) {
     attempt.motionNudged = true;
     owner.setStatus(run, 'repairing');

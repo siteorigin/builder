@@ -3745,6 +3745,16 @@
     grid-area: 1 / 3;
     align-self: center;
   }
+  /* Two names do not fit beside the pause in a narrow dock: they take the row under what the request may change. */
+  .run-strip.asking.two-stops {
+    grid-template-rows: auto auto auto;
+  }
+  .run-strip.asking.two-stops .run-phase {
+    grid-column: 2 / 4;
+  }
+  .run-strip.asking.two-stops .run-actions {
+    grid-area: 3 / 1 / 4 / 4;
+  }
   /* Stop stays one click away in the quiet ink of the lines around it, and takes the full ink when pointed at. */
   .run-strip.asking :is(.run-stop, .run-keep):not(:disabled, [aria-disabled='true']) {
     color: var(--text-2);

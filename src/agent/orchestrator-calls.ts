@@ -443,8 +443,9 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   // A subsequent mutation invalidates the receipt, and a different assignment can still proceed.
   if (assignmentKey && call.name === 'edit_section' && outcome.content.ok && outcome.content.changed === false)
     attempt.assignment = { key: assignmentKey, revision: readRevision(attempt), unchanged: true };
-  // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully.
-  if (outcome.ok && outcome.mutated) {
+  // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully. A call that failed
+  // part way may have left some (fonts added ahead of a refused batch), which are kept or undone with the rest.
+  if (outcome.mutated) {
     attempt.assignment = assignmentKey ? { key: assignmentKey, revision: readRevision(attempt) } : undefined;
     // Whatever comes later in this turn was planned against the revision this just moved.
     batch.mutationTried = true;
