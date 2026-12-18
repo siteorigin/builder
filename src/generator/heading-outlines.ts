@@ -338,10 +338,13 @@ function headingsIn(
     const conditions = [...(scope?.conditions ?? []), ...asks].filter((c) => !own || c.key.slice(c.key.indexOf(':') + 1) !== own);
     const b: HeadingBreak = { at: out.length, ...(conditions.length ? { conditions } : {}) };
     breaks.push(b);
-    for (const slot of scope?.slots ?? []) breaksBySlot.set(slot, [...(breaksBySlot.get(slot) ?? []), { b, own }]);
+    record(b, own, scope?.slots ?? []);
+  };
+  const record = (b: HeadingBreak, own: string | undefined, slots: readonly string[]) => {
+    for (const slot of slots) breaksBySlot.set(slot, [...(breaksBySlot.get(slot) ?? []), { b, own, slots }]);
   };
   // The breaks shown through each slot, which a slot shown again shows where it is too.
-  const breaksBySlot = new Map<string, Array<{ b: HeadingBreak; own?: string }>>();
+  const breaksBySlot = new Map<string, Array<{ b: HeadingBreak; own?: string; slots: readonly string[] }>>();
   // The headings shown through each slot: a slot shown again (by a second slot of that name) repeats them.
   const bySlot = new Map<string, OutlineHeading[]>();
   let showing: ScreenSize[][] = [];
@@ -457,10 +460,14 @@ function headingsIn(
         }
         // A break shows here too, for the entries this slot shows it to: what this slot asks, and what the content
         // asks inside it.
-        for (const { b, own } of breaksBySlot.get(slot) ?? []) {
+        for (const { b, own, slots } of [...(breaksBySlot.get(slot) ?? [])]) {
           const inner = (b.conditions ?? []).filter((c) => !first.includes(c));
           const conditions = [...now.filter((c) => !own || c.key.slice(c.key.indexOf(':') + 1) !== own), ...inner];
-          breaks.push({ at: out.length, ...(conditions.length ? { conditions } : {}) });
+          const again: HeadingBreak = { at: out.length, ...(conditions.length ? { conditions } : {}) };
+          breaks.push(again);
+          // Shown through the slots around it, as the first was, and through those around this slot: a slot further
+          // out shown again shows this one again too.
+          record(again, own, [...new Set([...slots.filter((s) => s !== slot), ...(scope.slots ?? [])])]);
         }
       },
       node: (n, scope, reportId, inDef) => {

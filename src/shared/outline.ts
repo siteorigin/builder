@@ -320,13 +320,16 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
   }
   for (const s of review.skips) {
     rows[s.index].skip = { after: s.after, suggest: s.suggest };
-    // Where the skip shows: each size the heading shows at whose own heading before it there is more than one level up.
+    // Where the skip shows: each size the heading shows at where a heading before it that a page showing it may step
+    // from is more than one level up. Past one only some entries show, an entry may step from one further up.
     const h = outline[s.index];
     const sizes = headingSizes(h);
     const at = sizes.filter((z) => {
       for (let j = s.index - 1; j >= 0; j--) {
         const o = outline[j];
-        if (o.owner.kind !== 'shell' && headingSizes(o).includes(z) && showTogether(o, h)) return h.level > o.level + 1;
+        if (o.owner.kind === 'shell' || !headingSizes(o).includes(z) || !showTogether(o, h)) continue;
+        if (h.level > o.level + 1) return true;
+        if (!o.conditions?.length) return false;
       }
       return false;
     });

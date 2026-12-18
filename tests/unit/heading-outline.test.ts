@@ -2943,6 +2943,50 @@ describe('collection layouts (#2305)', () => {
     expect(headingWarnings(s)).toEqual([]);
   });
 
+  it('judges no level across the entry’s text that every entry sees through slots shown again inside others (#6969)', () => {
+    const { s, layout } = team();
+    const box = (id: string, on: object, children: string[]) => ({ id, kind: 'element', tag: 'div', children, ...on }) as GraphNode;
+    const slot = (id: string, name: string) => ({ id, kind: 'slot', slot: name }) as GraphNode;
+    const either = (field: string, name: string) => [
+      box('root', {}, ['with', 'without']),
+      box('with', { when: { $prop: field } }, ['a']),
+      box('without', { unless: { $prop: field } }, ['b']),
+      slot('a', name),
+      slot('b', name)
+    ];
+    // The entry's text in a design that shows it whether or not the entry has a role, placed in one that shows it
+    // whether or not the entry is a lead.
+    projectDef(
+      s,
+      'by-role',
+      { role: { type: 'string', label: 'Role', default: '' } } as ComponentDefinition['properties'],
+      either('role', 'body'),
+      {
+        slots: { body: { label: 'Body' } } as never
+      }
+    );
+    projectDef(
+      s,
+      'by-lead',
+      { lead: { type: 'boolean', label: 'Lead', default: false } } as ComponentDefinition['properties'],
+      either('lead', 'main'),
+      {
+        slots: { main: { label: 'Main' } } as never
+      }
+    );
+    const instance = (id: string, definitionId: string, props: object, slots: object) =>
+      ({ id, kind: 'instance', definitionId, props, variants: {}, overrides: {}, slots }) as unknown as GraphNode;
+    layout.rootIds = ['n_top', 'n_outer', 'n_after'];
+    layout.nodes = {
+      n_top: heading('n_top', 'h1', 'Top'),
+      n_outer: instance('n_outer', 'by-lead', { lead: { $entry: 'field.lead' } }, { main: ['n_inner'] }),
+      n_inner: instance('n_inner', 'by-role', { role: { $entry: 'field.role' } }, { body: ['n_text'] }),
+      n_text: { id: 'n_text', kind: 'text', rich: true, text: { $entry: 'body' } } as unknown as GraphNode,
+      n_after: heading('n_after', 'h3', 'After')
+    };
+    expect(headingWarnings(s)).toEqual([]);
+  });
+
   it('judges a level from every heading an entry may step from, not only the nearest (#6969)', () => {
     const { s, layout } = team();
     layout.rootIds = ['n_top', 'n_sub', 'n_after'];
@@ -2953,6 +2997,9 @@ describe('collection layouts (#2305)', () => {
     };
     // An entry without a role goes from the Heading 1 to the Heading 3: the level suggested settles every entry.
     expect(pageOutline(s, template).review.skips).toEqual([{ index: 2, after: 1, suggest: 2 }]);
+    // At every size, also where the Heading 2 shows only on phones.
+    layout.nodes.n_sub.styles = { base: { hidden: true }, phone: { hidden: false } } as never;
+    expect(pageOutline(s, template).rows.find((r) => r.heading.nodeId === 'n_after')!.skip).toEqual({ after: 1, suggest: 2 });
     // Every entry shows a Heading 2 before it.
     layout.nodes.n_other = { ...heading('n_other', 'h2', 'Without one'), unless: { $entry: 'field.role' } };
     layout.rootIds.splice(2, 0, 'n_other');
