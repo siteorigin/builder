@@ -75,6 +75,9 @@ export function canShowTogether(a: readonly EntryCondition[] = [], b: readonly E
 /** How many ways canLeaveNone tries, for one question, before it gives the answer its caller takes when it cannot tell. */
 export const TRIES = 5000;
 
+/** How many of the rest canLeaveNone keeps from showing at once, one within another, before it stops: past them, the stack could run out. */
+const DEPTH = 1000;
+
 /** How canLeaveNone answers a question it cannot settle, and how long it may try. */
 export interface LeaveNoneLimits {
   /** The answer once the ways to try run out: by default, that some entry may be left with none. */
@@ -106,7 +109,7 @@ export function canLeaveNone(
   // the tries run out, nothing more is tried.
   const without = (held: readonly EntryCondition[], i: number): boolean => {
     if (i === cases.length) return true;
-    if (tries >= TRIES || (budget && budget.left <= 0)) {
+    if (tries >= TRIES || i >= DEPTH || (budget && budget.left <= 0)) {
       out = true;
       return false;
     }

@@ -2677,6 +2677,18 @@ describe('collection layouts (#2305)', () => {
     expect(canLeaveNone([[]], [[is('stored:title', 'present'), is('stored:field.role', 'present')]])).toBe(true);
     // Shown only without a title, it shows for no entry.
     expect(canLeaveNone([[]], [[is('stored:title', 'absent')]])).toBe(true);
+    // An entry with a role shows one needing a title and a role.
+    expect(
+      canLeaveNone([[is('stored:field.role', 'present')]], [[is('stored:title', 'present'), is('stored:field.role', 'present')]])
+    ).toBe(false);
+    // So many, one within another, that the stack could run out: not settled.
+    const many = Array.from({ length: 2500 }, (_, i) => [
+      is('stored:title', 'present'),
+      { key: 'stored:field.team', test: 'is', value: `t${i}` }
+    ]);
+    const gone = [[is('stored:field.role', 'present')]];
+    expect(canLeaveNone(gone, [...many, [is('stored:field.role', 'present')]] as EntryCondition[][])).toBe(true);
+    expect(canLeaveNone(gone, [...many, [is('stored:field.role', 'present')]] as EntryCondition[][], { unsure: false })).toBe(false);
   });
 
   it('names only the Heading 1s shown with another, and offers no change that leaves an entry without one (#6919)', () => {
@@ -2882,9 +2894,14 @@ describe('collection layouts (#2305)', () => {
     delete (layout.nodes.n_more as TextNode).when;
     box.when = { $entry: 'title' };
     expect(headingWarnings(s)).toEqual([]);
-    // Shown only for one title, it is still only some entries' text.
-    box.when = { ref: { $entry: 'title' }, eq: 'Ana Ruiz' } as GraphNode['when'];
-    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_more']]);
+    // Shown only for one title, or for all but one, it is still only some entries' text.
+    for (const when of [
+      { ref: { $entry: 'title' }, eq: 'Ana Ruiz' },
+      { ref: { $entry: 'title' }, ne: 'Ana Ruiz' }
+    ]) {
+      box.when = when as GraphNode['when'];
+      expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_more']]);
+    }
   });
 
   it('takes a break check no quick answer settles as covering the step, and weighs breaks only where a step skips (#7023)', () => {
@@ -2907,18 +2924,43 @@ describe('collection layouts (#2305)', () => {
       reviewHeadings([h('n_a', 1), h('n_b', 3)], true, false, { breaks: [{ at: 1, conditions: [is('c0', 'present')] }] }).skips
     ).toEqual([{ index: 1, after: 1, suggest: 2 }]);
     // Many headings after the same breaks, each for entries of another kind: none that steps one level down is
-    // weighed, and those that skip are weighed within a bound on the whole review.
-    const kinds = (level: number) =>
-      Array.from({ length: 400 }, (_, i) => h(`n_${level}_${i}`, level, [{ key: 'stored:kind', test: 'is', value: `k${i}` }]));
-    for (const level of [2, 3]) {
-      const started = performance.now();
-      const review = reviewHeadings([h('n_a', 1), ...kinds(level)], true, false, { breaks });
-      expect(performance.now() - started).toBeLessThan(500);
-      expect(review.skips).toEqual([]);
+    // weighed, and those that skip are weighed within the review's tries, four questions' worth, each its own at most.
+    // A question reads each break's conditions once.
+    const kind = (i: number): EntryCondition[] => [{ key: 'stored:kind', test: 'is', value: `k${i}` }];
+    const kinds = (level: number) => Array.from({ length: 400 }, (_, i) => h(`n_${level}_${i}`, level, kind(i)));
+    let read = 0;
+    const counted = [...pairs, ...ways].map((conditions) => ({
+      at: 1,
+      get conditions() {
+        read++;
+        return conditions;
+      }
+    }));
+    for (const [level, questions] of [
+      [2, 0],
+      [3, 4]
+    ]) {
+      read = 0;
+      expect(reviewHeadings([h('n_a', 1), ...kinds(level)], true, false, { breaks: counted }).skips).toEqual([]);
+      expect(read / counted.length).toBe(questions);
     }
     // Once the review's tries are spent, a skip with no break between is still judged.
-    const outline = [h('n_a', 1), ...kinds(3), h('n_last', 5, [{ key: 'stored:kind', test: 'is', value: 'k399' }])];
+    const outline = [h('n_a', 1), ...kinds(3), h('n_last', 5, kind(399))];
     expect(reviewHeadings(outline, true, false, { breaks }).skips).toEqual([{ index: 401, after: 3, suggest: 4 }]);
+    // Each question is the breaks of its step and what both its headings ask: one asked before does not answer another.
+    const some = [{ at: 1, conditions: kind(0) }];
+    expect(reviewHeadings([h('n_a', 1), h('n_b', 3, kind(0)), h('n_c', 3, kind(1))], true, false, { breaks: some }).skips).toEqual([
+      { index: 2, after: 1, suggest: 2 }
+    ]);
+    const steps = [{ at: 1 }, { at: 2, conditions: kind(0) }];
+    expect(reviewHeadings([h('n_a', 1), h('n_b', 3), h('n_c', 5)], true, false, { breaks: steps }).skips).toEqual([
+      { index: 2, after: 3, suggest: 4 }
+    ]);
+    // A step's breaks are those after the heading before it, up to the heading itself.
+    const around = [{ at: 1 }, { at: 3 }];
+    expect(reviewHeadings([h('n_a', 1), h('n_b', 3), h('n_c', 5), h('n_d', 5)], true, false, { breaks: around }).skips).toEqual([
+      { index: 2, after: 3, suggest: 4 }
+    ]);
   });
 
   it('judges no level across an index’s list of entries, whose cards each entry fills', () => {
