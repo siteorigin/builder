@@ -67,9 +67,10 @@ export function knownItem(connectionId: string | null | undefined, kind: Kind, i
   return connectionId ? known.get(keyOf(connectionId, kind, id)) : undefined;
 }
 
-/** Re-renders with each change to what is known. */
+const current = () => version;
+/** Re-renders with each change to what is known (and draws as it stands on a server render, a test's static markup). */
 export function useKnownItems(): number {
-  return useSyncExternalStore(subscribe, () => version);
+  return useSyncExternalStore(subscribe, current, current);
 }
 
 /** When the store of this connection last answered anything: a picker that couldn't reach it tries again then. */

@@ -18,7 +18,15 @@ vi.mock('../../src/renderer/src/store', () => ({
   }
 }));
 
-type Items = typeof import('../../src/renderer/src/lib/shopify-items');
+type Kind = 'product' | 'collection';
+/** The module, loaded by a path the type check doesn't follow into the editor's store (as ai-event-routing.test.ts does). */
+interface Items {
+  readDue(at: { opening: string | null; connectionId: string | null }, kind: Kind, ids: readonly string[]): void;
+  readAgain(at: { opening: string | null; connectionId: string }, kind: Kind): void;
+  rememberItems(connectionId: string, kind: Kind, items: readonly ShopifyCatalogueItem[]): void;
+  knownItem(connectionId: string | null | undefined, kind: Kind, id: string): ShopifyCatalogueItem | null | undefined;
+}
+const load = (path: string) => import(/* @vite-ignore */ path);
 let lib: Items;
 const AT = { opening: 'project', connectionId: 'demo' };
 const id = (n: number) => `gid://shopify/Product/${n}`;
@@ -30,7 +38,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 beforeEach(async () => {
   asks.length = 0;
   vi.resetModules();
-  lib = await import('../../src/renderer/src/lib/shopify-items');
+  lib = (await load('../../src/renderer/src/lib/shopify-items')) as Items;
 });
 afterEach(() => vi.useRealTimers());
 
