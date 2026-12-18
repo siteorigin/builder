@@ -14,7 +14,6 @@ import {
 } from '@shared/first-steps';
 import { holdingMode } from '@shared/site-visibility';
 import { visitorSetUp, type VisitorRoute } from '@pipeline/visitor-action';
-import { isSampleFinding } from '@pipeline/sample-content';
 import { getState, saveLocal, setState, toast, useStore } from '../store';
 import { openSection } from '../components/ui';
 import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
@@ -23,7 +22,7 @@ import { openInsertOn } from '../lib/insert-focus';
 import { contentMode } from '../lib/content-mode';
 import { shownFirstSteps } from '../lib/first-steps-shown';
 import { useMadeDark } from '../lib/first-steps-made-dark';
-import { healthDiagnostics, unkeptSamples } from '../lib/sample-review';
+import { samplesLeft, unkeptSamples } from '../lib/sample-review';
 import { keepingPages } from '../lib/small-window-pages';
 import { headingCodeText, headingElement, headingRef, headingScope, requestHeadingEdit } from '../lib/first-heading';
 import { sameRef, type ElementRef } from '@shared/types';
@@ -417,15 +416,6 @@ export function GetStartedStatus() {
   );
 }
 
-/** How much sample content Project health lists for the author to replace or keep: none in a project open read-only. */
-function useSamplesLeft(): number {
-  return useStore((s) =>
-    s.firstSteps && !s.firstSteps.hidden && s.snapshot && !s.snapshot.readOnly
-      ? healthDiagnostics(s.snapshot.state, s.snapshot.diagnostics, s.keptSamples).filter(isSampleFinding).length
-      : 0
-  );
-}
-
 /** The way to the sample content review, which carries on where the author left it (HealthModal). */
 function SampleReviewRow({ id }: { id: string }) {
   return (
@@ -462,7 +452,7 @@ export function FirstSteps() {
   const held = useStore((s) => !!s.snapshot?.readOnly);
   const content = useStore((s) => contentMode(s.snapshot));
   const listId = useId();
-  const samples = useSamplesLeft();
+  const samples = useStore((s) => (s.firstSteps && !s.firstSteps.hidden ? samplesLeft(s.snapshot, s.keptSamples) : 0));
   const route = useVisitorRoute(record, state, content);
   const visitors = offersRoute(route, record);
   const madeDark = useMadeDark(state);

@@ -11,6 +11,17 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+  /* Done carries up to three actions (Undo, the sample review, Preview), which take a row of their own, trailing, where
+     they would squeeze the draft's summary to a column, and wrap among themselves on a narrow canvas. */
+  .personalize-done {
+    flex-wrap: wrap;
+  }
+  .personalize-done .canvas-notice-text {
+    flex-basis: 240px;
+  }
+  .personalize-done .canvas-notice-actions {
+    flex: 0 1 auto;
+  }
   /* The brief never takes the canvas: its questions scroll under the heading, with Close in reach, and its action and
      status stay at its foot. */
   .personalize-card {

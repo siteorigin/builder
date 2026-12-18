@@ -126,6 +126,14 @@ export function healthDiagnostics(
   return out;
 }
 
+/** How much sample content Project health lists for the author to replace or keep: none in a project open read-only. */
+export function samplesLeft(
+  snap: Pick<ProjectSnapshot, 'state' | 'diagnostics' | 'readOnly'> | null | undefined,
+  kept: readonly string[]
+): number {
+  return snap && !snap.readOnly ? healthDiagnostics(snap.state, snap.diagnostics, kept).filter(isSampleFinding).length : 0;
+}
+
 /** One piece of sample content as Project health lists it: what holds it, within its section, and what it still shows. */
 export interface SampleItem {
   d: Diagnostic;

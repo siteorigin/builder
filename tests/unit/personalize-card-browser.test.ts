@@ -15,6 +15,8 @@ import { findTheme } from '@catalogue/index';
 import { personalizeTarget, type PersonalizeRecord, type PersonalizeRequest, type PersonalizeResult } from '@shared/personalize';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { planSitePersonalization } from '@pipeline/personalize-site';
+import { keptSampleKey, withoutKeptSamples } from '@pipeline/sample-content';
+import type { Diagnostic } from '@shared/api';
 import type { SiteDraft } from '@shared/personalize';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -720,6 +722,77 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       expect(said).toContain('Your contact details are set in Site details.');
       expect(said).toContain('5 sections that need your own details');
       expect(await page.getByRole('button', { name: 'Undo' }).count()).toBe(1);
+    });
+
+    // #6982: what is left of the starter's samples is reached from the result, Get started hidden or not.
+    describe('with sample content left after the draft', () => {
+      const price: Diagnostic = {
+        severity: 'warning',
+        code: 'SAMPLE_PRICE',
+        message: 'Services page: a price is still the starter’s sample.',
+        owner: { kind: 'page', id: 'services' }
+      };
+      const review = () => page.getByRole('button', { name: 'Review sample content' });
+      /** Main's snapshot at a revision: the findings Project health has for it, History still holding the draft. */
+      const findings = (revision: number, diagnostics: Diagnostic[]) =>
+        page.evaluate(
+          ([revision, diagnostics]) => {
+            const store = (globalThis as unknown as { useStore: { getState(): { snapshot: object }; setState(p: unknown): void } })
+              .useStore;
+            const history = { canUndo: true, canRedo: false, entries: [{ id: 'e1', applied: true }] };
+            store.setState({ snapshot: { ...store.getState().snapshot, revision, diagnostics, history } });
+          },
+          [revision, diagnostics] as const
+        );
+      const draftSite = async () => {
+        await show(null, site);
+        await model({ state: 'ready' });
+        await page.getByRole('button', { name: 'Start' }).click();
+        await fill();
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+        await set({ firstSteps: { hidden: true } });
+        await answer({ ok: true, site: siteDraft(), revision: 1 });
+        await expect.poll(drafted).toBe(1);
+      };
+      const stillOffered = async () => {
+        expect(await page.getByRole('button', { name: 'Undo' }).count()).toBe(1);
+        expect(await page.getByRole('button', { name: 'Preview your site' }).count()).toBe(1);
+      };
+
+      it('leads to the one sample still unreviewed, keeping Undo and Preview', async () => {
+        await draftSite();
+        // What was listed before the draft landed says nothing of what it left.
+        await findings(1, [price]);
+        await page.waitForTimeout(100);
+        expect(await review().count()).toBe(0);
+        await findings(2, [price]);
+        await review().click();
+        expect(await page.evaluate('window.useStore.getState().modal')).toEqual({ kind: 'health', section: 'samples' });
+        expect(await drafted()).toBe(1);
+        await stillOffered();
+      });
+
+      it('offers no review once the last sample is kept', async () => {
+        await draftSite();
+        await findings(2, [price]);
+        await expect.poll(() => review().count()).toBe(1);
+        await review().focus();
+        // Kept in Project health: main lists it no more, at the same revision.
+        await findings(2, withoutKeptSamples([price], new Set([keptSampleKey(price)]), new Set()));
+        await expect.poll(() => review().count()).toBe(0);
+        await stillOffered();
+        // Focus was on the control that went: it moves to the card's next step, never lost.
+        await expect.poll(() => page.evaluate<string>("document.activeElement?.textContent?.trim() ?? ''")).toBe('Preview your site');
+      });
+
+      it('offers no review on a site with none left', async () => {
+        await draftSite();
+        await findings(2, []);
+        await page.waitForTimeout(100);
+        expect(await review().count()).toBe(0);
+        await stillOffered();
+      });
     });
 
     it('leaves a section the author changed while it drafted, and says so', async () => {
