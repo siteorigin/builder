@@ -319,6 +319,32 @@ const startsNamed = (name: string, words: string[]) => {
 /** Whether a typed word is in the text: as typed, anywhere in it, or as one of its other forms. */
 const finds = (text: string, word: string) => text.includes(word) || (WORD_FORMS.get(word)?.some((form) => hasWord(text, form)) ?? false);
 
+/**
+ * Longer ways of asking for what a tag already says (#6850), read only while the query holds one, so "number" or
+ * "business" alone finds no more than it did. An item is asked for by the phrase when its tags have every word of one
+ * of `tags`: a phone mockup is not a phone number.
+ */
+const HOURS_TAGS = [['opening hours'], ['contact', 'hours']];
+const PHRASES = [
+  { phrase: 'phone number', tags: [['contact', 'phone']] },
+  { phrase: 'business hours', tags: HOURS_TAGS },
+  { phrase: 'opening times', tags: HOURS_TAGS },
+  { phrase: 'opening hours', tags: HOURS_TAGS }
+];
+
+/** Whether the typed words hold a two-word phrase. Its second word may be half typed at the end of the query. */
+const asksFor = (words: string[], phrase: string) => {
+  const [first, second] = phrase.split(' ');
+  return words.some((w, i) => w === first && (words[i + 1] === second || (i + 2 === words.length && second.startsWith(words[i + 1]))));
+};
+
+/** The item as search reads it for this query: also saying each asked-for phrase its tags answer to. */
+const asAsked = <T extends Searched>(it: T, asked: typeof PHRASES): Searched => {
+  const said = asked.filter((p) => p.tags.some((all) => all.every((tag) => hasWord(it.keys ?? '', tag)))).map((p) => p.phrase);
+  if (!said.length) return it;
+  return { name: it.name, category: it.category, hay: [it.hay, ...said].join(' '), keys: [it.keys, ...said].join(' ') };
+};
+
 /** What search reads of an item: its name, all its text (`hay`), and the parts of it that say what it is. */
 export interface Searched {
   name: string;
@@ -358,15 +384,16 @@ const weight = (it: Searched, word: string, shown: string) => {
  * its text, by how well its words say what it is, added up (see weight): a section in the Shop category comes first
  * for "shop", ahead of one that only mentions a shop or a workshop. Ties keep the panel's own order. Nothing for an
  * empty query.
+ * A few longer phrases also find what an item's tags say in one word (PHRASES).
  * `shown` is the name an item shows (a section in Variants adds its option's name); its own name ranks it too.
  */
 export function searchItems<T extends Searched>(items: T[], q: string, shown: (it: T) => string = (it) => it.name): T[] {
   const query = q.toLowerCase().trim();
   if (!query) return [];
   const words = query.split(/\s+/).filter(Boolean);
-  const rank = (it: T) => {
+  const asked = PHRASES.filter((p) => asksFor(words, p.phrase));
+  const rank = (it: Searched, full: string) => {
     const n = it.name.toLowerCase();
-    const full = shown(it).toLowerCase();
     if (n === query || full === query) return 0;
     if (n.startsWith(query) || full.startsWith(query)) return 1;
     if (isNamed(n, words) || isNamed(full, words)) return 2;
@@ -375,8 +402,9 @@ export function searchItems<T extends Searched>(items: T[], q: string, shown: (i
     return words.every((w) => full.includes(w)) ? 4 : 5;
   };
   return items
-    .filter((it) => words.every((w) => finds(it.hay, w)))
-    .map((it, i) => ({ it, r: rank(it), i }))
+    .map((it) => ({ it, read: asAsked(it, asked) }))
+    .filter(({ read }) => words.every((w) => finds(read.hay, w)))
+    .map(({ it, read }, i) => ({ it, r: rank(read, shown(it).toLowerCase()), i }))
     .sort((a, b) => a.r - b.r || a.i - b.i)
     .map((x) => x.it);
 }

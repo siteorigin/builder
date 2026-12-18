@@ -268,3 +268,40 @@ describe('finding a category’s sections in Insert (#5303)', () => {
     expect(searchItems(items, '[x').map((it) => it.name)).toEqual(['Notes', 'Code']);
   });
 });
+
+describe('finding the contact details by what a visitor asks for (#6850)', () => {
+  const specs = (q: string) => searchItems(offered(), q).map((it) => it.spec);
+
+  it.each(['phone', 'phone number', 'business hours', 'opening times', 'opening hours'])('finds them for "%s"', (q) => {
+    expect(specs(q)).toContainEqual({ componentId: 'contact.details' });
+  });
+
+  it.each(['business hours', 'opening times', 'opening hours'])('offers the ways to lay out hours beside them for "%s"', (q) => {
+    expect(specs(q).slice(0, 3)).toEqual(
+      expect.arrayContaining([{ componentId: 'contact.details' }, { componentId: 'data.table' }, { componentId: 'block.facts' }])
+    );
+  });
+
+  it('keeps a price list to what lists prices', () => {
+    expect(specs('price list')[0]).toEqual({ componentId: 'pricing.menu' });
+    expect(specs('price list')).not.toContainEqual({ componentId: 'contact.details' });
+  });
+
+  it.each(['phone num', 'business hou', 'opening tim', 'contact phone number'])(
+    'finds them while typing and among other words, "%s"',
+    (q) => {
+      expect(specs(q)).toContainEqual({ componentId: 'contact.details' });
+    }
+  );
+
+  it.each(['number', 'business', 'times', 'number hours'])('reads a phrase only when it is typed, not "%s"', (q) => {
+    expect(specs(q)).not.toContainEqual({ componentId: 'contact.details' });
+  });
+
+  it('leaves alone what is tagged with one word of a phrase for another reason', () => {
+    const tagged = (name: string, tag: string) => ({ name, hay: `${name} ${tag}`.toLowerCase(), ...searchedAs([tag]) });
+    const items = [tagged('Phone mockup', 'phone'), tagged('Timesheet', 'hours')];
+    expect(searchItems(items, 'phone number')).toEqual([]);
+    expect(searchItems(items, 'business hours')).toEqual([]);
+  });
+});
