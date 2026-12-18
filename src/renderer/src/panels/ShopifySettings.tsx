@@ -42,6 +42,7 @@ import {
 import type { ProjectState } from '@shared/types';
 import { api, confirmDialog, toast, useStore } from '../store';
 import { Field, Segmented, Spinner, SwitchRow } from '../components/ui';
+import { StoreThumb } from '../components/StoreThumb';
 import './ShopifySettings.css';
 
 /** Shopify's own page on finding a Headless storefront's public access token. */
@@ -205,13 +206,6 @@ function CheckResult({
   );
 }
 
-/** A product's picture, or a plain tile when it has none or it doesn't load: never the browser's broken image. */
-function Thumb({ url }: { url: string | null }): ReactNode {
-  const [failed, setFailed] = useState(false);
-  if (!url || failed) return <span className="shopify-thumb is-blank" aria-hidden />;
-  return <img className="shopify-thumb" src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
-}
-
 /** The first products and collections a test read: evidence that this is the store, kept small. */
 function Catalogue({ shop }: { shop: ShopifyShop }): ReactNode {
   if (!shop.products.length && !shop.collections.length) return null;
@@ -225,7 +219,7 @@ function Catalogue({ shop }: { shop: ShopifyShop }): ReactNode {
           <ul className="shopify-sample">
             {shop.products.map((p) => (
               <li key={p.id}>
-                <Thumb url={p.imageUrl} />
+                <StoreThumb url={p.imageUrl} className="shopify-thumb" />
                 <span className="shopify-sample-text">
                   <span className="shopify-sample-title">{p.title}</span>
                   {p.price && <span className="shopify-sample-price">{formatMoney(p.price, 'en')}</span>}

@@ -40,11 +40,34 @@ export interface ShopifyCatalogueRequest {
   search?: string;
   /** Where the page starts: the last one's `cursor`. */
   after?: string | null;
+  /**
+   * The products or collections chosen in the project, by their store IDs (at most SHOPIFY_LOOKUP_MAX), read so their
+   * rows show them (#6870): `search` and `after` are then not used, and the answer has those the store still has, in
+   * this order, and no next page.
+   */
+  ids?: string[];
+}
+
+/** The most IDs one lookup (ShopifyCatalogueRequest.ids) reads: a Product grid chooses at most 48 products. */
+export const SHOPIFY_LOOKUP_MAX = 50;
+
+/**
+ * A product or collection of the store as the editor shows it (#3220, #6870): enough to choose and recognise it. `image`
+ * is a small picture from Shopify's CDN (the only place the editor shows a store's pictures from), or null when it has
+ * none; `price` is a product's lowest; `soldOut` marks a product the store has none of now.
+ */
+export interface ShopifyCatalogueItem {
+  id: string;
+  handle: string;
+  title: string;
+  image: string | null;
+  price?: { amount: string; currencyCode: string } | null;
+  soldOut?: true;
 }
 
 export type ShopifyCatalogueResult =
   /** `connectionId` is the store it came from; `cursor` is where the next page starts, or null for the last. */
-  | { ok: true; connectionId: string; items: Array<{ id: string; handle: string; title: string }>; cursor: string | null }
+  | { ok: true; connectionId: string; items: ShopifyCatalogueItem[]; cursor: string | null }
   | { ok: false; message: string; /** The asker called it off. */ stopped?: true };
 
 /**

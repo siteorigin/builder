@@ -169,7 +169,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
   const rows = () => page.locator('.shopify-catalog-item').allTextContents();
   const open = async () => {
     await page.evaluate(`window.__site(${JSON.stringify(STORE)})`);
-    await page.getByRole('button', { name: 'Product', exact: true }).click();
+    await page.getByRole('button', { name: /^Product: / }).click();
     await asked(1);
   };
   const item = (n: number, title: string) => ({
@@ -179,7 +179,9 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
   });
 
   it('asks for a store, lists its products, saves a choice and takes it away', async () => {
-    const trigger = page.getByRole('button', { name: 'Product', exact: true });
+    // Named by the field and what it shows, as the page picker is (#6870).
+    const trigger = page.getByRole('button', { name: /^Product: / });
+    expect(await trigger.getAttribute('aria-label')).toBe('Product: Choose a product');
     await page.getByText('Connect a Shopify store to the site in Site settings > Shopify store').waitFor();
     expect(await trigger.getAttribute('aria-disabled')).toBe('true');
 
@@ -211,14 +213,16 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
 
     await page.getByRole('button', { name: /^Night Lamp/ }).click();
     expect(await value()).toEqual({ kind: 'product', connectionId: 'demo', id: 'gid://shopify/Product/3', handle: 'night-lamp' });
-    expect(await trigger.textContent()).toBe('Night Lampcandles.mock.shop');
+    // The product's name, and its handle under it to tell it from another of the same name (#6870).
+    expect(await trigger.textContent()).toBe('Night Lamp, night-lamp');
+    expect(await trigger.getAttribute('aria-label')).toBe('Product: Night Lamp, night-lamp');
     expect(await page.getByRole('searchbox').count()).toBe(0);
     await focusOn(trigger);
-    // Clear is as tall as the picker, which names the store on a second line (#3389), and as one line.
+    // The picker grows to show the handle on a second line; Clear keeps a button's height beside it.
     await page.addStyleTag({ content: appCss('panels/ShopifyBindingField.css') });
     const [picker, clear] = await controlHeights(page.locator('.shopify-binding-row'));
     expect(picker).toBeGreaterThan(30);
-    expect(clear).toBe(picker);
+    expect(clear).toBe(30);
 
     // One of another store stays, shown as one to choose again.
     await page.evaluate(
@@ -250,7 +254,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
   });
 
   it('says where a store is connected, and goes there, while the site has none (#4225)', async () => {
-    const trigger = page.getByRole('button', { name: 'Product', exact: true });
+    const trigger = page.getByRole('button', { name: /^Product: / });
     const words = 'Connect a Shopify store to the site in Site settings > Shopify store, then choose a product.';
     await page.getByText(words).waitFor();
     // The picker is off but keeps its place in the keyboard's order (Open in inspector lands on it, not on a Clear beside
@@ -413,7 +417,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     const more = page.getByRole('button', { name: 'Show more' });
     const status = page.getByRole('status');
     await answer(0, { ok: true, connectionId: 'demo', items: [item(1, 'Soy Candle')], cursor: 'two' });
-    await status.getByText('1 product so far', { exact: true }).waitFor();
+    await status.getByText('1 product so far from candles.mock.shop', { exact: true }).waitFor();
 
     await more.press('Enter');
     await asked(2);
@@ -424,9 +428,11 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     await settled();
     expect(await page.evaluate('window.__asked.length')).toBe(2);
     await answer(1, { ok: true, connectionId: 'demo', items: [item(1, 'Soy Candle'), item(2, 'Beeswax Candle')], cursor: 'three' });
-    await status.getByText('2 products so far', { exact: true }).waitFor();
-    expect(await rows()).toEqual(['Soy Candlesoy-candle', 'Beeswax Candlebeeswax-candle']);
-    await focusOn(more);
+    await status.getByText('2 products so far from candles.mock.shop', { exact: true }).waitFor();
+    // A handle only where another listed has the same name (#6870); each has its own in its tooltip.
+    expect(await rows()).toEqual(['Soy Candle', 'Beeswax Candle']);
+    // The keyboard carries on from what was added: the first new row, whether or not more follows (#6870).
+    await focusOn(page.getByRole('button', { name: /^Beeswax Candle/ }));
 
     // A page that fails keeps the rows, and Try again keeps its place.
     await more.press('Enter');
@@ -441,7 +447,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     await focusOn(again);
     // With the last page there is nothing more to ask for: focus goes to its first row.
     await answer(3, { ok: true, connectionId: 'demo', items: [item(3, 'Night Lamp')], cursor: null });
-    await status.getByText('3 products', { exact: true }).waitFor();
+    await status.getByText('3 products from candles.mock.shop', { exact: true }).waitFor();
     await focusOn(page.getByRole('button', { name: /^Night Lamp/ }));
     expect(await page.getByRole('alert').count()).toBe(0);
     expect(errors).toEqual([]);
@@ -548,7 +554,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
       let n = 0;
       for (const [label, saved] of fields) {
         if (label === 'Choice') await page.locator(`#list-head-${props().picks[0].id}`).click();
-        const field = page.getByRole('button', { name: label, exact: true });
+        const field = page.getByRole('button', { name: new RegExp(`^${label}: `) });
         await field.click();
         await asked(++n);
         await answer(n - 1, { ok: true, connectionId: 'demo', items: [item(1, 'Soy Candle')], cursor: null });

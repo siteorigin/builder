@@ -841,7 +841,7 @@ export const IPC = {
   'project:stopEndpointRequest': ch('project.stopEndpointRequest', opt(str)),
   'project:shopifyCatalogue': ch(
     'project.shopifyCatalogue',
-    shape({ kind: oneOf('product', 'collection'), search: opt(str), after: opt(nullable(str)) }),
+    shape({ kind: oneOf('product', 'collection'), search: opt(str), after: opt(nullable(str)), ids: opt(arrayOf(str)) }),
     str,
     opt(str)
   ),
