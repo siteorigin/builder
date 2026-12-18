@@ -1803,16 +1803,14 @@ function emptyFields(def: ComponentDefinition, props: Record<string, unknown>): 
   });
 }
 
-/** The placement's values with words in these fields. */
+/** The placement's values with words in these fields, which share a name: one field, or it in each of a list's rows. */
 function withWords(def: ComponentDefinition, props: Record<string, unknown>, fields: PlacementField[]): Record<string, unknown> {
-  const out = { ...props };
-  for (const { prop, itemId, field } of fields) {
-    const value: unknown = Object.hasOwn(out, prop) ? out[prop] : def.properties[prop].default;
-    if (field === undefined) out[prop] = SOME_WORDS;
-    else if (itemId === undefined) out[prop] = { ...(value as object), [field]: SOME_WORDS };
-    else out[prop] = (value as Array<{ id?: string }>).map((i) => (i?.id === itemId ? { ...i, [field]: SOME_WORDS } : i));
-  }
-  return out;
+  const [{ prop, field }] = fields;
+  const value: unknown = Object.hasOwn(props, prop) ? props[prop] : def.properties[prop].default;
+  if (field === undefined) return { ...props, [prop]: SOME_WORDS };
+  if (fields[0].itemId === undefined) return { ...props, [prop]: { ...(value as object), [field]: SOME_WORDS } };
+  const rows = new Set(fields.map((f) => f.itemId));
+  return { ...props, [prop]: (value as Array<{ id?: string }>).map((i) => (rows.has(i?.id) ? { ...i, [field]: SOME_WORDS } : i)) };
 }
 
 /**
@@ -1859,14 +1857,18 @@ export function unlabelledButtonsAt(state: ProjectState, tree: NodeTree, nodeId:
   };
   // The buttons the placement shows as it is: whatever their words, a label is not what they wait for.
   const now = shownWith(node.props);
-  const waits = (label: PlacementField) => !now.some((b) => sameValue(b.label, label));
-  for (const maybe of shownWith(withWords(def, node.props, empty))) {
-    const field = empty.find((f) => sameValue(f, maybe.label));
-    if (!maybe.words || !field || !waits(maybe.label) || !resolveLink(maybe.link, { state })) continue;
-    // That field alone brings it back, whatever else is empty.
-    const alone = shownWith(withWords(def, node.props, [field])).find((b) => b.words && sameValue(b.label, field));
-    if (alone?.to) add(field, alone.to, alone.link);
+  // One field name at a time, so words in one never decide what another's button does. A list's rows take theirs
+  // together: the walks follow what the component declares, not how many rows the author has.
+  const names = new Map<string, PlacementField[]>();
+  for (const f of empty) {
+    const name = JSON.stringify([f.prop, f.field ?? null]);
+    names.set(name, [...(names.get(name) ?? []), f]);
   }
+  for (const fields of names.values())
+    for (const b of shownWith(withWords(def, node.props, fields))) {
+      if (!b.words || !b.to || !fields.some((f) => sameValue(f, b.label)) || !resolveLink(b.link, { state })) continue;
+      if (!now.some((n) => sameValue(n.label, b.label) && sameValue(n.to, b.to))) add(b.label, b.to, b.link);
+    }
   // Another bundled theme's section is code the walk does not read: its source says which buttons ask for words.
   const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
   walkRendered(

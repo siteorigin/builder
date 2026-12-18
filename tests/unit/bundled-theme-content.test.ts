@@ -210,12 +210,20 @@ describe('another bundled theme’s sections (#3808)', () => {
       expect(unlabelledButtonsAt(state, home(state), grid)).toEqual([
         { nodeId: grid, label: { prop: 'items', itemId: items[0].id, field: 'linkLabel' } }
       ]);
-      // Markup that draws the button for its link alone does not wait for words.
-      const def = state.components[node(state, hero).definitionId];
-      const drawn = def.source!.replace('{#if has(secondaryLabel)}', '{#if has(secondaryLabel) || secondaryLink}');
-      expect(drawn).not.toBe(def.source);
-      def.source = drawn;
-      expect(unlabelledButtonsAt(state, home(state), hero)).toEqual([]);
+    });
+  });
+
+  it('asks for no label where a bundled theme’s markup draws the button for its link alone', async () => {
+    const pack = secondTheme(['hero.split']);
+    const [hero] = pack.components;
+    const drawn = hero.source!.replace('{#if has(secondaryLabel)}', '{#if has(secondaryLabel) || secondaryLink}');
+    expect(drawn).not.toBe(hero.source);
+    hero.source = drawn;
+    await withSecondTheme(pack, () => {
+      const { state, placed } = placedOn(pack, {
+        'hero.split': { secondaryLabel: '', secondaryLink: { type: 'url', target: 'https://example.org' } }
+      });
+      expect(unlabelledButtonsAt(state, home(state), placed['hero.split'])).toEqual([]);
     });
   });
 

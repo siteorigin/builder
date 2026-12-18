@@ -1128,7 +1128,15 @@ describe('buttons with a destination waiting for a label', () => {
     delete actions.when;
     actions.unless = { $prop: 'secondaryLabel' };
     expect(waiting(s, hero)).toEqual([]);
+    // One another label would hide, while that one is empty too.
+    actions.unless = { $prop: 'primaryLabel' };
+    expect(waiting(s, hero)).toEqual([{ prop: 'secondaryLabel' }]);
     delete actions.unless;
+    // Two buttons on one label: the one with nowhere to go does not speak for the other.
+    const primary = def.tree!.nodes.primary as { label: unknown; when: unknown };
+    primary.label = primary.when = { $prop: 'secondaryLabel' };
+    expect(waiting(s, hero)).toEqual([{ prop: 'secondaryLabel' }]);
+    primary.label = primary.when = { $prop: 'primaryLabel' };
     actions.when = { $prop: 'primaryLabel' };
     expect(waiting(s, hero)).toEqual([]);
   });
