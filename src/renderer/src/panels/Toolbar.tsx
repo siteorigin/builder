@@ -25,7 +25,6 @@ import {
   Library,
   LoaderCircle,
   LogOut,
-  Monitor,
   Moon,
   MousePointer2,
   Newspaper,
@@ -38,11 +37,9 @@ import {
   Settings,
   Settings2,
   ShieldCheck,
-  Smartphone,
   Sparkles,
   Sun,
   SunMoon,
-  Tablet,
   Undo2
 } from 'lucide-react';
 import { showWelcomeNote } from '../components/HandoverCard';
@@ -78,7 +75,7 @@ import { Segmented, TOOLBAR_MOVED, useMenu, sendCommand, useWindowWidth, type Me
 import { recentMenuEntries, type RecentChoice } from '@shared/recent-places';
 import { AppMark } from '../components/AppMark';
 import { CommentSparkle } from '../components/CommentSparkle';
-import { WideMonitor } from '../components/WideMonitor';
+import { PRESET_GLYPHS } from '../components/preset-glyphs';
 import { dismissTooltip, Tooltip } from '../components/Tooltip';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
 import { openAddPage, selectPage, setMode } from '../lib/actions';
@@ -138,14 +135,6 @@ import { shownLive } from '../lib/live-host';
 import { PublishControls } from './PublishChanges';
 import { ProjectName } from './ProjectName';
 import { useVersionReminder } from '../lib/use-version-reminder';
-
-/** Each preview width preset's glyph: Wide desktop is Desktop's monitor made wider (#4730). */
-const PRESET_GLYPHS: Record<ViewportPreset, ReactNode> = {
-  wide: <WideMonitor />,
-  desktop: <Monitor />,
-  tablet: <Tablet />,
-  phone: <Smartphone />
-};
 
 /**
  * Where a keyboard user on a toolbar control that went away lands: the Page menu, else the Project menu while it shows

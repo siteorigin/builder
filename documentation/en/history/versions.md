@@ -41,7 +41,7 @@ Saved versions live in the project folder. Keep a separate backup as well.
 
 ## Restore one page, entry or file from a saved version {#one-item}
 
-Open the project menu and choose **Version history…**. Find the saved version and choose **View** to inspect it. Open the comparison with **Restore…** or **Review…**. Under **Restore one at a time**, choose **Restore** beside the page, entry or media file if it is available. **Restore this version** applies to the whole design.
+Open the project menu and choose **Version history…**. Find the saved version and choose **View** to inspect it. Choose a page from the list and a screen size beside it, such as **Phone**, to check how the saved page looks there. This changes nothing in the editor. Open the comparison with **Restore…** or **Review…**. Under **Restore one at a time**, choose **Restore** beside the page, entry or media file if it is available. **Restore this version** applies to the whole design.
 
 Choosing a page restores the entire page, including its sections and lists. To recover one deleted list item and
 keep later changes on that page, look up the missing text in the saved version. Go back to the current page and

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { RestoreVersionItemResult, RestoreVersionResult, SavedVersionInfo, VersionRestoreItem, VersionReview } from '@shared/api';
 import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
+import type { ViewportPreset } from '@shared/styles';
 import { api, confirmDialog, getState, setState, toast, undoAction, useStore, withdrawConfirm } from '../store';
 import { Facts, Segmented, Spinner } from '../components/ui';
 import { quietFocus, Tooltip, untruncated } from '../components/Tooltip';
@@ -136,6 +137,8 @@ export function SavedVersionsPanel({
   const [viewing, setViewing] = useState<SavedVersionInfo | null>(null);
   // The page last looked at in this visit to a version (#5730): its review and back comes back to it, not to its Home.
   const [viewPage, setViewPage] = useState<{ version: string; page: string } | null>(null);
+  // The screen size its pages are looked at in the same visit (#6986): null for the canvas's own width.
+  const [viewSize, setViewSize] = useState<{ version: string; size: ViewportPreset | null } | null>(null);
   // Pages opened from a version's review (#5897): the review stays as it was, hidden, to go back to, with where it was
   // scrolled and the row whose View opened them (null: the View pages button).
   const [fromReview, setFromReview] = useState<{ version: string; item: string | null; top: number } | null>(null);
@@ -459,6 +462,7 @@ export function SavedVersionsPanel({
     setOpen(null);
     setViewing(null);
     setViewPage(null);
+    setViewSize(null);
     setFromReview(null);
     settleReturn(null);
     requestAnimationFrame(() => {
@@ -749,6 +753,8 @@ export function SavedVersionsPanel({
           note={note}
           page={viewPage?.version === viewing.id ? viewPage.page : null}
           onPage={(page) => setViewPage({ version: viewing.id, page })}
+          size={viewSize?.version === viewing.id ? viewSize.size : null}
+          onSize={(size) => setViewSize({ version: viewing.id, size })}
         />
       )}
       {open && (!viewing || keptReview) ? (

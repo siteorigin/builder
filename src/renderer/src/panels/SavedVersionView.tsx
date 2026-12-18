@@ -1,20 +1,21 @@
 /**
  * A saved version's pages as they were saved (#4062), shown in History's Saved versions without restoring anything: a
  * page of the version, chosen from its pages, rendered live by the preview server from the version's own documents,
- * stylesheets and media (@shared/component-preview), at the canvas's width and scaled to fit. The project never
- * changes, and edits made meanwhile never change what it shows. Its links lead nowhere and its forms send nothing:
+ * stylesheets and media (@shared/component-preview), at the canvas's width or another screen size chosen here (#6986),
+ * and scaled to fit. Neither the project nor the canvas's own width ever changes, and edits made meanwhile never change what it shows. Its links lead nowhere and its forms send nothing:
  * other pages, and the entries it has a page for (#5897), are chosen from the list above it.
  *
  * Each page shown is prepared on the preview server running now, and let go of once another is shown, the view closes
  * or its tab is put away; a page prepared after it was no longer wanted is let go of as it arrives.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { ArchiveRestore, Bookmark, CircleAlert, Eye } from 'lucide-react';
+import { ArchiveRestore, Bookmark, CircleAlert, Eye, MoveHorizontal } from 'lucide-react';
 import type { SavedVersionInfo, SavedVersionPageInfo } from '@shared/api';
 import { StudioLoads } from '@shared/studio';
 import { api, useStore } from '../store';
-import { VIEWPORT_PRESET_NAMES, presetForWidth } from '@shared/styles';
-import { Facts, Spinner } from '../components/ui';
+import { VIEWPORT_PRESETS, VIEWPORT_PRESET_NAMES, presetForWidth, type ViewportPreset } from '@shared/styles';
+import { PRESET_GLYPHS } from '../components/preset-glyphs';
+import { Facts, Segmented, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
@@ -33,8 +34,8 @@ const AS_SAVED =
 const BOARD_TOP = 16;
 
 /**
- * Which of History's two widths a saved version is shown in (#5730), the same for its pages and its review so the
- * dialog keeps its place between them: wide enough for a desktop page at full size where the window allows, and a
+ * Which of History's two widths a saved version is shown in (#5730), by the canvas's width: the same for its pages and
+ * its review, and at every size its pages are looked at (#6986), so the dialog keeps its place throughout. Wide enough for a desktop page at full size where the window allows, and a
  * narrower one for a phone or tablet page, which would otherwise sit in a field of empty pasteboard.
  */
 export const versionSpan = (width: number): 'wide' | 'narrow' => (width > 1000 ? 'wide' : 'narrow');
@@ -131,7 +132,9 @@ export function SavedVersionView({
   heading,
   note,
   page: startPage = null,
-  onPage
+  onPage,
+  size,
+  onSize
 }: {
   version: SavedVersionInfo;
   /** For a version sharing its name with another: the second it was saved and its place among them. */
@@ -145,10 +148,15 @@ export function SavedVersionView({
   page?: string | null;
   /** Told of each page chosen, so a visit to its review and back comes back to it. */
   onPage?: (id: string) => void;
+  /** The screen size chosen to look at the pages at (#6986): null for the canvas's own width. */
+  size: ViewportPreset | null;
+  onSize: (size: ViewportPreset | null) => void;
 }) {
   const runtime = useStore((s) => s.runtime);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
-  const width = useStore((s) => s.viewport) || DEFAULT_WIDTH;
+  const canvasWidth = useStore((s) => s.viewport) || DEFAULT_WIDTH;
+  // Only the frame is resized at another size: the page in it stays, and answers its own breakpoints.
+  const width = size ? VIEWPORT_PRESETS[size] : canvasWidth;
   const url = runtime.state === 'ready' ? runtime.url : null;
   const loads = useMemo(() => new StudioLoads((key) => void api.project.releaseComponentPreview(key).catch(() => undefined)), []);
   useEffect(() => () => loads.end(), [loads]);
@@ -227,7 +235,7 @@ export function SavedVersionView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, url, workspaceKey, version.id, asked, tries, loads]);
 
-  // Laid out at the canvas's width on a pasteboard, as the canvas shows a page: centred, scaled down only to fit the
+  // Laid out at its width on a pasteboard, as the canvas shows a page: centred, scaled down only to fit the
   // room beside it, and running off the bottom, where the page scrolls on.
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<{ w: number; h: number } | null>(null);
@@ -310,7 +318,7 @@ export function SavedVersionView({
   // The width the page is laid out at, named as the canvas's sizes name it, and how far it is scaled down to fit.
   const widthSaid = `${preset ? `${VIEWPORT_PRESET_NAMES[preset]}, ` : ''}${width} px wide${scale < 1 ? `, shown at ${Math.round(scale * 100)}%` : ''}`;
   return (
-    <div className="history-scroll version-review version-view" data-testid="version-view" data-span={versionSpan(width)}>
+    <div className="history-scroll version-review version-view" data-testid="version-view" data-span={versionSpan(canvasWidth)}>
       <VersionHead
         version={version}
         twin={twin}
@@ -329,22 +337,42 @@ export function SavedVersionView({
           </Tooltip>
         }
         controls={
-          <label className="version-view-page">
-            <span>Page</span>
-            <select
-              className="select"
-              value={pageId ?? ''}
-              disabled={!pages?.length}
-              onChange={(e) => {
-                setPageId(e.target.value);
-                setAsked(e.target.value);
-                onPage?.(e.target.value);
-              }}
-            >
-              {!pages && <option value="">Loading pages…</option>}
-              {pages && <PageOptions pages={pages} />}
-            </select>
-          </label>
+          <>
+            <label className="version-view-page">
+              <span>Page</span>
+              <select
+                className="select"
+                value={pageId ?? ''}
+                disabled={!pages?.length}
+                onChange={(e) => {
+                  setPageId(e.target.value);
+                  setAsked(e.target.value);
+                  onPage?.(e.target.value);
+                }}
+              >
+                {!pages && <option value="">Loading pages…</option>}
+                {pages && <PageOptions pages={pages} />}
+              </select>
+            </label>
+            <Segmented<ViewportPreset | 'canvas'>
+              radio
+              label="Page width"
+              value={preset ?? 'canvas'}
+              onChange={(next) => onSize(next === 'canvas' ? null : next)}
+              options={[
+                ...(['wide', 'desktop', 'tablet', 'phone'] as const).map((value) => ({
+                  value,
+                  icon: PRESET_GLYPHS[value],
+                  name: VIEWPORT_PRESET_NAMES[value],
+                  tip: `${VIEWPORT_PRESETS[value]} px`
+                })),
+                // A canvas at a width no preset names keeps a way back to it.
+                ...(presetForWidth(canvasWidth)
+                  ? []
+                  : [{ value: 'canvas' as const, icon: <MoveHorizontal />, name: 'Canvas width', tip: `${canvasWidth} px` }])
+              ]}
+            />
+          </>
         }
         facts={
           <Facts className="muted version-view-facts">

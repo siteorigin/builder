@@ -37,6 +37,10 @@
   .version-head-controls {
     grid-area: controls;
     justify-self: end;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
     min-width: 0;
   }
   .version-head-facts {
@@ -253,7 +257,8 @@
   }
   /* A saved version's pages and its review (#4062, #5730): the dialog grows while either is shown, to the same size for
      both, so going from looking to deciding keeps its place. A desktop page gets the room to show at full size where
-     the window allows; a phone or tablet page the narrower one, so it isn't lost in pasteboard. */
+     the window allows; a phone or tablet page the narrower one, so it isn't lost in pasteboard. The canvas's width
+     says which: looking at another size (#6986) never moves the dialog, and its size switch, from under the pointer. */
   .modal:has(.history-panel:not([hidden]) :is(.version-view, .version-review)) {
     width: min(940px, calc(100vw - 48px));
     /* As tall as a dialog may be (primitives.css .modal), so a page in a small window keeps every pixel it can. */
