@@ -1078,6 +1078,69 @@ describe('SiteOrigin Studio’s own model loader', () => {
     expect(session.state).toEqual(before);
   });
 
+  it('returns an incomplete list of quoted prices for correction before the first write', async () => {
+    const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
+    const before = structuredClone(session.state);
+    const section = (price: string) => ({
+      componentId: 'features.grid',
+      props: {
+        heading: 'Nos tarifs',
+        items: [
+          { title: 'Une pièce', description: 'Visite ' + price },
+          { title: 'Une maison', description: 'Suivi, £1 800' },
+          { title: "À l'heure", description: "95 £ de l'heure, conseils" }
+        ]
+      }
+    });
+    const { bodies, undo } = await send(
+      "Ajoutez une grille. « Une pièce », « 450 £ », « Une maison », « 1 800 £ », « À l'heure », « 95 £ de l'heure ».",
+      { scope: 'site' },
+      [
+        { id: 'r', name: 'read_page', args: { pageId: id } },
+        { id: 'omit', name: 'add_section', args: section('') },
+        { id: 'wrong', name: 'add_section', args: section('1 450 £') },
+        { id: 'fix', name: 'add_section', args: section('450 £') }
+      ]
+    );
+    for (const turn of [2, 3]) {
+      expect(JSON.parse(String(bodies[turn].messages.at(-1)?.content))).toMatchObject({
+        ok: false,
+        revision: 0,
+        error: { code: 'INVALID_ARGUMENT', recoverable: true, message: expect.stringMatching(/quoted prices/iu) }
+      });
+    }
+    const page = session.state.pages[id];
+    expect(page.rootIds).toHaveLength(before.pages[id].rootIds.length + 1);
+    expect(page.nodes[page.rootIds.at(-1)!]).toMatchObject({ props: section('450 £').props });
+    await undo();
+    expect(session.state).toEqual(before);
+  });
+
+  it('leaves a different list alone when a request also names two prices', async () => {
+    const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
+    const before = structuredClone(session.state);
+    const { undo } = await send('Under the “$50” and “$80” rates add two services “Design” and “Setup”.', { scope: 'site' }, [
+      { id: 'r', name: 'read_page', args: { pageId: id } },
+      {
+        id: 'a',
+        name: 'add_section',
+        args: {
+          componentId: 'features.grid',
+          props: {
+            heading: 'Services',
+            items: [
+              { title: 'Design', description: 'Plan the rooms' },
+              { title: 'Setup', description: 'Move in' }
+            ]
+          }
+        }
+      }
+    ]);
+    expect(session.state.pages[id].rootIds.length).toBe(before.pages[id].rootIds.length + 1);
+    await undo();
+    expect(session.state).toEqual(before);
+  });
+
   it.each([false, true])('checks a paragraph proposed for a different page from the referenced section, allow %s', async (allow) => {
     const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
     const before = structuredClone(session.state);

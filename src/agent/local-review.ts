@@ -131,6 +131,36 @@ function repeatedQuestion(operations: EditOperation[], request: string) {
   });
 }
 
+// A new row of cards can have the right titles and descriptions but lose
+// the prices. Only compare when the author quoted a label and one price for
+// each row, in order. Ignore amounts elsewhere in the request.
+function incompletePrices(operations: EditOperation[], request: string) {
+  if (!/\p{Sc}/u.test(request) || !operations.some((op) => op.type === 'node.insert')) return false;
+  const quoted = [...quotedLabels(request)];
+  if (quoted.length < 4) return false;
+  function amounts(text: string) {
+    const value = text.normalize('NFKC').replace(/(\p{Nd}) +(?=\p{Nd})/gu, '$1');
+    const matches = value.match(/\p{Sc}\s*\p{Nd}+(?:[.,]\p{Nd}+)*|(?<![\p{Nd}.,])\p{Nd}+(?:[.,]\p{Nd}+)*\s*\p{Sc}/gu) ?? [];
+    return matches.map((m) => m.replace(/\s+/gu, '').replace(/^(\p{Sc})(.+)$/u, '$2$1'));
+  }
+  function incomplete(rows: unknown) {
+    if (!Array.isArray(rows) || rows.length < 2 || rows.length * 2 > quoted.length) return false;
+    const labels: number[] = [];
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') return false;
+      const label = row.title ?? row.name ?? row.label;
+      if (typeof label !== 'string') return false;
+      const at = quoted.indexOf(label.trim());
+      if (at < 0 || at <= (labels.at(-1) ?? -1)) return false;
+      labels.push(at);
+    }
+    const prices = labels.map((start, i) => quoted.slice(start + 1, labels[i + 1]).flatMap(amounts));
+    if (prices.some((group) => group.length !== 1)) return false;
+    return rows.some((row, i) => !Object.values(row).some((value) => typeof value === 'string' && amounts(value).includes(prices[i][0])));
+  }
+  return operations.some((op) => op.type === 'node.insert' && op.props && Object.values(op.props).some(incomplete));
+}
+
 function paragraphHint(attempt: RunAttempt, operations: EditOperation[]) {
   if (!attempt.toolCaps.sectionInserts || attempt.rebuild) return '';
   const design = sectionDefinition(attempt.session.state, 'content.text');
@@ -393,6 +423,13 @@ export async function approveLocalChanges(attempt: RunAttempt, operations: EditO
   let review;
   try {
     const request = maskCode(attempt.userMsg.text);
+    if (incompletePrices(operations, request))
+      return refused(
+        attempt,
+        'INVALID_ARGUMENT',
+        'The list does not include the quoted prices in the matching rows. Nothing was saved. Check the fields with read_component. Keep each price with its label and description.',
+        true
+      );
     if (repeatedQuestion(operations, request))
       return refused(
         attempt,
