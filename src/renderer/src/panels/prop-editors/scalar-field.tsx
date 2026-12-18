@@ -58,7 +58,7 @@ export function ScalarField({
   sameTab?: boolean;
   /** For a link: the kind it opens as while it goes nowhere (LinkEditor's `startAs`). */
   linkStart?: 'url';
-  /** For a link: the words it shows, where they are a field of their own (LinkEditor's `words`). */
+  /** For a link: the words it shows, where they are a field of their own (LinkEditor's `detailWords`). */
   linkWords?: string;
   clearable?: boolean;
   tooLong?: (text: string) => string | undefined;
@@ -148,7 +148,7 @@ export function ScalarField({
           describedBy={[error ? `${id}-note` : '', notedBy ?? ''].filter(Boolean).join(' ') || undefined}
           sameTab={sameTab}
           startAs={linkStart}
-          words={linkWords}
+          detailWords={linkWords}
         />
         {error ? (
           <div className="field-error" id={`${id}-note`}>

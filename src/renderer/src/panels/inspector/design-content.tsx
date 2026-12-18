@@ -266,6 +266,7 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
               state={state}
               label={kind}
               kindId={`${node.id}-def-link-kind`}
+              words={node.kind === 'link' && typeof node.label === 'string' ? node.label : undefined}
               everywhere
             />
             {hint && <div className="field-hint">{hint}</div>}

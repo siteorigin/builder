@@ -63,6 +63,7 @@ export function LinkEditor({
   kindId: givenKindId,
   caption,
   words,
+  detailWords = words,
   startAs
 }: {
   value: LinkValue;
@@ -76,6 +77,11 @@ export function LinkEditor({
   /** The ID of the kind of link's select, for a caller whose visible label (“Link”) is a label for it. */ kindId?: string;
   /** That visible label, kept in the select's name when its own name ("… link type") doesn't already say it. */ caption?: string;
   /** The link's own words, when the caller knows them: a counted click's name while it has none of its own. */ words?: string;
+  /**
+   * The words the link shows, where they may be one of the site's own details: offered then as its destination. Apart
+   * from `words` for a link whose words are a field of their own, which leaves a counted click's name as it was.
+   */
+  detailWords?: string;
   /**
    * The kind a link with no destination opens as, its field ready to type in (a footer's social link starts as a web
    * address, #4049). It saves nothing until something is typed, and choosing No link keeps the link as it is.
@@ -92,6 +98,7 @@ export function LinkEditor({
   const [typingSection, setTypingSection] = useState(false);
   const pendingId = useId();
   const currentPageId = useStore((s) => s.pageId);
+  const revision = useStore((s) => s.snapshot?.revision);
   // A link in the shared header or footer shows on every page that shows that part.
   const shared = useStore((s) =>
     s.selection?.owner.kind === 'shell' && isShellPart(s.selection.owner.id) ? s.selection.owner.id : undefined
@@ -280,7 +287,9 @@ export function LinkEditor({
   // Words that are the site's own email or phone get it offered as the destination, so it isn't typed again. Only where
   // nothing is linked or typed yet: a destination already there is the author's.
   const siteLink =
-    (type === 'email' || type === 'tel') && v.type === 'none' && !typed && words ? siteContactLink(state.site, type, words) : null;
+    (type === 'email' || type === 'tel') && v.type === 'none' && !typed && detailWords
+      ? siteContactLink(state.site, type, detailWords)
+      : null;
   // Site details takes some numbers a link can't dial.
   const fromSite = siteLink && !linkFieldProblem(type, siteLink.target, state) ? siteLink : null;
   const fromSiteId = `${pendingId}-from-site`;
@@ -633,7 +642,8 @@ export function LinkEditor({
                     onClick={() => {
                       // The button goes with the link it makes: the focus moves to the field showing where it goes.
                       document.getElementById(destId)?.focus();
-                      onChange({ type, target: fromSite.target });
+                      // Only on the project this shows: a destination saved meanwhile is never written over.
+                      onChange({ type, target: fromSite.target }, { operations: [], separate: true, expectedRevision: revision });
                     }}
                   >
                     {type === 'email' ? 'Use email from Site details' : 'Use phone from Site details'}

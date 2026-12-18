@@ -251,7 +251,7 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     await emailButton().click();
     await expect.poll(writes).toEqual([{ type: 'email', target: 'ann@shop.test' }]);
     await expect.poll(() => field.inputValue()).toBe('ann@shop.test');
-    expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await field.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
     expect(await emailButton().count()).toBe(0);
     expect(await page.locator('.field-error').count()).toBe(0);
     await context.close();
