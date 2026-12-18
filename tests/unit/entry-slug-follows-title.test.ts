@@ -11,7 +11,7 @@ import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { withPublished } from '@shared/published';
-import { deliveredEntries } from '@shared/collections';
+import { deliveredEntries, entrySlugFollowsTitle, slugFromTitle } from '@shared/collections';
 import { deliveredArchives } from '@shared/archives';
 
 const exported = (s: ProjectState): ProjectState => {
@@ -112,5 +112,63 @@ describe('an unpublished entry’s address follows its title (#6936)', () => {
       imported: { kind: 'wordpress', site: 'https://old.example.com', postId: '12', address: '/blog/kiln-day/' }
     });
     expect(slugOf(run(s, retitle('en_kiln', 'Firing day')), 'en_kiln')).toBe('kiln-day');
+  });
+
+  it('moves an entry made and renamed in one batch, and leaves a guest’s rename to the host', () => {
+    const { state, results } = applyOperations(blog(), [
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_new', title: 'Untitled', publishedAt: '2026-05-01' },
+      retitle('en_new', 'Wheel truing')
+    ]);
+    expect(results[1]).toMatchObject({ slug: 'wheel-truing', route: '/blog/wheel-truing/' });
+    expect(kept(state)).toEqual([]);
+    const guest = applyOperations(blog(), [retitle('en_brand', 'Tune-ups')], { guest: true }).state;
+    expect(slugOf(guest, 'en_brand')).toBe('brand-strategy');
+  });
+
+  it('keeps a slug its title’s stem gives whatever else changes in the title', () => {
+    // "Brand strategy!" gives the same slug: nothing to move, so its number stays too.
+    const s = run(
+      blog(),
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_brand2', title: 'Brand strategy', publishedAt: '2026-01-13' },
+      retitle('en_brand2', 'Brand Strategy!')
+    );
+    expect(slugOf(s, 'en_brand2')).toBe('brand-strategy-2');
+  });
+});
+
+describe('whether an entry’s slug follows its title (#6936)', () => {
+  it('reads a slug its title gives, numbered or cut to fit, and no other', () => {
+    expect(slugFromTitle('brand-strategy', 'Brand strategy')).toBe(true);
+    expect(slugFromTitle('brand-strategy-2', 'Brand strategy')).toBe(true);
+    expect(slugFromTitle('brand-strategy-1', 'Brand strategy')).toBe(false);
+    expect(slugFromTitle('brand-strategy-02', 'Brand strategy')).toBe(false);
+    expect(slugFromTitle('branding', 'Brand strategy')).toBe(false);
+    // A title with nothing an address keeps gives "entry".
+    expect(slugFromTitle('entry-3', '!!!')).toBe(true);
+    // A long title's slug is cut to fit a segment, and cut further to fit its number.
+    const long = 'Everything you need to know about tuning a bicycle at home in winter';
+    const made = run(
+      blog(),
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_a', title: long, publishedAt: '2026-05-01' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_b', title: long, publishedAt: '2026-05-01' }
+    );
+    expect(slugOf(made, 'en_b')).toMatch(/-2$/);
+    expect(slugFromTitle(slugOf(made, 'en_a'), long)).toBe(true);
+    expect(slugFromTitle(slugOf(made, 'en_b'), long)).toBe(true);
+  });
+
+  it('is false once an export delivered the entry, for an import and for a synced collection', () => {
+    const s = blog();
+    const posts = s.collections.posts;
+    expect(entrySlugFollowsTitle(s, posts, posts.entries.en_brand)).toBe(true);
+    const live = exported(s);
+    expect(entrySlugFollowsTitle(live, live.collections.posts, live.collections.posts.entries.en_brand)).toBe(false);
+    // Delivered at an address it has since left, it was still published.
+    const moved = run(live, { type: 'entry.update', collectionId: 'posts', entryId: 'en_brand', slug: 'brand-strategy-2' });
+    expect(entrySlugFollowsTitle(moved, moved.collections.posts, moved.collections.posts.entries.en_brand)).toBe(false);
+    const imported = { ...posts.entries.en_brand, imported: { kind: 'source' as const, url: 'https://cms.example.com/a' } };
+    expect(entrySlugFollowsTitle(s, posts, imported)).toBe(false);
+    const synced = { ...posts, settings: { ...posts.settings, sourceId: 'src_cms' } };
+    expect(entrySlugFollowsTitle(s, synced, posts.entries.en_brand)).toBe(false);
   });
 });

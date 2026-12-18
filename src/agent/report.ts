@@ -5,7 +5,7 @@ import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, PageDoc, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
-import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
+import { entryRoute, findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { normalizeCollectionQuery } from '@shared/collection-query';
 import { listEmptyMessage, normalizeConnection } from '@shared/collection-rows';
@@ -1489,8 +1489,22 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           `Added the entry ${quoted(op.title)} to ${quoted(collectionName(op.collectionId))}`,
           entryLink(op.collectionId, res.entryId ?? op.entryId)
         );
-      case 'entry.update':
-        return plain(op, `Changed the entry ${quoted(entryTitle(op.collectionId, op.entryId))}`, entryLink(op.collectionId, op.entryId));
+      case 'entry.update': {
+        // A new address is said, as the run left it: a rename moves one no export delivered with its title (#6936).
+        const at = (s: ProjectState) => {
+          const c = Object.hasOwn(s.collections, op.collectionId) ? s.collections[op.collectionId] : undefined;
+          const e = c && Object.hasOwn(c.entries, op.entryId) ? c.entries[op.entryId] : undefined;
+          return c && e ? entryRoute(c, e) : undefined;
+        };
+        const from = at(before);
+        const to = at(after);
+        const label = `Changed the entry ${quoted(entryTitle(op.collectionId, op.entryId))}`;
+        return plain(
+          op,
+          from !== undefined && to !== undefined && from !== to ? `${label} and moved it to ${to}` : label,
+          entryLink(op.collectionId, op.entryId)
+        );
+      }
       case 'entry.reorder':
         return plain(op, `Reordered the entries of ${quoted(collectionName(op.collectionId))}`, collectionLink(op.collectionId));
       case 'entry.remove':
