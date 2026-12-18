@@ -1721,8 +1721,8 @@ function NewProjectForm({
     // The card of the design on show, whichever way it was come to from the one opened; when the gallery lists no such
     // card, the one opened, or else the search.
     const key = picked && designKey(picked.themeId, picked.starter);
-    // One that was never among the results may look to be while they are searched again, so it never takes their place.
-    if (key && found.some((d) => d.key === key) && (!returnTo.current || results.includes(key)))
+    // While they are searched again, one that wasn't among the results may look to be, so it doesn't take the place then.
+    if (key && found.some((d) => d.key === key) && (!gallery.searching || !returnTo.current || results.includes(key)))
       returnTo.current = { key, scroll: returnTo.current?.scroll ?? null };
     // From here the design is one picked in the gallery, of the release it offers.
     endArrival();

@@ -1115,13 +1115,13 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     });
 
     /** The catalogue changed to `themes` under the preview, the search of it held until `window.__release()`. */
-    const change = async (themes: ThemeCatalogueEntry[]) => {
+    const change = async (themes: ThemeCatalogueEntry[], harbor = HARBOR) => {
       await page.evaluate(`(() => {
         const search = window.__search;
         window.__search = (...args) => new Promise((done) => {
           window.__release = () => { window.__search = search; window.__release = null; done(search(...args)); };
         });
-        window.__view = ${JSON.stringify(view([HARBOR, ...themes]))};
+        window.__view = ${JSON.stringify(view([harbor, ...themes]))};
         window.__emit('theme-catalog:changed', window.__view);
       })()`);
       await expect.poll(() => page.evaluate('typeof window.__release')).toBe('function');
@@ -1164,6 +1164,26 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await page.locator('.np-gallery[aria-busy="true"]').waitFor();
       await page.evaluate('window.__release()');
       await expect.poll(focusedCard).toEqual(['Café']);
+      // Once the search is known to find it too, Back goes to its own card.
+      await card('Café').click();
+      await details();
+      await page.getByRole('group', { name: 'More designs from Harbor' }).getByRole('button', { name: 'Gallery', exact: true }).click();
+      await heading('Gallery').waitFor();
+      const both = entry(
+        'harbor',
+        'Harbor',
+        [
+          { id: 'cafe', name: 'Café', types: ['hospitality'], tags: ['coffee'] },
+          { id: 'gallery', name: 'Gallery', types: ['portfolio'], tags: ['coffee'] }
+        ],
+        1
+      );
+      await change(INNS, both);
+      await page.evaluate('window.__release()');
+      await settled();
+      await page.getByRole('button', { name: 'Back to designs' }).click();
+      await expect.poll(cards).toEqual(['Café', 'Gallery']);
+      await expect.poll(focusedCard).toEqual(['Gallery']);
     });
 
     it('steps through a redesign in its own order, the theme chosen for it first', async () => {
