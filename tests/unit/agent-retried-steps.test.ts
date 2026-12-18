@@ -128,6 +128,32 @@ describe('retryKeyFor', () => {
     const style = (value: unknown) =>
       retryKeyFor('style_selected_element', JSON.stringify({ scope: 'base', styles: [{ property: 'color', value }] }));
     expect(style('#zzz')).toBe(style('#123456'));
+    expect(
+      retryKeyFor('style_selected_element', JSON.stringify({ scope: 'base', styles: [{ property: 'background', value: '#000' }] }))
+    ).not.toBe(style('#000'));
+    // A selected style's own value, and a table cell's, are corrected on what the call names beside them.
+    const size = (property: string, value: string) => retryKeyFor('set_selected_style', JSON.stringify({ property, value }));
+    expect(size('fontSize', '200vw')).toBe(size('fontSize', '20px'));
+    expect(size('fontSize', '20px')).not.toBe(size('lineHeight', '20px'));
+    // What a value names stays: a list sent with item A is not one sent with item B, nor a picture another picture.
+    const items = (id: string) =>
+      retryKeyFor(
+        'apply_operations',
+        JSON.stringify({ operations: [{ type: 'instance.setProp', nodeId: 'n1', prop: 'items', value: [{ id, title: 'T' }] }] })
+      );
+    expect(items('a')).toBe(
+      retryKeyFor(
+        'apply_operations',
+        JSON.stringify({ operations: [{ type: 'instance.setProp', nodeId: 'n1', prop: 'items', value: [{ id: 'a', title: 'U' }] }] })
+      )
+    );
+    expect(items('a')).not.toBe(items('b'));
+    const picture = (assetId: string) =>
+      retryKeyFor(
+        'apply_operations',
+        JSON.stringify({ operations: [{ type: 'node.setContent', nodeId: 'n1', value: { assetId, alt: 'x' } }] })
+      );
+    expect(picture('a1')).not.toBe(picture('a2'));
     // A field's value can hold rows, links and references: a row's title is not its caption.
     const entry = (cells: unknown) =>
       retryKeyFor(
@@ -150,6 +176,9 @@ describe('retryKeyFor', () => {
     expect(nested('h1')).not.toBe(nested('h2'));
     expect(retryKeyFor('apply_source_patch', JSON.stringify({ definitionId: 'd1', expectedHash: 'h1' }))).toBe(
       retryKeyFor('apply_source_patch', JSON.stringify({ definitionId: 'd1', expectedHash: 'h2' }))
+    );
+    expect(retryKeyFor('apply_source_patch', JSON.stringify({ definitionId: 'd1', expectedPropertiesHash: 'p1' }))).toBe(
+      retryKeyFor('apply_source_patch', JSON.stringify({ definitionId: 'd1', expectedPropertiesHash: 'p2' }))
     );
   });
 
@@ -196,6 +225,7 @@ describe('plainFailure', () => {
     expect(plainFailure('CANCELLED', true, true)).toBe('This was canceled.');
     // A read is never a change, all or nothing or not.
     expect(plainFailure('VALIDATION_FAILED', false, true)).toBe('This did not pass the site’s checks.');
+    expect(plainFailure('VALIDATION_FAILED', true)).toBe('The change did not pass the site’s checks.');
     expect(plainFailure('STALE_REVISION', true, true)).toBe('The site changed in the meantime, so this was not applied.');
   });
 

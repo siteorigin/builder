@@ -351,15 +351,19 @@ const NOT_RETRIES = new Set(['step_history', 'restore_version']);
 /** Fields that only say how fresh the read behind a call was: a retry sends them anew for the same change. */
 const FRESHNESS = new Set(['expectedRevision', 'expectedHash', 'expectedPropertiesHash']);
 
+/** A key inside a value that names what it is, not what it is set to: a list item's `id`, an `assetId`, a `rowId`. */
+const NAMES_TARGET = /^(id|.+Id|.+Ids)$/;
+
 /**
  * What a value sets, without what it sets it to: an object keeps its keys (a text style's `{ weight }` is not its
- * `{ size }`), a list its length. A link to a token (`{ token }`) is a value like any other.
+ * `{ size }`) and what each key naming a target names (a list's items by `id`, a picture's `assetId`), a list its length.
+ * A link to a token (`{ token }`) is a value like any other.
  */
 const valueShape = (v: unknown): unknown =>
   Array.isArray(v)
     ? v.map(valueShape)
     : v && typeof v === 'object' && !(Object.keys(v).length === 1 && 'token' in v)
-      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, valueShape(x)]))
+      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, NAMES_TARGET.test(k) ? x : valueShape(x)]))
       : '*';
 
 /** The lists whose entries name their target beside the `value` they set it to: an operation, or one style of several. */
@@ -367,7 +371,7 @@ const SETS_BY_SIBLINGS = ['operations', 'styles'];
 
 /**
  * What a change does and where (#6941), to tell a later call that made it after an earlier one was refused: the tool and
- * everything it was sent, but for how fresh its read was and the `value` an operation or a style sets its target to, so
+ * everything it was sent, but for how fresh its read was and the `value` it, an operation or a style sets a target to, so
  * a corrected value sent again to the same target counts and a call that changes anything else, or less, does not.
  * Anything else a call sends must match: what a value holds elsewhere can name a target. Null for a call that is never
  * the same change twice.
@@ -379,6 +383,8 @@ export function retryKeyFor(name: string, args: string): string | null {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     // Freshness is the call's own, at its top: a code patch may name a property `expectedHash` of its own.
     const asked: Record<string, unknown> = Object.fromEntries(Object.entries(parsed).filter(([k]) => !FRESHNESS.has(k)));
+    // A call's own `value` is set on what its other fields name (a selected style's property, a table's cell).
+    if ('value' in asked) asked.value = valueShape(asked.value);
     for (const list of SETS_BY_SIBLINGS)
       if (Array.isArray(asked[list]))
         asked[list] = (asked[list] as unknown[]).map((x) =>
