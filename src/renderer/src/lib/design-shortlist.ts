@@ -12,6 +12,8 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { RevokedRelease } from '@catalogue/catalogue-index';
+import { comparePackVersions } from '@catalogue/pack';
+import type { ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
 import type { ProjectThemeChoice } from '@catalogue/theme-choices';
 import { chosenDesignTheme, designKey, designRelease, type DesignKit, type DesignTheme } from './design-gallery';
 
@@ -46,7 +48,10 @@ function isSaved(v: unknown): v is SavedDesign {
   if (typeof v !== 'object' || v === null) return false;
   const d = v as Record<string, unknown>;
   return (
-    [d.themeId, d.starter, d.release, d.name, d.themeName].every(isText) && [d.variation, d.digest, d.variationName].every(isOptionalText)
+    [d.themeId, d.starter, d.release, d.name, d.themeName].every(isText) &&
+    [d.variation, d.digest, d.variationName].every(isOptionalText) &&
+    // A style and its name come together: one alone would name a style the design doesn't open in.
+    (d.variation === undefined) === (d.variationName === undefined)
   );
 }
 
@@ -148,33 +153,61 @@ export interface OfferedDesign {
 }
 
 /**
+ * Why the release a design was saved from can't be had now:
+ * - `gone`: the catalogue doesn't list it any more; `withdrawn`: it was taken back;
+ * - `refused`: it is on this computer, and the engine can't make the kit from it;
+ * - `held`: the open project uses an older version of its theme, which an update never replaces under it;
+ * - `installed`: the version of its theme on this computer is kept over it;
+ * - `offline`: it isn't on this computer, and there is no catalogue to find it in or download it from.
+ */
+export type MissingWhy = 'gone' | 'withdrawn' | 'refused' | 'held' | 'installed' | 'offline';
+
+/**
  * What a saved design can be opened as now:
  * - `ready`: the very release saved, with its kit and style, is installed or offered;
  * - `checking`: it isn't in what has been read, and the themes are still being read or checked;
- * - `missing`: that release can't be had, or is older than the one installed, which a site would be made from instead. `known` says the catalogue was there to tell; without it (no copy that can be
- *   used) the release may only be out of reach. `other` is the version of the theme that has the kit now, if one does,
- *   and `styleGone` that it hasn't the style saved.
+ * - `missing`: that release can't be had, and `why`. `installed` is the version of its theme on this computer, if any.
+ *   `other` is the version that can be used instead, the first with the kit, and `styleGone` that it hasn't the style saved.
  */
 export type SavedDesignNow =
   | ({ state: 'ready' } & OfferedDesign)
   | { state: 'checking' }
-  | { state: 'missing'; known: boolean; other: (OfferedDesign & { release: string; styleGone: boolean }) | null };
+  | { state: 'missing'; why: MissingWhy; installed?: string; other: (OfferedDesign & { release: string; styleGone: boolean }) | null };
 
-export function savedDesignNow(
-  saved: SavedDesign,
-  now: {
-    /** The themes on offer, or null until they have been read. */
-    choices: readonly ProjectThemeChoice[] | null;
-    refused?: ReadonlyMap<string, ReadonlySet<string>>;
-    revoked?: readonly RevokedRelease[];
-    checking: boolean;
-    /** The catalogue's own list is among the choices: a fresh one, or a copy that can still be used. */
-    listed: boolean;
-  }
-): SavedDesignNow {
-  if (!now.choices) return { state: 'checking' };
+/** The themes a saved design is looked for in. */
+export interface ThemesNow {
+  /** The themes on offer, or null until they have been read. */
+  choices: readonly ProjectThemeChoice[] | null;
+  /** What the catalogue lists: null when there is none that can be used. `fresh`: it can be downloaded from now. */
+  catalogue: readonly Pick<ThemeCatalogueEntry, 'id' | 'releases'>[] | null;
+  fresh: boolean;
+  checking: boolean;
+  refused?: ReadonlyMap<string, ReadonlySet<string>>;
+  revoked?: readonly RevokedRelease[];
+}
+
+/** The release of its theme on this computer, whichever is on offer. */
+const installedRelease = (choice: ProjectThemeChoice | undefined) => (choice?.kind === 'installed' ? choice.theme : choice?.installed);
+
+function missingWhy(saved: SavedDesign, choice: ProjectThemeChoice | undefined, now: ThemesNow): MissingWhy {
+  const same = (r: { version: string; digest?: string }) =>
+    r.version === saved.release && (saved.digest === undefined || r.digest === saved.digest);
+  if (saved.digest !== undefined && now.revoked?.some((r) => r.digest === saved.digest)) return 'withdrawn';
+  const pack = installedRelease(choice);
+  if (pack && same(pack)) return 'refused';
+  if (!now.catalogue) return 'offline';
+  if (!now.catalogue.find((t) => t.id === saved.themeId)?.releases.some(same)) return 'gone';
+  // Listed, but the release on this computer is the one a site would be made from.
+  if (pack && comparePackVersions(saved.release, pack.version) <= 0) return 'installed';
+  if (choice?.kind === 'installed' && choice.newer !== undefined) return 'held';
+  return now.fresh ? 'installed' : 'offline';
+}
+
+export function savedDesignNow(saved: SavedDesign, now: ThemesNow): SavedDesignNow {
+  const { choices } = now;
+  if (!choices) return { state: 'checking' };
   const offered = (design: Parameters<typeof chosenDesignTheme>[1]): OfferedDesign | null => {
-    const theme = chosenDesignTheme(now.choices!, design, now.refused, now.revoked);
+    const theme = chosenDesignTheme(choices, design, now.refused, now.revoked);
     const kit = theme?.kits.find((k) => k.id === saved.starter);
     return theme && kit ? { theme, kit } : null;
   };
@@ -182,14 +215,45 @@ export function savedDesignNow(
   const exact = offered({ themeId, release, digest, variation });
   if (exact) return { state: 'ready', ...exact };
   if (now.checking) return { state: 'checking' };
-  const other = offered({ themeId });
+  // The version on offer first, then, where that has dropped the kit, the others listed, newest first, and the one installed.
+  const choice = choices.find((c) => c.theme.id === themeId);
+  const pack = installedRelease(choice);
+  const rest = choice?.kind === 'available' ? [...choice.theme.releases, ...(pack ? [pack] : [])] : [];
+  let other = offered({ themeId });
+  for (const r of rest) other ??= offered({ themeId, release: r.version, ...(r.digest ? { digest: r.digest } : {}) });
   return {
     state: 'missing',
-    known: now.listed,
+    why: missingWhy(saved, choice, now),
+    ...(pack ? { installed: pack.version } : {}),
     other: other && {
       ...other,
       release: designRelease(other.theme),
       styleGone: variation !== undefined && !other.theme.variations.some((v) => v.id === variation)
     }
   };
+}
+
+/** Why a saved design can't be opened as it was saved, and what can be used instead, in words. */
+export function missingText(saved: SavedDesign, now: Extract<SavedDesignNow, { state: 'missing' }>): string {
+  const { why, installed, other } = now;
+  const version = `version ${saved.release}`;
+  const copy = installed === saved.release;
+  const said = {
+    gone:
+      other?.release === saved.release
+        ? `The copy of ${version} you saved is no longer available.`
+        : `Version ${saved.release} is no longer available.`,
+    withdrawn: `Version ${saved.release} was withdrawn.`,
+    refused: `SiteOrigin Studio can’t make this design from ${version}.`,
+    held: `The open project uses version ${installed} of the theme, so ${version} can’t be used until that project is closed.`,
+    installed: copy
+      ? `Another copy of ${version} is installed on this computer, so the one you saved can’t be used.`
+      : `Version ${installed} of the theme is installed on this computer, so ${version} can’t be used.`,
+    offline: `Version ${saved.release} isn’t on this computer, and the theme catalog can’t be reached.`
+  }[why];
+  if (!other) return why === 'offline' ? said : `${said} No other version has this design.`;
+  const instead =
+    other.release === saved.release ? 'The copy there is now can be used instead' : `Version ${other.release} can be used instead`;
+  const style = other.styleGone && saved.variationName ? ` It doesn’t have the ${saved.variationName} style.` : '';
+  return `${said} ${instead}, and its pages may differ.${style}`;
 }

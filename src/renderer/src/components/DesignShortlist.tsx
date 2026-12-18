@@ -4,30 +4,19 @@
  * more stays, saying so, and offers the version there is now for the author to look at: it is never opened in its place
  * unasked. The list itself is lib/design-shortlist.ts.
  */
-import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { ArrowRight, Bookmark, LayoutTemplate } from 'lucide-react';
 import type { ProjectThemeNotice } from '@catalogue/theme-choices';
-import { savedKey, savedState, type OfferedDesign, type SavedDesign, type SavedDesignNow } from '../lib/design-shortlist';
+import { missingText, savedKey, savedState, type OfferedDesign, type SavedDesign, type SavedDesignNow } from '../lib/design-shortlist';
 import { useI18n } from '../lib/i18n';
 import { DesignCard, RetryButton } from './DesignGallery';
 import { Tooltip } from './Tooltip';
 import { Spinner } from './ui';
 
-/** Why a saved design can't be opened as it was saved, and what there is instead. */
-export function missingText(saved: SavedDesign, now: Extract<SavedDesignNow, { state: 'missing' }>): string {
-  const { other } = now;
-  if (!now.known) {
-    const unread = `Version ${saved.release} isn’t on this computer, and the theme catalog can’t be reached to look for it.`;
-    return other ? `${unread} Version ${other.release} is on this computer, and its pages may differ.${styleText(saved, other)}` : unread;
-  }
-  if (!other) return `Version ${saved.release} is no longer available, and no other version has this design.`;
-  if (other.release === saved.release)
-    return `The copy of version ${saved.release} you saved is no longer available. Another copy of it is, and its pages may differ.${styleText(saved, other)}`;
-  return `Version ${saved.release} is no longer available. Version ${other.release} is, and its pages may differ.${styleText(saved, other)}`;
-}
-
-const styleText = (saved: SavedDesign, other: { styleGone: boolean }) =>
-  other.styleGone && saved.variationName ? ` It doesn’t have the ${saved.variationName} style.` : '';
+/** A key held down presses once: focus comes back to what opened a preview, and moves on as a design is removed. */
+const oncePerPress = (e: KeyboardEvent) => {
+  if (e.repeat && e.key === 'Enter') e.preventDefault();
+};
 
 export function DesignShortlist({
   saved,
@@ -63,9 +52,39 @@ export function DesignShortlist({
     (removers[Math.min(at, removers.length - 1)] ?? headingRef.current)?.focus();
   }, [saved, headingRef]);
   const shown = saved.map((design) => ({ design, now: savedNow(design) }));
-  const unread = shown.some(({ now }) => now.state === 'missing' && !now.known);
+  // Kept while a check it asked for is under way, so the focus on it keeps its place until the answer comes.
+  const unread = shown.some(({ now }) => now.state === 'checking' || (now.state === 'missing' && now.why === 'offline'));
+  // What last held the focus, and the design it was of: the catalogue's answers draw a design's card, or the reason
+  // there is none, in place of what was there, and Try again goes once it has worked. Focus that went with one of them
+  // goes to that design, else to the heading; anywhere else it stays put.
+  const held = useRef<{ el: HTMLElement; tile: Element | null } | null>(null);
+  useLayoutEffect(() => {
+    const was = held.current;
+    if (!was || was.el.isConnected) return;
+    held.current = null;
+    const at = document.activeElement;
+    if (at && at !== document.body) return;
+    const tile = was.tile?.isConnected ? was.tile.querySelector<HTMLElement>('button') : null;
+    (tile ?? headingRef.current)?.focus();
+  });
+  // What a check asked for here found, said once it answers.
+  const asked = useRef(false);
+  const checking = !!notice && notice.kind !== 'online' && notice.checking;
+  const ready = shown.filter(({ now }) => now.state === 'ready').length;
+  const waiting = shown.some(({ now }) => now.state === 'checking');
+  useEffect(() => {
+    if (!asked.current || checking || waiting) return;
+    asked.current = false;
+    setSaid(`Checked again. ${ready} of ${shown.length} saved designs can be previewed as saved.`);
+  }, [checking, waiting, ready, shown.length]);
   return (
-    <section className="np-saved" aria-labelledby={`${uid}-title`}>
+    <section
+      className="np-saved"
+      aria-labelledby={`${uid}-title`}
+      onFocus={(e) => {
+        held.current = { el: e.target, tile: e.target.closest('li') };
+      }}
+    >
       <div className="np-saved-head">
         <h3 ref={headingRef} id={`${uid}-title`} tabIndex={-1} className="np-preview-title">
           Saved designs
@@ -73,7 +92,16 @@ export function DesignShortlist({
         <p className="muted">
           {saved.length ? 'Kept on this computer until you remove them.' : 'Nothing saved yet. Save a design from its card or its preview.'}
         </p>
-        {unread && notice && <RetryButton notice={notice} onRetry={onRetry} />}
+        {unread && notice && (
+          <RetryButton
+            notice={notice}
+            onRetry={() => {
+              asked.current = true;
+              setSaid('');
+              onRetry();
+            }}
+          />
+        )}
       </div>
       <div className="sr-only" role="status">
         {said}
@@ -104,6 +132,7 @@ export function DesignShortlist({
                     className="design-card"
                     aria-labelledby={`${id}-name`}
                     aria-describedby={`${id}-theme ${uid}-opens-preview`}
+                    onKeyDown={oncePerPress}
                     onClick={() => onOpen(design, now)}
                   >
                     <span className="design-copy">
@@ -147,6 +176,7 @@ export function DesignShortlist({
                       type="button"
                       className="btn btn-sm np-saved-other"
                       aria-describedby={`${id}-name ${id}-why`}
+                      onKeyDown={oncePerPress}
                       onClick={() => now.other && onOpen(design, now.other)}
                     >
                       Preview version {now.other.release}
@@ -156,13 +186,10 @@ export function DesignShortlist({
                     type="button"
                     className="btn btn-sm np-saved-remove"
                     aria-label={`Remove ${design.name} from ${design.themeName}`}
-                    // A key held down takes one design away, not the next ones the focus moves to.
-                    onKeyDown={(e) => {
-                      if (e.repeat && e.key === 'Enter') e.preventDefault();
-                    }}
+                    onKeyDown={oncePerPress}
                     onClick={() => {
                       removedAt.current = i;
-                      if (onRemove(design)) setSaid(`${design.name} removed from your saved designs.`);
+                      if (onRemove(design)) setSaid(`${design.name} from ${design.themeName} removed. ${saved.length - 1} saved.`);
                       else removedAt.current = null;
                     }}
                   >
@@ -209,15 +236,12 @@ export function SaveDesignButton({
             : `Replaces version ${saved?.release} you saved`
           : undefined;
   return (
-    <Tooltip label={tip}>
+    <Tooltip state={tip}>
       <button
         type="button"
         className="btn np-save"
         data-saved={state === 'same' ? '' : undefined}
-        aria-label={state === 'same' ? 'Saved. Remove from saved designs' : undefined}
-        onKeyDown={(e) => {
-          if (e.repeat && e.key === 'Enter') e.preventDefault();
-        }}
+        onKeyDown={oncePerPress}
         onClick={() => (state === 'same' ? onRemove(design) : onSave(design))}
       >
         <Bookmark aria-hidden="true" />

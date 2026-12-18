@@ -10,6 +10,7 @@ import type { ProjectThemeChoice } from '@catalogue/theme-choices';
 import { designThemes } from '../../src/renderer/src/lib/design-gallery';
 import {
   designToSave,
+  missingText,
   removeSavedDesign,
   savedDesignNow,
   savedDesigns,
@@ -17,7 +18,8 @@ import {
   savedState,
   saveDesign,
   subscribeSavedDesigns,
-  type SavedDesign
+  type SavedDesign,
+  type ThemesNow
 } from '../../src/renderer/src/lib/design-shortlist';
 
 const KEY = 'siteorigin.designShortlist';
@@ -48,7 +50,8 @@ function release(version: string, digest: string, kits: string[], styles: string
   };
 }
 
-function harbor(...releases: ThemeCatalogueRelease[]): ProjectThemeChoice {
+/** A theme the catalogue offers, its newest release first. */
+function harbor(...releases: ThemeCatalogueRelease[]): Extract<ProjectThemeChoice, { kind: 'available' }> {
   const theme: ThemeCatalogueEntry = {
     id: 'harbor',
     name: 'Harbor',
@@ -63,7 +66,6 @@ function harbor(...releases: ThemeCatalogueRelease[]): ProjectThemeChoice {
 }
 
 const v1 = release('1.0.0', 'a', ['cafe', 'gallery']);
-const fresh = { checking: false, listed: true };
 
 /** A kit of the choice's theme as New project saves it. */
 function save(choice: ProjectThemeChoice, kit: string, variation?: string): SavedDesign {
@@ -74,6 +76,17 @@ function save(choice: ProjectThemeChoice, kit: string, variation?: string): Save
     variation
   );
 }
+
+type Missing = Extract<ReturnType<typeof savedDesignNow>, { state: 'missing' }>;
+
+/** The themes on offer, with a fresh catalogue that lists the ones it offers. */
+const at = (choices: readonly ProjectThemeChoice[], change: Partial<ThemesNow> = {}): ThemesNow => ({
+  choices,
+  catalogue: choices.flatMap((c) => (c.kind === 'available' ? [c.theme] : [])),
+  fresh: true,
+  checking: false,
+  ...change
+});
 
 describe('the designs saved in New project', () => {
   let store: Map<string, string>;
@@ -98,6 +111,16 @@ describe('the designs saved in New project', () => {
     expect(savedDesigns().map((d) => d.starter)).toEqual(['gallery']);
     expect(told).toHaveBeenCalledTimes(3);
     stop();
+    saveDesign(save(harbor(v1), 'cafe'));
+    expect(told).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps kits of the same ID from two themes apart', () => {
+    const cafe = save(harbor(v1), 'cafe');
+    saveDesign(cafe);
+    saveDesign({ ...cafe, themeId: 'meadow', themeName: 'Meadow' });
+    removeSavedDesign(savedKey(cafe));
+    expect(savedDesigns().map((d) => [d.themeId, d.starter])).toEqual([['meadow', 'cafe']]);
   });
 
   it('remembers the style it was shown in, the kit’s own included, and replaces it in place when saved again', () => {
@@ -114,10 +137,29 @@ describe('the designs saved in New project', () => {
       ['cafe', undefined],
       ['gallery', 'night']
     ]);
+    // A style chosen over the kit's own is the one saved.
+    const styled = harbor(release('1.0.0', 'a', ['gallery'], ['night', 'dusk']));
+    expect(save(styled, 'gallery', 'dusk')).toMatchObject({ variation: 'dusk', variationName: 'Dusk' });
+  });
+
+  it('keeps the version saved last, as its own, until it is replaced by another', () => {
+    const next = harbor(release('1.1.0', 'b', ['cafe']));
+    saveDesign(save(harbor(v1), 'cafe'));
+    saveDesign(save(harbor(v1), 'gallery'));
+    // Another version looked at changes nothing that is saved; saving it does.
+    expect(savedDesignNow(savedDesigns()[0], at([next])).state).toBe('missing');
+    saveDesign(save(next, 'cafe'));
+    expect(savedDesigns().map((d) => [d.starter, d.release, d.digest])).toEqual([
+      ['cafe', '1.1.0', 'b'.repeat(64)],
+      ['gallery', '1.0.0', 'a'.repeat(64)]
+    ]);
+    expect(savedDesigns().map((d) => savedDesignNow(d, at([next])).state)).toEqual(['ready', 'missing']);
   });
 
   it('says so when a design can’t be kept, and the list stays as it was', () => {
     saveDesign(save(harbor(v1), 'cafe'));
+    const told = vi.fn();
+    const stop = subscribeSavedDesigns(told);
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => store.get(k) ?? null,
       setItem: () => {
@@ -127,12 +169,34 @@ describe('the designs saved in New project', () => {
     expect(saveDesign(save(harbor(v1), 'gallery'))).toBe(false);
     expect(removeSavedDesign(savedKey({ themeId: 'harbor', starter: 'cafe' }))).toBe(false);
     expect(savedDesigns().map((d) => d.starter)).toEqual(['cafe']);
+    vi.stubGlobal('localStorage', undefined);
+    expect(saveDesign(save(harbor(v1), 'gallery'))).toBe(false);
+    expect(told).not.toHaveBeenCalled();
+    stop();
   });
 
   it('reads past anything that is no saved design', () => {
     const good = save(harbor(v1), 'cafe');
-    store.set(KEY, JSON.stringify([null, 3, { themeId: 'harbor' }, { ...good, variation: 7 }, good, good]));
+    const bad = (change: Record<string, unknown>, i: number) => ({ ...good, themeId: `bad-${i}`, ...change });
+    const broken = [
+      { themeId: '' },
+      { starter: undefined },
+      { release: 1 },
+      { name: undefined },
+      { themeName: null },
+      { digest: 7 },
+      { variation: 7, variationName: 'Night' },
+      { variation: 'night', variationName: 7 },
+      // A style without its name, or a name without its style.
+      { variation: 'night' },
+      { variationName: 'Night' }
+    ].map(bad);
+    store.set(KEY, JSON.stringify([null, 3, ...broken, good]));
     expect(savedDesigns()).toEqual([good]);
+    // Saved twice by hand, the last of them counts, in the first one's place.
+    const other = save(harbor(v1), 'gallery');
+    store.set(KEY, JSON.stringify([good, other, { ...good, release: '2.0.0' }]));
+    expect(savedDesigns()).toEqual([{ ...good, release: '2.0.0' }, other]);
     store.set(KEY, '{not json');
     expect(savedDesigns()).toEqual([]);
   });
@@ -143,6 +207,10 @@ describe('the designs saved in New project', () => {
     expect(savedState(now, now)).toBe('same');
     expect(savedState(now, save(harbor(v1), 'cafe', 'night'))).toBe('style');
     expect(savedState(now, save(harbor(release('1.1.0', 'b', ['cafe'])), 'cafe'))).toBe('version');
+    // With no digest to tell them by, the version does; with the style changed too, it is still another version.
+    const unsigned = { ...now, digest: undefined };
+    expect(savedState(unsigned, { ...unsigned, release: '1.1.0' })).toBe('version');
+    expect(savedState(now, { ...now, release: '1.1.0', variation: 'night', variationName: 'Night' })).toBe('version');
     // Another copy of the same version is another release.
     expect(savedState(now, save(harbor(release('1.0.0', 'c', ['cafe'])), 'cafe'))).toBe('version');
   });
@@ -150,78 +218,119 @@ describe('the designs saved in New project', () => {
 
 describe('what a saved design can be opened as', () => {
   const cafe = save(harbor(v1), 'cafe', 'night');
+  const foundation = { ...getTheme('foundation'), digest: 'f'.repeat(64) };
+  const kit = foundation.siteKits![0].id;
+  /** Foundation as another release of it installed here, and as a theme the catalogue offers in `releases`. */
+  const pack = (version: string, digest: string) => ({ ...foundation, version, digest: digest.repeat(64) });
+  const listing = (...releases: ThemeCatalogueRelease[]) => {
+    const choice = harbor(...releases);
+    return { ...choice, theme: { ...choice.theme, id: foundation.id } };
+  };
+  /** Its first kit, saved from version 1.0.0 of the catalogue's. */
+  const own = save(listing(release('1.0.0', 'a', [kit])), kit);
 
   it('is the very release saved, while it is offered, under a newer one too', () => {
-    const now = savedDesignNow(cafe, { choices: [harbor(v1)], ...fresh });
+    const now = savedDesignNow(cafe, at([harbor(v1)]));
     expect(now).toMatchObject({ state: 'ready', kit: { id: 'cafe' }, theme: { choice: { release: { version: '1.0.0' } } } });
-    const under = savedDesignNow(cafe, { choices: [harbor(release('1.1.0', 'b', ['cafe']), v1)], ...fresh });
+    const under = savedDesignNow(cafe, at([harbor(release('1.1.0', 'b', ['cafe']), v1)]));
     expect(under).toMatchObject({ state: 'ready', theme: { choice: { release: { version: '1.0.0' } } } });
+    // The release without the style saved is not the design saved.
+    expect(savedDesignNow({ ...cafe, variation: 'dusk', variationName: 'Dusk' }, at([harbor(v1)])).state).toBe('missing');
   });
 
   it('is that release once its theme is installed, and not another copy of the version', () => {
-    const pack = { ...getTheme('foundation'), digest: 'f'.repeat(64) };
-    const kit = pack.siteKits![0].id;
-    const saved = save({ kind: 'installed', theme: pack }, kit);
-    expect(saved).toMatchObject({ release: pack.version, digest: pack.digest });
-    expect(savedDesignNow(saved, { choices: [{ kind: 'installed', theme: pack }], ...fresh }).state).toBe('ready');
-    const copy = { ...pack, digest: 'e'.repeat(64) };
-    expect(savedDesignNow(saved, { choices: [{ kind: 'installed', theme: copy }], ...fresh })).toMatchObject({
-      state: 'missing',
-      other: { release: pack.version }
-    });
+    const saved = save(listing(release(foundation.version, 'f', [kit])), kit);
+    const installed: ProjectThemeChoice = { kind: 'installed', theme: foundation };
+    expect(savedDesignNow(saved, at([installed]))).toMatchObject({ state: 'ready', theme: { download: false } });
+    const copy: ProjectThemeChoice = { kind: 'installed', theme: { ...foundation, digest: 'e'.repeat(64) } };
+    expect(savedDesignNow(saved, at([copy]))).toMatchObject({ state: 'missing', why: 'gone', other: { release: foundation.version } });
   });
 
   it('is missing once its release is gone, naming the version that has the kit, and whether that has the style', () => {
     const newer = release('1.1.0', 'b', ['cafe'], ['dusk']);
-    expect(savedDesignNow(cafe, { choices: [harbor(newer)], ...fresh })).toMatchObject({
+    expect(savedDesignNow(cafe, at([harbor(newer)]))).toMatchObject({
       state: 'missing',
-      known: true,
+      why: 'gone',
       other: { release: '1.1.0', styleGone: true, kit: { id: 'cafe' } }
     });
-    // The other kit of the theme, saved in its own style, isn't in the newer release at all.
-    expect(savedDesignNow(save(harbor(v1), 'gallery'), { choices: [harbor(newer)], ...fresh })).toEqual({
-      state: 'missing',
-      known: true,
-      other: null
+    const kept = release('1.1.0', 'b', ['cafe'], ['dusk', 'night']);
+    expect(savedDesignNow(cafe, at([harbor(kept)]))).toMatchObject({ other: { styleGone: false } });
+    // The other kit of the theme isn't in the newer release at all.
+    expect(savedDesignNow(save(harbor(v1), 'gallery'), at([harbor(newer)]))).toEqual({ state: 'missing', why: 'gone', other: null });
+    expect(savedDesignNow(cafe, at([]))).toEqual({ state: 'missing', why: 'gone', other: null });
+  });
+
+  it('finds the kit in an older version still listed, or the one installed, when the newest has dropped it', () => {
+    const [v3, v2] = [release('3.0.0', 'c', ['gallery']), release('2.0.0', 'b', ['cafe', 'gallery'])];
+    expect(savedDesignNow(cafe, at([harbor(v3, v2)]))).toMatchObject({ why: 'gone', other: { release: '2.0.0' } });
+    const installed = { ...listing(v3), installed: pack('0.9.0', 'f') };
+    expect(savedDesignNow(own, at([installed]))).toMatchObject({
+      installed: '0.9.0',
+      other: { release: '0.9.0', theme: { download: false } }
     });
-    expect(savedDesignNow(cafe, { choices: [], ...fresh })).toEqual({ state: 'missing', known: true, other: null });
   });
 
   it('is never a release older than the one installed, which a site would be made from instead', () => {
-    const pack = { ...getTheme('foundation'), id: 'harbor', version: '1.2.0', digest: 'f'.repeat(64) };
-    const newest = release('1.3.0', 'b', ['cafe']);
-    const choice = harbor(newest, v1) as Extract<ProjectThemeChoice, { kind: 'available' }>;
-    expect(savedDesignNow(cafe, { choices: [{ ...choice, installed: pack }], ...fresh })).toMatchObject({
-      state: 'missing',
-      other: { release: '1.3.0' }
-    });
+    const choice = harbor(release('1.3.0', 'b', ['cafe']), v1);
+    const over = (version: string) => savedDesignNow(cafe, at([{ ...choice, installed: pack(version, 'f') }]));
+    expect(over('1.2.0')).toMatchObject({ state: 'missing', why: 'installed', installed: '1.2.0', other: { release: '1.3.0' } });
     // Nor another copy of the version installed, which an install keeps.
-    const copy = { ...pack, version: '1.0.0' };
-    expect(savedDesignNow(cafe, { choices: [{ ...choice, installed: copy }], ...fresh }).state).toBe('missing');
+    expect(over('1.0.0')).toMatchObject({ state: 'missing', why: 'installed', installed: '1.0.0' });
     // One the saved release would update is made from it.
-    const older = { ...pack, version: '0.9.0' };
-    expect(savedDesignNow(cafe, { choices: [{ ...choice, installed: older }], ...fresh }).state).toBe('ready');
+    expect(over('0.9.0').state).toBe('ready');
+  });
+
+  it('tells a release the open project or a lost connection keeps back from one that is gone', () => {
+    const installed: ProjectThemeChoice = { kind: 'installed', theme: pack('0.9.0', 'f') };
+    const listed = { catalogue: [listing(release('1.0.0', 'a', [kit])).theme] };
+    const open = savedDesignNow(own, at([{ ...installed, newer: '1.0.0' }], listed));
+    expect(open).toMatchObject({ state: 'missing', why: 'held', installed: '0.9.0', other: { release: '0.9.0' } });
+    // A saved copy of the catalogue lists it, and offers the version installed, since nothing can be downloaded.
+    expect(savedDesignNow(own, at([installed], { ...listed, fresh: false }))).toMatchObject({ why: 'offline' });
+    // A theme of someone's own under the same ID is never updated from the catalogue.
+    expect(savedDesignNow(own, at([installed], listed))).toMatchObject({ why: 'installed' });
   });
 
   it('waits for the themes to be read or checked before saying a release is gone', () => {
-    expect(savedDesignNow(cafe, { choices: null, ...fresh })).toEqual({ state: 'checking' });
-    expect(savedDesignNow(cafe, { choices: [], checking: true, listed: true })).toEqual({ state: 'checking' });
+    expect(savedDesignNow(cafe, { ...at([]), choices: null })).toEqual({ state: 'checking' });
+    expect(savedDesignNow(cafe, at([], { checking: true }))).toEqual({ state: 'checking' });
     // One already there is opened without waiting.
-    expect(savedDesignNow(cafe, { choices: [harbor(v1)], checking: true, listed: true }).state).toBe('ready');
+    expect(savedDesignNow(cafe, at([harbor(v1)], { checking: true })).state).toBe('ready');
   });
 
   it('never calls a release gone when there was no catalogue to ask', () => {
-    expect(savedDesignNow(cafe, { choices: [], checking: false, listed: false })).toEqual({ state: 'missing', known: false, other: null });
+    const none = { catalogue: null, fresh: false };
+    expect(savedDesignNow(cafe, at([], none))).toEqual({ state: 'missing', why: 'offline', other: null });
+    const installed: ProjectThemeChoice = { kind: 'installed', theme: pack('0.9.0', 'f') };
+    expect(savedDesignNow(own, at([installed], none))).toMatchObject({ why: 'offline', other: { release: '0.9.0' } });
   });
 
-  it('offers no release the catalogue withdrew, and no kit the engine refused', () => {
-    const pack = { ...getTheme('foundation'), digest: 'f'.repeat(64) };
-    const kit = pack.siteKits![0].id;
-    const choice: ProjectThemeChoice = { kind: 'installed', theme: pack };
+  it('offers no release the catalogue withdrew, and no kit the engine refused, and says which, offline too', () => {
+    const choice: ProjectThemeChoice = { kind: 'installed', theme: foundation };
     const saved = save(choice, kit);
-    const revoked = [{ theme: pack.id, version: pack.version, digest: pack.digest, reason: 'Withdrawn.' }];
-    expect(savedDesignNow(saved, { choices: [choice], revoked, ...fresh })).toMatchObject({ state: 'missing', other: null });
-    const refused = new Map([[pack.id, new Set([kit])]]);
-    expect(savedDesignNow(saved, { choices: [choice], refused, ...fresh })).toMatchObject({ state: 'missing', other: null });
+    const none = { catalogue: null, fresh: false };
+    const revoked = [{ theme: foundation.id, version: foundation.version, digest: foundation.digest, reason: 'Withdrawn.' }];
+    expect(savedDesignNow(saved, at([choice], { ...none, revoked }))).toMatchObject({ why: 'withdrawn', other: null });
+    const refused = new Map([[foundation.id, new Set([kit])]]);
+    expect(savedDesignNow(saved, at([choice], { ...none, refused }))).toMatchObject({ why: 'refused', other: null });
+  });
+
+  it('says why in words that hold for each, and what can be used instead', () => {
+    const said = (why: Missing['why'], installed?: string, other?: { release: string; styleGone?: boolean }) =>
+      missingText(cafe, { state: 'missing', why, installed, other: other ? { styleGone: false, ...other } : null } as Missing);
+    expect(said('gone')).toBe('Version 1.0.0 is no longer available. No other version has this design.');
+    expect(said('gone', undefined, { release: '1.1.0' })).toBe(
+      'Version 1.0.0 is no longer available. Version 1.1.0 can be used instead, and its pages may differ.'
+    );
+    expect(said('gone', undefined, { release: '1.1.0', styleGone: true })).toMatch(/ It doesn’t have the Night style\.$/);
+    expect(said('gone', '1.0.0', { release: '1.0.0' })).toBe(
+      'The copy of version 1.0.0 you saved is no longer available. The copy there is now can be used instead, and its pages may differ.'
+    );
+    expect(said('withdrawn')).toMatch(/^Version 1\.0\.0 was withdrawn\./);
+    expect(said('refused', '1.0.0')).toMatch(/^SiteOrigin Studio can’t make this design from version 1\.0\.0\./);
+    expect(said('held', '0.9.0', { release: '0.9.0' })).toMatch(/^The open project uses version 0\.9\.0 of the theme, so version 1\.0\.0 /);
+    expect(said('installed', '1.2.0', { release: '1.3.0' })).toMatch(/^Version 1\.2\.0 of the theme is installed on this computer/);
+    expect(said('installed', '1.0.0', { release: '1.3.0' })).toMatch(/^Another copy of version 1\.0\.0 is installed on this computer/);
+    expect(said('offline')).toBe('Version 1.0.0 isn’t on this computer, and the theme catalog can’t be reached.');
   });
 });

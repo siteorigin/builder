@@ -811,7 +811,7 @@
   .np-save[data-saved] > svg {
     fill: currentColor;
   }
-  @media (hover: none) {
+  @media (hover: none), (any-pointer: coarse) {
     .design-save {
       opacity: 1;
     }
@@ -1088,6 +1088,11 @@
   .np-saved-missing {
     flex: 1 0 auto;
   }
+  /* The style saved is what tells two looks of one design apart: the line wraps rather than cutting it short. */
+  .np-saved-list .design-theme > .design-theme-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .np-saved-missing > .starter-art {
     aspect-ratio: 16 / 10;
     height: auto;
@@ -1107,6 +1112,13 @@
     flex-wrap: wrap;
     gap: 8px;
     padding: 8px 2px 0;
+  }
+  .np-saved-actions > .btn {
+    max-width: 100%;
+    height: auto;
+    min-height: 26px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   /* A design pictured alone in a style it has no cover in (a recommendation, the naming summary): a compact sheet in the
      style's own background, ink and type, which says it is a style preview rather than standing in for a page. */

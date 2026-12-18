@@ -395,10 +395,17 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   };
 
   // What a design saved earlier can be opened as (#6987), from every theme on offer whatever the filters and search leave.
-  const listed = view?.state === 'fresh' || view?.state === 'stale';
   const savedNow = useCallback(
-    (saved: SavedDesign) => savedDesignNow(saved, { choices: offered?.choices ?? null, refused, revoked, checking, listed }),
-    [offered, refused, revoked, checking, listed]
+    (saved: SavedDesign) =>
+      savedDesignNow(saved, {
+        choices: offered?.choices ?? null,
+        catalogue: view?.state === 'fresh' || view?.state === 'stale' ? view.themes : null,
+        fresh: view?.state === 'fresh',
+        checking,
+        refused,
+        revoked
+      }),
+    [offered, view, refused, revoked, checking]
   );
 
   // The starting points that are no design: a blank site, and in development the showcase of an installed theme. Each

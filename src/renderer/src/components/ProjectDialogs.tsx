@@ -56,6 +56,7 @@ import {
   DesignSummary,
   DownloadBlocked,
   focusGallery,
+  galleryStart,
   scrollingAncestor,
   THEME_SHELL,
   type PreviewPlace
@@ -1464,12 +1465,12 @@ function NewProjectForm({
   // The design chosen went (its theme removed, or out of reach, or a kit its new release hasn't): back to the gallery,
   // or the saved designs it was opened from, saying so, with the name and folder kept.
   useEffect(() => {
-    if (!picked || view === 'gallery' || view === 'shortlist' || stage || !loaded || unsure) return;
+    if (!picked || view === 'gallery' || view === 'shortlist' || stage || !loaded || unsure || gallery.openedUnsure) return;
     if (pickedTheme) return;
     endArrival();
     setView(from);
     setLost((why) => why ?? LOST_DESIGN);
-  }, [picked, pickedTheme, view, stage, loaded, unsure]); // eslint-disable-line react-hooks/exhaustive-deps -- endArrival is a state setter
+  }, [picked, pickedTheme, view, stage, loaded, unsure, gallery.openedUnsure]); // eslint-disable-line react-hooks/exhaustive-deps -- endArrival is a state setter
   // The check Try again asked for has ended. When it found the catalogue, the note and its button went: focus, left
   // nowhere, goes to where the step starts, never to an action a held key would press.
   useEffect(() => {
@@ -1480,7 +1481,8 @@ function NewProjectForm({
     (view === 'preview' ? headingRef : view === 'name' ? nameRef : null)?.current?.focus();
   }, [downloadBlocked, checking, view]);
   // A design chosen before the dialog opened waits, on its own step, for the themes to say whether it is still offered.
-  const waiting = !!arrival && !pickedTheme;
+  // So does one open at its own release (a saved one, #6987) that a check under way may bring back.
+  const waiting = !pickedTheme && (!!arrival || ((view === 'preview' || view === 'name') && gallery.openedUnsure));
   const shownStep = waiting ? 'waiting' : view;
   const running = !!stage && !(stage.step === 'project' && (stage.progress.step === 'error' || stage.progress.step === 'done'));
   const inProgress = !!stage && !(stage.step === 'project' && stage.progress.step === 'error');
@@ -1505,10 +1507,10 @@ function NewProjectForm({
       const left = leftGallery.current;
       returnTo.current = null;
       leftGallery.current = null;
-      // Back from the saved designs: the button that opened them, the gallery scrolled to where it was. With the last of
-      // them removed there is no such button.
-      if (!back && left !== null && savedRef.current) {
-        savedRef.current.focus();
+      // Back from the saved designs: the button that opened them, or where the gallery starts once the last of them is
+      // removed and the button with it, the gallery scrolled to where it was.
+      if (!back && left !== null) {
+        (savedRef.current ?? galleryStart(formRef.current))?.focus({ preventScroll: true });
         if (body) body.scrollTop = left;
         // A long gallery is laid out to its whole height once it is drawn, outside this effect (WindowedGrid's reveal).
         const first = (redesign ? found : ordered)[0];
@@ -2084,11 +2086,11 @@ function NewProjectForm({
     return (
       <Modal
         title={title}
-        subtitle="Step 2 of 2: Name your site"
+        subtitle={view === 'preview' ? 'Step 1 of 2: Choose a design' : 'Step 2 of 2: Name your site'}
         icon={<LayoutTemplate />}
         onClose={onClose}
         footer={
-          <button className="btn" onClick={back}>
+          <button className="btn" onClick={arrival ? back : backToDesigns}>
             Back
           </button>
         }

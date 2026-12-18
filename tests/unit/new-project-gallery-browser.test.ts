@@ -2523,6 +2523,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const saveOf = (name: string) => page.getByRole('button', { name: `Save ${name}`, exact: true });
     const savedButton = () => page.getByRole('button', { name: /^Saved designs/ });
     const tile = (name: string) => page.locator('.np-saved-list > li').filter({ has: page.locator('strong', { hasText: name }) });
+    const why = (name: string) => tile(name).locator('.np-saved-why').innerText();
     const savedNames = () => page.locator('.np-saved-list strong').allInnerTexts();
     const search = () => page.getByPlaceholder('Search designs');
     /** Harbor's next release, in place of the one offered: the Café kit alone, and another style than Night. */
@@ -2551,7 +2552,15 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await expect.poll(cards).toEqual(expect.arrayContaining(['Café', 'Gallery']));
       await expect.poll(async () => (await cards()).length).toBe(2);
       await card('Café').hover();
-      await saveOf('Café from Harbor').click();
+      const cafe = saveOf('Café from Harbor');
+      expect(await cafe.getAttribute('aria-pressed')).toBe('false');
+      await cafe.click();
+      expect(await cafe.getAttribute('aria-pressed')).toBe('true');
+      // Pressed again it is taken off, and the button to the saved designs goes with the last one.
+      await cafe.click();
+      expect(await cafe.getAttribute('aria-pressed')).toBe('false');
+      expect(await savedButton().count()).toBe(0);
+      await cafe.click();
       await card('Gallery').focus();
       await page.keyboard.press('Tab');
       expect(await focused()).toBe('Save Gallery from Harbor');
@@ -2564,28 +2573,31 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await card('Site 1').click();
       await page.getByRole('radio', { name: 'Night', exact: true }).click();
       await page.getByRole('button', { name: 'Save design', exact: true }).click();
-      await page.getByRole('button', { name: /^Saved\./ }).waitFor();
+      await page.getByRole('button', { name: 'Saved', exact: true }).waitFor();
       await page.getByRole('button', { name: 'Back to designs' }).click();
       expect(await savedButton().innerText()).toBe('Saved designs (3)');
+      // All together while the second search is still on, which Back finds as it was.
+      await savedButton().click();
+      expect(await savedNames()).toEqual(['Café', 'Gallery', 'Site 1']);
+      expect(await page.locator('.np-saved-list .design-card').count()).toBe(3);
+      await page.getByRole('button', { name: 'Back to all designs' }).click();
+      expect(await search().inputValue()).toBe('Site 1');
+      expect(await focused()).toBe('Saved designs (3)');
 
       // Closed, and opened again once Harbor has a newer release without the Gallery kit.
       await page.evaluate(`window.__view = ${json(view([harborNext, ...MORE]))}; window.__reopen()`);
       await savedButton().click();
       await expect.poll(savedNames).toEqual(['Café', 'Gallery', 'Site 1']);
       expect(await focused()).toBe('Saved designs');
-      expect(await tile('Gallery').locator('.np-saved-why').innerText()).toBe(
-        'Version 1.0.0 is no longer available, and no other version has this design.'
-      );
+      await expect.poll(() => why('Gallery')).toBe('Version 1.0.0 is no longer available. No other version has this design.');
       expect(await tile('Gallery').getByRole('button').allInnerTexts()).toEqual(['Remove']);
       // The other kit isn't opened at the new release unasked: it says so, and the author chooses.
-      expect(await tile('Café').locator('.np-saved-why').innerText()).toBe(
-        'Version 1.0.0 is no longer available. Version 1.1.0 is, and its pages may differ.'
-      );
+      expect(await why('Café')).toBe('Version 1.0.0 is no longer available. Version 1.1.0 can be used instead, and its pages may differ.');
       await tile('Café').getByRole('button', { name: 'Preview version 1.1.0' }).click();
       await page.getByRole('heading', { name: 'Café', exact: true }).waitFor();
       // What was saved stays as it was until the author saves this one.
       await page.getByRole('button', { name: 'Save this version' }).click();
-      await page.getByRole('button', { name: /^Saved\./ }).waitFor();
+      await page.getByRole('button', { name: 'Saved', exact: true }).waitFor();
       await page.getByRole('button', { name: 'Back to saved designs' }).click();
       await expect.poll(() => tile('Café').locator('.np-saved-why').count()).toBe(0);
 
@@ -2620,16 +2632,27 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await page.getByRole('button', { name: 'Save design', exact: true }).click();
       // Another style looked at isn't the one saved, until it is saved in its place.
       await page.getByRole('radio', { name: 'Harbor default', exact: true }).click();
-      await page.getByRole('button', { name: 'Save this style' }).waitFor();
+      await page.getByRole('button', { name: 'Save this style' }).click();
+      await page.getByRole('button', { name: 'Saved', exact: true }).waitFor();
+      await page.getByRole('radio', { name: 'Night', exact: true }).click();
+      await page.getByRole('button', { name: 'Back to designs' }).click();
+      await savedButton().click();
+      expect(await tile('Café').locator('.design-theme-name').innerText()).toBe('Harbor theme');
+      await tile('Café').locator('.design-card').click();
+      await page.getByRole('radio', { name: 'Harbor default', exact: true, checked: true }).waitFor();
+      await page.getByRole('radio', { name: 'Night', exact: true }).click();
+      await page.getByRole('button', { name: 'Save this style' }).click();
       await page.evaluate(`window.__view = ${json(view([harborNext]))}; window.__reopen()`);
       await savedButton().click();
       await expect
-        .poll(() => tile('Café').locator('.np-saved-why').innerText())
-        .toBe('Version 1.0.0 is no longer available. Version 1.1.0 is, and its pages may differ. It doesn’t have the Night style.');
+        .poll(() => why('Café'))
+        .toBe(
+          'Version 1.0.0 is no longer available. Version 1.1.0 can be used instead, and its pages may differ. It doesn’t have the Night style.'
+        );
       expect(await tile('Café').locator('.design-theme-name').innerText()).toBe('Harbor theme, Night style');
       await tile('Café').getByRole('button', { name: 'Preview version 1.1.0' }).click();
       await page.getByRole('button', { name: 'Save this version' }).click();
-      await page.getByRole('button', { name: /^Saved\./ }).click();
+      await page.getByRole('button', { name: 'Saved', exact: true }).click();
       await page.getByRole('button', { name: 'Save design', exact: true }).waitFor();
       // Removed there, it is gone from the list it was opened from.
       await page.getByRole('button', { name: 'Back to saved designs' }).click();
@@ -2644,36 +2667,93 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       const none = view([], { state: 'unavailable', reason: 'The theme catalog could not be reached.', index: null, canCheck: true });
       await page.evaluate(`window.__view = ${json(none)}; window.__reopen()`);
       await savedButton().click();
-      await expect
-        .poll(() => tile('Café').locator('.np-saved-why').innerText())
-        .toBe('Version 1.0.0 isn’t on this computer, and the theme catalog can’t be reached to look for it.');
-      await page.evaluate(`window.__checkView = ${json(view([HARBOR]))}`);
-      await page.getByRole('button', { name: 'Try again' }).click();
+      const offline = 'Version 1.0.0 isn’t on this computer, and the theme catalog can’t be reached.';
+      await expect.poll(() => why('Café')).toBe(offline);
+      await page.evaluate('window.__holdCheck = true');
+      await page.getByRole('button', { name: 'Try again' }).focus();
+      await page.keyboard.press('Enter');
+      // The button keeps its place, and the focus, until the answer comes.
+      await expect.poll(() => why('Café')).toContain('Checking that this design is still available…');
+      expect(await focused()).toBe('Checking…');
+      await page.evaluate(`window.__answerCheck(${json(view([HARBOR]))})`);
       await expect.poll(() => tile('Café').locator('.design-card').count()).toBe(1);
+      await expect.poll(focused).toBe('Saved designs');
+      await page
+        .locator('.np-saved [role="status"]')
+        .filter({ hasText: '1 of 1 saved designs can be previewed as saved.' })
+        .waitFor({ state: 'attached' });
+    });
+
+    it('opens and makes the very release saved while a newer one is offered, and holds its preview through a check', async () => {
+      await open({ catalogue: view([HARBOR]) });
+      await card('Café').hover();
+      await saveOf('Café from Harbor').click();
+      // Both are listed: the gallery shows the newer, the saved one stays what it was.
+      const both = { ...HARBOR, releases: [...harborNext.releases, ...HARBOR.releases] };
+      await page.evaluate(`window.__view = ${json(view([both], { canCheck: true }))}; window.__checkView = null; window.__reopen()`);
+      await savedButton().click();
+      await tile('Café').locator('.design-card').click();
+      await page.getByRole('radio', { name: 'Night', exact: true }).waitFor();
+      // The copy it is listed in expires while a check that may bring it back is under way.
+      await page.evaluate('window.__holdCheck = true; window.dispatchEvent(new Event("online"))');
+      await expect.poll(() => page.evaluate('!!window.__answerCheck')).toBe(true);
+      const expired = view([], { state: 'expired', reason: 'The theme catalog has expired.', index: null, canCheck: true });
+      await page.evaluate(`window.__emit('theme-catalog:changed', ${json(expired)})`);
+      await page.getByText('Checking that this design is still available…').waitFor();
+      // Main says what it found to every window, then answers the one that asked.
+      const back = json(view([both]));
+      await page.evaluate(`window.__emit('theme-catalog:changed', ${back}); window.__answerCheck(${back})`);
+      await page.getByRole('heading', { name: 'Café', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Use this design' }).click();
+      await page.getByRole('textbox', { name: 'Site name' }).fill('Harbor Lane');
+      await page.getByRole('button', { name: 'Create project' }).click();
+      await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
+      expect((await calls('app.installCatalogueTheme'))[0][1]).toMatchObject({ theme: 'harbor', version: '1.0.0', digest: 'd'.repeat(64) });
     });
 
     it('steps through each card and its Save with Tab in a long gallery, and comes back to it where it was', async () => {
       await open({ installed: [], catalogue: view(largeCatalogue().themes) });
-      await card('Kit 1').focus();
-      const steps: (string | null)[] = [];
-      for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
-        await page.keyboard.press(key);
-        steps.push(
-          await page.evaluate<string>(
-            `document.activeElement.getAttribute('aria-label') || document.activeElement.querySelector('strong').textContent`
-          )
-        );
-      }
-      const second = steps[1]!;
-      expect(steps).toEqual(['Save Kit 1 from Large 1', second, `Save ${second} from ${steps[2]!.split(' from ')[1]}`, second, steps[0]]);
-      await page.keyboard.press('Space');
       const body = "document.querySelector('.modal-body')";
+      // What has the focus, by the place of its card in the whole list, and whether it is the card or its Save.
+      const at = () =>
+        page.evaluate<string>(`(() => {
+          const el = document.activeElement, li = el.closest('li');
+          return (li ? li.getAttribute('aria-posinset') : '?') + (el.className === 'design-save' ? ' save' : ' card');
+        })()`);
+      const press = async (key: string) => {
+        await page.keyboard.press(key);
+        return at();
+      };
+      await page.locator('[aria-posinset="1"] .design-card').focus();
+      // Far enough that the cards reached weren't in the page at the start.
+      const drawn = await page.locator('.design-grid > li').count();
+      expect(drawn).toBeLessThan(50);
+      const steps: string[] = [];
+      for (let i = 0; i < 100; i++) steps.push(await press('Tab'));
+      expect(steps).toEqual(Array.from({ length: 100 }, (_, i) => `${Math.floor((i + 1) / 2) + 1} ${i % 2 ? 'card' : 'save'}`));
+      expect(await press('Shift+Tab')).toBe('50 save');
+      expect(await press('Shift+Tab')).toBe('50 card');
+      expect(await press('Home')).toBe('1 card');
+      expect(await press('Shift+Tab')).not.toContain('save');
+      await page.locator('[aria-posinset="1"] .design-save').focus();
+      await page.keyboard.press('Space');
+
       await page.evaluate(`${body}.scrollTop = ${body}.scrollHeight / 2`);
-      const at = await page.evaluate<number>(`${body}.scrollTop`);
+      const frames = 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))';
+      await page.evaluate(frames);
+      const top = await page.evaluate<number>(`${body}.scrollTop`);
+      expect(top).toBeGreaterThan(2000);
       await savedButton().click();
       await page.getByRole('button', { name: 'Back to all designs' }).click();
-      await expect.poll(() => page.evaluate<number>(`${body}.scrollTop`)).toBe(at);
+      await expect.poll(() => page.evaluate<number>(`${body}.scrollTop`)).toBe(top);
+      await page.evaluate(frames);
+      expect(await page.evaluate<number>(`${body}.scrollTop`)).toBe(top);
       expect(await focused()).toBe('Saved designs (1)');
+      // With the last one removed there, the gallery is still where it was.
+      await savedButton().click();
+      await page.getByRole('button', { name: /^Remove / }).click();
+      await page.getByRole('button', { name: 'Back to all designs' }).click();
+      await expect.poll(() => page.evaluate<number>(`${body}.scrollTop`)).toBe(top);
     });
   });
 });
