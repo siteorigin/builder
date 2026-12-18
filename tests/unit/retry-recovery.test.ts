@@ -103,9 +103,10 @@ describe('which later call makes a refused one good', () => {
     const step = (id: string): ChatActivity => ({ id, label: 'Building', status: 'error' });
     const page = (args: object, before: object[], after: object[]) =>
       asked('upsert_page_with_sections', args, { drafts: { before, after } });
-    const whole = { slug: '/about/', sections: [{ componentId: 'hero.split' }, { componentId: 'nope' }] };
+    const whole = { slug: '/about/', sections: [{ componentId: 'hero.split' }, { componentId: 'features.grid' }] };
     const repair = { slug: 'about', repair: true, sections: [{ index: 1, componentId: 'features.grid' }] };
-    const [d1, d2, d3] = [{}, {}, {}];
+    const held = () => ({ sections: [{ componentId: 'hero.split' }, { componentId: 'features.grid' }] });
+    const [d1, d2, d3] = [held(), held(), held()];
     const [first, metadata, second, third] = ['a', 'b', 'c', 'd'].map(step);
     const retries = new RetryRecovery();
     retries.refused(first, page(whole, [], [d1]));
@@ -123,7 +124,8 @@ describe('which later call makes a refused one good', () => {
       asked('upsert_page_with_sections', args, { drafts: { before, after } });
     const whole = { slug: '/about/', sections: [{ componentId: 'features.grid' }] };
     const repair = { slug: '/about/', repair: true, sections: [{ index: 0, componentId: 'features.grid' }] };
-    const [d1, d2, d3] = [{}, {}, {}];
+    const held = () => ({ sections: [{ componentId: 'features.grid' }] });
+    const [d1, d2, d3] = [held(), held(), held()];
     const [first, repaired, second] = [step(), step(), step()];
     const replaced = new RetryRecovery();
     replaced.refused(first, page(whole, [], [d1]));
@@ -139,38 +141,41 @@ describe('which later call makes a refused one good', () => {
     expect(before.status).toBe('error');
   });
 
-  it('is no repair that leaves out something asked for, or puts it somewhere else', () => {
-    const repaired = (name: string, draft: object, args: object) => {
+  it('is no repair that changes more of its draft than values it gave', () => {
+    const repaired = (draft: object, args: object, name = 'upsert_page_with_sections') => {
       const step: ChatActivity = { id: 'a', label: 'Building', status: 'error' };
       const retries = new RetryRecovery();
       retries.refused(step, asked(name, {}, { drafts: { before: [], after: [draft] } }));
       retries.landed(asked(name, { ...args, repair: true }, { drafts: { before: [draft], after: [] } }));
       return step.status === 'done';
     };
-    const section = (props: object, componentId = 'features.grid') => ({ componentId, props });
+    const grid = { componentId: 'features.grid', variant: 'inverse' };
     const page = {
-      sections: [section({ heading: 'Old' }), { ...section({ heading: 'New', items: [{ icon: 'nope', title: 'Care' }] }), placement: {} }]
+      slug: 'a-propos',
+      title: 'About',
+      translationOf: '/about/',
+      sections: [
+        { ...grid },
+        { ...grid, props: { heading: 'New', items: [{ icon: 'nope', title: 'Care' }] }, placement: { anchor: 'care' } }
+      ]
     };
-    const fix = (s: object) => repaired('upsert_page_with_sections', page, { sections: [{ index: 1, ...s }] });
-    expect(fix(section({ heading: 'New', items: [{ icon: 'leaf', title: 'Care' }] }))).toBe(true);
-    expect(fix(section({ items: [{ icon: 'leaf', title: 'Care' }] }))).toBe(false);
-    expect(fix(section({ heading: 'New', items: [{ title: 'Care' }] }))).toBe(false);
-    expect(fix(section({ heading: 'New', items: [{ icon: 'leaf', title: 'Care' }] }, 'features.list'))).toBe(false);
-    const offer = {
-      args: {
-        name: 'Offer',
-        placeOnPage: { pageId: '/about/', index: 0 },
-        nodes: [{ id: 'a', text: 'A', styles: { gap: 'x' } }, { id: 'b' }]
-      }
-    };
-    const node = { id: 'a', text: 'A', styles: { gap: '1rem' } };
-    const build = (args: object) => repaired('upsert_managed_component', offer, args);
-    expect(build({ nodes: [node] })).toBe(true);
-    expect(build({ nodes: [node], placeOnPage: { index: 0, pageId: '/about/' } })).toBe(true);
-    expect(build({ nodes: [node], placeOnPage: { pageId: '/contact/', index: 0 } })).toBe(false);
-    expect(build({ nodes: [node], placeOnPage: { pageId: '/about/', index: 1 } })).toBe(false);
-    expect(build({ nodes: [{ id: 'a', text: 'A' }] })).toBe(false);
-    expect(build({ nodes: [node], removeNodes: ['b'] })).toBe(false);
+    const items = [{ icon: 'leaf', title: 'Care' }];
+    const fix = (section: object, meta: object = {}) =>
+      repaired(page, { slug: '/a-propos/', ...meta, sections: [{ index: 1, ...section }] });
+    const good = { ...grid, props: { heading: 'New', items } };
+    expect(fix(good)).toBe(true);
+    expect(fix(good, { title: 'About', translationOf: '/about/' })).toBe(true);
+    expect(fix(good, { translationOf: '/contact/' })).toBe(false);
+    expect(fix(good, { removeOtherSections: false })).toBe(false);
+    expect(fix({ ...good, packId: 'foundation-alt' })).toBe(false);
+    expect(fix({ ...good, variant: 'two-columns' })).toBe(false);
+    expect(fix({ ...good, componentId: 'features.list' })).toBe(false);
+    expect(fix({ ...good, index: 4 })).toBe(false);
+    for (const props of [{ items }, { heading: 'New', items: [] }, { heading: 'New', items: [{ title: 'Care' }] }])
+      expect(fix({ ...grid, props })).toBe(false);
+    // A component's repair merges its parts in ways its arguments don't show.
+    const offer = { args: { name: 'Offer', nodes: [{ id: 'a', text: 'A' }] } };
+    expect(repaired(offer, { name: 'Offer', nodes: [{ id: 'a', text: 'B' }] }, 'upsert_managed_component')).toBe(false);
   });
 
   it('is not one whose target the arguments name by place or by choice, once that may differ', () => {
@@ -183,6 +188,9 @@ describe('which later call makes a refused one good', () => {
     const hide = { type: 'site.update', noindex: false };
     const soon = { type: 'site.update', visibility: 'coming-soon' };
     expect(after(ops([hide, soon]), ops([soon, hide]))).toBe(false);
+    expect(after(ops([hide, soon]), ops([{ ...hide, ...soon }]))).toBe(false);
+    expect(after(ops([soon, hide]), ops([{ ...soon, visibility: 'public' }, hide]))).toBe(false);
+    expect(after(ops([soon, hide]), ops([soon, hide]))).toBe(true);
     const bare = asked('update_selected_props', { props: { heading: 'New' } });
     expect(after(asked('update_selected_props', { variant: null, props: { heading: 'New' } }), bare)).toBe(false);
     const entry = (fields: object) => ops([{ type: 'entry.update', collectionId: 'c', entryId: 'e', ...fields }]);

@@ -436,8 +436,8 @@ function notOffered(message: string, ask: boolean, mutating: boolean) {
   return refusal;
 }
 
-/** The refused pages and components held for a repair, each a new object every time one is refused (macros.ts). */
-const heldDrafts = ({ macros }: RunAttempt): object[] => [...macros.drafts.values(), ...(macros.componentDrafts?.values() ?? [])];
+/** The refused pages held for a repair, each a new object every time one is refused (macros.ts). */
+const heldDrafts = ({ macros }: RunAttempt): object[] => [...macros.drafts.values()];
 
 /** A call as a retry of it is told by (#6941), with the page it is on where its arguments leave that to the run. */
 function retryCall(attempt: RunAttempt, { call, args }: AskedCall): RetryCall {
