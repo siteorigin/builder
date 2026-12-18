@@ -3156,6 +3156,29 @@ export interface RenderedOptions {
   loopsOnce?: boolean;
 }
 
+/**
+ * The text and button elements of `tree` itself (not those in a component's design) that the website shows, by their IDs:
+ * renderedContent's rule, with the lists of entries read row by row. `visit` is what prepareLoops worked out for the
+ * tree, the entry or archive page it is for, and what need not be read. A button with nowhere to go is left out, as the site leaves it out.
+ */
+export function shownWords(state: ProjectState, tree: NodeTree, visit: Pick<Visit, 'loops' | 'entry' | 'archive' | 'prune'>): Set<string> {
+  const shown = new Set<string>();
+  walkRendered(state, tree, {
+    ...visit,
+    text: (n, _scope, _reportId, inDef) => {
+      if (!inDef) shown.add(n.id);
+    },
+    link: (n, scope, _reportId, inDef) => {
+      if (inDef || shown.has(n.id)) return;
+      const link = evaluate(n.link, scope) as LinkValue | { href?: unknown } | undefined;
+      // A row's link is already resolved: where it goes, or nothing.
+      const goes = !!link && ('href' in link ? !!link.href : !!resolveLink(link as LinkValue, { state }));
+      if (goes || !BUTTONS.has(String(evaluate(n.appearance, scope) ?? '')) || workingClickAction(n)) shown.add(n.id);
+    }
+  });
+  return shown;
+}
+
 /** An image value whose alternative text a visitor's screen reader reads: words of its own, and not decorative. */
 export function describedImage(v: unknown): ImageValue | null {
   if (!v || typeof v !== 'object' || isBinding(v)) return null;
