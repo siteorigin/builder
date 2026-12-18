@@ -96,13 +96,18 @@ await win.waitForSelector(list);
 await pause(1500);
 await shot('reopened', list, { themes: LIGHT, text: '1 of 5' });
 
-// Add a page: the form opens at the top of the Pages list.
-await win.locator('.gs-step', { hasText: 'Add a page' }).click();
-await pause(400);
-await shot('add-page-step', list, { themes: LIGHT });
-await win.keyboard.type('Services');
-await win.keyboard.press('Enter');
-await pause(1200);
+// Add your contact details: Project health opens at the first of the starter's, and each is kept to settle them.
+await win.locator('.gs-step', { hasText: 'Add your contact details' }).click();
+await pause(900);
+await shot('contact-step', '.modal [data-item^="contact:"]');
+const keepIt = win.locator('.modal [data-item^="contact:"]').getByRole('button', { name: 'Keep it' });
+while (await keepIt.count()) {
+  await keepIt.first().click();
+  await pause(300);
+}
+await win.keyboard.press('Escape');
+await win.locator('.modal').waitFor({ state: 'detached' });
+await pause(600);
 
 // Preview, then back to Edit.
 await win.locator('.gs-step', { hasText: 'Preview your site' }).click();

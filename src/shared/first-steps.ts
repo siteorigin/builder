@@ -9,14 +9,15 @@ export * from './first-steps-record';
  * first. Each step is ticked by what the project actually has, measured against the site as the starter made it,
  * never by the author ticking it: a list that can be ticked without doing the thing says nothing.
  */
-export type FirstStepId = 'style' | 'heading' | 'page' | 'visitors' | 'preview' | 'publish';
+export type FirstStepId = 'style' | 'heading' | 'contact' | 'page' | 'visitors' | 'preview' | 'publish';
 
 /**
  * The order the list shows them in: a quick win on the page first, then the site, then seeing and shipping it. A site
  * that shows a contact or signup form has making it work (`visitors`, #5878) in place of adding a page, which a kit
- * that came with its pages doesn't need; a site with none, or whose owner put that step away, has the page.
+ * that came with its pages doesn't need; a site with none has the page. A site whose starter came with sample contact
+ * details has its own to add (`contact`, #6855), also in place of a page: until then nobody can reach the business.
  */
-export const FIRST_STEPS: FirstStepId[] = ['heading', 'style', 'page', 'visitors', 'preview', 'publish'];
+export const FIRST_STEPS: FirstStepId[] = ['heading', 'style', 'contact', 'page', 'visitors', 'preview', 'publish'];
 
 /** The home page's main heading, and where its words are written (see PageTitle). */
 export type Heading = { pageId: string } & PageTitle;
@@ -110,12 +111,15 @@ function colorsOf(tokens: TokensDoc, ids: string[], ...madeDark: Record<string, 
 /**
  * The site as it is now, to measure later changes against. `colorIds` are its theme's colour tokens, and `madeDark` the
  * dark palette Studio would make from `baseTokens` (engine madeDarkPalette), which only the engine can make.
+ * `sampleContacts` is whether it shows sample contact details (shared/find-content's sampleContactMatches, whose scan the
+ * caller loads).
  */
 export function firstStepsStart(
   state: ProjectState,
   colorIds: string[],
   madeDark: Record<string, DarkColorValue>,
-  baseTokens: TokensDoc = state.tokens
+  baseTokens: TokensDoc = state.tokens,
+  sampleContacts = false
 ): FirstStepsStart {
   const ownMade = Object.fromEntries(colorIds.filter((id) => Object.hasOwn(madeDark, id)).map((id) => [id, madeDark[id]]));
   const lead = homeHeading(state);
@@ -133,7 +137,8 @@ export function firstStepsStart(
     madeDark: ownMade,
     pages: [...state.site.pageOrder],
     heading: lead && { pageId: lead.pageId, nodeId: lead.nodeId, prop: lead.prop, value: lead.value },
-    headings: [...new Set([...headings, ...entries])].filter(Boolean)
+    headings: [...new Set([...headings, ...entries])].filter(Boolean),
+    ...(sampleContacts ? { sampleContacts: true } : {})
   };
 }
 
@@ -149,13 +154,15 @@ export function headingTarget(state: ProjectState): Heading | undefined {
  * Which steps the project has done. `visitors` is whether every place showing the goal's form can send
  * (pipeline/visitor-action), which only the website's forms can say. `madeDark` is the dark palette Studio would make
  * from the site's light colours now (engine madeDarkPalette), from the theme release it has: a newer release than the
- * starter's may make another. A dark palette made by either release is a made one.
+ * starter's may make another. A dark palette made by either release is a made one. `contact` is whether none of the
+ * starter's contact details is left to review: each replaced, or kept on purpose, which the workspace remembers.
  */
 export function firstStepsDone(
   state: ProjectState,
   record: FirstStepsRecord,
   visitors = false,
-  madeDark?: Record<string, DarkColorValue>
+  madeDark?: Record<string, DarkColorValue>,
+  contact = false
 ): Record<FirstStepId, boolean> {
   const { start } = record;
   // Written: the home page's main heading has words, and they are none the starter wrote as a heading or a post's title.
@@ -167,6 +174,7 @@ export function firstStepsDone(
     style:
       state.site.themeId !== start.themeId ||
       colorsOf(state.tokens, start.colorIds, start.madeDark, ...(madeDark ? [madeDark] : [])) !== start.colors,
+    contact,
     page: Object.keys(state.pages).some((id) => !known.has(id)),
     visitors,
     preview: !!record.previewed,
@@ -181,11 +189,12 @@ export const FIRST_STEPS_GROWN_BY = 3;
  * Whether the list shows folded to its heading (#5315): as the author last left it, and until they choose, once the
  * site is past starting out (online, or several pages beyond the starter's), so a growing site's pages keep the room.
  * One page added for the step leaves it open, and removing pages again before going online opens it again. `waiting`
- * keeps it open while a live test of the site's form waits for the owner (#5878).
+ * keeps it open while a live test of the site's form waits for the owner (#5878), or while a site already out still
+ * shows the starter's contact details (#6855).
  */
 export function firstStepsFolded(state: ProjectState, record: FirstStepsRecord, waiting = false): boolean {
   if (record.folded !== undefined) return record.folded;
-  // A live test of the site's form still the owner's to send and confirm (#5878): the list stays open for it.
+  // A live test of the site's form (#5878), or contact details that reach no one (#6855): the list stays open for it.
   if (waiting) return false;
   return !!record.online || Object.keys(state.pages).length >= record.start.pages.length + FIRST_STEPS_GROWN_BY;
 }

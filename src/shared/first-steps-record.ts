@@ -37,6 +37,8 @@ export interface FirstStepsStart {
   heading?: { pageId: string; nodeId: string; prop: string; value: string };
   /** Every heading the starter wrote, on any page or as an entry's title, so one of them moving up is not a heading written. */
   headings: string[];
+  /** The starter came with sample contact details (shared/sample-contact), so the list asks for the site's own (#6855). */
+  sampleContacts?: boolean;
 }
 
 /** What a project keeps about its list, in its workspace state (never in the site). */
@@ -59,6 +61,11 @@ export interface FirstStepsRecord {
    * Get started offers the step again.
    */
   skipPage?: boolean;
+  /**
+   * Adding the site's contact details put away by the owner (#6855): the list leaves the step out without ticking it, and
+   * asks for no page in its place. Project health and the export still review the starter's details.
+   */
+  skipContact?: boolean;
   /** Making the main visitor action work (#5878). */
   visitor?: VisitorActionRecord;
 }
@@ -139,7 +146,8 @@ export function readFirstSteps(value: unknown): FirstStepsRecord | null {
       madeDark: madeDark as Record<string, DarkColorValue>,
       pages,
       heading,
-      headings
+      headings,
+      ...(s.sampleContacts === true ? { sampleContacts: true } : {})
     },
     previewed: v.previewed === true,
     online: v.online === true,
@@ -147,6 +155,7 @@ export function readFirstSteps(value: unknown): FirstStepsRecord | null {
     folded: typeof v.folded === 'boolean' ? v.folded : undefined,
     hidden: v.hidden === true,
     ...(v.skipPage === true ? { skipPage: true } : {}),
+    ...(v.skipContact === true ? { skipContact: true } : {}),
     visitor: readVisitor(v.visitor)
   };
 }

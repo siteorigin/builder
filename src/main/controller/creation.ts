@@ -677,6 +677,11 @@ export class ProjectCreation {
       };
       staged.on('lock-lost', stop);
       await timed('create.trust', async () => trust(dir, await configHash(dir)))();
+      // Whether the starter shows contact details to replace, for its Get started list (#6855). Worked out before the switch,
+      // while a lock lost is still heard; the scan is loaded only here, and one that can't read the site leaves the step out.
+      const seed = !!starterOption?.kit || starterOption?.id === 'blank';
+      const sampleContacts =
+        seed && (await import('@shared/find-content').then((m) => m.sampleContactMatches(staged.state).length > 0).catch(() => false));
       // The editor opens now: the website tools are set up behind it, as the first start of its preview (#3830), which
       // moves in the install staged beside it or runs one in the project, the preview saying so meanwhile.
       if (signal.aborted) throw new Error('Canceled');
@@ -709,7 +714,6 @@ export class ProjectCreation {
       // A new Business or Blank site opens with its Get started list, measured against the site as the starter made it
       // (a Blank site's first step is adding a heading, #3768). Once the author has hidden the list it starts hidden, and
       // Show Get started (the command menu) brings it back. The development showcase has none.
-      const seed = !!starterOption?.kit || starterOption?.id === 'blank';
       const hidden = seed && !!(await loadSettings().catch(() => null))?.getStartedHidden;
       const colorIds = (findTheme(staged.state.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
       // The kit may have gone from an updated catalogue meanwhile: the site as made is then the measure.
@@ -725,7 +729,13 @@ export class ProjectCreation {
       const firstSteps = seed
         ? {
             firstSteps: {
-              start: firstStepsStart(staged.state, colorIds, madeDarkPalette({ ...staged.state, tokens: baseTokens }), baseTokens),
+              start: firstStepsStart(
+                staged.state,
+                colorIds,
+                madeDarkPalette({ ...staged.state, tokens: baseTokens }),
+                baseTokens,
+                sampleContacts
+              ),
               ...(hidden ? { hidden: true } : {})
             }
           }

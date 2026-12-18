@@ -118,7 +118,7 @@ import {
   useStore
 } from '../store';
 import { focusWritingShown } from '../lib/focus-writing';
-import { restorePageStep, showGetStarted } from './FirstSteps';
+import { restoreContactStep, restorePageStep, showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
 import {
   insert,
@@ -722,6 +722,10 @@ export function CommandMenu() {
   const pageSkipped = useStore(
     (s) => !!s.firstSteps?.skipPage && !s.firstSteps.hidden && !s.snapshot?.readOnly && !contentMode(s.snapshot)
   );
+  // And Add your contact details (#6855), by the same rules.
+  const contactSkipped = useStore(
+    (s) => !!s.firstSteps?.skipContact && !s.firstSteps.hidden && !s.snapshot?.readOnly && !contentMode(s.snapshot)
+  );
   // AI features off (#3385): no AI commands, and AI assistant settings is the way back to them.
   const aiOn = useStore(aiFeaturesOn);
   // Personalize with AI's brief, opened again on a starter (#6816): only where the card could write, and only on a
@@ -999,6 +1003,19 @@ export function CommandMenu() {
               group: 'View',
               icon: <ListChecks />,
               run: () => restorePageStep()
+            }
+          ]
+        : []),
+      ...(contactSkipped
+        ? [
+            {
+              id: 'getstarted-contact',
+              label: 'Bring back Add your contact details',
+              keywords: 'get started first steps checklist skip phone email address',
+              action: 'Ask for your contact details in Get started again',
+              group: 'View',
+              icon: <ListChecks />,
+              run: () => restoreContactStep()
             }
           ]
         : []),
@@ -1742,6 +1759,7 @@ export function CommandMenu() {
     sessionRole,
     getStartedHidden,
     pageSkipped,
+    contactSkipped,
     selection,
     slotTarget,
     pageId,

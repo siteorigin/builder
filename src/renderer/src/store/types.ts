@@ -151,7 +151,7 @@ export type Modal =
       /** The name it opens with: what was searched for when nothing matched. */ name?: string;
     }
   | { kind: 'edit-definition'; ref: ElementRef }
-  | { kind: 'health'; section?: 'seo' | 'warnings' | 'samples' | 'updates' | 'wordpress-migration' }
+  | { kind: 'health'; section?: 'seo' | 'warnings' | 'samples' | 'contacts' | 'updates' | 'wordpress-migration' }
   | { kind: 'packages' }
   /** Studio Help (#5809): its topics, or the article `ref` names, at the section it names (`importing.wordpress#pictures`). */
   | {

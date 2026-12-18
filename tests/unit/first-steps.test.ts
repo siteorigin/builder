@@ -19,12 +19,15 @@ import {
   readFirstSteps,
   type FirstStepsRecord
 } from '@shared/first-steps';
+import { sampleContactMatches } from '@shared/find-content';
 import { shownFirstSteps } from '../../src/renderer/src/lib/first-steps-shown';
 import { featuredPost, listedPosts, postsLead, promisedTitle, splitTitle, writtenTitle } from './helpers/title-sections';
 
 const fresh = () => createStarterState('business', 'Harbour Lane Studio', false);
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
-const recordOf = (s: ProjectState): FirstStepsRecord => ({ start: firstStepsStart(s, colorIds(s), madeDarkPalette(s)) });
+const recordOf = (s: ProjectState): FirstStepsRecord => ({
+  start: firstStepsStart(s, colorIds(s), madeDarkPalette(s), s.tokens, sampleContactMatches(s).length > 0)
+});
 /** As New project records it: measured against the starter's tokens, with the dark palette made from them. */
 const startOf = (s: ProjectState): FirstStepsRecord => {
   const base = starterBaseTokens(s, 'business');
@@ -42,14 +45,14 @@ describe('Get started', () => {
     expect(record.start.colorIds.length).toBeGreaterThan(0);
     expect(Object.values(firstStepsDone(s, record)).some(Boolean)).toBe(false);
     // Adding a page, or making the site's form work in its place (#5878): five steps either way.
-    expect(FIRST_STEPS).toHaveLength(6);
+    expect(FIRST_STEPS).toHaveLength(7);
     expect(shownFirstSteps(s, false)).toHaveLength(5);
     expect(shownFirstSteps(s, false, 'offer')).toHaveLength(5);
   });
 
   it('shows only the steps Content mode allows (#4957)', () => {
     const state = fresh();
-    const all = FIRST_STEPS.filter((id) => id !== 'visitors');
+    const all = FIRST_STEPS.filter((id) => id !== 'visitors' && id !== 'contact');
     expect(shownFirstSteps(state, false)).toEqual(all);
     expect(shownFirstSteps(locked(state), true)).toEqual(['heading', 'preview', 'publish']);
     // Where a form sends is the site's setup, which Content mode keeps (#5878).
@@ -369,6 +372,32 @@ describe('Get started', () => {
     const added = applyOperations(s, [{ type: 'page.create', title: 'Services', route: '/services/' }]).state;
     expect(firstStepsDone(added, record).page).toBe(true);
     expect(shownFirstSteps(added, false)).toContain('page');
+  });
+
+  it('asks a site whose starter came with sample contact details for its own, in place of a page (#6855)', () => {
+    const s = fresh();
+    const record = recordOf(s);
+    expect(record.start.sampleContacts).toBe(true);
+    expect(shownFirstSteps(s, false, null, false, 'offer')).toEqual(['heading', 'style', 'contact', 'preview', 'publish']);
+    // A form that works is no working phone number: each is asked for.
+    expect(shownFirstSteps(s, false, 'offer', false, 'offer')).toEqual(['heading', 'style', 'contact', 'visitors', 'preview', 'publish']);
+    // Skipped, it leaves no page to add in its place, and the form's step as it was.
+    expect(shownFirstSteps(s, false, null, false, 'dismissed')).toEqual(['heading', 'style', 'preview', 'publish']);
+    expect(shownFirstSteps(s, false, 'offer', false, 'dismissed')).toEqual(['heading', 'style', 'visitors', 'preview', 'publish']);
+    // Content mode keeps the publisher's details, which are the site's setup.
+    expect(shownFirstSteps(locked(s), true, null, false, 'offer')).toEqual(['heading', 'preview', 'publish']);
+    // Ticked by the review of the starter's details alone.
+    expect(firstStepsDone(s, record).contact).toBe(false);
+    expect(firstStepsDone(s, record, false, undefined, true).contact).toBe(true);
+    // Both are kept when the project opens again, and nothing but true is either.
+    const back = readFirstSteps(JSON.parse(JSON.stringify({ ...record, skipContact: true })));
+    expect(back?.skipContact).toBe(true);
+    expect(back?.start.sampleContacts).toBe(true);
+    const odd = readFirstSteps({ ...record, skipContact: 'yes', start: { ...record.start, sampleContacts: 'yes' } });
+    expect(odd?.skipContact).toBeUndefined();
+    expect(odd?.start.sampleContacts).toBeUndefined();
+    // A Blank site came with none.
+    expect(recordOf(createStarterState('blank', 'Harbour Lane Studio', false)).start.sampleContacts).toBeUndefined();
   });
 
   it('takes Preview and going online from the record, since the site cannot show them', () => {

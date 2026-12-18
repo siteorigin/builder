@@ -335,6 +335,11 @@
     margin-block: 2px 4px;
     margin-inline-start: 22px;
     max-width: calc(100% - 22px);
+    /* Whole in the narrowest sidebar: a longer label wraps rather than being cut. */
+    height: auto;
+    min-height: 24px;
+    white-space: normal;
+    text-align: start;
   }
   .get-started-done .gs-route {
     align-self: stretch;
