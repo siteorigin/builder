@@ -12,7 +12,7 @@ import { CircleCheck, Eye, Info, TriangleAlert } from 'lucide-react';
 import { isContainerScope, refKey, type ElementRef, type ProjectState } from '@shared/types';
 import type { InspectionRef } from '@shared/inspection';
 import { refExists, treeFor } from '@shared/model';
-import { isShellPart, pagesShowing } from '@shared/page-shell';
+import { collectionShowsNode, isShellPart, pagesShowing } from '@shared/page-shell';
 import { pageName, quoted } from '@shared/chatSuggestions';
 import { entryNounLower, entryPickerLabel, entryTitleCounts, siteEntries } from '@shared/collections';
 import { previewedEntry } from '@shared/inspect-target';
@@ -75,8 +75,11 @@ export function measuredElement(state: ProjectState, ref: InspectionRef): Elemen
 function elementOn(state: ProjectState, pageId: string, ref: InspectionRef): ElementRef | null {
   const el = measuredElement(state, ref);
   const part = el?.owner.kind === 'shell' ? el.owner.id : null;
-  if (!el || !isShellPart(part) || !Object.hasOwn(state.pages, pageId)) return el;
-  return pagesShowing(state, part, el.instancePath[0] ?? el.nodeId).some((p) => p.id === pageId) ? el : null;
+  if (!el || !isShellPart(part)) return el;
+  const node = el.instancePath[0] ?? el.nodeId;
+  if (Object.hasOwn(state.pages, pageId)) return pagesShowing(state, part, node).some((p) => p.id === pageId) ? el : null;
+  const entry = previewedEntry(state, pageId);
+  return !entry || collectionShowsNode(state, entry.collection.settings, part, node) ? el : null;
 }
 
 /** The element each finding is on, as the project has it now, by its row's key. */
@@ -91,12 +94,13 @@ function rowTargets(state: ProjectState, pageId: string, rows: readonly Responsi
 
 /**
  * Whether the element a row was found on (`was`) has left the page since: removed, its header or footer turned off, or,
- * for a component's part or a list's item, only the component around it left. One never resolved can't be said to have.
+ * for a component's part or a list's item, only the component around it left. One never resolved can't be said to have,
+ * nor one that resolves further now (added while the page was being measured).
  */
 function hasLeft(state: ProjectState, pageId: string, row: ResponsiveRow, was: ElementRef | undefined): boolean {
   if (!was || !row.ref) return false;
   const now = elementOn(state, pageId, row.ref);
-  return !now || now.instancePath.length !== was.instancePath.length;
+  return !now || now.instancePath.length < was.instancePath.length;
 }
 
 /** A page the check can measure, as it is named: “the “Home” page”, “the “Spring classes” post”. */

@@ -2,7 +2,7 @@
  * Which pages show the shared header and the shared footer. Each page chooses the two on its own: a landing page
  * can keep the footer's contact details without the header's menu.
  */
-import type { PageDoc, ProjectState } from './types';
+import type { Collection, PageDoc, ProjectState } from './types';
 import { collectionLanguage, pageLanguage, siteLanguage } from './languages';
 import { hasArchivePages, hasDetailPages, isDraftEntry } from './collections';
 import { shellLanguages, shellMarkFor, shellMarkOf } from './shell-languages';
@@ -65,6 +65,13 @@ export function shellCollections(
     out.push({ id, name: c.settings.name || 'Collection', index, entries });
   }
   return out;
+}
+
+/** Whether a collection's pages, which all show both parts, show this node of one: a language's own version may stand in for it. */
+export function collectionShowsNode(state: ProjectState, settings: Collection['settings'], part: ShellPart, nodeId: string): boolean {
+  const tree = state.site.shell[part];
+  const mark = shellMarkOf(tree, nodeId);
+  return mark === undefined || shellMarkFor(shellLanguages(tree), collectionLanguage(state, settings), siteLanguage(state.site)) === mark;
 }
 
 /**

@@ -691,6 +691,39 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     expect(await rows().nth(2).getByRole('button').allTextContents()).toEqual(['Open page']);
     expect(await rows().nth(3).textContent()).not.toContain(GONE);
     expect(await rows().nth(3).getByRole('button').first().textContent()).toBe('Show on page');
+    // Open page stays with the page measured, never another that still shows the header.
+    await rows().nth(2).getByRole('button', { name: 'Open page' }).click();
+    expect(await page.evaluate('window.__store()')).toMatchObject({ modal: null, pageId: home, selection: null });
+    await page.evaluate('window.__close(); window.__reopen()');
+    await rows().nth(0).getByRole('button', { name: 'Open page' }).click();
+    expect(await page.evaluate('window.__store()')).toMatchObject({ modal: null, pageId: home, selection: null });
+
+    // An item added while the page is measured, and found by the check, is there to show.
+    await page.evaluate('window.__close(); window.__reopen()');
+    await section().getByRole('button', { name: 'Check again' }).click();
+    await page.evaluate(`window.__project = ${json(before)}; window.__edit(3)`);
+    await page.evaluate(`window.__answer(${json(found)})`);
+    await expect.poll(() => rows().count()).toBe(4);
+    expect(await section().textContent()).not.toContain(GONE);
+  });
+
+  it('says when the header an entry’s page showed has given way to its language’s own (#6983)', async () => {
+    const ops = (s: typeof state, operations: object[]) => applyOperations(s, operations as EditOperation[]).state;
+    const before = ops(state, [{ type: 'collection.update', collectionId: 'journal', language: 'es' }]);
+    await open();
+    await page.evaluate(`window.__project = ${json(before)}; window.__edit(1)`);
+    await section().locator('select').selectOption('en_spring');
+    await section().getByRole('button', { name: 'Check responsive layout' }).click();
+    const found = { ...twoFound(), pageId: 'en_spring' };
+    const ref = { owner: { kind: 'shell', id: 'header' }, nodeId: before.site.shell.header.rootIds[0] };
+    found.widths[0].findings = [{ kind: 'small-tap-target', message: 'Is 20px tall.', text: 'Menu', ref }] as never;
+    await page.evaluate(`window.__answer(${json(found)})`);
+    await expect.poll(() => rows().count()).toBe(1);
+    expect(await rows().nth(0).getByRole('button').first().textContent()).toBe('Show on page');
+    const after = ops(before, [{ type: 'shell.localize', part: 'header', language: 'es' }]);
+    await page.evaluate(`window.__project = ${json(after)}; window.__edit(2)`);
+    await expect.poll(() => rows().nth(0).textContent()).toContain(GONE);
+    expect(await rows().nth(0).getByRole('button').allTextContents()).toEqual(['Open page']);
   });
 
   it('lists nothing from the check of another project opening (#6983)', async () => {

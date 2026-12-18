@@ -1395,7 +1395,8 @@ export function HealthModal() {
     if (r.group === 'samples' && samplesResume.current?.()) return;
     const group = bodyRef.current?.querySelector<HTMLElement>(`[data-group="${CSS.escape(r.group)}"]`);
     const rows = [...(group?.querySelectorAll<HTMLElement>('.health-row') ?? [])];
-    const found = rows.find((x) => rowIdentity(x) === r.text);
+    // The row in the same place first: in some lists several say the same (two pages of one title).
+    const found = [rows[r.index], ...rows].find((x) => x && rowIdentity(x) === r.text);
     // Further down a long list than it first shows: its rows are shown a batch at a time until the item, or its place,
     // is among them.
     const more = [...(group?.querySelectorAll<HTMLElement>('.health-more button') ?? [])].find((b) => !b.closest('.health-row'));
