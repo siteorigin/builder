@@ -7,7 +7,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CircleCheck, Eye, Info, TriangleAlert } from 'lucide-react';
-import type { ElementRef, ProjectState } from '@shared/types';
+import { isContainerScope, refKey, type ElementRef, type ProjectState } from '@shared/types';
 import type { InspectionRef } from '@shared/inspection';
 import { refExists, treeFor } from '@shared/model';
 import { pageName, quoted } from '@shared/chatSuggestions';
@@ -37,6 +37,7 @@ import { isRemoteOpening } from '@shared/remote-snapshot';
 import { AiHandoffButton } from '../../components/AiHandoff';
 import { Spinner } from '../../components/ui';
 import { contentMode } from '../../lib/content-mode';
+import { selectionLock } from '../../lib/locks';
 import { activeWorkspace } from '../../lib/workspace';
 import { postShown, postStatusOf } from '../../lib/posts';
 import { showEntryPage } from '../collection-preview';
@@ -286,8 +287,11 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     const el = row.ref ? measuredElement(now.state, row.ref) : null;
     // Found at one small size on an element the author can style: shown as choosing that size shows it, with that size
     // styled alone, so a repair made there leaves the desktop as it was (#6975). Anything else only changes the width.
-    const preset = findingPreset(row, !!el && !contentMode(now) && !now.readOnly);
+    const preset = findingPreset(row, !!el && !contentMode(now) && !now.readOnly && !selectionLock(now.state, el));
     if (!preset) setViewport(width);
+    // A container width being edited on the element shown stays, also where opening its layout selects it again.
+    const was = getState();
+    const kept = el && was.selection && refKey(was.selection) === refKey(el) && isContainerScope(was.styleScope) ? was.styleScope : null;
     // An entry's page: its collection's layout on that entry, or, with no element to select or the design locked, the
     // page as visitors see it.
     if (at.collection && (!el || contentMode(now))) {
@@ -302,9 +306,13 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
       requestItemReach(itemReachKey(el.owner, el.instancePath[el.instancePath.length - 1], el.itemPath[0]));
     if (at.collection) showEntryElement(el, at.collection.id, done.pageId);
     else showElement(el);
+    if (!preset) return;
     // Chosen once the element is: selecting another starts a container width or Desktop alone back at All sizes, and
-    // the size is then styled alone, as choosing it there does. One still selected keeps its container width.
-    if (preset) previewSize(preset, { revealSelection: false });
+    // the size is then styled alone, as choosing it there does. A jump that went nowhere only changes the width.
+    const landed = getState().selection;
+    if (!landed || refKey(landed) !== refKey(el)) return setViewport(width);
+    if (kept && getState().styleScope !== kept) setState({ styleScope: kept });
+    previewSize(preset, { revealSelection: false });
   };
   // What the live region says once a check ends: found, clean, or not all measured.
   const said = !done
