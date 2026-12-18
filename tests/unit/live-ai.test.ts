@@ -659,7 +659,10 @@ describe('a collaborator’s turn as it is sent', () => {
       'running',
       scrub
     );
-    expect(settled.activities.map((a) => a.label)).toEqual(['The host’s AI provider answered.', 'The host’s AI provider did not answer.']);
+    expect(settled.activities.map((a) => a.label)).toEqual([
+      'The host’s AI provider answered.',
+      'The host’s AI provider couldn’t take this step.'
+    ]);
     const failed = liveAiTurn(
       'x',
       {

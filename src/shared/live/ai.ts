@@ -204,7 +204,7 @@ export const LIVE_AI_PROVIDER_PROBLEM = 'The host’s AI provider couldn’t fin
 const PROVIDER_STEP: Record<LiveAiActivity['status'], string> = {
   running: 'Waiting for the host’s AI provider…',
   done: 'The host’s AI provider answered.',
-  error: 'The host’s AI provider did not answer.'
+  error: 'The host’s AI provider couldn’t take this step.'
 };
 /** The summaries a failed request carries the provider's (or the app's) own error words in. */
 const RAW_FAILURE = /^(?:The AI request failed|Something went wrong)\b/;

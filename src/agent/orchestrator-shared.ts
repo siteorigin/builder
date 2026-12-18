@@ -74,23 +74,24 @@ export function repeatedFailureSummary(detail: string | undefined): string {
 const PLAIN_FAILURES: Record<ToolErrorCode, string> = {
   INVALID_ARGUMENT: 'Some details of this step were not valid.',
   STALE_REVISION: 'The site changed in the meantime.',
-  SCOPE_MISMATCH: 'This step went beyond what this request may touch.',
+  SCOPE_MISMATCH: 'This step is not allowed in this request.',
   PATH_DENIED: 'This step asked for something the AI may not open or change.',
-  VALIDATION_FAILED: 'This step did not pass the editor’s checks.',
-  CONFLICT: 'This step clashed with the project as it is now, or with an earlier choice.',
+  VALIDATION_FAILED: 'This step could not get a usable result.',
+  CONFLICT: 'Something stood in the way of this step, such as the project as it is now or an earlier choice.',
   CANCELLED: 'This was canceled.',
-  BUSY: 'The editor was busy with something else.',
-  ONE_CHANGE_PER_TURN: 'An earlier change had to finish first.',
+  BUSY: 'Something this step needed was busy or had reached its limit.',
+  ONE_CHANGE_PER_TURN: 'This change needed a step of its own.',
   UPDATE_HELD: 'This project cannot take this update yet.',
   SAVE_FAILED: 'The change could not be saved to the project folder.'
 };
 
 /**
  * What the author reads for a failed step with no wording of its own: the model's message speaks to the model (#1975).
- * `unapplied`: the step was a change, and none of it was made.
+ * `change`: the step was a change; `unapplied`: none of it was made.
  */
-export function plainFailure(code: ToolErrorCode, unapplied = false): string {
-  return `${PLAIN_FAILURES[code]}${unapplied ? ' Nothing from this step was applied.' : ''}`;
+export function plainFailure(code: ToolErrorCode, change = false, unapplied = change): string {
+  const said = change && code === 'VALIDATION_FAILED' ? 'This change did not pass the editor’s checks.' : PLAIN_FAILURES[code];
+  return `${said}${unapplied ? ' Nothing from this step was applied.' : ''}`;
 }
 
 export const LIMITS = {

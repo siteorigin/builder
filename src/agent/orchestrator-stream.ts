@@ -132,12 +132,6 @@ export async function streamStep(
         // Anything but an error is the model answering, so it has this turn's request.
         if (ev.type !== 'error') {
           run.reached = true;
-          if (retry) {
-            retry.step.label = answeredAgain(retry.error.code);
-            retry.step.status = 'done';
-            retry = null;
-            owner.emitMessage(run, msg);
-          }
           heardSteers(attempt);
         }
         if (signal.aborted) throw new Error('Canceled');
@@ -187,11 +181,13 @@ export async function streamStep(
   } finally {
     clearTimeout(deadline);
     signal.removeEventListener('abort', forwardStop);
-  }
-  // A retry never answered failed, whatever the turn keeps: it no longer says it is trying.
-  if (retry) {
-    retry.step.label = (failed ?? retry.error).message;
-    retry.step.status = 'error';
+    // However the request ended, a retry says how it went: it never goes on saying it is trying.
+    if (retry) {
+      const { step, error } = retry;
+      step.status = done ? 'done' : 'error';
+      step.label = done ? answeredAgain(error.code) : signal.aborted ? 'Stopped while waiting for the provider' : (failed ?? error).message;
+      owner.emitMessage(run, msg);
+    }
   }
   if (expired && !done) {
     // Valid work so far is kept, as at any other limit.

@@ -78,7 +78,8 @@ const REACHES_OUTSIDE = new Set<string>([
   'update_endpoint',
   'delete_endpoint',
   'declare_endpoint_variables',
-  'install_shopify_endpoints'
+  'install_shopify_endpoints',
+  'restore_version'
 ]);
 
 /** What an opening found before the site changed under a question names, for the model (#1406, #1937). */
@@ -425,9 +426,22 @@ function refusedByOffer(attempt: RunAttempt, batch: CallBatch, asked: AskedCall,
   return outside;
 }
 
+/** A call to a tool this step does not have: nothing ran, whatever it asked for. */
+function notOffered(message: string, ask: boolean, mutating: boolean) {
+  const refusal = toolError('INVALID_ARGUMENT', message, { recoverable: !(ask && mutating) });
+  refusal.content.error.author =
+    ask && mutating
+      ? 'A question only reads the site, so this change was not made.'
+      : `This step is not available for this request.${mutating ? ' Nothing from this step was applied.' : ''}`;
+  return refusal;
+}
+
+/** The refused pages and components held for a repair, each a new object every time one is refused (macros.ts). */
+const heldDrafts = ({ macros }: RunAttempt): object[] => [...macros.drafts.values(), ...(macros.componentDrafts?.values() ?? [])];
+
 /** A call as a retry of it is told by (#6941), with the page it is on where its arguments leave that to the run. */
 function retryCall(attempt: RunAttempt, { call, args }: AskedCall): RetryCall {
-  const asked = { name: call.name, args, revision: readRevision(attempt) };
+  const asked = { name: call.name, args };
   if (call.name === 'edit_section' || call.name === 'add_section' || call.name === 'move_section')
     return { ...asked, page: sectionRead(attempt)?.pageId };
   if (call.name !== 'update_page_seo') return asked;
@@ -513,8 +527,9 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   const key = `${call.name}:${args}`;
   if (outcome.ok) {
     failures.delete(key);
-    // One that left everything as it was made nothing good.
-    if (outcome.mutated && attempt.retries.pending && !isDeepStrictEqual(before, readState(attempt))) attempt.retries.landed(retry);
+    // One that left everything as it was made nothing good. What reaches outside the documents says so itself.
+    if (outcome.mutated && attempt.retries.pending && (REACHES_OUTSIDE.has(call.name) || !isDeepStrictEqual(before, readState(attempt))))
+      attempt.retries.landed(retry);
     if (outcome.mutated || (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined)) attempt.deviceWriteFailures = 0;
   } else {
     // The author is told in their own words where the failure has some; the model's message is the model's.
@@ -522,7 +537,7 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
       const { author, code } = outcome.content.error;
       // A refused batch is all or nothing. A save that failed may not be, and says so itself.
       const unapplied = mutating && !moved && !outcome.mutated && code !== 'SAVE_FAILED' && !REACHES_OUTSIDE.has(call.name);
-      activity.detail = author ?? plainFailure(code, unapplied);
+      activity.detail = author ?? plainFailure(code, mutating, unapplied);
     }
     if (mutating && offered) attempt.retries.refused(activity, retry);
     // Only a change that keeps failing ends the run; a read or check that fails (a preview that is
@@ -674,6 +689,8 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
     // Content mode (#2407) refuses a design tool by name, offered earlier or not, so the model can tell the user why.
     const protectedDesign = contentModeToolRefusal(session.state, call.name);
     const before = readState(attempt);
+    const revision = readRevision(attempt);
+    const drafts = heldDrafts(attempt);
     const retry = retryCall(attempt, asked);
     // A question asking again for a read it already has is answered from it (#2858), and ends once it has been
     // told to answer and asks again.
@@ -722,12 +739,7 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
             )
           : !offered
             ? // A question is never offered a change, so none can be made in it; elsewhere one may be offered once the scope widens.
-              stamp(
-                toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".${groupHint(tools, call.name)}`, {
-                  recoverable: !(ask && mutating)
-                }),
-                readRevision(attempt)
-              )
+              stamp(notOffered(`Unknown tool "${call.name}".${groupHint(tools, call.name)}`, ask, mutating), readRevision(attempt))
             : outside
               ? stamp(toolError('SCOPE_MISMATCH', outside), readRevision(attempt))
               : await (startReads(attempt, batch, index), batch.started.get(call) ?? runCall(attempt, call));
@@ -756,8 +768,8 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
       snapshot,
       repeat,
       outcome,
-      retry,
-      moved: readRevision(attempt) !== retry.revision,
+      retry: { ...retry, drafts: { before: drafts, after: heldDrafts(attempt) } },
+      moved: readRevision(attempt) !== revision,
       before
     });
     if (ended) {

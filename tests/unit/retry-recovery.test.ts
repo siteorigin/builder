@@ -4,7 +4,7 @@ import type { AiEvent, ChatActivity } from '@shared/api';
 import { TOOL_ERROR_CODES } from '@shared/ops';
 import type { ModelEvent } from '@agent/types';
 import { plainFailure } from '@agent/orchestrator';
-import { RECOVERED, RetryRecovery, type RetryCall } from '@agent/retry-recovery';
+import { RetryRecovery, type RetryCall } from '@agent/retry-recovery';
 import { setup, call, finish, useTempDirs } from './helpers/agent-harness';
 
 useTempDirs();
@@ -16,7 +16,6 @@ describe('which later call makes a refused one good', () => {
   const asked = (name: string, args: object, at: Partial<RetryCall> = {}): RetryCall => ({
     name,
     args: JSON.stringify(args),
-    revision: 1,
     ...at
   });
   /** The refused step after `later` land in order. */
@@ -43,8 +42,8 @@ describe('which later call makes a refused one good', () => {
     expect(after(ops([style('color', 'nope')], 0), ops([style('color', { token: 'color.text' })]))).toBe(true);
     expect(
       after(
-        asked('style_selected_element', { scope: 'all', styles: [{ property: 'gap', value: 'x' }] }),
-        asked('style_selected_element', { scope: 'all', styles: [{ property: 'gap', value: '1rem' }] }, { revision: 4 })
+        asked('style_selected_element', { scope: 'base', styles: [{ property: 'gap', value: 'x' }] }),
+        asked('style_selected_element', { scope: 'base', styles: [{ property: 'gap', value: '1rem' }] })
       )
     ).toBe(true);
   });
@@ -64,47 +63,67 @@ describe('which later call makes a refused one good', () => {
     expect(after(seo('/x/', 'pg_a'), seo('https://example.com/', 'pg_a'))).toBe(true);
   });
 
-  it('counts values set in parts only once every one of them has landed', () => {
+  it('is one call that sets every refused target, no fewer, no more and no other parts of them', () => {
     const refused = ops([style('color', 'nope'), style('background', 'red')]);
-    expect(after(refused, ops([style('background', 'red')]))).toBe(false);
-    expect(after(refused, ops([style('background', 'red')]), ops([style('color', 'red')]))).toBe(true);
-    expect(after(refused, ops([style('color', 'red'), style('gap', '1rem'), style('background', 'red')]))).toBe(true);
-    const text = (value: object) => ops([{ type: 'token.set', tokenId: 'text.heading', value }]);
+    expect(after(refused, ops([style('background', 'red'), style('color', 'red')]))).toBe(true);
+    expect(after(refused, ops([style('background', 'red')]), ops([style('color', 'red')]))).toBe(false);
+    expect(after(refused, ops([style('color', 'red'), style('gap', '1rem'), style('background', 'red')]))).toBe(false);
+    const text = (value: object) => ops([{ type: 'token.set', tokenId: 'text.h1', value }]);
     expect(after(text({ size: 'x' }), text({ weight: '600' }))).toBe(false);
     expect(after(text({ size: 'x' }), text({ size: '2rem' }))).toBe(true);
+    const item = (value: object) => ops([{ type: 'instance.setProp', owner, nodeId: 'n_a', prop: 'items', itemId: 'i_1', value }]);
+    expect(after(item({ title: true }), item({ description: 'New' }))).toBe(false);
+    expect(after(item({ title: true }), item({ title: 'New' }))).toBe(true);
   });
 
-  it('takes a change that adds or moves something only as the same whole call, with nothing landed in between', () => {
-    const insert = (heading: string) => ({ type: 'node.insert', owner, componentId: 'features.grid', props: { heading } });
-    expect(after(ops([insert('A')], 0), ops([insert('A')]))).toBe(true);
-    expect(after(ops([insert('A')], 0), ops([insert('B')]))).toBe(false);
-    const move = (nodeId: string) => ({ type: 'node.move', owner, nodeId, index: 0 });
-    expect(after(ops([move('n_a'), move('n_b')], 0), ops([move('n_b')]), { ...ops([move('n_a')]), revision: 2 })).toBe(false);
-    expect(after(ops([insert('A')], 0), { ...ops([insert('A')]), revision: 2 })).toBe(false);
-    const item = (text: string, revision: number) =>
-      asked('edit_section', { nodeId: 'n_a', action: 'set', field: 'items.title', item: 2, text }, { revision, page: 'pg_a' });
-    expect(after(item('A', 1), item('A', 2))).toBe(false);
+  it('takes a change that adds, moves or resets something only as the same whole call', () => {
+    const insert = (heading: string) => ops([{ type: 'node.insert', owner, componentId: 'features.grid', props: { heading } }]);
+    expect(after(insert('A'), insert('A'))).toBe(true);
+    expect(after(insert('A'), insert('B'))).toBe(false);
+    const reset = (value: number) =>
+      asked('style_selected_element', { itemId: 'i_1', resetItem: true, scope: 'base', styles: [{ property: 'opacity', value }] });
+    expect(after(reset(2), reset(0.5))).toBe(false);
+    const noindex = ops([{ type: 'site.update', noindex: false }]);
+    expect(after(noindex, ops([{ type: 'site.update', visibility: 'coming-soon' }]), noindex)).toBe(false);
   });
 
-  it('is a repair of the page it was refused for, and of the latest one sent for it', () => {
-    const page = (slug: string, more: object) => asked('upsert_page_with_sections', { slug, ...more });
-    const whole = page('/about/', { title: 'About', sections: [{ type: 'a' }, { type: 'b' }] });
-    const repair = (slug: string) => page(slug, { repair: true, sections: [{ index: 1, type: 'c' }] });
-    expect(after(whole, repair('/about/'))).toBe(true);
-    expect(after(whole, repair('/contact/'))).toBe(false);
-    const first: ChatActivity = { id: 'a', label: 'Building', status: 'error' };
-    const second: ChatActivity = { id: 'b', label: 'Building', status: 'error' };
+  it('is not one made after something was added, moved or removed, which names may follow', () => {
+    const part = (value: number) =>
+      asked('style_definition_element', { partId: 'heading', scope: 'base', styles: [{ property: 'opacity', value }] });
+    expect(after(part(2), part(0.5))).toBe(true);
+    expect(after(part(2), asked('remove_definition_node', { nodeId: 'n_a' }), part(0.5))).toBe(false);
+    expect(
+      after(part(2), asked('edit_definition_node', { nodeId: 'n_b', exposeAsPart: { partId: 'heading', label: 'Heading' } }), part(0.5))
+    ).toBe(false);
+  });
+
+  it('is a repair of the draft a refused page left, through the repairs refused on the way and nothing else', () => {
+    const step = (id: string): ChatActivity => ({ id, label: 'Building', status: 'error' });
+    const page = (args: object, before: object[], after: object[]) =>
+      asked('upsert_page_with_sections', args, { drafts: { before, after } });
+    const whole = { slug: '/about/', sections: [{ componentId: 'hero.split' }, { componentId: 'nope' }] };
+    const repair = { slug: 'about', repair: true, sections: [{ index: 1, componentId: 'features.grid' }] };
+    const [d1, d2, d3] = [{}, {}, {}];
+    const [first, metadata, second, third] = ['a', 'b', 'c', 'd'].map(step);
     const retries = new RetryRecovery();
-    retries.refused(first, whole);
-    retries.refused(second, page('/about/', { title: 'Us', sections: [{ type: 'd' }] }));
-    retries.landed(repair('/about/'));
-    expect([first.status, second.status]).toEqual(['error', 'done']);
+    retries.refused(first, page(whole, [], [d1]));
+    retries.refused(second, page({ ...whole, title: 'Us' }, [d1], [d2]));
+    // One that left the draft as it was is no part of it.
+    retries.refused(metadata, page({ slug: '/about/', socialImage: 'nope' }, [d2], [d2]));
+    retries.refused(third, page(repair, [d2], [d3]));
+    // Another page landing in between leaves the draft to be repaired.
+    retries.landed(page({ slug: '/contact/', sections: [] }, [d3], [d3]));
+    retries.landed(page(repair, [d3], []));
+    expect([first, metadata, second, third].map((s) => s.status)).toEqual(['error', 'error', 'done', 'done']);
   });
 
   it('never takes a History step or a call it cannot read', () => {
     expect(after(asked('step_history', { direction: 'undo' }), asked('step_history', { direction: 'undo' }))).toBe(false);
-    const broken = { name: 'apply_operations', args: '{"operations":', revision: 1 };
+    const broken = { name: 'apply_operations', args: '{"operations":' };
     expect(after(broken, broken)).toBe(false);
+    const deep = asked('update_page_seo', { pageId: '/' });
+    deep.args = `{"pageId":"/","x":${'['.repeat(20_000)}${']'.repeat(20_000)}}`;
+    expect(() => after(deep, deep)).not.toThrow();
   });
 });
 
@@ -126,7 +145,10 @@ describe('a refused change in a run', () => {
     expect(result?.status).toBe('completed');
     expect(env.session.state.pages[home].title).toBe('Welcome');
     const [first, second] = steps(env.events, 'apply_operations');
-    expect(first).toMatchObject({ status: 'done', detail: RECOVERED });
+    expect(first).toMatchObject({
+      status: 'done',
+      detail: 'This try was refused, so the same change was tried again, and it worked.'
+    });
     expect(second.status).toBe('done');
     expect(second.detail).toBeUndefined();
   });
@@ -140,6 +162,8 @@ describe('a refused change in a run', () => {
     ]);
     home = env.session.state.site.homePageId;
     await env.run('Rename the home page to Welcome');
+    expect(env.session.state.pages[home].navLabel).toBe('Start');
+    expect(steps(env.events, 'apply_operations')[1].status).toBe('done');
     expect(steps(env.events, 'apply_operations')[0]).toMatchObject({
       status: 'error',
       detail: 'The site changed in the meantime. Nothing from this step was applied.'
@@ -157,7 +181,8 @@ describe('a refused change in a run', () => {
     home = env.session.state.site.homePageId;
     title = env.session.state.pages[home].title;
     await env.run('Rename the home page to Welcome');
-    expect(steps(env.events, 'apply_operations')[0].status).toBe('error');
+    expect(env.session.state.pages[home].title).toBe(title);
+    expect(steps(env.events, 'apply_operations').map((a) => a.status)).toEqual(['error', 'done']);
   });
 
   it('is a failure again when the run fails and its changes go back', async () => {
@@ -173,7 +198,51 @@ describe('a refused change in a run', () => {
     const { result } = await env.run('Rename the home page to Welcome');
     expect(result?.status).toBe('failed');
     expect(env.session.state.pages[home].title).not.toBe('Welcome');
+    const first = env.events.flatMap((e) => e.message?.activities?.[0] ?? []);
+    expect(first.some((a) => a.status === 'done')).toBe(true);
     expect(steps(env.events, 'apply_operations')[0]).toMatchObject({ status: 'error', detail: plainFailure('STALE_REVISION', true) });
+  });
+
+  it('is no retry once the author has said something new in between', async () => {
+    let home = '';
+    const env = await setup([
+      () => [call('c1', 'apply_operations', homeTitle({ pageId: home, title: 'Welcome' }, 99))],
+      () => {
+        expect(env.orch.steer(env.orch.runId!, 'Call it Start instead')).toMatchObject({ ok: true });
+        return [call('r1', 'read_project', {})];
+      },
+      () => [call('c2', 'apply_operations', homeTitle({ pageId: home, title: 'Start' }, 0))],
+      () => finish('Renamed the page.')
+    ]);
+    home = env.session.state.site.homePageId;
+    await env.run('Rename the home page to Welcome');
+    expect(env.session.state.pages[home].title).toBe('Start');
+    expect(steps(env.events, 'apply_operations').map((a) => a.status)).toEqual(['error', 'done']);
+  });
+
+  it('repairs a refused page, whose step then reads as recovered', async () => {
+    const env = await setup([
+      () => [
+        call('c1', 'upsert_page_with_sections', {
+          slug: 'about',
+          title: 'About',
+          sections: [{ componentId: 'features.grid' }, { componentId: 'features.nope' }]
+        })
+      ],
+      () => [
+        call('c2', 'upsert_page_with_sections', { slug: '/about/', repair: true, sections: [{ index: 1, componentId: 'features.grid' }] })
+      ],
+      () => finish('Built the page.')
+    ]);
+    await env.run('Build an About page with two feature sections');
+    expect(Object.values(env.session.state.pages).some((p) => p.title === 'About')).toBe(true);
+    expect(steps(env.events, 'upsert_page_with_sections').map((a) => a.status)).toEqual(['done', 'done']);
+  });
+
+  it('in a question, says a question only reads the site', async () => {
+    const env = await setup([() => [call('c1', 'update_site_brand', { siteName: 'X' })], () => finish('It is a home page.')]);
+    await env.run('What is this?', { mode: 'ask' });
+    expect(steps(env.events, 'update_site_brand')[0].detail).toBe('A question only reads the site, so this change was not made.');
   });
 
   it('says what kind of problem it was for every code, each in its own words', () => {
@@ -200,6 +269,19 @@ describe('a provider retry', () => {
     expect(shown.some((a) => a.status === 'done' && /Could not reach|Retrying/.test(a.label))).toBe(false);
   });
 
+  it('is not back until a whole reply has come', async () => {
+    const env = await setup([
+      () => fails('network'),
+      () => [{ type: 'text', delta: 'I will' }, ...fails('network')],
+      () => fails('network'),
+      () => fails('network')
+    ]);
+    await env.run('Look around');
+    const shown = env.events.flatMap((e) => e.message?.activities ?? []).filter((a) => a.tool === 'provider');
+    expect(shown.some((a) => a.status === 'done')).toBe(false);
+    expect(steps(env.events, 'provider')[0].status).toBe('error');
+  });
+
   it('says an overloaded provider answered, not that a connection came back', async () => {
     const env = await setup([() => fails('overloaded'), () => finish('Nothing to change.')]);
     await env.run('Look around');
@@ -211,5 +293,6 @@ describe('a provider retry', () => {
     const { result } = await env.run('Look around');
     expect(result?.status).toBe('failed');
     expect(steps(env.events, 'provider')).toEqual([expect.objectContaining({ status: 'error', label: 'Could not reach the provider.' })]);
+    expect(env.adapter.requests).toHaveLength(4);
   });
 });

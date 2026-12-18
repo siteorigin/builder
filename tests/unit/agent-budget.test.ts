@@ -166,6 +166,8 @@ describe('run budget, parallel calls and validation', () => {
     const { result } = await pending;
     expect(result?.status).toBe('cancelled');
     expect(Date.now() - started).toBeLessThan(3000);
+    const step = events.findLast((e) => e.message?.activities)?.message?.activities?.find((a) => a.tool === 'provider');
+    expect(step).toMatchObject({ status: 'error', label: 'Stopped while waiting for the provider' });
   });
 
   /**
