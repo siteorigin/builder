@@ -300,6 +300,7 @@ const live = create<State>((set) => ({
   healthRuleReceipt: null,
   sampleReview: null,
   healthResume: null,
+  responsiveCheck: null,
   firstSteps: null,
   personalize: null,
   personalizeAsked: null,

@@ -700,9 +700,9 @@ export function HealthModal() {
     if (!resume) return;
     const group = bodyRef.current?.querySelector(`[data-group="${CSS.escape(resume.group)}"]`);
     const rows = [...(group?.querySelectorAll<HTMLElement>('.health-row') ?? [])];
-    // A long list shows its first rows (Show more): one not among them may still be listed further on. A responsive
-    // check's results go with the dialog, so what it found is only known again once the page is checked again.
-    const partial = !!group?.querySelector('.health-more') || resume.group === 'responsive';
+    // A long list shows its first rows (Show more): one not among them may still be listed further on. The responsive
+    // check lists nothing while it measures, so what it finds is not known yet.
+    const partial = !!group?.querySelector('.health-more') || (resume.group === 'responsive' && !rows.length);
     setResumeGone(!partial && !rows.some((r) => rowIdentity(r) === resume.text));
   });
   // Settling a problem (or removing a saved copy) removes the row holding the focused button, and one that failed may
@@ -1394,7 +1394,8 @@ export function HealthModal() {
     if (r.group === 'samples' && samplesResume.current?.()) return;
     const group = bodyRef.current?.querySelector<HTMLElement>(`[data-group="${CSS.escape(r.group)}"]`);
     const rows = [...(group?.querySelectorAll<HTMLElement>('.health-row') ?? [])];
-    const found = rows.find((x) => rowIdentity(x) === r.text);
+    // The row in the same place first: several can say the same (two buttons of the same words, too small to tap).
+    const found = [rows[r.index], ...rows].find((x) => x && rowIdentity(x) === r.text);
     // Further down a long list than it first shows: its rows are shown a batch at a time until the item, or its place,
     // is among them.
     const more = [...(group?.querySelectorAll<HTMLElement>('.health-more button') ?? [])].find((b) => !b.closest('.health-row'));

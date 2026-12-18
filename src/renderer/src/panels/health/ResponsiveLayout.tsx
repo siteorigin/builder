@@ -2,8 +2,10 @@
  * Project health's responsive layout check (#5307, shared/responsive-check): a page of the site, or one entry's own
  * page (#6369), measured at phone, tablet and desktop widths, in windows of the app's own that are never shown, only
  * when the author presses Check responsive layout: never as the site is edited. Its findings lead to the element at the
- * width it was measured at, or to the page, and offer Fix with AI where the AI is offered. The check is called off when
- * Project health closes, or the project does; one made before the project changed says so, with the way to check again.
+ * width it was measured at, or to the page, and offer Fix with AI where the AI is offered. A check under way is called
+ * off when Project health closes, or the project does. The last one completed is kept for as long as the project is open
+ * (the store's responsiveCheck, #6983), so the author comes back from one finding to the others; one made before the
+ * project changed says so, with the way to check again.
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CircleCheck, Eye, Info, TriangleAlert } from 'lucide-react';
@@ -22,6 +24,7 @@ import {
   responsiveRows,
   responsiveWidth,
   unlistedContrast,
+  type CompletedResponsiveCheck,
   type ResponsiveCheckResult,
   type ResponsiveRow,
   type ResponsiveViewport
@@ -154,10 +157,11 @@ export function responsiveHandoff(state: ProjectState, pageId: string, row: Resp
   };
 }
 
-type Run =
-  | { status: 'idle' }
-  | { status: 'running'; opening: string; pageId: string; noun: string; revision: number }
-  | { status: 'done'; opening: string; pageId: string; noun: string; revision: number; result: ResponsiveCheckResult };
+/** What was asked: the page, as it was named then, and the project's revision. */
+type Asked = Pick<CompletedResponsiveCheck, 'workspaceKey' | 'pageId' | 'name' | 'noun' | 'revision'>;
+
+/** The check asked for in this dialog. One that measured the page is kept in the store instead, and shown while idle. */
+type Run = { status: 'idle' } | ({ status: 'running' } & Asked) | ({ status: 'failed'; result: ResponsiveCheckResult } & Asked);
 
 export function ResponsiveLayout({ state }: { state: ProjectState }) {
   const headId = useId();
@@ -186,14 +190,19 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
   }, [state]);
   const has = (id: string | null): id is string =>
     !!id && (Object.hasOwn(state.pages, id) || groups.some((g) => g.entries.some((e) => e.id === id)));
+  const kept = useStore((s) => (s.responsiveCheck?.workspaceKey === s.snapshot?.workspaceKey ? s.responsiveCheck : null));
+  const keptPage = kept?.pageId ?? null;
   const [picked, setPicked] = useState<string | null>(null);
+  // The page whose findings are listed, so Check again measures that one, wherever the author went to fix them.
   const pageId = has(picked)
     ? picked
-    : has(shown)
-      ? shown
-      : Object.hasOwn(state.pages, state.site.homePageId)
-        ? state.site.homePageId
-        : (pages[0] ?? null);
+    : has(keptPage)
+      ? keptPage
+      : has(shown)
+        ? shown
+        : Object.hasOwn(state.pages, state.site.homePageId)
+          ? state.site.homePageId
+          : (pages[0] ?? null);
   const [run, setRun] = useState<Run>({ status: 'idle' });
   // The check under way, called off when Project health closes or the project does: its answer is then no one's.
   const live = useRef<{ opening: string; asked: number } | null>(null);
@@ -214,14 +223,15 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
       void api.project.cancelResponsiveLayout(was.opening);
     }
     setPicked(null);
-    setRun((r) => (r.status !== 'idle' && r.opening !== opening ? { status: 'idle' } : r));
+    setRun((r) => (r.status !== 'idle' && r.workspaceKey !== opening ? { status: 'idle' } : r));
   }, [opening]);
 
   if (!local || !pageId) return null;
   const check = async () => {
     if (!pageId) return;
     const ask = ++asked.current;
-    const at = { opening, pageId, noun: checkedPage(state, pageId)?.noun ?? 'page', revision };
+    const page = checkedPage(state, pageId);
+    const at: Asked = { workspaceKey: opening, pageId, name: page?.name ?? '', noun: page?.noun ?? 'page', revision };
     live.current = { opening, asked: ask };
     setRun({ status: 'running', ...at });
     // Check again asks for this page again, wherever the editor's view goes meanwhile.
@@ -236,7 +246,10 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     if (live.current?.asked !== ask) return;
     live.current = null;
     if (!result.ok && result.stopped) return setRun({ status: 'idle' });
-    setRun({ status: 'done', ...at, result });
+    // Nothing measured at any width: said here, and the last completed check is still the one to come back to.
+    if (!result.ok || result.widths.every((w) => w.error)) return setRun({ status: 'failed', ...at, result });
+    setState({ responsiveCheck: { ...at, result } });
+    setRun({ status: 'idle' });
   };
   const cancel = () => {
     const was = live.current;
@@ -250,7 +263,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     </option>
   ));
   const running = run.status === 'running';
-  const done = run.status === 'done' ? run : null;
+  const done = run.status === 'failed' ? run : running ? null : kept;
   const measured = done?.result.ok ? done.result : null;
   const found = measured ? responsiveRows(measured.widths) : [];
   // Problems measured, then text whose contrast couldn't be: the second is for the author to judge, and counts as none.
@@ -280,7 +293,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
       if (getState().modal !== dialog || asked.current !== latest) return;
     }
     const now = getState().snapshot;
-    if (now?.workspaceKey !== done.opening) return;
+    if (now?.workspaceKey !== done.workspaceKey) return;
     const at = checkedPage(now.state, done.pageId);
     if (!at) return;
     const width = responsiveWidth(row.viewports[0]);
@@ -370,7 +383,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
           </>
         ) : (
           <button className="btn btn-sm" onClick={() => void check()}>
-            {done ? 'Check again' : 'Check responsive layout'}
+            {done?.pageId === pageId ? 'Check again' : 'Check responsive layout'}
           </button>
         )}
       </div>
@@ -384,20 +397,23 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
             <span>
               {gone
                 ? done.noun === 'page'
-                  ? 'The page this check measured has since been deleted.'
-                  : `The ${done.noun} this check measured no longer has a page on the site.`
+                  ? `The ${done.name} page this check measured has since been deleted.`
+                  : `The ${done.name} ${done.noun} this check measured no longer has a page on the site.`
                 : `Checked the ${checked!.name} ${checked!.noun}.${stale ? ' The project has changed since, so check again to measure it as it is now.' : ''}`}
             </span>
           </p>
           <ul className="health-list">
             {!done.result.ok ? (
               <HealthRow tone="warn" icon={<TriangleAlert />}>
-                <strong>Couldn’t check {checked?.name ?? `the ${done.noun}`}.</strong> {done.result.message}
+                <strong>Couldn’t check {checked?.name ?? done.name}.</strong> {done.result.message}
               </HealthRow>
             ) : (
               <>
                 {rows.map((row) => {
-                  const fix = offeredFix(offersAi, role, () => responsiveHandoff(state, done.pageId, row));
+                  // Its element removed since the check: only the page is left to go to, and nothing to ask the AI to fix.
+                  const there = !!row.ref && !!measuredElement(state, row.ref);
+                  const removed = stale && !!row.ref && !there;
+                  const fix = removed ? null : offeredFix(offersAi, role, () => responsiveHandoff(state, done.pageId, row));
                   return (
                     <HealthRow
                       key={row.key}
@@ -407,7 +423,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
                         gone ? undefined : (
                           <>
                             <button className="btn btn-sm" onClick={() => void show(row)}>
-                              {row.ref ? 'Show on page' : 'Open page'}
+                              {there ? 'Show on page' : 'Open page'}
                             </button>
                             {fix && (
                               <AiHandoffButton
@@ -423,6 +439,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
                       {row.text && <> “{row.text}”</>}
                       {row.count && row.count > 1 ? ` (${row.count} places)` : ''}
                       <span className="health-hint">{measuredWords(row)}</span>
+                      {removed && !gone && <span className="health-hint">This element has since been removed or replaced.</span>}
                     </HealthRow>
                   );
                 })}

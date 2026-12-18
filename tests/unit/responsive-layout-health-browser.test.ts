@@ -3,7 +3,7 @@
  * responsive layout is pressed (never as the project changes), says what each width found with the way to the element
  * at the width it was measured at, and is called off when Project health closes; the project's own styles nothing uses
  * are listed with a Remove that asks for nothing in their place; and a design warning offers Fix with AI. An entry's own
- * page is checked as a page is (#6369).
+ * page is checked as a page is (#6369). The last check completed is listed again when Project health is reopened (#6983).
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -32,14 +32,16 @@ const ENTRY = [
   // A writer whose text is saved, or not, when asked.
   'window.__writer = (saves) => void setOpenWriter(async () => saves);',
   'window.__slowWriter = () => void setOpenWriter(() => new Promise((done) => (window.__saved = done)));',
-  'const snapshot = (revision) => ({ state: window.__project, revision, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: window.__diagnostics, history: { entries: [] } });',
+  'const snapshot = (revision) => ({ state: window.__project, revision, workspaceKey: window.__opening ?? "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: window.__diagnostics, history: { entries: [] } });',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'health' }, pageId: window.__project.site.homePageId, viewport: 1280, keptSampleContent: [], snapshot: snapshot(1) }));",
-  "const root = createRoot(document.getElementById('root'));",
+  "let root = createRoot(document.getElementById('root'));",
   'flushSync(() => root.render(h(HealthModal)));',
   // An edit landing: the project sent again at a later revision.
   'window.__edit = (revision) => flushSync(() => useStore.setState({ snapshot: snapshot(revision) }));',
   // Project health closing.
   'window.__close = () => flushSync(() => root.unmount());',
+  // And opened again, as the store then stands.
+  "window.__reopen = () => { root = createRoot(document.getElementById('root')); flushSync(() => { useStore.setState({ modal: { kind: 'health' } }); root.render(h(HealthModal)); }); };",
   // The editor showing something else (a post previewed).
   'window.__show = (view) => flushSync(() => useStore.setState(view));',
   // The Inspector beside it, for an edit made where a jump lands.
@@ -454,6 +456,147 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await page.evaluate(`window.__answer(${json({ ok: true, pageId: home, widths: partial })})`);
     await expect.poll(() => rows().allTextContents()).toEqual(['No layout problems found in what this check covered.']);
     expect(await section().getByRole('status').textContent()).toBe('No layout problems found in what this check covered.');
+  });
+
+  /** A check of the home page that finds two elements at phone width: its hero, and a text in another section. */
+  const second = state.pages[home].rootIds[1];
+  const twoFound = (extra: object = {}) => ({
+    ok: true,
+    pageId: home,
+    widths: [
+      {
+        viewport: 'phone',
+        width: 390,
+        findings: [hero, second].map((nodeId) => ({
+          kind: 'small-tap-target',
+          message: 'Is 20px tall.',
+          text: 'Read more',
+          ref: { owner: { kind: 'page', id: home }, nodeId }
+        }))
+      },
+      { viewport: 'tablet', width: 834, findings: [] },
+      { viewport: 'desktop', width: 1280, findings: [] }
+    ].map((w) => ({ ...w, ...extra }))
+  });
+  const note = async () => (await section().locator('.health-note').nth(1).textContent())?.trim();
+  const checkTwo = async () => {
+    await section().getByRole('button', { name: 'Check responsive layout' }).click();
+    await page.evaluate(`window.__answer(${json(twoFound())})`);
+    await expect.poll(() => rows().count()).toBe(2);
+  };
+  const leaveFrom = async (row: number) => {
+    await rows().nth(row).getByRole('button', { name: 'Show on page' }).click();
+    await page.evaluate('window.__close()');
+  };
+  const selected = () => page.evaluate('window.__store().selection.nodeId');
+
+  it('lists the last check again when the author comes back from a finding, without measuring again (#6983)', async () => {
+    await open();
+    await checkTwo();
+    await leaveFrom(1);
+    expect(await selected()).toBe(second);
+
+    // Back from another page: the page checked is named, and is the one Check again measures.
+    const other = state.site.pageOrder.find((id) => id !== home)!;
+    await page.evaluate(`window.__show({ pageId: ${json(other)} })`);
+    await page.evaluate('window.__reopen()');
+    await expect.poll(() => rows().count()).toBe(2);
+    expect(await note()).toMatch(/^Checked the “?Home”? page\.$/);
+    expect(await section().locator('select').inputValue()).toBe(home);
+    expect(await page.evaluate('window.__checks')).toHaveLength(1);
+    // The summary carries on from the finding left, not the one above it that says the same.
+    await page.getByRole('button', { name: 'Carry on in Responsive layout' }).click();
+    expect(await rows().nth(1).getAttribute('class')).toContain('arrived');
+    await leaveFrom(0);
+    expect(await selected()).toBe(hero);
+
+    // An edit made meanwhile: still listed, and said to be out of date until the page is checked again.
+    await page.evaluate('window.__edit(2)');
+    await page.evaluate('window.__reopen()');
+    await expect.poll(() => rows().count()).toBe(2);
+    expect(await note()).toContain('The project has changed since');
+    expect(await section().locator('.health-note.stale').count()).toBe(1);
+    await section().getByRole('button', { name: 'Check again' }).click();
+    expect(await page.evaluate('window.__checks')).toEqual([
+      ['w1', home],
+      ['w1', home]
+    ]);
+    const clean = { ...twoFound({ findings: [] }) };
+    await page.evaluate(`window.__answer(${json(clean)})`);
+    await expect.poll(() => rows().allTextContents()).toEqual(['No layout problems found at phone, tablet or desktop width.']);
+    expect(await section().locator('.health-note.stale').count()).toBe(0);
+  });
+
+  it('keeps the last completed check when a later one is cancelled, closed on or fails (#6983)', async () => {
+    await open();
+    await checkTwo();
+    const again = () => section().getByRole('button', { name: 'Check again' }).click();
+    await again();
+    expect(await rows().count()).toBe(0);
+    await section().getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => rows().count()).toBe(2);
+
+    // Closed while it measures: called off, and its answer that comes anyway is no one's.
+    await again();
+    await page.evaluate('window.__close()');
+    expect(await page.evaluate('window.__cancels')).toEqual(['w1', 'w1']);
+    await page.evaluate(`window.__answer(${json(twoFound({ findings: [] }))})`);
+    await page.evaluate('window.__reopen()');
+    await expect.poll(() => rows().count()).toBe(2);
+
+    // Nothing measured at any width: said, and the findings are there to come back to.
+    await again();
+    await page.evaluate(`window.__answer(${json(twoFound({ findings: [], error: 'The preview did not respond in time.' }))})`);
+    await expect.poll(() => rows().count()).toBe(3);
+    expect(await section().getByRole('status').textContent()).toBe('Couldn’t measure the page at any width.');
+    await page.evaluate('window.__close()');
+    await page.evaluate('window.__reopen()');
+    await expect.poll(() => rows().count()).toBe(2);
+    expect(await rows().nth(0).textContent()).toContain('Too small to tap');
+  });
+
+  it('says when a finding’s element, or the page checked, has gone since (#6983)', async () => {
+    await open();
+    await checkTwo();
+    await leaveFrom(0);
+    const without = applyOperations(state, [
+      { type: 'node.remove', owner: { kind: 'page', id: home }, nodeId: hero }
+    ] as EditOperation[]).state;
+    await page.evaluate(`window.__project = ${json(without)}; window.__edit(2)`);
+    await page.evaluate('window.__reopen()');
+    await expect.poll(() => rows().count()).toBe(2);
+    expect(await rows().nth(0).textContent()).toContain('This element has since been removed or replaced.');
+    expect(await rows().nth(0).getByRole('button').allTextContents()).toEqual(['Open page']);
+    expect(await rows().nth(1).getByRole('button').allTextContents()).toEqual(['Show on page', ' Fix with AI']);
+
+    const other = state.site.pageOrder.find((id) => id !== home)!;
+    const pages = { ...state.pages };
+    delete pages[home];
+    const gone = {
+      ...state,
+      pages,
+      site: { ...state.site, homePageId: other, pageOrder: state.site.pageOrder.filter((id) => id !== home) }
+    };
+    await page.evaluate(
+      `window.__close(); window.__project = ${json(gone)}; window.__show({ pageId: ${json(other)} }); window.__edit(3); window.__reopen()`
+    );
+    await expect.poll(() => rows().count()).toBe(2);
+    expect(await note()).toMatch(/^The “?Home”? page this check measured has since been deleted\.$/);
+    expect(await rows().getByRole('button').count()).toBe(0);
+    // The picker has moved on to a page the site still has, which has not been checked.
+    expect(await section().locator('select').inputValue()).toBe(other);
+    expect(await section().getByRole('button', { name: 'Check responsive layout' }).count()).toBe(1);
+  });
+
+  it('lists nothing from the check of another project opening (#6983)', async () => {
+    await open();
+    await checkTwo();
+    // In the same dialog, then in one opened afresh: the same site opened again is another opening too.
+    await page.evaluate('window.__opening = "w2"; window.__edit(1)');
+    await expect.poll(() => rows().count()).toBe(0);
+    await page.evaluate('window.__close(); window.__reopen()');
+    expect(await rows().count()).toBe(0);
+    expect(await section().getByRole('button', { name: 'Check responsive layout' }).count()).toBe(1);
   });
 
   it('is called off when Project health closes while it measures, and when the author cancels', async () => {
