@@ -22,6 +22,9 @@ import '../../src/renderer/src/Welcome.tsx?raw';
 import '../../src/renderer/src/Welcome.css?raw';
 import '../../src/renderer/src/components/StartupFinder.tsx?raw';
 import '../../src/renderer/src/components/StartupFinder.css?raw';
+import '../../src/renderer/src/components/ThemesView.tsx?raw';
+import '../../src/renderer/src/components/DesignGallery.tsx?raw';
+import { getTheme } from '@catalogue/index';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://welcome-startup-chat.test';
@@ -32,6 +35,8 @@ const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   `import { Welcome } from ${renderer('Welcome')};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  'if (window.__packs) registerPacks(window.__packs);',
   `import { useStore } from ${renderer('store')};`,
   "useStore.setState({ packs: { ready: true, refused: [], userDir: '', devDirs: [] }, settings: window.__settings, providers: window.__providers });",
   'window.__store = useStore;',
@@ -40,7 +45,7 @@ const ENTRY = [
 
 /**
  * The preload. Every call is kept in `window.__calls`; the startup chat answers as main would (each send starts run-1,
- * run-2 and so on), and `window.__emit(channel, payload)` sends an event. The theme catalogue never answers.
+ * run-2 and so on), and `window.__emit(channel, payload)` sends an event. The theme catalogue never answers unless a test gives it a view.
  */
 const BRIDGE = `
   window.__listeners = {};
@@ -53,8 +58,10 @@ const BRIDGE = `
       case 'projects.recents': return window.__recents;
       case 'projects.recentChoices': return window.__choicesHeld ? window.__choicesHeld.then(() => window.__recents) : window.__recents;
       case 'app.info': return { dev: false };
+      // No design holds the words searched, which is all these tests search the gallery for.
+      case 'app.searchDesigns': return { ranked: [[], [], [], [], []], themes: [] };
       case 'app.themeCatalogue':
-      case 'app.checkThemeCatalogue': return never;
+      case 'app.checkThemeCatalogue': return window.__view ?? never;
       case 'app.setSettings': return window.__settings;
       case 'ai.providers': return window.__providers;
       case 'ai.bundledModel': return window.__bundled;
@@ -205,6 +212,8 @@ interface Setup {
   bundled?: { state: string; model?: string };
   /** The finder hidden to its strip on an earlier visit, as Welcome remembers it on this computer. */
   finderHidden?: boolean;
+  /** Themes installed, for a test that opens the gallery. */
+  packs?: unknown[];
 }
 type Call = { path: string; args: unknown[] };
 
@@ -230,6 +239,9 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       `window.__settings = ${json(setup.settings ?? settings())};`,
       `window.__providers = ${json(setup.providers ?? FRESH)};`,
       `window.__bundled = ${json(setup.bundled ?? NONE)};`,
+      setup.packs
+        ? `window.__packs = ${json(setup.packs)}; window.__view = { state: 'fresh', themes: [], revoked: [], featured: [], canCheck: false };`
+        : '',
       setup.finderHidden ? `localStorage.setItem(${json(HIDDEN)}, '1');` : ''
     ].join('');
     await page.route(`${SITE}/**`, (route) =>
@@ -706,6 +718,44 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await entry(page).waitFor();
       await page.waitForTimeout(100);
       expect(await finder(page).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('writes the words a gallery search found nothing for into the finder, to be sent by the author (#6927)', async () => {
+    const { page, errors, close } = await open({
+      recents: [project(1)],
+      providers: OPENAI,
+      finderHidden: true,
+      packs: [getTheme('foundation')]
+    });
+    try {
+      await page.getByRole('button', { name: /^Browse themes/ }).click();
+      const search = page.getByRole('combobox', { name: 'Search theme designs' });
+      await search.fill('bicycle');
+      const ask = page.getByRole('button', { name: 'Ask AI for designs' });
+      await ask.click();
+      const request = 'Suggest designs for my business. I searched for “bicycle”.';
+      await expect.poll(() => box(page).inputValue()).toBe(request);
+      await expect.poll(() => focused(page)).toBe('Message the AI');
+      expect(await search.inputValue()).toBe('bicycle');
+      // Hidden again, the finder gives the focus back to what asked for it, and asking again writes nothing twice.
+      await hide(page).click();
+      await expect.poll(() => focused(page)).toBe('Ask AI for designs');
+      await ask.click();
+      await expect.poll(() => box(page).inputValue()).toBe(request);
+      // A message already being written is kept.
+      await box(page).fill('We repair bikes.');
+      await ask.click();
+      await expect.poll(() => box(page).inputValue()).toBe(`We repair bikes.\n\n${request}`);
+      expect(await sent(page)).toEqual([]);
+      // With AI features off there is no finder, and nothing offers it.
+      await page.evaluate(
+        `window.__store.setState({ settings: { ...window.__settings, ai: { ...window.__settings.ai, enabled: false } } })`
+      );
+      await expect.poll(() => ask.count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await close();

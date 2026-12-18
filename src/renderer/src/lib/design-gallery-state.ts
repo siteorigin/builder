@@ -7,7 +7,7 @@
  * Browsing never loads the editor's code. Whether the engine can make a starting point is checked only as it is about
  * to be made (New project's Create, then main's create); one refused then is left out through `refused`.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SITE_TYPES, type SiteType } from '@catalogue/content';
 import { searchDesigns } from '@catalogue/design-search';
 import { fold, type DesignSearchScope } from '@catalogue/theme-catalogue';
@@ -138,7 +138,8 @@ function useDesignSearch(themes: readonly DesignTheme[], query: string, scope: D
  * What each of a search's words finds alone, asked only once the whole search has found nothing (#6818): the same
  * search as the whole one (main's, or the shown releases' own when main can't answer), so what a shorter search offered
  * says it finds is what choosing it finds. `words` are the folded words, joined by spaces: a search typed differently
- * with the same words asks nothing again. Null until every word has answered, and for words or releases since changed.
+ * with the same words asks nothing again. Null until every word has answered, and for words or releases since changed;
+ * empty, which offers no shorter search, when one couldn't be searched.
  */
 function useWordSearches(
   words: string | null,
@@ -166,13 +167,26 @@ function useWordSearches(
         if (current) setAnswer({ request, matches: results.map(galleryMatches) });
       },
       // No shorter search is offered when one can't be checked: the empty gallery still says so honestly.
-      () => undefined
+      () => {
+        if (current) setAnswer({ request, matches: [] });
+      }
     );
     return () => {
       current = false;
     };
   }, [request]);
   return request && answer?.request === request ? answer.matches : null;
+}
+
+/** The ways on an empty search offers (#6927): browsing a kind of site with the search set aside, and taking it up again. */
+export interface GalleryRecovery {
+  /** The shorter searches are still being worked out, so it isn't known yet whether one helps. */
+  checking: boolean;
+  /** The search set aside to browse a kind of site, as typed. */
+  aside: string | null;
+  browse: (kind: SiteType) => void;
+  /** Back to the search set aside, and the kind of site chosen with it. */
+  restore: () => void;
 }
 
 export function useDesignGallery({ first, last, refused, design, opened }: DesignGalleryOptions = {}) {
@@ -221,8 +235,14 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   const filterThemes = useMemo(() => galleryThemes(offeredDesigns), [offeredDesigns]);
   // How the designs are laid out, and which controls have something to narrow (#5146).
   const controls = useMemo(() => galleryControls(offeredDesigns), [offeredDesigns]);
-  const [typed, setQuery] = useState('');
+  const [typed, setTyped] = useState('');
   const [chosenType, setType] = useState<SiteType | null>(null);
+  // A search that found nothing, set aside to browse a kind of site instead (#6927): kept until another is typed.
+  const [aside, setAside] = useState<{ query: string; type: SiteType | null } | null>(null);
+  const setQuery = useCallback((next: string) => {
+    setAside(null);
+    setTyped(next);
+  }, []);
   const [chosenTheme, setTheme] = useState<string | null>(null);
   // A control the gallery doesn't show narrows nothing, and a kind of site or a theme no design has any more (the
   // catalogue went out of reach) shows them all again. Once no check is under way, a control or a choice that went
@@ -235,7 +255,7 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     if (!controls.search) setQuery('');
     if (typeGone) setType(null);
     if (themeGone) setTheme(null);
-  }, [checking, controls.search, typeGone, themeGone]);
+  }, [checking, controls.search, typeGone, themeGone, setQuery]);
   const query = controls.search ? typed : '';
   const type = controls.types && chosenType && types.includes(chosenType) ? chosenType : null;
   const theme = controls.themes && chosenTheme && filterThemes.some((t) => t.id === chosenTheme) ? chosenTheme : null;
@@ -252,6 +272,20 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     () => (emptySearch && wordMatches ? shorterSearches(designs, { type, theme }, terms, wordMatches) : []),
     [emptySearch, wordMatches, designs, type, theme, terms]
   );
+  const recovery: GalleryRecovery = {
+    checking: emptySearch && !wordMatches,
+    aside: aside?.query ?? null,
+    browse: (kind) => {
+      setAside({ query: typed, type: chosenType });
+      setTyped('');
+      setType(kind);
+    },
+    restore: () => {
+      if (!aside) return;
+      setQuery(aside.query);
+      setType(aside.type);
+    }
+  };
   const { t: settingsText } = useI18n('settings');
   const notice = useMemo(() => {
     const notice = offered?.notice;
@@ -415,6 +449,7 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     searching,
     /** Searches with fewer of the words typed that find designs, when all of them together find none (#6818). */
     shorter,
+    recovery,
     picked,
     setPicked,
     choose,

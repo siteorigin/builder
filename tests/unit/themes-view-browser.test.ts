@@ -500,6 +500,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
       .toEqual(['Search for “photographer” 1 design, without “wedding”', 'Search for “wedding” 1 design, without “photographer”']);
     expect(await page.getByRole('button', { name: 'Search for “wedding” 1 design, without “photographer”', exact: true }).count()).toBe(1);
     expect(await hint()).toBe('Fewer of the words find designs.');
+    expect(await page.locator('.np-empty-elsewhere').count()).toBe(0);
     // Said aloud with the count as they arrive, not only shown.
     await expect.poll(status).toContain('Fewer of the words find designs.');
     expect(await search.inputValue()).toBe('wedding photographer');
@@ -529,6 +530,56 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await search.fill('wedding home');
     await expect.poll(cards).toEqual(['Wedding']);
     expect(await offered()).toEqual([]);
+  });
+
+  it('offers the kinds of site when a search finds nothing, keeping what was typed and the theme (#6927)', async () => {
+    await open({ catalogue: view([HARBOR, ...MANY]) });
+    await expect.poll(async () => (await cards()).length).toBe(kitNames.length + 2 + MANY_KITS);
+    const search = page.getByRole('combobox', { name: 'Search theme designs' });
+    const kinds = page.getByRole('group', { name: 'Browse by kind of site' });
+    const places = kinds.getByRole('button', { name: /^Places to eat, stay and visit / });
+    await choose(themeFacet(), 'Harbor');
+    // Not until each word has been searched alone, which is when it is known whether a shorter search helps.
+    await page.evaluate(`(() => {
+      const search = window.__search;
+      window.__unheld = () => { window.__search = search; };
+      window.__search = (...args) => {
+        const answer = search(...args);
+        return args[0] === 'qqqa' ? new Promise((done) => { window.__release = () => done(answer); }) : answer;
+      };
+    })()`);
+    await search.fill('qqqa bicycle');
+    await expect.poll(() => page.evaluate('typeof window.__release')).toBe('function');
+    expect(await page.locator('.np-empty').innerText()).toContain('No Harbor designs match “qqqa bicycle”.');
+    expect(await kinds.count()).toBe(0);
+    await page.evaluate('window.__unheld(); window.__release()');
+    await kinds.waitFor();
+    // Counted within the theme chosen, without the search, which no design is said to match.
+    expect((await kinds.getByRole('button').allInnerTexts()).map((text) => text.replace(/\s+/g, ' '))).toEqual([
+      'Places to eat, stay and visit 2 designs'
+    ]);
+    expect(await page.locator('.np-empty-elsewhere').innerText()).toContain('words and photos are replaced with your own');
+    // Over an open project there is no design finder to ask.
+    expect(await page.getByRole('button', { name: 'Ask AI for designs' }).count()).toBe(0);
+    await places.click();
+    await expect.poll(cards).toEqual(['Café', 'Gallery']);
+    expect(await search.inputValue()).toBe('');
+    await expect.poll(focused).toBe('Search theme designs');
+    expect(await page.locator('.np-theme-facet .option-select-button').innerText()).toBe('Harbor');
+    expect(await page.locator('.np-set-aside span').innerText()).toBe('Browsing without your search for “qqqa bicycle”.');
+    // Kept while a design is looked at.
+    await card('Café').click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Restore search' }).click();
+    expect(await search.inputValue()).toBe('qqqa bicycle');
+    await expect.poll(cards).toEqual([]);
+    await expect.poll(() => page.locator('.np-kind-facet .option-select-button').innerText()).toBe('Any kind of site');
+    // Another search typed leaves the one set aside behind.
+    await places.click();
+    await search.fill('menu');
+    await expect.poll(cards).toEqual(['Café']);
+    await search.fill('');
+    expect(await page.getByRole('button', { name: 'Restore search' }).count()).toBe(0);
   });
 
   it('reads the catalogue again after the last view following changes has closed', async () => {

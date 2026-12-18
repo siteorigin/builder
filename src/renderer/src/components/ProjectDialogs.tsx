@@ -2101,6 +2101,7 @@ function NewProjectForm({
             sort={redesign ? undefined : { value: sort, options: sorts, onChange: setSort }}
             matches={gallery.matches}
             shorter={gallery.shorter}
+            recovery={gallery.recovery}
           />
         </div>
       </Modal>

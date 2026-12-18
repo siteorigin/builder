@@ -123,7 +123,8 @@ export function ThemesView({
   fromHome = false,
   onLeaveHome,
   galleryRequest = 0,
-  after = null
+  after = null,
+  onAskForDesigns
 }: {
   opener: HTMLElement | null;
   design: ChosenDesign | null;
@@ -134,6 +135,8 @@ export function ThemesView({
   /** A preview opened from Home that gave way to the gallery (its design gone): the gallery is Themes' place again. */
   onLeaveHome?: () => void;
   galleryRequest?: number;
+  /** On Welcome with AI features on: asks its design finder for designs for words the gallery found none for (#6927). */
+  onAskForDesigns?: (query: string) => void;
 }) {
   const ready = useStore((s) => s.packs.ready);
   const { t } = useI18n('settings');
@@ -694,6 +697,8 @@ export function ThemesView({
           fresh={fresh}
           matches={gallery.matches}
           shorter={gallery.shorter}
+          recovery={gallery.recovery}
+          onAskForDesigns={onAskForDesigns}
           fileElsewhere
         />
         {plain.length > 0 && <KitlessThemes themes={plain} />}
