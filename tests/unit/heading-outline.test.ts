@@ -2863,6 +2863,10 @@ describe('collection layouts (#2305)', () => {
     // Nor do they show the Heading 3 when it needs the role too.
     (layout.nodes.n_more as TextNode).when = { $entry: 'field.role' };
     expect(headingWarnings(s)).toEqual([]);
+    // Shown only with a title, which every entry has, the text is there for every entry.
+    delete (layout.nodes.n_more as TextNode).when;
+    box.when = { $entry: 'title' };
+    expect(headingWarnings(s)).toEqual([]);
   });
 
   it('judges a level across a list of the entry’s rows for the entries without any (#6969)', () => {

@@ -336,7 +336,11 @@ function headingsIn(
   // the text has no headings of its own there, and was never judged across it.
   // `asks`: what the break itself asks of the entry besides its conditions (a list of the entry's rows, that it has some).
   const brk = (scope: Scope | undefined, own?: string, asks: EntryCondition[] = []) => {
-    const conditions = [...(scope?.conditions ?? []), ...asks].filter((c) => !own || c.key.slice(c.key.indexOf(':') + 1) !== own);
+    const field = (c: EntryCondition) => c.key.slice(c.key.indexOf(':') + 1);
+    const all = [...(scope?.conditions ?? []), ...asks];
+    // Every entry has its title: shown only without one, it never shows, and shown with one, for every entry.
+    if (all.some((c) => field(c) === 'title' && c.test === 'absent')) return;
+    const conditions = all.filter((c) => !(field(c) === 'title' && c.test === 'present') && (!own || field(c) !== own));
     const b: HeadingBreak = { at: out.length, ...(conditions.length ? { conditions } : {}) };
     breaks.push(b);
     for (const slot of scope?.slots ?? []) {
@@ -847,23 +851,25 @@ export function reviewHeadings(
   const titleGaps = opts.titled ? [] : SIZES.filter((z) => !titles.some((i) => at(i, z)));
   const skips: HeadingReview['skips'] = [];
   // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
+  // Whether an entry showing `gone` may show none of `rest`, worked out once for each such question.
+  const leftNone = new Map<string, boolean>();
   own.forEach(({ h, index }, k) => {
     // The nearest heading before it that a page showing it can show, one only some of those pages have taken as shown.
     let j = k - 1;
     while (j >= 0 && !showTogether(own[j].h, h)) j--;
     const before = j >= 0 ? own[j] : undefined;
     const after = before?.h.level ?? (opts.titled ? 1 : 0);
+    if (!after || h.level <= after + 1) return;
     // Unknown for the entries that show a break between: judged where an entry showing both may show none of them.
-    const between = (opts.breaks ?? []).filter((b) => b.at > (before?.index ?? -1) && b.at <= index);
-    const unknown =
-      between.length > 0 &&
-      !canLeaveNone(
-        [[...(before?.h.conditions ?? []), ...(h.conditions ?? [])]],
-        between.map((b) => b.conditions ?? []),
-        // Where that cannot be told, taken as shown: no step is judged.
-        false
-      );
-    if (after && !unknown && h.level > after + 1) skips.push({ index, after, suggest: after + 1 });
+    const between = (opts.breaks ?? []).filter((b) => b.at > (before?.index ?? -1) && b.at <= index).map((b) => b.conditions ?? []);
+    if (between.length) {
+      const gone = [...(before?.h.conditions ?? []), ...(h.conditions ?? [])];
+      const key = JSON.stringify([gone, between]);
+      // Where that cannot be told, taken as shown: no step is judged.
+      if (!leftNone.has(key)) leftNone.set(key, canLeaveNone([gone], between, false));
+      if (!leftNone.get(key)) return;
+    }
+    skips.push({ index, after, suggest: after + 1 });
   });
   // Code whose headings cannot be read may hold the title, at the sizes it shows at (every size, when not said).
   const unread = opts.uninspectedAt ?? (uninspected ? SIZES : []);
