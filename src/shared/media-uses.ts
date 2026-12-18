@@ -17,5 +17,6 @@ export function mediaUsesPhrase({ players, links }: MediaUses): string {
 
 /** What a result says when only links used a file that now has another in its place. */
 export function linksNow(links: number, from: string, to: string): string {
-  return links === 1 ? `The link to ${from} now goes to ${to}.` : `All ${links} links to ${from} now go to ${to}.`;
+  if (links === 1) return `The link to ${from} now goes to ${to}.`;
+  return `${links === 2 ? 'Both links' : `All ${links} links`} to ${from} now go to ${to}.`;
 }

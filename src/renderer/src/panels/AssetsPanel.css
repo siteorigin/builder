@@ -2023,55 +2023,185 @@
     overflow: visible;
     white-space: normal;
   }
-  /* What can be done, after a divider: a new version of the file, moving its links, removing it. */
-  .doc-actions {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-    padding-top: 12px;
-    border-top: 1px solid var(--border);
-  }
+  /* The open row in two groups (#6872): the file itself (its name, player and Replace file…), then, past a divider, its
+     uses: where it plays or is linked from, another file to use there instead, and removing it. Each change sits with
+     what it acts on, so a new file for this one and another file in its place never read as one flow. */
   .doc-action {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;
   }
-  .doc-move {
+  .doc-uses {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    align-self: stretch;
-    min-width: 0;
-  }
-  .doc-move-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px;
-  }
-  .doc-move-row .select {
-    min-width: 0;
-  }
-  /* At the sidebar's narrowest the select takes the whole line, so the chosen document is read in full before Move links. */
-  @container (max-width: 200px) {
-    .doc-move-row {
-      grid-template-columns: minmax(0, 1fr);
-      justify-items: start;
-    }
-    .doc-move-row .select {
-      justify-self: stretch;
-    }
-  }
-  .doc-remove {
-    align-self: stretch;
+    gap: 12px;
     padding-top: 12px;
     border-top: 1px solid var(--border);
   }
-  /* Alone in the actions (a missing file nothing links to), it takes the actions' divider rather than adding its own. */
-  .doc-remove:first-child {
-    padding-top: 0;
-    border-top: 0;
+  .doc-remove {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  /* Switching to another file: the places that switch, then the files to use there instead, as radio cards
+     (primitives.css .segmented.cards) whose chosen one plays, then a foot that stays in view with what will happen and
+     the switch. Names wrap in full, never cut: files of one kind often share their first words ("Canal House
+     interview, …"). */
+  .doc-choices {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .doc-choices legend {
+    margin-bottom: 6px;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  /* A search field like the tab's, narrowing only the files offered. */
+  .doc-choices-find {
+    margin: 0 0 6px;
+  }
+  .doc-choices-find .input {
+    width: 100%;
+  }
+  .doc-choices > .asset-why {
+    margin-bottom: 6px;
+  }
+  .doc-choices ul {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .doc-choice {
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+    /* Kept clear of the foot below when brought into view: the foot's own height, measured as a choice is made. */
+    scroll-margin-block: 8px calc(var(--doc-foot, 132px) + 12px);
+  }
+  .doc-choice:hover:not(.on) {
+    background: color-mix(in srgb, var(--text) 5%, var(--raised));
+  }
+  .doc-choice.on {
+    padding-bottom: 4px;
+    box-shadow:
+      inset 0 0 0 1px var(--accent),
+      var(--shadow-sm);
+  }
+  /* The whole card shows keyboard focus, not only its small radio: arrowing moves the ring with the choice. */
+  .doc-choice:has(input:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .doc-choice input:focus-visible {
+    outline: none;
+  }
+  .doc-choice > label {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: start;
+    gap: 7px;
+    min-width: 0;
+    padding: 8px;
+  }
+  .doc-choice input {
+    margin: 1px 0 0;
+  }
+  .doc-choice > label > svg {
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  .doc-choice > label .doc-thumb {
+    margin-top: 1px;
+  }
+  /* At the narrowest sidebar a video's name and facts take the card's whole width, under its radio and still. */
+  @container (max-width: 180px) {
+    .doc-choice > label:has(.doc-thumb) > .doc-title {
+      grid-column: 1 / -1;
+    }
+  }
+  /* The chosen file's own player, as wide as its card allows: a narrower one drops its length and its track. */
+  .doc-choice > :is(.doc-audio, .doc-video) {
+    width: calc(100% - 4px);
+    margin-inline: 2px;
+  }
+  /* The places that switch, and how to change only one, past a hairline from the files to choose (a fieldset's own top
+     border would run through its legend). */
+  .doc-switch-scope {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  /* The foot: on the open row's own background, past a hairline, pinned to the bottom of the list while the choice
+     runs past it. It keeps the row's ring and bottom edge in sight. */
+  .doc-switch-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0 -7px -9px;
+    padding: 10px 7px 9px;
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 var(--r-sm) var(--r-sm);
+    background: var(--panel-2);
+    container-type: scroll-state;
+  }
+  /* Stuck over files still to come, the foot lets the one passing under it fade out, so a half-hidden card reads as
+     more below rather than broken (as the command menu's stuck headings do). */
+  .doc-switch-sum::before {
+    content: '';
+    position: absolute;
+    /* Above the foot's own top border, which stays as the line between the files and the decision. */
+    inset: auto 0 calc(100% + 1px);
+    height: 10px;
+    background: linear-gradient(transparent, var(--panel-2) 70%);
+    opacity: 0;
+    pointer-events: none;
+  }
+  @container scroll-state(stuck: bottom) {
+    .doc-switch-sum::before {
+      opacity: 1;
+    }
+  }
+  .doc-switch-sum b {
+    font-weight: 600;
+    color: var(--text);
+  }
+  /* The file that stays, named in the text's own colour so it reads as a name, after the bold one that plays instead. */
+  .doc-switch-sum .doc-from {
+    color: var(--text);
+  }
+  .doc-switch-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  /* Where the switch and Cancel don't fit side by side, each takes the foot's width, one under the other. */
+  @container (max-width: 240px) {
+    .doc-switch-actions > .btn {
+      flex: 1 1 100%;
+      justify-content: center;
+    }
+  }
+  /* At the narrowest the switch's label alone fills its button. */
+  @container (max-width: 180px) {
+    .doc-switch-actions > .btn > svg {
+      display: none;
+    }
   }
   .asset-host .panel-body.asset-body-empty {
     scrollbar-gutter: auto;

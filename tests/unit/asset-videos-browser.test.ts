@@ -226,7 +226,8 @@ describe.skipIf(!browserInstalled)('videos in Assets (#4642)', { timeout: 30_000
       expect(await row(page, 'kiln').locator('.doc-thumb svg').count()).toBe(0);
       // oxlint-disable-next-line eslint/no-eval -- the page runs this text as written
       await expect.poll(() => page.locator(thumb).evaluate((el) => (0, eval)('getComputedStyle')(el).opacity)).toBe('1');
-      expect(await facts(page, 'kiln').textContent()).toMatch(/^WebM video, 32 × 18, /);
+      // Its length leads its size (#6872), and each fact stays whole on a narrow row.
+      expect(await facts(page, 'kiln').textContent()).toMatch(/^WebM\u00a0video, 0:04, 32\u00a0×\u00a018, /);
     } finally {
       await close();
     }
@@ -351,9 +352,9 @@ describe.skipIf(!browserInstalled)('videos in Assets (#4642)', { timeout: 30_000
   it('reads the size again when the file is replaced', async () => {
     const { page, asked, close } = await open(library(video('kiln', 'Kiln')));
     try {
-      await expect.poll(() => facts(page, 'kiln').textContent()).toContain('32 × 18');
+      await expect.poll(() => facts(page, 'kiln').textContent()).toContain('32\u00a0×\u00a018');
       await so(page, 'receive', library(video('kiln', 'Kiln', 'static/assets/taller.webm')));
-      await expect.poll(() => facts(page, 'kiln').textContent()).toContain('32 × 20');
+      await expect.poll(() => facts(page, 'kiln').textContent()).toContain('32\u00a0×\u00a020');
       await so(page, 'receive', library(video('kiln', 'Kiln', 'static/assets/broken.webm')));
       await expect.poll(() => asked).toContain('/assets/broken.webm');
       await expect.poll(() => facts(page, 'kiln').textContent()).not.toContain('×');
@@ -375,12 +376,12 @@ describe.skipIf(!browserInstalled)('videos in Assets (#4642)', { timeout: 30_000
       await page.evaluate(() => (0, eval)('window.usage = { kiln: 2 }'));
       await so(page, 'receive', linked);
       const kiln = row(page, 'kiln');
-      await expect.poll(() => kiln.locator('.doc-state').textContent()).toBe('Used in 1 player and 1 link');
+      await expect.poll(() => kiln.locator('.doc-state').textContent()).toBe('Used in 1\u00a0player and 1\u00a0link');
       await kiln.locator('.doc-toggle').click();
       const text = () => kiln.locator('.doc-body').innerText();
-      await expect.poll(text).toContain('1 player and 1 link use the new file.');
-      expect(await text()).toContain('Use another video in 1 player and 1 link');
-      expect(await text()).toContain('This changes what plays and where its links go.');
+      await expect.poll(text).toContain('A new file from your computer takes this one’s place in its player and link.');
+      expect(await text()).toContain('Switch to another video…');
+      expect(await text()).toContain('Choose another video in Assets for the player and link. This one stays.');
       expect(await kiln.locator('.doc-places .times').allTextContents()).toEqual(expect.arrayContaining(['Player', 'Link']));
       if (process.env.ASSET_SHOT) await page.locator('.side-panel').screenshot({ path: process.env.ASSET_SHOT });
     } finally {

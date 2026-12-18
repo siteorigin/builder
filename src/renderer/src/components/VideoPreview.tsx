@@ -1,7 +1,8 @@
 /**
  * A library video as Assets shows it (#4642): a still of its first frame in the row, and a player once the row is
  * open. Both load from the local preview server, and the browser decodes them off the main thread; what the file
- * says its pixel size is comes back through `onSize`.
+ * says its pixel size and length are comes back through `onSize`. A recording's player is here too: it pauses as the
+ * video's does.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject, type VideoHTMLAttributes } from 'react';
 import { FileVideo } from 'lucide-react';
@@ -11,15 +12,17 @@ import type { VideoSize } from '../lib/videos';
 import { useStore } from '../store';
 import { useDialogOpen } from './ui';
 
-/** The size a loaded video says it is, or null when it has no picture the browser can read. */
+/** The size a loaded video says it is, and how long it plays when it says, or null when it has no picture the browser can read. */
 const sizeOf = (v: HTMLVideoElement): VideoSize | null =>
-  v.videoWidth > 0 && v.videoHeight > 0 ? { width: v.videoWidth, height: v.videoHeight } : null;
+  v.videoWidth > 0 && v.videoHeight > 0
+    ? { width: v.videoWidth, height: v.videoHeight, ...(Number.isFinite(v.duration) && v.duration > 0 ? { duration: v.duration } : {}) }
+    : null;
 
 /**
  * Lets go of a video element's file when the element goes. Only taken off the page, one still loading goes on reading
  * from the preview server, ahead of the videos now in view.
  */
-function useRelease(ref: RefObject<HTMLVideoElement | null>, src: string) {
+function useRelease(ref: RefObject<HTMLMediaElement | null>, src: string) {
   useLayoutEffect(() => {
     const v = ref.current;
     if (!v) return;
@@ -89,28 +92,84 @@ export function VideoThumb({ src, onSize }: { src: string | null; onSize: (size:
 }
 
 /**
- * The open row's player. Closing the row, or leaving the Videos tab, takes it away, which stops it. It is paused
- * whenever it stays but can't be seen: behind another sidebar view, a dialog or focus writing, with the window
- * hidden, and while `away` (a file chooser is over it). Playing again is the author's to ask for.
+ * Pauses a player whenever it stays but can't be seen: scrolled out of its list or under a foot pinned over it, behind
+ * another sidebar view, a dialog or focus writing, with the window hidden, and while `away` (a file chooser is over
+ * it). Playing again is the author's to ask for.
  */
-export function VideoPlayer({ src, name, away, onSize }: { src: string; name: string; away: boolean; onSize: (size: VideoSize) => void }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  const [failed, setFailed] = useState(false);
-  useRelease(ref, src);
+function usePausedUnseen(ref: RefObject<HTMLMediaElement | null>, away: boolean) {
   const hidden = usePanelHidden();
   const dialog = useDialogOpen();
   const focusing = useStore(focusWritingShown);
-  const unseen = hidden || dialog || focusing || away;
+  const [scrolledAway, setScrolledAway] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const root = el.closest('.panel-body');
+    // A foot pinned over the list (the Assets switch's) hides a player passing under it, so its height is left out of
+    // what counts as in view, and the watch is renewed whenever that height changes.
+    const foot = el.closest('.doc-switch')?.querySelector<HTMLElement>('.doc-switch-foot') ?? null;
+    let seen: IntersectionObserver | null = null;
+    const watch = () => {
+      seen?.disconnect();
+      seen = new IntersectionObserver(([entry]) => setScrolledAway(!entry.isIntersecting), {
+        root,
+        rootMargin: `0px 0px -${foot?.offsetHeight ?? 0}px 0px`
+      });
+      seen.observe(el);
+    };
+    watch();
+    const sized = foot ? new ResizeObserver(watch) : null;
+    if (foot) sized?.observe(foot);
+    return () => {
+      seen?.disconnect();
+      sized?.disconnect();
+    };
+  }, [ref]);
+  const unseen = hidden || dialog || focusing || away || scrolledAway;
   useEffect(() => {
     if (unseen) ref.current?.pause();
-  }, [unseen]);
+  }, [ref, unseen]);
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') ref.current?.pause();
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, []);
+  }, [ref]);
+}
+
+/**
+ * A recording's player, in its open row or in the file chosen to play instead (#6872). Taking it away stops it, and it
+ * pauses whenever it can't be seen, as the video's player does. It reads its length up front, so it shows how long the
+ * recording is before it plays.
+ */
+export function AudioPlayer({ src, name, away }: { src: string; name: string; away: boolean }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  useRelease(ref, src);
+  usePausedUnseen(ref, away);
+  return (
+    <audio
+      ref={ref}
+      className="doc-audio"
+      controls
+      // As the video's: no download and no casting it elsewhere.
+      controlsList="nodownload noremoteplayback"
+      preload="metadata"
+      src={src}
+      aria-label={`Play ${name}`}
+    />
+  );
+}
+
+/**
+ * The open row's player. Closing the row, or leaving the Videos tab, takes it away, which stops it. It is paused
+ * whenever it stays but can't be seen (usePausedUnseen). Playing again is the author's to ask for.
+ */
+export function VideoPlayer({ src, name, away, onSize }: { src: string; name: string; away: boolean; onSize: (size: VideoSize) => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [failed, setFailed] = useState(false);
+  useRelease(ref, src);
+  usePausedUnseen(ref, away);
   if (failed) return <p className="asset-why">The editor can’t play this video.</p>;
   return (
     <video
