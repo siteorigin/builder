@@ -289,7 +289,10 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
       expect(await section(p).innerText()).toContain('keeps working after you close SiteOrigin Studio');
       // The session's own length is still explained above it (#3778).
       expect(await p.getByRole('tabpanel').innerText()).toContain('You can extend it while it runs.');
-      await p.getByRole('tab', { name: 'Contributors' }).click();
+      for (const way of ['Client review', 'Contributors']) {
+        await p.getByRole('tab', { name: way }).click();
+        expect(await section(p).isVisible()).toBe(true);
+      }
       await section(p).getByRole('button', { name: 'Copy published address' }).click();
       await section(p).getByRole('button', { name: 'Copied' }).waitFor();
       expect(await p.evaluate('window.__copied')).toEqual([URL_]);
@@ -300,21 +303,56 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     it('says what visitors see while edits wait, a publish is unconfirmed or under way, or its check failed', async () => {
       const p = await idle(ofHost({ state: 'changes', changes }));
       const said = () => section(p).innerText();
-      expect(await said()).toContain('Visitors see the last published version.');
-      // Never heard to finish: which version is there isn't known, so neither is claimed.
+      const SEEN = 'Visitors see the last published version.';
+      expect(await said()).toContain(SEEN);
+      expect(await said()).toContain('aren’t live yet');
+      // Hand-written files alone wait the same.
+      await setStatus(p, ofHost({ state: 'changes', changes: { pages: [], entries: [], shared: [], authored: true } }));
+      await expect.poll(said).toContain(SEEN);
+      // Never heard to finish, or rolled back: which version is there isn't known, so neither is claimed.
       await setStatus(p, ofHost({ state: 'changes' }));
-      await expect.poll(said).toContain('can’t tell whether visitors see your latest version');
-      expect(await said()).not.toContain('Visitors see the last published version');
-      await setStatus(p, ofHost({ checkFailed: 'The home page did not open.' }));
+      await expect.poll(said).toContain('can’t tell which version visitors see');
+      expect(await said()).not.toContain(SEEN);
+      // A failed check puts what visitors get in doubt, edits waiting or not.
+      await setStatus(p, ofHost({ state: 'changes', changes, checkFailed: 'Visitors are asked to sign in.' }));
       await expect.poll(said).toContain('found a problem');
-      await p.evaluate(`window.__store.setState({ hostingRun: { id: 'r1', opening: 'w1', busy: true, host: 'Cloudflare' } })`);
+      expect(await said()).not.toContain(SEEN);
+      await setStatus(p, ofHost({ provider: 'web-server' }));
+      await expect.poll(said).toContain('the address you gave for your web server');
+      // Only a publish of this project's live site counts as one under way.
+      const run = (over: Record<string, unknown>) =>
+        p.evaluate(
+          `window.__store.setState({ hostingRun: ${json({ id: 'r1', opening: 'w1', busy: true, host: 'Cloudflare', ...over })} })`
+        );
+      await setStatus(p, ofHost());
+      for (const other of [{ preview: {} }, { opening: 'w2' }, { busy: false }]) {
+        await run(other);
+        await expect.poll(said).toContain('keeps working');
+      }
+      await run({});
       await expect.poll(said).toContain('is being published');
       expect(await section(p).getByRole('button', { name: 'Copy published address' }).count()).toBe(1);
     });
 
+    it('waits for the first publish to finish, keeping the keyboard in Share as Publish goes', async () => {
+      const p = await idle(null);
+      await section(p).getByRole('button', { name: 'Publish…' }).focus();
+      await p.evaluate(`window.__store.setState({ hostingRun: { id: 'r1', opening: 'w1', busy: true, host: 'Cloudflare' } })`);
+      await expect.poll(() => section(p).innerText()).toContain('once it is live');
+      expect(await section(p).getByRole('button').count()).toBe(0);
+      await expect.poll(() => p.evaluate('!!document.querySelector(".share-popover")?.contains(document.activeElement)')).toBe(true);
+    });
+
     it('leads to Publish before the first publish, and never offers another address in its place', async () => {
-      // A host chosen, nothing sent there; then no host at all, with a Public URL typed in Site details.
-      for (const status of [ofHost({ state: 'never', url: undefined, publishedAt: undefined }), null]) {
+      // A host, or a repository, chosen with nothing sent there; then no host at all, with a Public URL typed in Site details.
+      const unsent = {
+        state: 'never',
+        by: 'git',
+        host: 'Git',
+        site: 'github.com/harbour/site',
+        address: 'https://github.com/harbour/site'
+      };
+      for (const status of [ofHost({ state: 'never', publishedAt: undefined }), unsent, null]) {
         const p = await idle(status, { state: { ...project, site: { ...project.site, baseUrl: 'https://typed.example' } } });
         expect(await section(p).innerText()).not.toMatch(/https?:/);
         expect(await section(p).getByRole('button', { name: 'Copy published address' }).count()).toBe(0);
@@ -329,7 +367,7 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     it('never offers a Git repository as the website’s address, and says nothing it can’t know read-only', async () => {
       const repo = 'https://github.com/harbour/site.git';
       const p = await idle({ state: 'live', by: 'git', host: 'Git', site: 'github.com/harbour/site', address: repo, branch: 'main' });
-      expect(await section(p).innerText()).toContain('Copy its address from your host.');
+      expect(await section(p).innerText()).toContain('copy the address there');
       expect(await section(p).innerText()).not.toContain('github.com');
       expect(await section(p).getByRole('button').count()).toBe(0);
       await p.evaluate('window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: null, readOnly: true } }))');
@@ -341,8 +379,12 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
       const p = await idle(ofHost({ url: long, state: 'changes', changes }));
       await p.setViewportSize({ width: 900, height: 420 });
       const copy = section(p).getByRole('button', { name: 'Copy published address' });
-      await copy.focus();
-      await copy.click();
+      // Reached from the way chosen by Tab alone, past its panel, and pressed there.
+      const onCopy = () => copy.evaluate((el) => el === el.ownerDocument.activeElement);
+      for (let i = 0; i < 12 && !(await onCopy()); i++) await p.keyboard.press('Tab');
+      expect(await onCopy()).toBe(true);
+      await p.keyboard.press('Enter');
+      await section(p).getByRole('button', { name: 'Copied' }).waitFor();
       expect(await p.evaluate('window.__copied')).toEqual([long]);
       expect(
         await p.evaluate('(() => { const el = document.querySelector(".share-popover"); return el.scrollWidth - el.clientWidth; })()')

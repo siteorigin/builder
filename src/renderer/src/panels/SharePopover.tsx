@@ -27,7 +27,7 @@ import type { LiveHostState, LiveRun, PublishStatus } from '@shared/api';
 import type { GuestRole } from '@shared/live/limits';
 import { SESSION_DURATIONS, type SessionDuration } from '@shared/live/expiry';
 import { LIVE_AI_TURN_LIMITS } from '@shared/live/ai';
-import { api, confirmDialog, getState, setState, useStore } from '../store';
+import { api, confirmDialog, getState, setState, useStore, type State } from '../store';
 import { quietFocus, Tooltip } from '../components/Tooltip';
 import { InfoTip, openMenus, Segmented, Spinner, SwitchRow, useDialogOpen, useMenu } from '../components/ui';
 import { cancelStart, copiedAtStart, copyInvite, liveCommand, onStartCopied, shownLive, startLive } from '../lib/live-host';
@@ -267,6 +267,9 @@ function SharePopover({
   });
   // A row that goes while focus is in it (a guest let in, declined, or gone) hands focus to the next thing in the popover.
   const hadFocus = useRef(false);
+  // Published website's button goes as a publish starts or finishes: drawn again with it, so its focus is handed on too.
+  useStore((s) => s.snapshot?.publishStatus);
+  useStore(publishingSite);
   useLayoutEffect(() => {
     const active = document.activeElement;
     if (!hadFocus.current || (active && active !== document.body)) return;
@@ -497,8 +500,7 @@ function PublishedWebsite({ publish }: { publish: () => void }) {
   const status = useStore((s) => s.snapshot?.publishStatus ?? null);
   // Opened read-only, where the project publishes to isn't read: nothing is known to say, and nothing can be published.
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
-  // A preview puts nothing live, so it changes nothing said here.
-  const publishing = useStore((s) => !!s.hostingRun?.busy && !s.hostingRun.preview && s.hostingRun.opening === s.snapshot?.workspaceKey);
+  const publishing = useStore(publishingSite);
   const titleId = useId();
   const site = status?.hostTarget;
   const url = site?.publishedAt ? site.url : undefined;
@@ -509,9 +511,11 @@ function PublishedWebsite({ publish }: { publish: () => void }) {
       {site && url ? (
         <PublishedAddress key={`${site.bindingId} ${url}`} url={url} said={visitorsSee(site, publishing)} />
       ) : publishing ? (
-        <p className="share-hint">Your website is being published. Its address shows here once that finishes.</p>
+        <p className="share-hint">Your website is being published. Its address shows here once it is live.</p>
       ) : status?.by === 'git' && status.state !== 'never' ? (
-        <p className="share-hint">Your host builds this website from a Git repository. Copy its address from your host.</p>
+        <p className="share-hint">
+          This project publishes to a Git repository. If a host builds your website from it, copy the address there.
+        </p>
       ) : (
         <div className="share-publish-row">
           <p className="share-hint">For a link that keeps working after you close SiteOrigin Studio, publish your website.</p>
@@ -524,19 +528,26 @@ function PublishedWebsite({ publish }: { publish: () => void }) {
   );
 }
 
+/** Whether the open project's website is being published now. A preview puts nothing live, so it is none. */
+const publishingSite = (s: Pick<State, 'hostingRun' | 'snapshot'>): boolean =>
+  !!s.hostingRun?.busy && !s.hostingRun.preview && s.hostingRun.opening === s.snapshot?.workspaceKey;
+
 /** What someone sent the published address finds there, as far as the last publish says. */
 function visitorsSee(site: NonNullable<PublishStatus['hostTarget']>, publishing: boolean): string {
   if (publishing) return 'Your website is being published. Open it once that finishes, before you send the link.';
-  const version =
-    site.state === 'live'
-      ? 'This link keeps working after you close SiteOrigin Studio.'
-      : // Edits known to wait; without them, a publish was never heard to finish, and may or may not have arrived.
-        site.changes
-        ? 'Visitors see the last published version. Your edits since then aren’t live until you publish again.'
-        : 'SiteOrigin Studio can’t tell whether visitors see your latest version. Publish again to be sure.';
-  return site.checkFailed
-    ? `${version} The check after the last publish found a problem, so open the website before you send the link.`
-    : version;
+  const waiting = site.changes ? ' Your edits since the last publish aren’t live yet.' : '';
+  // What visitors get is in doubt (a sign-in page, an error), so no version is said to be what they see.
+  if (site.checkFailed)
+    return `The check after the last publish found a problem. Open the website in a private window before you send the link.${waiting}`;
+  // Changed with nothing known to wait: a publish never heard to finish, or an earlier version put back at the host.
+  if (site.state !== 'live' && !site.changes)
+    return 'SiteOrigin Studio can’t tell which version visitors see. Open the website to check before you send the link.';
+  // The address is the one typed for the server, which an upload doesn't open.
+  const typed =
+    site.provider === 'web-server' ? ' It is the address you gave for your web server, so open it to check before you send it.' : '';
+  return site.changes
+    ? `Visitors see the last published version.${waiting}${typed}`
+    : `This link keeps working after you close SiteOrigin Studio.${typed}`;
 }
 
 function PublishedAddress({ url, said }: { url: string; said: string }) {

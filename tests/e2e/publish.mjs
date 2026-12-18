@@ -290,6 +290,7 @@ try {
   };
   await win.evaluate(() => void (window.__copied = []));
   await openShare();
+  await eventually(async () => assert.match(await shared.innerText(), /This link keeps working after you close SiteOrigin Studio\./));
   await shared.getByRole('button', { name: 'Copy published address' }).click();
   await eventually(async () => assert.deepEqual(await win.evaluate(() => window.__copied), [LIVE], 'Share copies the live address'));
   await win.keyboard.press('Escape');
