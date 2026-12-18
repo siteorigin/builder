@@ -92,7 +92,8 @@ export function useFrameMessages(canvas: {
   const { liveness } = canvas.stuck;
   const { sentReveal, sentTyped, spacingSeen, resolveHover, syncForcedState, syncReveal, syncTrack, syncTypedText, shareCursorAt } =
     canvas.tracking;
-  const { backToShownPage, keyboardAt, notePostPreviewAt, noteSitePreviewAt, openShownPage, pagePick, syncPage, visit } = canvas.visits;
+  const { backToShownPage, keyboardAt, notePostPreviewAt, noteSitePreviewAt, openShownPage, pagePick, reloadHeld, syncPage, visit } =
+    canvas.visits;
   const { openContextMenu } = canvas.menus;
 
   // Bridge messages
@@ -183,6 +184,7 @@ export function useFrameMessages(canvas: {
     pick,
     post,
     recoverRoute,
+    reloadHeld,
     resolveHover,
     setFrameError,
     setJourney,

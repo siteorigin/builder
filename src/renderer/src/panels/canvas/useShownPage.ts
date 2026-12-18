@@ -4,7 +4,9 @@ import { getState, setState } from '../../store';
 import { inDefinition, needsStudio, toDefinitionRef } from '@shared/model';
 import { NEW_STUDIO } from '@shared/studio';
 import { perfMark, perfOn } from '../../lib/perf';
-import { clearWantedVisit, setFrameVisit, visitWanted } from './navigation';
+import { samePath } from '../../lib/frame-nav';
+import { movedAddress } from '../../lib/preview-place';
+import { clearWantedVisit, moveWantedVisit, setFrameVisit, visitWanted } from './navigation';
 import type { CanvasSite } from './useCanvasSite';
 import type { FrameSession } from './useFrameSession';
 import type { PageMeasures } from './usePageMeasures';
@@ -19,8 +21,8 @@ export function useShownPage(canvas: {
   load: FrameLoading;
   visits: PageVisits;
 }) {
-  const { view, url, frameReady, definitionMode, state, pageId, mode, snapshot, selection } = canvas.site;
-  const { ready, showsStudio, frameAt } = canvas.frame;
+  const { view, url, frameReady, definitionMode, state, pageId, mode, snapshot, selection, workspaceKey } = canvas.site;
+  const { ready, showsStudio, frameAt, nav } = canvas.frame;
   const { placementRef, hoverPlacement } = canvas.measures;
   const { leavingFrame } = canvas.load;
   const { openShownPage, visit } = canvas.visits;
@@ -40,19 +42,45 @@ export function useShownPage(canvas: {
   });
   // Navigate when the current page changes. A frame that has just become ready while a post is visited (the preview
   // restarted) stays on the post its 'ready' report asked for again.
-  const shownBefore = useRef<string | null>(null);
+  const shownBefore = useRef<{ key: string | undefined; route: string | null | undefined } | null>(null);
   useEffect(() => {
-    const key = `${view?.key}\n${view?.route}`;
-    const first = shownBefore.current === null;
-    const moved = shownBefore.current !== key;
-    shownBefore.current = key;
+    const before = shownBefore.current;
+    const moved = before === null || before.key !== view?.key || before.route !== view?.route;
+    shownBefore.current = { key: view?.key, route: view?.route };
+    // Only the address of the page under a post visited has changed: the post stays, and the page is asked for at its
+    // new address when the canvas goes back to it.
+    const at = nav.current.request?.path ?? frameAt.current;
+    const under = moved && before?.key === view?.key && visitWanted !== null && at !== null && !samePath(at, before?.route ?? null);
+    const chosen = moved && !under;
     // Another page chosen is what the frame shows from now on, even before it is ready.
-    if (moved && !first) clearWantedVisit();
+    if (chosen && before) clearWantedVisit();
     // Switching again while a previous handoff is still loading starts the new page immediately without waiting for
     // the superseded hidden frame to finish.
-    if (view?.route && !showsStudio() && ((ready && (moved || !visitWanted)) || (moved && !first && !!leavingFrame && !!url)))
+    if (view?.route && !showsStudio() && ((ready && (chosen || !visitWanted)) || (chosen && !!before && !!leavingFrame && !!url)))
       openShownPage();
   }, [view?.key, view?.route, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  // An address the frame visits that is no view of the editor's (a post previewed, a collection's index) has changed:
+  // the frame follows it there, as it follows the editor's page above (#6937).
+  const stateBefore = useRef({ key: workspaceKey, state });
+  useEffect(() => {
+    const before = stateBefore.current;
+    stateBefore.current = { key: workspaceKey, state };
+    if (!before.state || !state || before.key !== workspaceKey || before.state === state || mode !== 'preview' || showsStudio()) return;
+    const going = nav.current.request?.path;
+    const at = going ?? frameAt.current ?? visitWanted;
+    // On the editor's own page, or on its way there as it is now.
+    if (at === null || samePath(at, view?.route ?? null)) return;
+    const to = movedAddress(before.state, state, at);
+    if (to) {
+      moveWantedVisit(at, to);
+      if (ready) visit(to, true, true);
+    }
+    // Gone: nothing is left there to show, nor to wait for.
+    else if (to === null) {
+      clearWantedVisit();
+      if (ready) openShownPage();
+    }
+  }, [state, workspaceKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // The page shown ready to edit, however it arrived (loaded in full, or in place): where switching pages is timed to
   // (scripts/perf: pageSwitch).
   useEffect(() => {

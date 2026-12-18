@@ -20,6 +20,12 @@ export const MEASURING_SESSION_PREFIX = 'so-measure-';
 export const BOARD_SESSION_PREFIX = `${MEASURING_SESSION_PREFIX}board-`;
 
 /**
+ * How the name of the writer's page view starts (Live writing, #5505): a measuring frame the author works in, whose
+ * bridge asks the editor before it reloads, as the canvas's does (see `asksToReload` in runtime/bridge/state.js).
+ */
+export const LIVE_SESSION_PREFIX = `${MEASURING_SESSION_PREFIX}live-`;
+
+/**
  * The inspection window never shows or takes focus. Let the preview fill its viewport there,
  * with no transparency or obstruction. Chromium can otherwise draw a cross-origin frame just
  * once a second (or never if outside the window, #976), delaying every layout measurement.

@@ -19,6 +19,12 @@ export const measuring = sessionId.startsWith('so-measure-');
  * a pinch or Ctrl/Cmd+wheel over its page zooms the stage (board-zoom.js).
  */
 export const onBoard = sessionId.startsWith('so-measure-board-');
+/**
+ * Whether this page asks the editor before it reloads (reload-hold.js): the canvas's frame and the writer's page view
+ * (LIVE_SESSION_PREFIX in the editor), which the editor takes to the page's new address when its address changes.
+ * Nobody answers in any other frame.
+ */
+export const asksToReload = parentWin !== window && sessionId.startsWith('so-') && (!measuring || sessionId.startsWith('so-measure-live-'));
 /** Larger commits than this would be dropped by the editor's message size check, or refused by the editor. */
 export const MAX_COMMIT_CHARS = 150000;
 export const MAX_TEXT_CHARS = 20000;

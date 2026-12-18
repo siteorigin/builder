@@ -33,6 +33,7 @@ const ENTRY = [
   `import { setOverlay, useStore, getOverlay, framedKey, framedRatio } from ${src('renderer/src/store')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   `import { visitAddress } from ${src('renderer/src/panels/canvas/navigation')};`,
+  `import { applyOperations } from ${src('pipeline/apply')};`,
   'let root = null;',
   'window.mount = (state, packs) => {',
   // The theme packs, as the editor has them loaded (the spacing handles read the site's sizes from them).
@@ -67,6 +68,12 @@ const ENTRY = [
   '  zoom: (zoom) => flushSync(() => useStore.setState({ zoom })),',
   '  selection: () => useStore.getState().selection,',
   '  page: (id) => flushSync(() => useStore.setState({ pageId: id })),',
+  '  mode: (mode) => flushSync(() => useStore.setState({ mode })),',
+  // A change saved, as the main process tells the editor of it.
+  '  land: (ops) => {',
+  '    const s = useStore.getState().snapshot;',
+  '    flushSync(() => useStore.setState({ snapshot: { ...s, state: applyOperations(s.state, ops).state, revision: s.revision + 1 } }));',
+  '  },',
   // An address opened in the preview, as a post previewed from Posts is.
   '  visit: (path) => visitAddress(path),',
   '  unmount: () => flushSync(() => root.unmount())',
@@ -81,9 +88,13 @@ const BRIDGE = `
   window.perfRecords = [];
   window.builderPerf = { send: (record) => window.perfRecords.push(record) };
   window.routeReady = false;
+  // The main process's revision, when it is ahead of what the editor has heard of.
+  window.mainRevision = undefined;
+  // The addresses the preview serves, when only some are.
+  window.servedOnly = null;
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: () => (path === 'on' || path.endsWith('.on') ? () => {} : Promise.resolve(path === 'project.previewRouteReady' && window.routeReady ? true : undefined))
+    apply: (_, __, args) => (path === 'on' || path.endsWith('.on') ? () => {} : Promise.resolve(path === 'project.revision' ? window.mainRevision : path === 'project.previewRouteReady' && (window.servedOnly ? window.servedOnly.includes(args[0]) : window.routeReady) ? true : undefined))
   });
   window.builder = any('');
   window.listens = { added: 0, removed: 0 };
@@ -100,6 +111,8 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>Home</title><body><scr
   // Each document its own, as the bridge names them: a page loaded again is another.
   const doc = 'd' + Math.random().toString(36).slice(2);
   window.send = (type, payload, transfer = []) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: doc + '.0', revision: 1, type, payload }, '*', transfer);
+  // What the page says of a build error before its bridge is there.
+  window.early = (payload) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: 'early.0', revision: 1, type: 'runtimeError', payload }, '*');
   addEventListener('message', (e) => {
     window.got.push(e.data);
     if (e.data && e.data.type === 'firstScreen' && !window.holdFirstScreen) window.send('firstScreen', {});
@@ -791,6 +804,257 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
         .locator('.frame-box')
         .evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { opacity: string } }).getComputedStyle(el).opacity)
     ).toBe('1');
+  });
+
+  describe('as the address of the page shown changes (#6937)', () => {
+    const answers = async () => (await got()).filter((m) => m.type === 'reloadAnswer').map((m) => m.payload.keep);
+    const navigates = async () => (await got()).filter((m) => m.type === 'navigate').map((m) => m.payload.path);
+    const land = (ops: unknown) => page.evaluate((o) => (globalThis as unknown as { so: { land(o: unknown): void } }).so.land(o), ops);
+    const served = (on: boolean) => page.evaluate(`window.routeReady = ${on}`);
+    const mode = (to: 'edit' | 'preview') =>
+      page.evaluate((m) => (globalThis as unknown as { so: { mode(m: string): void } }).so.mode(m), to);
+    const rename = (pageId: string, route: string) => land([{ type: 'page.update', pageId, route }]);
+    const at = (path: string) => page.locator(`iframe[title="Website preview"][src="${PREVIEW}${path}"]`);
+    const reachable = () =>
+      page
+        .locator('.frame-box iframe')
+        .evaluate(
+          (el) => (globalThis as unknown as { getComputedStyle(e: unknown): { pointerEvents: string } }).getComputedStyle(el).pointerEvents
+        );
+    /** Another page of the site, open in the canvas. */
+    const openOther = async () => {
+      const other = Object.values(state.pages).find((p) => p.id !== state.site.homePageId)!;
+      await served(true);
+      await page.evaluate((p) => (globalThis as unknown as { so: { page(id: string): void } }).so.page(p), other.id);
+      await at(other.route).waitFor({ state: 'attached' });
+      frame = (await (await at(other.route).elementHandle())!.contentFrame())!;
+      await frame.waitForFunction("typeof window.send === 'function'");
+      await send('ready', { path: other.route, title: other.title });
+      await page.locator('main.canvas[data-frame="ready"]').waitFor();
+      await served(false);
+      return other;
+    };
+
+    it('lets the page load again for any other change', async () => {
+      await send('reloadHeld', { path: '/' });
+      await expect.poll(answers).toEqual([false]);
+    });
+
+    it('keeps the page as it was until the preview serves the new address, and opens that in a frame of its own', async () => {
+      const other = await openOther();
+      const old = frame;
+      await old.evaluate("document.body.dataset.kept = 'yes'");
+      // The preview server tells the page before the editor has heard of the change: the answer waits for it.
+      await page.evaluate('window.mainRevision = 2');
+      await send('reloadHeld', { path: other.route });
+      await page.waitForTimeout(300);
+      expect(await answers()).toEqual([]);
+      await rename(other.id, '/renamed/');
+      await expect.poll(answers).toEqual([true]);
+      expect(await old.evaluate('document.body.dataset.kept')).toBe('yes');
+      expect(await at('/renamed/').count()).toBe(0);
+      expect(await reachable()).toBe('none');
+      // Changed again before the first new address was served: only the last one is opened.
+      await served(true);
+      await rename(other.id, '/renamed-again/');
+      await at('/renamed-again/').waitFor({ state: 'attached' });
+      expect(await at('/renamed/').count()).toBe(0);
+      // The page leaving is told another frame takes its place, so nothing loads it again.
+      expect((await got()).filter((m) => m.type === 'handoff')).toHaveLength(1);
+      expect(await navigates()).toEqual([]);
+      expect(await old.evaluate('document.body.dataset.kept')).toBe('yes');
+    });
+
+    it('keeps the page in Preview too, out of reach, and goes to the new address once it is served', async () => {
+      const other = await openOther();
+      await mode('preview');
+      await rename(other.id, '/renamed/');
+      await send('reloadHeld', { path: other.route });
+      await expect.poll(answers).toEqual([true]);
+      expect(await navigates()).toEqual([]);
+      expect(await reachable()).toBe('none');
+      await served(true);
+      await rename(other.id, '/renamed-again/');
+      await expect.poll(navigates).toEqual(['/renamed-again/']);
+      const asked = (await got()).findLast((m) => m.type === 'navigate')!;
+      expect(asked.payload.fullReload).toBe(true);
+      await send('navigated', { path: '/renamed-again/', navId: asked.payload.navId });
+      await expect.poll(reachable).toBe('auto');
+      // There: a reload is the page's own again.
+      await send('reloadHeld', { path: '/renamed-again/' });
+      await expect.poll(answers).toEqual([true, false]);
+    });
+
+    it('sends a page that was already loading again nowhere until the new address is served', async () => {
+      const other = await openOther();
+      await mode('preview');
+      await page.evaluate("window.servedOnly = ['/renamed-again/']");
+      await rename(other.id, '/renamed/');
+      // The document loading as the address changed says it is ready at the old one.
+      await send('ready', { path: other.route, title: 'Not Found', status: 404 });
+      await page.waitForTimeout(300);
+      expect(await navigates()).toEqual([]);
+      expect(await reachable()).toBe('none');
+      await rename(other.id, '/renamed-again/');
+      await expect.poll(navigates).toEqual(['/renamed-again/']);
+    });
+
+    it('does not take a page loaded before its address was changed back for the one it asked for', async () => {
+      const other = await openOther();
+      await mode('preview');
+      await page.evaluate('window.servedOnly = []');
+      await rename(other.id, '/renamed/');
+      await rename(other.id, other.route);
+      // Loaded while the site was without the address.
+      await send('ready', { path: other.route, title: 'Not here', status: 404 });
+      await send('reloadHeld', { path: other.route });
+      await expect.poll(answers).toEqual([true]);
+      expect(await reachable()).toBe('none');
+      expect(await navigates()).toEqual([]);
+    });
+
+    it('says a page asked for in Preview took too long, timed from the last one asked for', async () => {
+      const other = await openOther();
+      await mode('preview');
+      await page.clock.install();
+      const issue = () => page.evaluate<string | null>('so.issue()');
+      await rename(other.id, '/renamed/');
+      await page.clock.runFor(19_000);
+      await rename(other.id, '/renamed-again/');
+      await page.clock.runFor(15_000);
+      expect(await issue()).toBeNull();
+      await page.clock.runFor(10_000);
+      expect(await issue()).toBe(`The ${other.title} page took too long to open.`);
+    });
+
+    /** A post previewed on the canvas, over the editor's own page. */
+    const previewPost = async () => {
+      await land([
+        { type: 'collection.create', collectionId: 'posts' },
+        {
+          type: 'entry.create',
+          collectionId: 'posts',
+          entryId: 'en_kiln',
+          title: 'Opening the kiln',
+          slug: 'opening-the-kiln',
+          draft: true
+        }
+      ]);
+      await mode('preview');
+      await page.evaluate("so.visit('/blog/opening-the-kiln/')");
+      await expect.poll(navigates).toEqual(['/blog/opening-the-kiln/']);
+      const visited = (await got()).findLast((m) => m.type === 'navigate')!;
+      await send('navigated', { path: '/blog/opening-the-kiln/', navId: visited.payload.navId });
+    };
+
+    it('keeps the post previewed as the address of the page under it changes', async () => {
+      const other = await openOther();
+      await previewPost();
+      await served(true);
+      await rename(other.id, '/welcome/');
+      await send('reloadHeld', { path: '/blog/opening-the-kiln/' });
+      await expect.poll(answers).toEqual([false]);
+      expect(await navigates()).toEqual(['/blog/opening-the-kiln/']);
+    });
+
+    it('goes back to the editor’s page when what it was on its way to is deleted', async () => {
+      await previewPost();
+      await land([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', slug: 'the-kiln-opens' }]);
+      await send('reloadHeld', { path: '/blog/opening-the-kiln/' });
+      await expect.poll(answers).toEqual([true]);
+      await served(true);
+      await land([{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_kiln' }]);
+      await expect.poll(navigates).toEqual(['/blog/opening-the-kiln/', state.pages[state.site.homePageId].route]);
+    });
+
+    it('goes back to the editor’s page when what it shows is deleted as the page under it is renamed', async () => {
+      const other = await openOther();
+      await previewPost();
+      await served(true);
+      await land([
+        { type: 'entry.remove', collectionId: 'posts', entryId: 'en_kiln' },
+        { type: 'page.update', pageId: other.id, route: '/welcome/' }
+      ]);
+      await send('reloadHeld', { path: '/blog/opening-the-kiln/' });
+      await expect.poll(answers).toEqual([true]);
+      await expect.poll(navigates).toEqual(['/blog/opening-the-kiln/', '/welcome/']);
+    });
+
+    it('loads a post again when its new address, served a moment ago, answers an error', async () => {
+      await previewPost();
+      await served(true);
+      await land([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', slug: 'the-kiln-opens' }]);
+      const to = '/blog/the-kiln-opens/';
+      await expect.poll(navigates).toEqual(['/blog/opening-the-kiln/', to]);
+      await send('ready', { path: to, title: 'Nothing here', status: 404 });
+      await page.waitForTimeout(300);
+      expect(await reachable()).toBe('none');
+      await expect.poll(() => new URL(frame.url()).pathname, { timeout: 5_000 }).toBe(to);
+      await send('ready', { path: to, title: 'Opening the kiln', status: 200 });
+      await expect.poll(reachable).toBe('auto');
+    });
+
+    it('tries again with the next change once a build error on the new address is over', { timeout: 30_000 }, async () => {
+      await previewPost();
+      await served(true);
+      await land([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', slug: 'the-kiln-opens' }]);
+      const to = '/blog/the-kiln-opens/';
+      await expect.poll(navigates).toEqual(['/blog/opening-the-kiln/', to]);
+      // Raised as the new page loads, before its bridge is there: its loads are build recovery's from here.
+      await frame.evaluate((address) => (globalThis as unknown as { early(p: unknown): void }).early(address), {
+        build: true,
+        message: 'Unexpected token',
+        address: to
+      });
+      await expect.poll(() => page.evaluate('so.issue()')).toBe('Unexpected token');
+      await page.waitForTimeout(3_500);
+      // The error is gone, and the page with it still not there.
+      await send('ready', { path: to, title: 'Nothing here', status: 404 });
+      await expect.poll(() => page.evaluate('so.issue()')).toBeNull();
+      expect(await reachable()).toBe('none');
+      await frame.evaluate('window.old = true');
+      await land([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', title: 'Opening the new kiln' }]);
+      await expect.poll(() => frame.evaluate('window.old'), { timeout: 5_000 }).toBeUndefined();
+      expect(new URL(frame.url()).pathname).toBe(to);
+      await send('ready', { path: to, title: 'Opening the new kiln', status: 200 });
+      await expect.poll(reachable).toBe('auto');
+    });
+
+    it('shows what a post previewed for the first time answers, an error included', async () => {
+      await previewPost();
+      await page.evaluate("so.visit('/blog/never-written/')");
+      await send('ready', { path: '/blog/never-written/', title: 'Nothing here', status: 404 });
+      await expect.poll(reachable).toBe('auto');
+    });
+
+    it('tries again with the next change once it had stopped asking for a page that never came', { timeout: 40_000 }, async () => {
+      const other = await openOther();
+      await mode('preview');
+      await rename(other.id, '/renamed/');
+      // Four tries, two and a half seconds apart.
+      await page.waitForTimeout(10_500);
+      await served(true);
+      await page.waitForTimeout(3_000);
+      expect(new URL(frame.url()).pathname).toBe(other.route);
+      await land([{ type: 'page.update', pageId: other.id, title: 'Another title' }]);
+      await expect.poll(() => new URL(frame.url()).pathname, { timeout: 5_000 }).toBe('/renamed/');
+      // Loaded by the recovery rather than sent there: it is the page asked for all the same.
+      await send('ready', { path: '/renamed/', title: 'Another title', status: 200 });
+      await expect.poll(reachable).toBe('auto');
+      await send('reloadHeld', { path: '/renamed/' });
+      await expect.poll(answers).toEqual([false]);
+    });
+
+    it('follows a post previewed to its new address, which is no page of the editor’s', async () => {
+      await previewPost();
+      await land([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', slug: 'the-kiln-opens' }]);
+      await send('reloadHeld', { path: '/blog/opening-the-kiln/' });
+      await expect.poll(answers).toEqual([true]);
+      expect(await navigates()).toEqual(['/blog/opening-the-kiln/']);
+      await served(true);
+      await land([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', slug: 'kiln-day' }]);
+      await expect.poll(navigates).toEqual(['/blog/opening-the-kiln/', '/blog/kiln-day/']);
+    });
   });
 
   it('keeps a page with a problem already shown on it through a server restart (#4508)', async () => {

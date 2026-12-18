@@ -19,8 +19,8 @@ export function PageFrames(canvas: {
   issue: PageIssue;
   basis: ChromeBasis;
 }) {
-  const { viewport, frameScheme } = canvas.site;
-  const { session, frameRef, keptHolding } = canvas.frame;
+  const { viewport, frameScheme, mode, frameReady } = canvas.site;
+  const { session, frameRef, keptHolding, nav } = canvas.frame;
   const { dragging } = canvas.drops;
   const { leavingFrame, initialSrc } = canvas.load;
   const { frameH } = canvas.layout;
@@ -28,6 +28,8 @@ export function PageFrames(canvas: {
   const { staleFrame, noEntries } = canvas.issue;
   const { z } = canvas.basis;
 
+  // A page being left is out of reach in Preview too, while the one the editor asked for is on its way (#6937).
+  const outOfReach = staleFrame || !!leavingFrame || (mode === 'preview' && !frameReady && !!nav.current.request);
   // The page with what is laid over it: the frame and the picture kept of it, as this render has them.
   const frameBox = { width: viewport, height: frameH, transform: `scale(${z})` };
   return (
@@ -61,8 +63,8 @@ export function PageFrames(canvas: {
               src={initialSrc}
               sandbox="allow-scripts allow-same-origin allow-forms"
               // While a drag runs, and while another page is on its way, picks on the page would act on what is leaving.
-              style={{ pointerEvents: dragging || staleFrame || leavingFrame ? 'none' : undefined, colorScheme: frameScheme }}
-              tabIndex={staleFrame || noEntries || leavingFrame ? -1 : undefined}
+              style={{ pointerEvents: dragging || outOfReach ? 'none' : undefined, colorScheme: frameScheme }}
+              tabIndex={noEntries || outOfReach ? -1 : undefined}
             />
           )}
         </div>

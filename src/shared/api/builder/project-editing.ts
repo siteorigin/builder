@@ -19,6 +19,11 @@ export type BuilderProjectEditingApi = {
   /** The editor missed a change: the main process sends it the whole project on `project:changed`; false when none is open. */
   resync(): Promise<boolean>;
   /**
+   * The revision the open project is at now; null when none is open. A change counts here before its files reach the
+   * preview, so an editor whose snapshot is at this revision knows of everything the preview could have shown by now.
+   */
+  revision(): Promise<number | null>;
+  /**
    * Read the project documents from disk now, as the file watcher does after a file is saved outside the app, so
    * an edit refused because its file changed on disk can be checked against what is there.
    */

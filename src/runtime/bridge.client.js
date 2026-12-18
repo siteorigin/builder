@@ -34,6 +34,7 @@ import { installPageWatch } from './bridge/page-watch.js';
 import { installFileDrag } from './bridge/file-drag.js';
 import { hiddenWatched } from './bridge/hidden-reveal.js';
 import { installReporting, reportError, reportHistory, reportRenderErrors, retryRenderErrors } from './bridge/reporting.js';
+import { holdReload, holdUpdate } from './bridge/reload-hold.js';
 import { buildBroken, installViteOverlay, overlayAtReady, updateApplied, viteErrorReported } from './bridge/vite-overlay.js';
 import { EDITOR_FRAME_NAME } from '../shared/preview-frame.ts';
 
@@ -116,6 +117,9 @@ if (import.meta.hot) {
     // Vite draws its overlay for this error next (bridge/vite-overlay.js): it is not reported twice.
     viteErrorReported(file);
   });
+  // The whole page is about to load again: the editor says whether it does, or is being left (#6937).
+  import.meta.hot.on('vite:beforeFullReload', holdReload);
+  import.meta.hot.on('vite:beforeUpdate', holdUpdate);
   // An update of the file Vite's overlay named, applied with the overlay gone from the page: its error is mended (#4509).
   import.meta.hot.on('vite:afterUpdate', updateApplied);
 }

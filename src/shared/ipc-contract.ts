@@ -632,6 +632,7 @@ export const IPC = {
   'project:snapshot': ch('project.snapshot'),
   'project:feed': ch('project.feed'),
   'project:resync': ch('project.resync'),
+  'project:revision': ch('project.revision'),
   'project:reloadFromDisk': ch('project.reloadFromDisk'),
   'project:retrySave': ch('project.retrySave', str),
   'project:unfinishedSave': ch('project.unfinishedSave', str, int, bool),

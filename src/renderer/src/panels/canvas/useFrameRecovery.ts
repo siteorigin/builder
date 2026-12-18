@@ -28,11 +28,19 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
     scrollMemory,
     nav,
     session,
+    sessionNow,
     reloadFrame
   } = canvas.frame;
   const { retrying, reverting, frameError, setFrameError, setRetrying } = canvas.problem;
   const { studioDefName } = canvas.load;
 
+  /** The preview serves `path` and the frame is loading it: a page the editor asked for there has been sent for (#6937). */
+  const sentFor = (path: string) => {
+    const request = nav.current.request;
+    if (request && samePath(request.path, path)) request.unsent = false;
+  };
+  /** The recovery that stopped with the page still not there, by its number in `recoverySeq`. */
+  const gaveUp = useRef<number | null>(null);
   const recoverRoute = (route: string, revision: number, openingSession: string) => {
     const seq = ++recoverySeq.current;
     void (async () => {
@@ -46,9 +54,10 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
         const canServe = await api.project.previewRouteReady(route, revision).catch(() => false);
         if (seq !== recoverySeq.current || !canServe || frameRef.current !== frame) continue;
         if (samePath(route, frameAt.current) && !frameLoadFailed.current) return;
-        // A build error stands on this page: its loads are build recovery's, within its cap (#4509).
+        // A build error stands on this page: its loads are build recovery's, within its cap (#4509). Once that is over
+        // with the page still not there, the next change tries again here.
         const target = recovering() ? recoveryTarget() : null;
-        if (target && samePath(route, targetRoute(target))) return;
+        if (target && samePath(route, targetRoute(target))) break;
         frameLoadFailed.current = false;
         const now = getState();
         if (
@@ -67,12 +76,25 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
         }
         // The same page, loaded again: it comes back where the author had it (#4511).
         reloadingFrame(scrollMemory.current, openingSession);
+        sentFor(route);
         frame.src = live.url + route;
         // A newly added route can still hit SvelteKit's transient hydration error on the first reload. Keep checking
         // until its frame reports the route, within this bounded recovery window.
       }
+      gaveUp.current = seq;
     })();
   };
+  /**
+   * The page the editor asked for never came, and its recovery gave up: a change made since may be what brings it, so it
+   * is tried again. The page before it stays on screen, out of reach, until then.
+   */
+  const tryAgain = () => {
+    const request = nav.current.request;
+    const revision = getState().snapshot?.revision;
+    if (request && revision !== undefined && gaveUp.current === recoverySeq.current && !showsStudio())
+      recoverRoute(request.path, revision, sessionNow.current);
+  };
+  useEffect(tryAgain, [snapshot?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
   /**
    * The way back from a build error on the page (#4509, lib/build-error-recovery): Vite's overlay, or an update that
    * failed to compile. `buildIssue` is the problem shown for it; while it is the canvas's problem, the preview is asked
@@ -141,6 +163,7 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
       // page. Without its fragment, so the address is loaded again rather than scrolled to (#4511 keeps the place).
       if (s.mode === 'preview' && frame && s.runtime.state === 'ready' && !(shown && target === shown)) {
         reloadingFrame(scrollMemory.current, session);
+        sentFor(targetRoute(target));
         frame.src = s.runtime.url + target.split('#')[0];
         return;
       }
@@ -206,7 +229,7 @@ export function useFrameRecovery(canvas: { site: CanvasSite; frame: FrameSession
     [origin, session]
   ); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { recoverRoute, buildIssue, buildWhere, buildRecovery };
+  return { recoverRoute, tryAgain, buildIssue, buildWhere, buildRecovery };
 }
 
 export type FrameRecovery = ReturnType<typeof useFrameRecovery>;

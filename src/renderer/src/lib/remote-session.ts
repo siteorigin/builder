@@ -1129,6 +1129,8 @@ export function remoteApi(joinId: string): RemoteApi {
       // The host's preview is the host's: this computer has none to check a page on before the canvas opens it (#1529),
       // so the page is opened unchecked, and one the host's preview did not have yet is loaded again on its next reload.
       previewRouteReady: async () => null,
+      // The host's project, as far as this computer has heard of it.
+      revision: async () => getState().snapshot?.revision ?? null,
       warmPreviewRoute: async () => undefined,
       // The host's preview shows the shop as the host chose.
       setPreviewShopView: async () => null,

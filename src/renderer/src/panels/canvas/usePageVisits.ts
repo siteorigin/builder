@@ -6,8 +6,10 @@ import { notePointerInput } from '../../components/ui';
 import { canHandoffPage } from '../../lib/frame-handoff';
 import { isRemoteShell } from '../../lib/remote-session';
 import { shownView, viewAt, viewKey } from '@shared/template-view';
+import { documentOf } from '@shared/bridge';
 import { arrivedPreviewAt } from '../../lib/preview-place';
 import { perfMark } from '../../lib/perf';
+import { caughtUp } from '../../lib/held-reload';
 import { clearWantedVisit, visitWanted } from './navigation';
 import { inlineEdit } from './inline-edit-state';
 import type { FrameSession } from './useFrameSession';
@@ -34,7 +36,10 @@ export function usePageVisits(canvas: {
     canvasRef,
     scrollMemory,
     post,
+    postNow,
+    frameView,
     session,
+    sessionNow,
     showsStudio,
     recoverySeq,
     shownNow,
@@ -44,7 +49,7 @@ export function usePageVisits(canvas: {
   } = canvas.frame;
   const { markTimedOut, setFrameError, setRetrying } = canvas.problem;
   const { previewFrom } = canvas.visitor;
-  const { recoverRoute } = canvas.recovery;
+  const { recoverRoute, tryAgain } = canvas.recovery;
   const { urlNow } = canvas.stuck;
 
   /** The page and the address the frame was last sent back from while editing (see backToShownPage). */
@@ -113,8 +118,26 @@ export function usePageVisits(canvas: {
     const active = document.activeElement as HTMLElement | null;
     if (active?.closest('.ov-chip')) active.blur();
   }
-  /** Ask the frame for an address that is no page of the editor's (see visitAddress). */
-  function visit(path: string, fullReload = false): boolean {
+  /**
+   * The frame's page is about to load again for a change (lib/held-reload): it stays as it is while the editor is
+   * taking the frame to a page (its own address has changed, or it has gone), so what is left at the address it had is
+   * never shown (#6937). Otherwise it loads again, as the preview server asked.
+   */
+  async function reloadHeld(navigationId: string) {
+    const held = session;
+    await caughtUp();
+    // Another page in the frame since: what it asks is answered for itself.
+    const now = frameView.current.view?.navigationId;
+    if (sessionNow.current !== held || !now || documentOf(now) !== documentOf(navigationId)) return;
+    postNow.current('reloadAnswer', { keep: !!nav.current.request && !showsStudio() });
+    tryAgain();
+  }
+
+  /**
+   * Ask the frame for an address that is no page of the editor's (see visitAddress). One just made (`whenServed`: the
+   * address visited has changed) is gone to once the preview serves it, the page there now staying until then.
+   */
+  function visit(path: string, fullReload = false, whenServed = false): boolean {
     // Already there, with nothing asked for since.
     if (!nav.current.request && samePath(path, frameAt.current)) return true;
     // As a page the editor opens: "opening" until the frame says it is there, and a problem reported was about the
@@ -132,11 +155,34 @@ export function usePageVisits(canvas: {
     frameAt.current = null;
     // Named once the frame is there (noteSitePreviewAt), not the address it is leaving.
     if (getState().sitePreviewAt !== null) setState({ sitePreviewAt: null });
-    post('navigate', { path, navId, fullReload });
     // A route added during a preview update can render before SvelteKit's browser loaders catch up. If its frame
     // never reports that it opened, load the now-published route again instead of leaving Preview on an error page.
     const revision = getState().snapshot?.revision;
-    if (revision !== undefined) recoverRoute(path, revision, session);
+    const recover = () => {
+      if (revision !== undefined) recoverRoute(path, revision, session);
+    };
+    if (whenServed && revision !== undefined) {
+      const asked = nav.current;
+      const remote = isRemoteShell(getState());
+      asked.request!.unsent = true;
+      // An earlier page's recovery is over: this address is the one wanted now.
+      recoverySeq.current++;
+      void api.project
+        .previewRouteReady(path, revision)
+        .catch(() => false)
+        .then((canServe) => {
+          // Another page asked for meanwhile, or another frame since: a late answer sends neither frame there.
+          if (nav.current !== asked || asked.request?.id !== navId || sessionNow.current !== session) return;
+          if (sendsFrame(canServe, remote)) {
+            asked.request.unsent = false;
+            post('navigate', { path, navId, fullReload });
+          }
+          recover();
+        });
+    } else {
+      post('navigate', { path, navId, fullReload });
+      recover();
+    }
     // A post previewed is on its way: what the frame showed before is not named in its place (see notePostPreviewAt).
     if (getState().postView === 'preview' && getState().postPreviewAt !== null) setState({ postPreviewAt: null });
     return true;
@@ -199,6 +245,7 @@ export function usePageVisits(canvas: {
     // its final state during the wait. A guest in a live session has no preview of its own to ask (#1529).
     const asked = nav.current;
     const remote = isRemoteShell(s);
+    asked.request!.unsent = true;
     perfMark('canvas.pageAsked', { navId, path: shown.route });
     void api.project
       .previewRouteReady(shown.route, s.snapshot!.revision)
@@ -222,6 +269,7 @@ export function usePageVisits(canvas: {
           ) {
             openingSession = handoffFrame(shown.route!);
           } else {
+            asked.request.unsent = false;
             post('navigate', { path: shown.route, navId, fullReload: true });
           }
         }
@@ -230,7 +278,18 @@ export function usePageVisits(canvas: {
       });
   }
 
-  return { sentBack, notePostPreviewAt, noteSitePreviewAt, syncPage, keyboardAt, pagePick, visit, backToShownPage, openShownPage };
+  return {
+    sentBack,
+    notePostPreviewAt,
+    noteSitePreviewAt,
+    syncPage,
+    keyboardAt,
+    pagePick,
+    reloadHeld,
+    visit,
+    backToShownPage,
+    openShownPage
+  };
 }
 
 export type PageVisits = ReturnType<typeof usePageVisits>;

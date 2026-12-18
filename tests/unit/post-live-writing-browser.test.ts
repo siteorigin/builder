@@ -99,10 +99,15 @@ const ENTRY = [
 
 /** The preload bridge: edits go through `edit` above; an Undo is counted and answered. */
 const BRIDGE = `
+  // Whether the preview serves the post at its new address, and the addresses it was asked about.
+  window.served = true;
+  window.asked = [];
   const answers = {
     'project.apply': (batch) => window.edit(batch),
     'project.undo': () => (window.undos++, Promise.resolve({ ok: true, revision: window.so.revision() })),
-    'project.snapshot': () => Promise.resolve(window.so.snapshot())
+    'project.snapshot': () => Promise.resolve(window.so.snapshot()),
+    'project.revision': () => Promise.resolve(window.so.revision()),
+    'project.previewRouteReady': (route) => (window.asked.push(route), Promise.resolve(Array.isArray(window.served) ? window.served.includes(route) : window.served))
   };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
@@ -118,9 +123,11 @@ const BRIDGE = `
  */
 const FRAME = `
   const session = window.name;
+  // Each document its own, as the bridge names them.
+  const doc = 'd' + Math.random().toString(36).slice(2) + '.0';
   let revision = 0;
   const send = (type, payload = {}) =>
-    parent.postMessage({ protocolVersion: 1, sessionId: session, navigationId: 'doc.0', revision, type, payload }, '*');
+    parent.postMessage({ protocolVersion: 1, sessionId: session, navigationId: doc, revision, type, payload }, '*');
   window.got = [];
   window.restored = [];
   window.editing = null;
@@ -129,6 +136,7 @@ const FRAME = `
     const m = e.data;
     if (!m || m.sessionId !== session) return;
     window.got.push(m.type);
+    if (m.type === 'reloadAnswer') (window.answers ??= []).push(m.payload.keep);
     if (m.type === 'beginTextEdit') {
       window.editing = m.payload;
       typed = null;
@@ -180,6 +188,8 @@ const FRAME = `
       send('ready', { path: location.pathname });
     },
     navigated: (path) => send('navigated', { path }),
+    // The preview server asked the page to load again.
+    held: () => send('reloadHeld', { path: location.pathname }),
     // The site's own code stepped with the History API.
     history: (address) => send('history', { address, key: null, back: null, forward: null }),
     // A line of words reported as it is typed.
@@ -618,6 +628,153 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     await so('land', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_two', slug: 'moved' }]);
     await expect.poll(frameGot).toContain('commitTextEdit');
     await expect.poll(() => so('body')).toBe('The first post, typed on.');
+  });
+
+  it('stays on the page it has, out of reach, until the post’s new address is served (#6937)', async () => {
+    await goLive();
+    const iframe = page.locator('[data-testid="post-live-frame"] iframe');
+    const wait = page.locator('[data-testid="post-live-frame"] .post-live-wait');
+    const answers = () => live().evaluate(() => (globalThis as unknown as { answers?: boolean[] }).answers ?? []);
+    const held = () => fake('held');
+    const keepsText = () => live().evaluate(() => (globalThis as unknown as { kept?: string }).kept);
+    const pathname = () => new URL(live().url()).pathname;
+    // Any other change loads the page again.
+    await held();
+    await expect.poll(answers).toEqual([false]);
+    await live().evaluate(() => void ((globalThis as unknown as { kept: string }).kept = 'yes'));
+    await pressText();
+    await fake('type', para('The first post. Typed on.'));
+    await expect.poll(() => so<boolean>('drafted')).toBe(true);
+    await page.evaluate('window.served = false');
+    await so('land', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', slug: 'renamed' }]);
+    await held();
+    await expect.poll(answers).toEqual([false, true]);
+    // What was being typed is handed back and saved, and nothing new begins on the page being left.
+    await expect.poll(() => so('body')).toBe('The first post. Typed on.');
+    await expect.poll(() => page.evaluate<string[]>('window.asked')).toContain(route.replace(/[^/]+\/$/, 'renamed/'));
+    await fake('press', ctx, nodeOf('title'));
+    expect(await opened()).toBeNull();
+    expect(pathname()).toBe(route);
+    expect(await keepsText()).toBe('yes');
+    expect(await wait.count()).toBe(0);
+    expect(await iframe.evaluate((el) => (el as unknown as { style: { pointerEvents: string } }).style.pointerEvents)).toBe('none');
+    await page.evaluate('window.served = true');
+    await expect.poll(pathname).toBe(route.replace(/[^/]+\/$/, 'renamed/'));
+    await expect.poll(async () => (await frameGot()).includes('mode')).toBe(true);
+    await expect.poll(() => iframe.evaluate((el) => (el as unknown as { style: { pointerEvents: string } }).style.pointerEvents)).toBe('');
+    // The post is written on its page at the new address.
+    await fake('show', nodeOf('body'), para('The first post. Typed on.'));
+    await pressText();
+  });
+
+  /** The post's page at another address. */
+  const renamedTo = (slug: string) => route.replace(/[^/]+\/$/, `${slug}/`);
+  const serves = (...routes: string[]) => page.evaluate((r) => void ((globalThis as unknown as { served: string[] }).served = r), routes);
+  const slugTo = (slug: string) => so('land', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', slug }]);
+  const at = () => new URL(live().url()).pathname;
+  const mark = () => live().evaluate(() => void ((globalThis as unknown as { kept: string }).kept = 'yes'));
+  const marked = () => live().evaluate(() => (globalThis as unknown as { kept?: string }).kept);
+  const answersGiven = () => live().evaluate(() => (globalThis as unknown as { answers?: boolean[] }).answers ?? []);
+
+  it('opens the post’s page only once the preview serves it (#6937)', async () => {
+    await serves();
+    await toggle().click();
+    const wait = page.locator('[data-testid="post-live-frame"] .post-live-wait');
+    await expect.poll(() => wait.count()).toBe(1);
+    await page.waitForTimeout(300);
+    expect(await page.locator('[data-testid="post-live-frame"] iframe').count()).toBe(0);
+    await serves(route);
+    await expect.poll(() => page.frames().some((f) => f.url().startsWith(LIVE))).toBe(true);
+    await expect.poll(() => wait.count()).toBe(0);
+  });
+
+  it('loads the post’s page again when its address is changed back before the new one was served (#6937)', async () => {
+    await goLive();
+    await mark();
+    await serves();
+    await slugTo('renamed');
+    await expect.poll(() => page.evaluate<string[]>('window.asked')).toContain(renamedTo('renamed'));
+    await slugTo(route.split('/').at(-2)!);
+    // The site is still without the old address: the page is neither let go nor loaded.
+    await fake('held');
+    await expect.poll(answersGiven).toEqual([true]);
+    expect(await marked()).toBe('yes');
+    await serves(route);
+    // Asked about again after a moment.
+    await expect.poll(marked, { timeout: 5_000 }).toBeUndefined();
+    expect(at()).toBe(route);
+    await expect.poll(async () => (await frameGot()).includes('mode')).toBe(true);
+    await fake('show', nodeOf('body'), para('The first post.'));
+    await pressText();
+  });
+
+  it('says a page the preview goes on not serving takes too long, and never loads it unserved (#6937)', async () => {
+    const tooLong = page.getByText('This page is taking too long to open.');
+    const frames = () => page.locator('[data-testid="post-live-frame"] iframe').count();
+    await page.clock.install();
+    await serves();
+    await toggle().click();
+    await page.clock.runFor(15_000);
+    expect(await tooLong.count()).toBe(0);
+    await page.clock.runFor(10_000);
+    await expect.poll(() => tooLong.count()).toBe(1);
+    expect(await frames()).toBe(0);
+    await serves(route);
+    await page.clock.runFor(2_000);
+    await expect.poll(frames).toBe(1);
+    expect(await tooLong.count()).toBe(0);
+    await page.clock.runFor(1_000);
+    await expect.poll(async () => (await frameGot()).includes('mode')).toBe(true);
+    // The same for the address it moves to: the page it has is kept, never sent to one that is not there.
+    await mark();
+    await slugTo('renamed');
+    await page.clock.runFor(25_000);
+    await expect.poll(() => tooLong.count()).toBe(1);
+    expect(await marked()).toBe('yes');
+    expect(at()).toBe(route);
+    await serves(renamedTo('renamed'));
+    await page.clock.runFor(2_000);
+    await expect.poll(at).toBe(renamedTo('renamed'));
+    expect(await tooLong.count()).toBe(0);
+  });
+
+  it('takes no page it was sent on from for the one it is going to (#6937)', async () => {
+    await goLive();
+    const iframe = page.locator('[data-testid="post-live-frame"] iframe');
+    const unreachable = () => iframe.evaluate((el) => (el as unknown as { style: { pointerEvents: string } }).style.pointerEvents);
+    // The new page is slow to come: the one it replaces stays, and is heard from meanwhile.
+    let arrive = () => {};
+    const held = new Promise<void>((r) => (arrive = r));
+    await page.route(`${LIVE}${renamedTo('renamed')}`, async (r) => {
+      await held;
+      await r.fallback();
+    });
+    await slugTo('renamed');
+    await expect.poll(() => iframe.getAttribute('src')).toContain('/renamed/');
+    await fake('reload');
+    await page.waitForTimeout(300);
+    expect(await unreachable()).toBe('none');
+    arrive();
+    await expect.poll(at).toBe(renamedTo('renamed'));
+    await expect.poll(unreachable).toBe('');
+  });
+
+  it('waits for a title typed on the page to be handed back before it goes to the new address (#6937)', async () => {
+    await goLive();
+    await mark();
+    await fake('press', ctx, nodeOf('title'));
+    await expect.poll(opened).not.toBeNull();
+    // Handed back late, as one in the middle of a composition is.
+    await live().evaluate('window.deaf = true');
+    await fake('checkpoint', 'Post 1, retitled');
+    await slugTo('renamed');
+    await expect.poll(frameGot).toContain('commitTextEdit');
+    await page.waitForTimeout(2_500);
+    expect(await marked()).toBe('yes');
+    await fake('words', 'Post 1, retitled in full');
+    await fake('end');
+    await expect.poll(async () => (await so<{ title: string }>('entry')).title).toBe('Post 1, retitled in full');
+    await expect.poll(at).toBe(renamedTo('renamed'));
   });
 
   it('ends only the edits a hand-back asked for when the page never answers, not one begun after', async () => {

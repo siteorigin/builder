@@ -23,6 +23,7 @@ export function registerEditingRequests() {
   // the changes that follow are made against it; one that missed a change is sent it whole on project:changed.
   handle('project:feed', () => controller.editorFeed(), { anytime: true });
   handle('project:resync', () => controller.resyncEditor());
+  handle('project:revision', () => controller.projectRevision());
   handle('project:reloadFromDisk', () => controller.reloadFromDisk());
   handle('project:retrySave', (opening: unknown) => controller.retrySave(opening));
   handle('project:unfinishedSave', (opening: unknown, revision: unknown, discard: unknown) =>

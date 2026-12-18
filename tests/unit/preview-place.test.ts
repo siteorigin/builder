@@ -10,7 +10,7 @@ import { collectionIndexRoutes } from '@shared/archives';
 import { entryRoute } from '@shared/collections';
 import { keepTemplateValid, shownView, templateOwner } from '@shared/template-view';
 import { layerLists } from '../../src/renderer/src/lib/layer-rows';
-import { arrivedPreviewAt, pageAddress, previewAddress, previewPlace } from '../../src/renderer/src/lib/preview-place';
+import { arrivedPreviewAt, movedAddress, pageAddress, previewAddress, previewPlace } from '../../src/renderer/src/lib/preview-place';
 
 const state = applyOperations(createStarterState('business', 'Test Studio', false), [
   { type: 'collection.create', collectionId: 'posts' },
@@ -139,5 +139,45 @@ describe('choosing an index as a page', () => {
     expect(previewAddress({ ...editing, workspace: 'posts' })).toBeNull();
     expect(pageAddress({ ...visitor, mode: 'edit' })).toBe(index);
     expect(pageAddress({ ...editing, templateMode: null })).toBeNull();
+  });
+});
+
+describe('movedAddress (#6937)', () => {
+  const after = (...ops: Parameters<typeof applyOperations>[1]) => applyOperations(state, ops).state;
+  it('follows an entry whose own address changed, and a page', () => {
+    const renamed = after({ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', slug: 'renamed' });
+    expect(movedAddress(state, renamed, entry)).toBe(`${index}renamed/`);
+    expect(movedAddress(state, renamed, entry.replace(/\/$/, ''))).toBe(`${index}renamed/`);
+    expect(movedAddress(renamed, state, `${index}renamed/`)).toBe(entry);
+    const moved = after({ type: 'page.update', pageId: other, route: '/moved/' });
+    expect(movedAddress(state, moved, state.pages[other].route)).toBe('/moved/');
+  });
+
+  it('follows everything under a collection whose address changed: its entries, its index and its archives', () => {
+    const journal = after({ type: 'collection.update', collectionId: 'posts', route: '/journal/' });
+    expect(movedAddress(state, journal, entry)).toBe(entryRoute(journal.collections.posts, journal.collections.posts.entries.en_one));
+    expect(movedAddress(state, journal, index)).toBe('/journal/');
+    expect(movedAddress(state, journal, `${index}category/news/`)).toBe('/journal/category/news/');
+  });
+
+  it('follows the collection an address is under, not one whose own address holds that collection', () => {
+    const nested = applyOperations(state, [
+      { type: 'collection.create', collectionId: 'projects' },
+      { type: 'collection.update', collectionId: 'projects', route: `${index}projects/` }
+    ]).state;
+    const inner = applyOperations(nested, [{ type: 'collection.update', collectionId: 'projects', route: '/work/' }]).state;
+    expect(movedAddress(nested, inner, `${index}projects/category/pots/`)).toBe('/work/category/pots/');
+    const outer = applyOperations(nested, [{ type: 'collection.update', collectionId: 'posts', route: '/journal/' }]).state;
+    expect(movedAddress(nested, outer, `${index}projects/category/pots/`)).toBeUndefined();
+  });
+
+  it('has nothing to follow for an address that is where it was, is gone, or is no one’s', () => {
+    const retitled = after({ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', title: 'Another title' });
+    expect(movedAddress(state, retitled, entry)).toBeUndefined();
+    expect(movedAddress(state, after({ type: 'entry.remove', collectionId: 'posts', entryId: 'en_one' }), entry)).toBeNull();
+    expect(movedAddress(state, after({ type: 'collection.remove', collectionId: 'posts' }), index)).toBeNull();
+    expect(
+      movedAddress(state, after({ type: 'collection.update', collectionId: 'posts', route: '/journal/' }), '/nowhere/')
+    ).toBeUndefined();
   });
 });

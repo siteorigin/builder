@@ -71,6 +71,7 @@ import { FORCE_STATES, setForced } from './forced-states.js';
 import { startReplay, stopReplay } from './replay.js';
 import { startScrollMotionPreview, stopScrollMotionPreview } from './scroll-motion-preview.js';
 import { reportHistory } from './reporting.js';
+import { answerReload, leavePage, missedReload } from './reload-hold.js';
 import { columnGridMessage } from './column-grid.js';
 import { typedText } from '../../shared/typed-text';
 
@@ -340,6 +341,14 @@ export function installCommands() {
           case 'handoff': {
             // The replacement frame needs time to read its scripts before another edit changes them.
             if (!measuring && import.meta.hot) import.meta.hot.send('siteorigin:opening', m.payload.next);
+            // This page is the one shown until then: a reload on its way to every page leaves it as it is (#6937).
+            leavePage();
+            break;
+          }
+          // The editor's answer to a reload the preview server asked for (reload-hold.js).
+          case 'reloadAnswer': {
+            // About the page that asked, never the next one in the frame.
+            answerReload(leftBehind(m) ? null : m.payload.keep === true);
             break;
           }
           case 'navigate': {
@@ -353,7 +362,7 @@ export function installCommands() {
             stopReplay();
             stopScrollMotionPreview();
             askedFor(path);
-            if (m.payload.fullReload === true) {
+            if (m.payload.fullReload === true || missedReload()) {
               if (!measuring && import.meta.hot) import.meta.hot.send('siteorigin:opening', sessionId);
               location.assign(path);
               break;
@@ -373,6 +382,12 @@ export function installCommands() {
               // Nothing was kept.
             }
             if (navRequest !== id) break;
+            // A reload came while it was on its way: opened in place, the page has still missed it.
+            if (missedReload()) {
+              if (!measuring && import.meta.hot) import.meta.hot.send('siteorigin:opening', sessionId);
+              location.reload();
+              break;
+            }
             navRequest = null;
             if (id !== null)
               send('navigated', { path: shownPath(), ...shownAddress(), navId: id, ...(showsErrorPage() ? { error: true } : {}) });

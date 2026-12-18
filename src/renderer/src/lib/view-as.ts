@@ -190,6 +190,7 @@ const PROJECT_OPEN: ReadonlySet<string> = new Set([
   'snapshot',
   'feed',
   'resync',
+  'revision',
   'flush',
   'previewRouteReady',
   'warmPreviewRoute',
