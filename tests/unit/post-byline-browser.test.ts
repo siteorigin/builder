@@ -238,11 +238,13 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
     await page.getByRole('textbox', { name: 'Rename Guest Writer' }).fill('The Harbour Trust');
     await page.getByRole('textbox', { name: 'Rename Guest Writer' }).press('Enter');
     await shows(['Ana Ruiz', 'The Harbour Trust']);
-    // The same name twice is refused beside the field, and nothing is sent.
+    // The same name twice is never added by Enter alone: nothing is chosen for it, why is said beside the field, and
+    // nothing is sent.
     const sent = await so((s) => s.main.sent.length);
     await byline().fill('the harbour  trust');
+    expect(await byline().getAttribute('aria-activedescendant')).toBeNull();
     await byline().press('Enter');
-    await expect.poll(() => page.locator('.post-byline .field-error').innerText()).toContain('is already in the byline');
+    await expect.poll(() => page.locator('.post-byline .field-error').innerText()).toContain('is written out in this byline already');
     expect(await so((s) => s.main.sent.length)).toBe(sent);
     await byline().blur();
     await button('Remove Ana Ruiz from the byline').click();
@@ -250,6 +252,45 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
     await button('Clear byline').click();
     await shows([]);
     expect(await credits()).toBeNull();
+  });
+
+  it('links a name written out to the one author by it, in place, and says when a name would be credited twice (#6847)', async () => {
+    await mount();
+    await elsewhere([
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', authors: [{ credit: 'Guest Writer' }, { credit: 'sam lee' }] }
+    ]);
+    await shows(['Guest Writer', 'sam lee']);
+    // Only the name that is one author's offers a link: “Guest Writer” is no one in the directory.
+    expect(await page.getByRole('button', { name: /author page$/ }).count()).toBe(1);
+    await page.getByRole('button', { name: 'Link sam lee to Sam Lee’s author page' }).click();
+    await expect.poll(() => credits()).toEqual([{ credit: 'Guest Writer' }, { authorId: SAM }]);
+    await shows(['Guest Writer', 'Sam Lee']);
+    await expect
+      .poll(() => page.locator('.post-byline [role="status"]').innerText())
+      .toBe('Sam Lee is credited from the site’s authors now.');
+    // Sam typed again: writing the name out or adding an author by it each says it adds another, and Enter alone adds neither.
+    const sent = await so((s) => s.main.sent.length);
+    await byline().fill('SAM LEE');
+    expect(await page.locator('[role="option"] .byline-option-name').allInnerTexts()).toEqual([
+      'Credit “SAM LEE” on this post only',
+      'Add “SAM LEE” to the site’s authors'
+    ]);
+    expect(await page.locator('[role="option"] .byline-option-note').allInnerTexts()).toEqual([
+      'Adds a separate credit',
+      'Adds another author by this name'
+    ]);
+    await byline().press('Enter');
+    await expect
+      .poll(() => page.locator('.post-byline .field-error').innerText())
+      .toBe('“SAM LEE” is credited in this byline already. Choose from the list to add a separate credit, or clear the field.');
+    expect(await byline().getAttribute('aria-invalid')).toBe('true');
+    expect(await so((s) => s.main.sent.length)).toBe(sent);
+    // Chosen on purpose, it is added.
+    await byline().press('ArrowDown');
+    await byline().press('ArrowDown');
+    await byline().press('Enter');
+    await shows(['Guest Writer', 'Sam Lee', 'SAM LEE']);
+    expect(await byline().getAttribute('aria-invalid')).toBeNull();
   });
 
   it('never writes over a credit saved elsewhere meanwhile: the change is worked out again from the newer byline', async () => {

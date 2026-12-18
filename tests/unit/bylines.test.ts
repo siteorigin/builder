@@ -9,6 +9,7 @@ import type { EntryAuthorCredit, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { TEXT_LIMITS } from '@shared/text-limits';
+import { projectAuthors } from '@shared/authors';
 import {
   addCreditProblem,
   authorLabel,
@@ -150,30 +151,32 @@ describe('telling the directory’s people apart (#6847)', () => {
     applyOperations(site(), [{ type: 'author.create', authorId: 'au_ana2', name: 'ANA  RUIZ', retired: true }] as EditOperation[]).state;
 
   it('finds the names two authors share, as bylines compare them, retired or not', () => {
-    expect([...sharedNames(site().authors)]).toEqual([]);
-    expect([...sharedNames(twins().authors)]).toEqual(['ana ruiz']);
+    expect([...sharedNames(projectAuthors(site()))]).toEqual([]);
+    expect([...sharedNames(projectAuthors(twins()))]).toEqual(['ana ruiz']);
   });
 
   it('names an author with their address only where another shares their name', () => {
-    const state = twins();
-    const shared = sharedNames(state.authors);
-    expect(authorLabel(state.authors[SAM], shared)).toBe('Sam Lee');
-    expect(authorLabel(state.authors[ANA], shared)).toBe(`Ana Ruiz, ${state.authors[ANA].slug}`);
-    expect(authorLabel(state.authors.au_ana2, shared)).toBe(`${state.authors.au_ana2.name}, ${state.authors.au_ana2.slug}`);
-    expect(state.authors[ANA].slug).not.toBe(state.authors.au_ana2.slug);
+    const authors = projectAuthors(twins());
+    const shared = sharedNames(authors);
+    expect(authorLabel(authors[SAM], shared)).toBe('Sam Lee');
+    expect(authorLabel(authors[ANA], shared)).toBe(`Ana Ruiz, ${authors[ANA].slug}`);
+    expect(authorLabel(authors.au_ana2, shared)).toBe(`${authors.au_ana2.name}, ${authors.au_ana2.slug}`);
+    expect(authors[ANA].slug).not.toBe(authors.au_ana2.slug);
   });
 
   it('counts the posts that write an author’s name out instead of crediting them, once each', () => {
     const state = site();
-    const shared = sharedNames(state.authors);
+    const authors = projectAuthors(state);
+    const shared = sharedNames(authors);
     // “ana ruiz” written out beside her own credit, on one post.
-    expect(writtenNameUses(state, state.authors[ANA], shared)).toBe(1);
-    expect(writtenNameUses(state, state.authors[SAM], shared)).toBe(0);
+    expect(writtenNameUses(state, authors[ANA], shared)).toBe(1);
+    expect(writtenNameUses(state, authors[SAM], shared)).toBe(0);
   });
 
   it('counts no written name for a name two authors share, which could be either of them', () => {
     const state = twins();
-    expect(writtenNameUses(state, state.authors[ANA], sharedNames(state.authors))).toBe(0);
+    const authors = projectAuthors(state);
+    expect(writtenNameUses(state, authors[ANA], sharedNames(authors))).toBe(0);
   });
 });
 
