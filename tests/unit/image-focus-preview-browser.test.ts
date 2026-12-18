@@ -24,11 +24,12 @@ const ENTRY = [
   'registerPacks([window.__theme]);',
   "useStore.setState({ snapshot: { workspaceKey: 'opening-1', revision: 1, state: window.__project } });",
   'window.previews = [];',
+  'window.log = [];',
   'window.sets = [];',
   `const image = { src: ${JSON.stringify(PICTURE)}, width: 40, height: 30, below: [] };`,
   "createRoot(document.getElementById('root')).render(h(StyleControls, { styles: { base: { aspectRatio: '1 / 1' } }, allowed: ['aspectRatio', 'objectPosition'], tokens: window.__theme.tokens, image,",
-  '  onSet: (prop, value) => { window.sets.push([prop, value]); return window.holdSaves ? new Promise((r) => (window.release = r)) : Promise.resolve({ revision: 2 }); },',
-  '  onPreview: (prop, value) => window.previews.push([prop, value]) }));'
+  '  onSet: (prop, value) => { window.sets.push([prop, value]); window.log.push("save"); return window.holdSaves ? new Promise((r) => (window.release = r)) : Promise.resolve({ revision: 2 }); },',
+  '  onPreview: (prop, value) => { window.previews.push([prop, value]); window.log.push(value); } }));'
 ].join('\n');
 
 const BRIDGE = `
@@ -154,6 +155,7 @@ describe.skipIf(!browserInstalled)('Image focus shown before its save (#6935)', 
     await drag();
     await page.evaluate('window.release({ revision: 2 })');
     await expect.poll(sets).toHaveLength(2);
-    expect((await previews()).at(-1)).toEqual(['objectPosition', '30% 60%']);
+    // The point dragged is shown again after the save that went out over it.
+    expect((await page.evaluate<string[]>('window.log')).slice(-2)).toEqual(['save', '30% 60%']);
   });
 });
