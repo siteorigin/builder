@@ -34,6 +34,7 @@ import {
   type HostingSignInFeature,
   type HostingSite
 } from '@shared/hosting';
+import { typedCloudflareSite } from '@shared/hosting-address';
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, getState, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
@@ -515,7 +516,10 @@ export function CloudflarePanel({
     if (staticDenied) setRefusedNow(true, 'static');
     if (fullDenied) setRefusedNow(true, 'full');
   }, [staticDenied, fullDenied, setRefusedNow]);
-  const slug = k.nameOf(typed);
+  const workersSubdomain = accounts?.find((a) => a.id === account)?.workersSubdomain;
+  // A whole address is no name (#6846): nothing is made of one, and the hint says what to enter instead.
+  const entered = typedCloudflareSite(typed, k.kind, workersSubdomain);
+  const slug = entered.is === 'name' ? k.nameOf(typed) : '';
   const anyBusy = disabled || !!busy;
 
   const connect = async (e: FormEvent) => {
@@ -716,7 +720,8 @@ export function CloudflarePanel({
     e.preventDefault();
     if (anyBusy || !account || readOnly) return;
     if (!slug || !k.nameOk.test(slug)) {
-      const message = `Give the ${k.one} a name with letters or numbers in it.`;
+      const message =
+        entered.is === 'name' ? `Give the ${k.one} a name with letters or numbers in it.` : 'Enter a name here, not a whole address.';
       setProblem(message);
       setCreateSaid(message);
       setRefusedHere(false);
@@ -1129,19 +1134,21 @@ export function CloudflarePanel({
                         className="input"
                         autoComplete="off"
                         spellCheck={false}
-                        maxLength={100}
+                        maxLength={300}
                         value={typed}
                         readOnly={!!busy}
                         aria-invalid={nameProblem || undefined}
-                        aria-describedby={`${nameProblem ? `${id}-name-problem ` : ''}${id}-suffix ${id}-name-hint`}
+                        aria-describedby={`${nameProblem ? `${id}-name-problem ` : ''}${entered.is === 'name' ? `${id}-suffix ` : ''}${id}-name-hint`}
                         onChange={(e) => (
                           setName(e.target.value),
                           nameProblem && e.target.value.trim() && (setProblem(''), setCreateSaid(null))
                         )}
                       />
-                      <span className="host-panel-suffix" id={`${id}-suffix`}>
-                        .pages.dev
-                      </span>
+                      {entered.is === 'name' && (
+                        <span className="host-panel-suffix" id={`${id}-suffix`}>
+                          .pages.dev
+                        </span>
+                      )}
                     </span>
                   ) : (
                     <input
@@ -1149,7 +1156,7 @@ export function CloudflarePanel({
                       className="input"
                       autoComplete="off"
                       spellCheck={false}
-                      maxLength={100}
+                      maxLength={300}
                       value={typed}
                       readOnly={!!busy}
                       aria-invalid={nameProblem || undefined}
@@ -1176,13 +1183,33 @@ export function CloudflarePanel({
                 <span className="field-hint" id={`${id}-name-hint`} data-testid="cloudflare-slug">
                   {readOnly ? (
                     'This website is open read-only, so no site can be made or chosen for it.'
+                  ) : entered.is === 'free' ? (
+                    <>
+                      Enter only the name, without the rest of the address.{' '}
+                      <button
+                        type="button"
+                        className="link-btn"
+                        aria-disabled={anyBusy || undefined}
+                        onClick={() => {
+                          if (anyBusy) return;
+                          setName(entered.name);
+                          if (nameProblem) (setProblem(''), setCreateSaid(null));
+                          document.getElementById(`${id}-name`)?.focus();
+                        }}
+                      >
+                        Use {entered.name}
+                      </button>
+                    </>
+                  ) : entered.is === 'domain' ? (
+                    'This looks like your own domain. Enter a name for the site first. After you publish to it, you can add your domain here.'
+                  ) : entered.is === 'address' ? (
+                    'Enter only a name, not a whole address. Lowercase letters, numbers and hyphens.'
                   ) : typed.trim() ? (
                     slug ? (
                       mode === 'full' ? (
                         <>
-                          It will be made as <code>{slug}</code>, served at{' '}
-                          <bdi dir="ltr">{k.where(slug, accounts?.find((a) => a.id === account)?.workersSubdomain)}</bdi> once it is first
-                          published.
+                          It will be made as <code>{slug}</code>, served at <bdi dir="ltr">{k.where(slug, workersSubdomain)}</bdi> once it
+                          is first published.
                         </>
                       ) : (
                         <>
