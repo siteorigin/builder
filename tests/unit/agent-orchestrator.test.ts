@@ -616,8 +616,8 @@ describe('agent orchestrator', () => {
     const { result } = await run('Rename a page');
     expect(result?.status).toBe('failed');
     expect(result?.summary).toMatch(/failed twice/);
-    // The failed step only carries the generic fallback, so the summary must not send the author to it.
-    expect(result?.summary).not.toMatch(/details are in the steps/);
+    // The failed step says what kind of problem it was (#6941), so the summary sends the author to it.
+    expect(result?.summary).toMatch(/details are in the steps/);
   });
 });
 
