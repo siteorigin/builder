@@ -20,6 +20,7 @@ import { ITEM_REACH_EVENT, itemReachKey, reachByItem, showReach } from '../../li
 import { gridAreasAround, gridAround, isGridChild, isOrderedChild } from '../../lib/grid-child';
 import { countsLinks } from '@shared/link-count';
 import { useRevealedItem, CountsLinks, PropField, ScalarField, ContactMismatch } from '../PropEditors';
+import { pairedWords } from '../prop-editors/shared';
 import { asCodeTakes } from '../../lib/richtext';
 import { StyleControls } from '../StyleControls';
 import { useStyleCopyItems } from '../StylePaste';
@@ -603,6 +604,7 @@ export function PartInspector({
                           value={value}
                           state={state}
                           onChange={edit}
+                          linkWords={pairedWords(itemLinkPairs(def, listProp), listSchema.fields, item, b.item!)}
                           hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)}
                           placeholder={teaser?.placeholder}
                           onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined}

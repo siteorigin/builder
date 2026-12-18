@@ -98,6 +98,19 @@ export interface ListReveal {
 /** Item fields that are one link's visible text and its destination (see itemLinkPairs). */
 export type LinkPairs = ReadonlyArray<{ text: string; link: string }>;
 
+/** The words an item's link field shows, where another of its fields holds them (itemLinkPairs). */
+export function pairedWords(
+  pairs: LinkPairs | undefined,
+  fields: Record<string, { default?: unknown }>,
+  item: Record<string, unknown>,
+  link: string
+): string | undefined {
+  const text = pairs?.find((p) => p.link === link)?.text;
+  if (text === undefined) return undefined;
+  const words = Object.hasOwn(item, text) ? item[text] : fields[text]?.default;
+  return typeof words === 'string' ? words : undefined;
+}
+
 /** A way to fill a list in one step from elsewhere in the project, offered under it (the footer's links from the header menu). */
 export interface ListFill {
   /** Names the list it fills, the same for every editor that shows that list. */

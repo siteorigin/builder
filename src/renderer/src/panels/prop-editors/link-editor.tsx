@@ -10,13 +10,14 @@ import { ltrPath } from '../../lib/ltr-path';
 import { isImeComposing } from '../../lib/ime';
 import { linkFieldProblem } from '../../lib/link-problems';
 import { OPEN_FILE_LABEL } from '../../lib/article-links';
-import { DraftInput, SwitchRow } from '../../components/ui';
+import { type DraftHandle, DraftInput, SwitchRow } from '../../components/ui';
 import { LinkRelDisclosure } from '../../components/LinkRelControls';
 import { withRels } from '@shared/link-rel';
 import { withCount, countable } from '@shared/link-count';
 import { LinkCountControls } from '../../components/LinkCountControls';
 import { sharedPageIds, pageIds } from '@generator/checks';
 import { isDraftPage } from '@engine/published-state';
+import { siteContactLink } from '@engine/business-details';
 import { sectionOptions } from '../../lib/sections';
 import { hasDetailPages, findEntry } from '@shared/collections';
 import { listedInFeed, RSS_HREF } from '@shared/rss-files';
@@ -273,6 +274,11 @@ export function LinkEditor({
         ? `Until it’s corrected, the link still ${saved}.`
         : null;
   const kindId = givenKindId ?? `${pendingId}-kind`;
+  const destField = useRef<DraftHandle | null>(null);
+  // Words that are the site's own email or phone get it offered as the destination, so it isn't typed again. Only where
+  // nothing is linked yet: a destination already there is the author's.
+  const fromSite = (type === 'email' || type === 'tel') && v.type === 'none' && words ? siteContactLink(state.site, type, words) : null;
+  const fromSiteId = `${pendingId}-from-site`;
   const destId = `${pendingId}-dest`;
   const destLabel =
     type === 'page'
@@ -552,6 +558,7 @@ export function LinkEditor({
               ) : (
                 <DraftInput
                   key={type}
+                  handle={destField}
                   id={destId}
                   className={`input sm${type === 'tel' ? '' : ' insp-link-address'}`}
                   // A long address wraps, so the part that tells two links on one site apart is never hidden.
@@ -612,6 +619,23 @@ export function LinkEditor({
                     );
                   }}
                 />
+              )}
+              {fromSite && (
+                <div className="insp-link-offer">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-describedby={fromSiteId}
+                    // The field keeps the focus, so what was half typed there isn't saved on the way to this.
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => destField.current?.commit(fromSite.target, { inPlace: true })}
+                  >
+                    {type === 'email' ? 'Use email from Site details' : 'Use phone from Site details'}
+                  </button>
+                  <span className="field-hint" id={fromSiteId} dir="ltr">
+                    {fromSite.shown}
+                  </span>
+                </div>
               )}
               {type === 'storefront' && !problem && (
                 <div className="field-hint">

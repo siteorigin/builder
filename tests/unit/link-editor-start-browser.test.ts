@@ -31,17 +31,17 @@ const ENTRY = [
     JSON.stringify(DEV) +
     ' } });',
   'window.writes = [];',
-  'function Host({ state, start, startAs }) {',
+  'function Host({ state, start, startAs, words }) {',
   '  const [value, setValue] = useState(start);',
   // A change to the saved link made elsewhere (an undo, a change on disk), heard while the editor is open.
   '  window.resave = (v) => flushSync(() => setValue(v));',
-  '  return h(LinkEditor, { value, state, label: "Profile", startAs, onChange: (v) => { window.writes.push(v); setValue(v); } });',
+  '  return h(LinkEditor, { value, state, label: "Profile", startAs, words, onChange: (v) => { window.writes.push(v); setValue(v); } });',
   '}',
-  'window.link = (state, start, startAs) => {',
+  'window.link = (state, start, startAs, words) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " +
     JSON.stringify(DEV) +
     ' } }));',
-  "  flushSync(() => createRoot(document.getElementById('root')).render(h(Host, { state, start, startAs })));",
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h(Host, { state, start, startAs, words })));",
   '};'
 ].join('\n');
 
@@ -95,7 +95,7 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     await browser?.close();
   }, 60_000);
 
-  const open = async (start: LinkValue, startAs?: 'url', state = createStarterState('business', 'Studio', false)) => {
+  const open = async (start: LinkValue, startAs?: 'url', state = createStarterState('business', 'Studio', false), words?: string) => {
     context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -110,11 +110,10 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
           })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([s, v, as]) => (globalThis as unknown as { link(s: unknown, v: unknown, as: unknown): void }).link(s, v, as), [
-      state as unknown,
-      start as unknown,
-      (startAs ?? null) as unknown
-    ] as const);
+    await page.evaluate(
+      ([s, v, as, w]) => (globalThis as unknown as { link(s: unknown, v: unknown, as: unknown, w: unknown): void }).link(s, v, as, w),
+      [state as unknown, start as unknown, (startAs ?? null) as unknown, words as unknown] as const
+    );
   };
   beforeEach(() => {
     errors = [];
@@ -233,5 +232,43 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     // Another entry is another page: the section and the query were the old one's.
     await page.getByRole('combobox', { name: 'Profile entry' }).selectOption('en_second');
     await expect.poll(async () => (await writes()).at(-1)).toEqual({ type: 'entry', target: 'en_second' });
+  });
+
+  it('offers the site’s own email and phone for words that are them, in one click (#6868)', async () => {
+    const state = createStarterState('business', 'Studio', false);
+    state.site.identity = { kind: 'Organization', email: 'ann@shop.test', telephone: '+44 20 7946 0018' };
+    const emailButton = () => page.getByRole('button', { name: 'Use email from Site details' });
+    await open(none, undefined, state, 'ann@shop.test');
+    expect(await emailButton().count()).toBe(0);
+    await kind().selectOption('email');
+    expect(await page.getByText('ann@shop.test').isVisible()).toBe(true);
+    expect(await writes()).toEqual([]);
+    // Half an address typed first is replaced, never saved on the way.
+    const field = page.getByRole('textbox', { name: 'Profile email address' });
+    await field.fill('ann');
+    await emailButton().click();
+    await expect.poll(writes).toEqual([{ type: 'email', target: 'ann@shop.test' }]);
+    expect(await field.inputValue()).toBe('ann@shop.test');
+    expect(await emailButton().count()).toBe(0);
+    expect(await page.locator('.field-error').count()).toBe(0);
+    await context.close();
+
+    await open(none, undefined, state, '+44 (20) 7946-0018');
+    await kind().selectOption('tel');
+    await page.getByRole('button', { name: 'Use phone from Site details' }).click();
+    await expect.poll(writes).toEqual([{ type: 'tel', target: '+442079460018' }]);
+  });
+
+  it('offers nothing over a link that already goes somewhere, or for other words (#6868)', async () => {
+    const state = createStarterState('business', 'Studio', false);
+    state.site.identity = { kind: 'Organization', email: 'ann@shop.test' };
+    const offer = () => page.getByRole('button', { name: /from Site details/ });
+    await open({ type: 'url', target: 'https://example.com' }, undefined, state, 'ann@shop.test');
+    await kind().selectOption('email');
+    expect(await offer().count()).toBe(0);
+    await context.close();
+    await open(none, undefined, state, 'Email us');
+    await kind().selectOption('email');
+    expect(await offer().count()).toBe(0);
   });
 });

@@ -34,6 +34,7 @@ export function ScalarField({
   copyOnly,
   sameTab,
   linkStart,
+  linkWords,
   clearable,
   tooLong,
   undescribed
@@ -57,6 +58,8 @@ export function ScalarField({
   sameTab?: boolean;
   /** For a link: the kind it opens as while it goes nowhere (LinkEditor's `startAs`). */
   linkStart?: 'url';
+  /** For a link: the words it shows, where they are a field of their own (LinkEditor's `words`). */
+  linkWords?: string;
   clearable?: boolean;
   tooLong?: (text: string) => string | undefined;
   /** For an image: why a picture in it needs no description (see ImageEditor). */
@@ -145,6 +148,7 @@ export function ScalarField({
           describedBy={[error ? `${id}-note` : '', notedBy ?? ''].filter(Boolean).join(' ') || undefined}
           sameTab={sameTab}
           startAs={linkStart}
+          words={linkWords}
         />
         {error ? (
           <div className="field-error" id={`${id}-note`}>
