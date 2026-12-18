@@ -34,9 +34,10 @@ const ENTRY = [
   'window.__store = useStore;',
   'window.__showProjectTasks = showProjectTasks;',
   "flushSync(() => useStore.setState({ screen: 'editor', rightTab: 'inspect', dockOpen: true, modal: { kind: 'cmdk' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
-  // Every dialog the store names from here on, for the test to read.
+  // Every time the store names a different dialog from here on (a new modal object, not any other store update), for the
+  // test to read.
   'window.__modals = [];',
-  'useStore.subscribe((s) => void window.__modals.push(s.modal?.kind ?? null));',
+  'useStore.subscribe((s, prev) => { if (s.modal !== prev.modal) window.__modals.push(s.modal?.kind ?? null); });',
   "function Modals() { const kind = useStore((s) => s.modal?.kind); return kind === 'export' ? h(ExportModal) : kind === 'cmdk' ? h(CommandMenu) : null; }",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('header', { className: 'toolbar' }, h(NotesControl)), h(Modals))));"
 ].join('\n');
