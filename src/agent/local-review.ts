@@ -7,7 +7,7 @@ import { maskCode } from '@shared/chat-mentions';
 import { describeLink } from '@shared/find-content';
 import { named } from './completeness';
 import { mentionedItems } from './local-items';
-import { quotedLabels, quotedPassages } from './local-buttons';
+import { quotedLabels, quotedPassages, similarHeadingElsewhere } from './local-buttons';
 import { paragraphHint } from './section-edit';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { isLocalStudent } from '@shared/ai-students';
@@ -107,6 +107,7 @@ interface Review {
   replacements?: string[];
   splits?: string[];
   destinations?: string[];
+  headings?: string[];
 }
 
 function* insertedItems(operations: EditOperation[]): Generator<unknown> {
@@ -427,11 +428,21 @@ function checkInsertionPage(state: ProjectState, operations: EditOperation[], re
   );
 }
 
-function reviewQuestion({ moves = [], orders = [], replacements = [], splits = [], destinations = [], removals, links }: Review) {
-  const extra = [moves, orders, replacements, splits, destinations].filter((list) => list.length);
+function reviewQuestion({
+  moves = [],
+  orders = [],
+  replacements = [],
+  splits = [],
+  destinations = [],
+  headings = [],
+  removals,
+  links
+}: Review) {
+  const extra = [moves, orders, replacements, splits, destinations, headings].filter((list) => list.length);
   if (extra.length) {
     if (links.length || removals.length || extra.length > 1)
       return ['Apply these changes to the site?', 'Keep the site as it is', 'Apply changes'] as const;
+    if (headings.length) return ['Replace this heading?', 'Keep the heading', 'Replace heading'] as const;
     if (destinations.length) return ['Add this section on the proposed page?', 'Cancel', 'Add section'] as const;
     if (splits.length) return ['Use part of your quoted text as a heading?', 'Cancel', 'Use heading'] as const;
     if (orders.length) return ['Change the order of these items?', 'Keep the order', 'Reorder items'] as const;
@@ -481,6 +492,39 @@ export async function approveLocalChanges(attempt: RunAttempt, operations: EditO
         true
       );
     review = localReviewDetails(session.state, operations, request);
+    if (
+      attempt.toolCaps.sectionEdits &&
+      !attempt.selected &&
+      !attempt.delegation &&
+      (attempt.authority.kind === 'site' || attempt.authority.kind === 'page')
+    ) {
+      const match = similarHeadingElsewhere(session.state, request, operations);
+      if (match) {
+        if (!attempt.checkedSimilarHeading) {
+          attempt.checkedSimilarHeading = true;
+          return refused(
+            attempt,
+            'INVALID_ARGUMENT',
+            'Nothing changed. The proposed heading differs by one word from another section. Read nodeId ' +
+              match.other.id +
+              ' with read_page. Compare both sections against the request before editing.',
+            true
+          );
+        }
+        review.headings = [
+          clean(match.page) +
+            ', section ' +
+            match.section +
+            ' would change from “' +
+            clean(match.previous) +
+            '” to “' +
+            clean(match.proposed) +
+            '”. Another section on this page already says “' +
+            clean(match.other.value) +
+            '”.'
+        ];
+      }
+    }
     if (attempt.authority.kind === 'site' && !attempt.delegation) {
       const warning = checkInsertionPage(session.state, operations, request);
       if (warning) review.destinations = [warning];
@@ -488,16 +532,19 @@ export async function approveLocalChanges(attempt: RunAttempt, operations: EditO
   } catch (err) {
     return refused(attempt, 'VALIDATION_FAILED', err instanceof Error ? err.message : 'Check the proposed changes.', true);
   }
-  const { removals, links, moves = [], orders = [], replacements = [], splits = [], destinations = [] } = review;
+  const { removals, links, moves = [], orders = [], replacements = [], splits = [], destinations = [], headings = [] } = review;
   const lines = [
     ...moves,
     ...orders,
     ...replacements,
     ...splits,
     ...destinations,
+    ...headings,
     ...links,
     ...removals.map((text) =>
-      moves.length || orders.length || replacements.length || splits.length || destinations.length ? 'Remove ' + text : text
+      moves.length || orders.length || replacements.length || splits.length || destinations.length || headings.length
+        ? 'Remove ' + text
+        : text
     )
   ];
   if (!lines.length) return null;
@@ -519,7 +566,13 @@ export async function approveLocalChanges(attempt: RunAttempt, operations: EditO
   if (attempt.work.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
   if (answer !== allow) {
     attempt.declinedLocalChange = true;
-    return refused(attempt, 'SCOPE_MISMATCH', 'The author did not confirm the change. Make no more changes in this request.', false);
+    return refused(
+      attempt,
+      'SCOPE_MISMATCH',
+      'The author did not confirm the change. Make no more changes in this request.',
+      false,
+      'You chose to keep the original.'
+    );
   }
   return session.revision === revision ? null : stale();
 }

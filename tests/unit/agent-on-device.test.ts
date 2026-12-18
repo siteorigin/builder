@@ -657,6 +657,64 @@ describe('SiteOrigin Studio’s own model loader', () => {
     }
   });
 
+  it.each(['correct', 'decline', 'approve'] as const)('checks a small change to a different heading before saving (%s)', async (choice) => {
+    const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
+    const page = session.state.pages[id];
+    const first = page.rootIds[0];
+    const last = page.rootIds.at(-1)!;
+    const text = 'Summer classes for young string players';
+    const setup = await session.apply(
+      {
+        operations: [
+          {
+            type: 'instance.setProp',
+            owner: { kind: 'page', id },
+            nodeId: last,
+            prop: 'heading',
+            value: 'Summer classes for string players'
+          }
+        ]
+      },
+      { label: 'Set up the closing section', source: 'user' }
+    );
+    expect(setup.ok).toBe(true);
+    const before = structuredClone(session.state);
+    const rename = (nodeId: string, key: string) => [
+      { id: 'r' + key, name: 'read_page', args: { pageId: id, nodeId } },
+      { id: 'w' + key, name: 'edit_section', args: { nodeId, action: 'set', field: 'heading', text } }
+    ];
+    const decide = vi.fn((choices: string[], _detail?: string) => {
+      expect(session.state).toEqual(before);
+      return choices[choice === 'approve' ? 1 : 0];
+    });
+    const target = choice === 'correct' ? last : first;
+    const { bodies, undo } = await send(
+      'Cambia el título de la sección final a «' + text + '».',
+      {},
+      [...rename(first, 'one'), ...rename(target, 'two')],
+      choice === 'decline' ? 'no-changes' : 'completed',
+      choice === 'decline' ? 'Nothing changed.' : 'Updated the heading.',
+      decide
+    );
+    expect(JSON.parse(String(bodies[2].messages.at(-1)?.content))).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', recoverable: true, message: expect.stringContaining(last) }
+    });
+    if (choice === 'correct') expect(decide).not.toHaveBeenCalled();
+    else
+      expect(decide).toHaveBeenCalledExactlyOnceWith(
+        ['Keep the heading', 'Replace heading'],
+        expect.stringMatching(/Calm, considered spaces.*Summer classes for young string players.*Summer classes for string players/s)
+      );
+    if (choice !== 'decline') {
+      const expected = structuredClone(before);
+      (expected.pages[id].nodes[target] as InstanceNode).props.heading = text;
+      expect(session.state).toEqual(expected);
+      expect((await undo()).ok).toBe(true);
+    }
+    expect(session.state).toEqual(before);
+  });
+
   it('recovers from a wrong heading on repeated numbered sections before anything is saved', async () => {
     const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
     const owner = { kind: 'page', id } as const;

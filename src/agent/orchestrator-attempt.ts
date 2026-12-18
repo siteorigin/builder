@@ -460,6 +460,8 @@ export class RunAttempt {
   declinedWrite = false;
   /** After declining a local change the author can ask for a different edit in a fresh turn. */
   declinedLocalChange = false;
+  /** One chance to compare a proposed heading with its near match before asking the author. */
+  checkedSimilarHeading = false;
   /** Pages the author has explicitly declined to remove during this request. */
   readonly retainedPages = new Set<string>();
   /**

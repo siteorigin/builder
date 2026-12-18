@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { misplacedDestination, misplacedHeading, misplacedButton, misplacedListEntry, withSectionCues } from '@agent/local-buttons';
+import {
+  similarHeadingElsewhere,
+  misplacedDestination,
+  misplacedHeading,
+  misplacedButton,
+  misplacedListEntry,
+  withSectionCues
+} from '@agent/local-buttons';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode } from '@shared/types';
 
@@ -45,6 +52,43 @@ describe('quoted button names in local editing', () => {
     expect(misplacedDestination(state, request, [set('Visit /contact/ today')])).toBeUndefined();
     expect(misplacedDestination(state, request, [set({ type: 'page', target: target.id }, 'primaryLink', first)])).toBeUndefined();
     expect(misplacedDestination(state, request, [set('/unknown/')])).toBeUndefined();
+  });
+
+  it('asks for a comparison only on an unambiguous one-word revision to a different heading', () => {
+    const { state, page, first, last } = fixture();
+    const proposed = 'Soirées musicales pour les jeunes artistes';
+    const existing = 'Soirées musicales pour les artistes';
+    const other = page.nodes[last] as InstanceNode;
+    const chosen = page.nodes[first] as InstanceNode;
+    other.props.heading = existing;
+    const rename = (value: string, nodeId = first): EditOperation => ({
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: page.id },
+      nodeId,
+      prop: 'heading',
+      value
+    });
+    const check = (value = proposed, nodeId = first) => similarHeadingElsewhere(state, 'Titre «' + value + '»', [rename(value, nodeId)]);
+    expect(check()?.other.id).toBe(last);
+    expect(check('Soirées musicales pour nos artistes')?.other.id).toBe(last);
+    expect(check(proposed, last)).toBeUndefined();
+    expect(check('Soirées pour les artistes')).toBeUndefined();
+    expect(check('Événements pour nos jeunes artistes')).toBeUndefined();
+    expect(check('Soirées musicales pour les artistes du quartier')).toBeUndefined();
+    expect(similarHeadingElsewhere(state, 'A brand new heading', [rename(proposed)])).toBeUndefined();
+    expect(
+      similarHeadingElsewhere(state, 'Change “' + chosen.props.heading + '” to “' + proposed + '”.', [rename(proposed)])
+    ).toBeUndefined();
+    expect(
+      similarHeadingElsewhere(state, 'Rename ' + chosen.props.heading + ' to “' + proposed + '”.', [rename(proposed)])
+    ).toBeUndefined();
+    expect(similarHeadingElsewhere(state, 'New heading “' + proposed + '”', [rename(proposed), rename('Other', last)])).toBeUndefined();
+    chosen.props.heading = 'Soirées musicales pour les meilleurs artistes';
+    expect(check()).toBeUndefined();
+    chosen.props.heading = 'Our next visits';
+    page.rootIds.push('n_copy');
+    page.nodes.n_copy = { ...structuredClone(other), id: 'n_copy' };
+    expect(check()).toBeUndefined();
   });
 
   it('requests another read only for a duplicated value and a unique different list heading', () => {

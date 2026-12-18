@@ -556,6 +556,8 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
       mutating &&
       offered &&
       !attempt.restored &&
+      // The author kept the original. Counting that choice as a second failure can undo earlier work.
+      !attempt.declinedLocalChange &&
       !designLocked &&
       !(attempt.stepped && call.name === 'step_history') &&
       !NOTE_WRITES.has(call.name) &&

@@ -209,6 +209,62 @@ export function misplacedHeading(state: ProjectState, text: string, operations: 
   return `That heading belongs to a different section. Nothing was applied. Read nodeId ${id} with read_page and check the section against the request before editing.`;
 }
 
+// A small revision to an existing heading can land on an unrelated section.
+// Treat it as a reason to compare the two, never as permission to retarget.
+function headingWords(value: string) {
+  return normalize(value).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+}
+
+function oneWordApart(a: string[], b: string[]) {
+  const shorter = Math.min(a.length, b.length);
+  if (shorter < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let head = 0;
+  while (head < shorter && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < shorter - head && a.at(-1 - tail) === b.at(-1 - tail)) tail++;
+  return head > 0 && tail > 0 && head + tail === Math.max(a.length, b.length) - 1;
+}
+
+export function similarHeadingElsewhere(state: ProjectState, text: string, operations: EditOperation[]) {
+  const [op] = operations;
+  if (
+    operations.length !== 1 ||
+    op.type !== 'instance.setProp' ||
+    op.owner.kind !== 'page' ||
+    op.itemId ||
+    op.field ||
+    op.prop !== 'heading' ||
+    typeof op.value !== 'string'
+  )
+    return;
+  const quoted = quotes(text);
+  if (quoted.length !== 1 || quoted[0].value !== op.value) return;
+  const next = headingWords(op.value);
+  if (next.length < 5) return;
+  const page = state.pages[op.owner.id];
+  if (!page?.rootIds.includes(op.nodeId)) return;
+  function heading(id: string) {
+    const node = page.nodes[id];
+    if (node?.kind !== 'instance') return;
+    const field = state.components[node.definitionId]?.properties.heading;
+    const value = node.props.heading;
+    if (field?.type === 'string' && !field.format && typeof value === 'string' && value.trim() && value.length <= 160) return value;
+  }
+  const previous = heading(op.nodeId);
+  if (!previous || normalize(previous) === normalize(op.value) || oneWordApart(headingWords(previous), next)) return;
+  const instruction = text.slice(0, quoted[0].start) + ' ' + text.slice(quoted[0].end);
+  if (normalize(instruction).includes(normalize(previous))) return;
+  let other;
+  for (const id of page.rootIds) {
+    if (id === op.nodeId) continue;
+    const value = heading(id);
+    if (!value || !oneWordApart(headingWords(value), next)) continue;
+    if (other || !/^[\w-]{1,64}$/u.test(id)) return;
+    other = { id, value };
+  }
+  if (other) return { previous, proposed: op.value, other, page: page.title, section: page.rootIds.indexOf(op.nodeId) + 1 };
+}
+
 /** A list item copied into both columns can mean the model has confused
  * two neighbouring lists. Only ask for another read if the author quoted
  * a unique heading from a different list and supplied the new copy once. */
