@@ -1,0 +1,89 @@
+@layer components {
+  /* A person's mark (AuthorAvatar.tsx, #6847): round by nature, their portrait cut to fill it, or their initials on a
+     neutral face with no hue. Three sizes: 24px beside a byline's credit or a co-author choice, 32px in a directory row,
+     72px at the head of their profile. A hairline ring keeps a pale portrait's edge on either appearance. */
+  .author-avatar {
+    position: relative;
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--active);
+    color: var(--text-2);
+  }
+  .author-avatar::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    pointer-events: none;
+  }
+  .author-avatar.md {
+    width: 32px;
+    height: 32px;
+  }
+  .author-avatar.lg {
+    width: 72px;
+    height: 72px;
+  }
+  /* A portrait is a head and shoulders: cut a little above its middle, so the face stays in the circle. */
+  .author-avatar img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 28%;
+  }
+  .author-avatar-initials {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    user-select: none;
+  }
+  .author-avatar.md .author-avatar-initials {
+    font-size: 12px;
+  }
+  .author-avatar-blank {
+    width: 55%;
+    height: 55%;
+    color: var(--text-3);
+  }
+  .author-avatar.lg .author-avatar-initials {
+    font-size: 24px;
+    letter-spacing: 0.01em;
+  }
+  /* What stands in a person's place when no profile does: no face of its own, only an outline around a glyph. A name
+     written out for one post takes a dashed ring, so it never reads as one of the directory's people. */
+  .author-avatar.credit-mark {
+    background: none;
+    color: var(--text-2);
+  }
+  .author-avatar.credit-mark::after {
+    box-shadow: none;
+    border: 1px dashed var(--border-control);
+  }
+  .author-avatar.credit-mark svg {
+    width: 13px;
+    height: 13px;
+  }
+  .author-avatar.md.credit-mark svg {
+    width: 16px;
+    height: 16px;
+  }
+  .author-avatar.credit-mark.new::after {
+    border-style: solid;
+  }
+  /* An author the directory no longer has: the warning's amber, with its glyph and the words beside it. */
+  .author-avatar.credit-mark.missing {
+    background: var(--amber-soft);
+    color: var(--amber);
+  }
+  .author-avatar.credit-mark.missing::after {
+    border: 0;
+  }
+}

@@ -1,5 +1,7 @@
 @layer components {
-  /* A post's byline (#4331): its credits in order, one per line with their actions, then the field that adds one. */
+  /* A post's byline (#4331): its credits in order, one per row with their actions, then the field that adds one. Each
+     credit is marked as the person it names (#6847): one of the site's authors by their portrait or initials and their
+     role, a name written out for this post alone by a dashed ring and "This post only", a missing author in amber. */
   .byline {
     display: flex;
     flex-direction: column;
@@ -14,44 +16,86 @@
     padding: 0;
     list-style: none;
   }
+  /* A row, not a box: the mark, the name over what it is, and the actions level with the name's first line. */
   .byline-credit {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
-    min-height: 28px;
-    padding-block: 2px;
-    padding-inline: 8px 4px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    background: var(--panel);
+    min-height: 32px;
+    padding-block: 4px;
+  }
+  .byline-credit > .author-avatar {
+    margin-top: 3px;
   }
   .byline-name {
     display: flex;
     flex: 1;
-    align-items: center;
-    gap: 6px;
+    flex-direction: column;
+    align-items: flex-start;
     min-width: 0;
+    padding-top: 5px;
+  }
+  /* The whole name, however long: wrapped, never cut, so two credits that start alike still differ. */
+  /* The badge's gap is the line's, not a margin of its own, so a badge that wraps under a long name starts at its edge. */
+  .byline-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+    max-width: 100%;
     font-size: 13px;
     line-height: 20px;
+    overflow-wrap: anywhere;
   }
   .byline-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .byline-kind {
-    flex: none;
-    color: var(--text-2);
-    font-size: 12px;
-  }
-  .byline-rename {
-    flex: 1;
     min-width: 0;
+  }
+  .byline-title .badge {
+    height: 18px;
+  }
+  .byline-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 6px;
+    max-width: 100%;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .byline-meta.warn {
+    color: var(--amber);
+  }
+  .byline-link.link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 24px;
+    margin-top: 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .byline-link svg {
+    width: 13px;
+    height: 13px;
+  }
+  /* A written name being renamed: the field in the name's column, and why it was not saved right under it. */
+  .byline-rename {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .byline-rename > .input {
+    width: 100%;
   }
   .byline-actions {
     display: flex;
     flex: none;
-    gap: 2px;
+    gap: 0;
+    margin-top: 1px;
   }
   .byline-add {
     position: relative;
@@ -61,7 +105,7 @@
     z-index: var(--z-popover);
     inset-inline: 0;
     top: calc(100% + 4px);
-    max-height: 240px;
+    max-height: 288px;
     margin: 0;
     padding: 4px;
     overflow-y: auto;
@@ -74,41 +118,105 @@
   .byline-options[hidden] {
     display: none;
   }
+  /* A person: their mark, their name over their role. A way to credit what was typed: its glyph and what it does. */
   .byline-option {
     display: flex;
-    align-items: baseline;
+    align-items: flex-start;
     gap: 8px;
-    padding: 4px 8px;
+    min-height: 36px;
+    padding: 6px 8px;
     border-radius: var(--r-sm);
     font-size: 13px;
     line-height: 20px;
   }
+  /* Level with the name's first line, as in the byline above, however the name and role wrap. */
+  .byline-option > .author-avatar {
+    margin-top: -2px;
+  }
+  /* The ways to credit what was typed, set off from the people above them. */
+  .byline-option.after-people {
+    position: relative;
+    margin-top: 9px;
+  }
+  .byline-option.after-people::before {
+    content: '';
+    position: absolute;
+    inset-inline: 4px;
+    top: -5px;
+    border-top: 1px solid var(--border);
+  }
+  /* The option Enter takes: the house selected row, the accent tint inside a 1px accent ring (CommandMenu), never the
+     faint hover fill alone. An outline, so it holds in forced colours. */
   .byline-option.active {
-    background: var(--hover);
+    background: var(--accent-soft);
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+  .byline-option-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
   }
   .byline-option-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .byline-option-detail {
-    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 6px;
     color: var(--text-2);
     font-size: 12px;
     line-height: 16px;
+    overflow-wrap: anywhere;
   }
-  .byline-clear {
-    align-self: flex-start;
+  /* The author's name is written out in the byline already: choosing them adds a second credit, not a link. */
+  .byline-option-note {
+    margin-top: 2px;
+    color: var(--text-2);
+    font-size: 12px;
+    font-style: italic;
+    line-height: 16px;
   }
+  /* Which of two authors who share a name this is: their address, as the profile names it. */
+  .byline-address {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  /* On the selected option's tint the marks keep their contrast: initials at text strength, rings at the tinted
+     control edge (tokens.css), as a badge on a selected row does. */
+  .byline-option.active .author-avatar-initials {
+    color: var(--text);
+  }
+  .byline-option.active .author-avatar.credit-mark:not(.missing)::after {
+    border-color: var(--border-control-tinted);
+  }
+  .byline-option.active .author-avatar.credit-mark {
+    color: var(--text);
+  }
+  /* Whether new posts are credited to this byline's author: the switch on its own row, the author to choose under it. */
   .byline-default {
     display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-top: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    margin-top: 12px;
   }
   .byline-default > .switch-row {
-    flex: 1;
     min-width: 0;
+  }
+  .byline-default > .select {
+    width: 100%;
+  }
+  .byline-default .field-hint {
+    text-wrap: pretty;
+  }
+  /* At the label's size, at the end of its row. */
+  .byline-clear.link-btn {
+    font-size: 12px;
   }
   .byline-default-note {
     margin-top: 6px;

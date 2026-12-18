@@ -38,6 +38,7 @@ import { showProjectNotes } from '../lib/project-tasks';
 import { shareMode, type ShareMode } from '../lib/share-mode';
 import { openContributors } from './ContributorsDialog';
 import { livePeers, peerColor } from '../lib/live-marks';
+import { initialsOf } from '../lib/initials';
 import { presenceWhere } from '../lib/remote-view';
 import {
   freshPress,
@@ -1484,19 +1485,6 @@ function GuestRow({
       )}
     </li>
   );
-}
-
-/** A guest's mark in their canvas colour: their initials, one or two, as the name list's identity rather than a status dot. */
-function initialsOf(name: string): string {
-  const words = name
-    .trim()
-    .split(/[\s-]+/)
-    .filter(Boolean);
-  const letters = words.length > 1 ? [words[0], words.at(-1)!] : words;
-  return letters
-    .map((w) => [...w][0] ?? '')
-    .join('')
-    .toUpperCase();
 }
 
 /**
