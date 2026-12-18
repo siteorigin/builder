@@ -788,5 +788,6 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     // A second failure offers another try.
     await emit('preview:load-failed', { url: '', frame: tablet.name });
     await poll(() => page.locator('.size-compare-card[data-size="tablet"] .size-compare-retry').count()).toBe(1);
+    expect(await page.evaluate('document.activeElement?.className')).toBe('size-compare-retry');
   });
 });

@@ -472,7 +472,10 @@ function CompareFrame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [origin, session, attempt]);
 
-  const retry = () => {
+  // A try started from the keyboard hands focus back to the button if the page fails again, so another try is a key away.
+  const refocus = useRef(false);
+  const retry = (e: { detail: number }) => {
+    refocus.current = e.detail === 0;
     view.current = null;
     edges.current = { top: true, bottom: false };
     asks.current.clear();
@@ -678,7 +681,19 @@ function CompareFrame({
           <span>
             <span className="sr-only">{card.name}: </span>The page did not load at this size.
           </span>
-          <button type="button" className="size-compare-retry" onClick={retry}>
+          <button
+            type="button"
+            className="size-compare-retry"
+            // A press never takes focus from the canvas, whose text being edited would end on the blur.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={retry}
+            ref={(b) => {
+              if (b && refocus.current) {
+                refocus.current = false;
+                b.focus();
+              }
+            }}
+          >
             Try again<span className="sr-only"> at {card.name}</span>
           </button>
         </p>
