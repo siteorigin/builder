@@ -366,9 +366,10 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
     }`);
     await post('track', { selected: { ctx: 'page:p', node: 'hero', items: '' }, hovered: null });
     await frame.evaluate(`scrollTo({ top: 300, behavior: 'instant' })`);
+    const docHeight = await frame.evaluate('document.documentElement.scrollHeight');
     await expect
       .poll(async () => (await replies('rects')).at(-1)?.payload.viewport)
-      .toEqual({ width: 900, height: 600, scrollY: 300, broken: true });
+      .toEqual({ width: 900, height: 600, docHeight, scrollY: 300, broken: true });
   });
 
   it('ends once its wait is over, where the page got to', async () => {
