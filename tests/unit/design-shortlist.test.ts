@@ -235,6 +235,8 @@ describe('what a saved design can be opened as', () => {
   it('is the very release saved, while it is offered, under a newer one too', () => {
     const now = savedDesignNow(cafe, at([harbor(v1)]));
     expect(now).toMatchObject({ state: 'ready', kit: { id: 'cafe' }, theme: { choice: { release: { version: '1.0.0' } } } });
+    // The theme's other kit is itself, not its first.
+    expect(savedDesignNow(save(harbor(v1), 'gallery'), at([harbor(v1)]))).toMatchObject({ state: 'ready', kit: { id: 'gallery' } });
     const under = savedDesignNow(cafe, at([harbor(release('1.1.0', 'b', ['cafe']), v1)]));
     expect(under).toMatchObject({ state: 'ready', theme: { choice: { release: { version: '1.0.0' } } } });
     // The release without the style saved, or another copy of its version, is not the design saved.
