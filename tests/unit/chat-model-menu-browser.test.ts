@@ -58,7 +58,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  'window.so = { patch: (p) => useStore.setState(p), write: () => { useStore.setState({ chatDrafts: {} }); writePageWithAi(useStore.getState().pageId); }, show: (id, messages) => useStore.setState({ conversation: { id, title: "Models", createdAt: time, messages } }), drafted: () => useStore.getState().chatDrafts.c_m, shots: (list) => useStore.setState({ chatScreenshots: { c_m: list } }), arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, variationsStage: () => useStore.getState().designVariations, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
+  'window.so = { patch: (p) => useStore.setState(p), write: () => { useStore.setState({ chatDrafts: {} }); writePageWithAi(useStore.getState().pageId); }, show: (id, messages) => useStore.setState({ conversation: { id, title: "Models", createdAt: time, messages } }), drafted: () => useStore.getState().chatDrafts.c_m, shots: (list) => useStore.setState({ chatScreenshots: { c_m: list } }), arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), picks: () => useStore.getState().chatModels, modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, variationsStage: () => useStore.getState().designVariations, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
 ].join('\n');
 
 /**
@@ -66,7 +66,7 @@ const ENTRY = [
  * applies them; sends and model lists are recorded. Anything else answers a promise of nothing.
  */
 const BRIDGE = `
-  window.bridge = { calls: [], waiting: [], localModels: { ok: true, models: ['first-model'], server: 'http://127.0.0.1:9/v1' } };
+  window.bridge = { calls: [], waiting: [], heard: {}, localModels: { ok: true, models: ['first-model'], server: 'http://127.0.0.1:9/v1' } };
   const b = window.bridge;
   b.release = () => b.waiting.splice(0).forEach((go) => go());
   const answers = {
@@ -78,6 +78,7 @@ const BRIDGE = `
       else done(b.settings);
     })),
     'app.getSettings': () => b.settings,
+    'app.editorModels': () => b.editorModels,
     'ai.providers': () => b.providers,
     'ai.localModels': () => b.localModels,
     'ai.send': () => ({ ok: true, runId: 'run_1' }),
@@ -87,7 +88,10 @@ const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
-      if (path === 'on') return () => {};
+      if (path === 'on') {
+        (b.heard[args[0]] ??= []).push(args[1]);
+        return () => {};
+      }
       b.calls.push([path, ...args]);
       return Promise.resolve(answers[path] ? answers[path](...args) : undefined);
     }
@@ -683,6 +687,117 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       expect((await size('.chat-log')).height).toBeLessThan(71);
       expect(last.height).toBeGreaterThanOrEqual(90);
       expect(last.y + last.height).toBeLessThanOrEqual(shorter);
+    });
+  });
+
+  describe('a chat whose offline model is missing (#6980)', () => {
+    const DRAFT = 'Which pages need images?';
+    const PINNED = { provider: 'local', id: 'siteorigin-qwen3.5-2b', onDevice: 'local-2b' };
+    const row = (target: string, phase: string) => ({ target, phase, version: 'test', bytes: 1000, received: 0 });
+    let sequence = 0;
+    const status = (phase: string, active: string | null = null, small = 'available') => ({
+      sequence: ++sequence,
+      platform: 'darwin-arm64',
+      downloads: true,
+      memory: { total: 1, available: 1 },
+      recommended: null,
+      active,
+      models: [row('local-2b', phase), row('local-0.8b', small)]
+    });
+    const tell = (s: object) =>
+      page.evaluate((next) => {
+        const { bridge } = globalThis as unknown as { bridge: { editorModels: unknown; heard: Record<string, ((s: unknown) => void)[]> } };
+        bridge.editorModels = next;
+        for (const hear of bridge.heard['app:editorModels'] ?? []) hear(next);
+      }, s);
+    const returning = async (messages: object[], first: object, pick: object = PINNED) => {
+      await mount([hosted('openai', true)], 'openai');
+      await tell(first);
+      await page.evaluate(
+        ([list, pick]) => {
+          const { so, bridge } = globalThis as unknown as {
+            so: { show(id: string, m: unknown): void; patch(p: object): void };
+            bridge: { settings: { ai: object } };
+          };
+          so.show('c_m', list);
+          so.patch({ chatModels: { c_m: pick }, settings: { ...bridge.settings, ai: { ...bridge.settings.ai, editorModel: 'local-2b' } } });
+        },
+        [messages, pick] as const
+      );
+    };
+    const earlier = [
+      { id: 'm1', role: 'user', text: 'Hello', time: '2026-11-27T00:00:00.000Z' },
+      { id: 'm2', role: 'assistant', text: 'Hi.', time: '2026-11-27T00:00:00.000Z' }
+    ];
+    const box = () => page.locator('.composer textarea');
+    const says = (text: string) => page.getByText(text, { exact: true }).waitFor();
+
+    it.each([
+      ['with messages', earlier],
+      ['with none', []]
+    ])('leads to the named size and comes back with its draft unsent, %s', async (_, messages) => {
+      await returning(messages, status('available'));
+      await says('Studio One 2B isn’t on this computer. Download it to continue this chat.');
+      expect(await page.getByText(/Wait for it/).count()).toBe(0);
+      await page.getByRole('button', { name: 'Choose another model' }).waitFor();
+      await page.getByRole('button', { name: 'Download Studio One 2B', exact: true }).click();
+      expect(await modal()).toEqual({ kind: 'settings', tab: 'ai', editorModel: 'local-2b' });
+      await page.evaluate('so.patch({ modal: null })');
+
+      await tell(status('downloading'));
+      await says('Downloading Studio One 2B…');
+      await page.getByRole('button', { name: 'View progress', exact: true }).waitFor();
+      await tell(status('loading'));
+      await says('Starting Studio One 2B… You can continue this chat when it’s ready.');
+      // Another size being ready is not this chat's.
+      await tell(status('installed', 'local-0.8b', 'ready'));
+      await page.getByRole('button', { name: 'Start Studio One 2B', exact: true }).focus();
+      expect(await box().count()).toBe(0);
+
+      await tell(status('ready', 'local-2b'));
+      await expect.poll(() => box().inputValue()).toBe(DRAFT);
+      // The keyboard was on a button that went: it goes on in the message box.
+      await expect.poll(() => box().and(page.locator(':focus')).count()).toBe(1);
+      await modelButton('Studio One 2B on this computer').waitFor();
+      expect(await page.evaluate('so.drafted()')).toBe(DRAFT);
+      for (const path of ['ai.send', 'app.setSettings', 'app.changeEditorModel']) expect(await calls(path)).toEqual([]);
+    });
+
+    it('keeps its own size beside another default, and goes on in the message box once Settings close', async () => {
+      const small = { provider: 'local', id: 'siteorigin-qwen3.5-0.8b', onDevice: 'local-0.8b' };
+      const pins = () => page.evaluate('JSON.stringify(so.picks())');
+      await returning(earlier, status('ready', 'local-2b'), small);
+      const pinned = await pins();
+      expect(JSON.parse(pinned as string)).toEqual({ c_m: small });
+      await page.getByRole('button', { name: 'Download Studio One 0.8B', exact: true }).click();
+      expect(await modal()).toEqual({ kind: 'settings', tab: 'ai', editorModel: 'local-0.8b' });
+      // Downloaded in Settings, it still isn't the size they start, and then it is.
+      await tell(status('ready', 'local-2b', 'installed'));
+      await says('Studio One 0.8B is downloaded but not in use. Choose Use for new chats in Settings to start it.');
+      expect(await box().count()).toBe(0);
+      await tell(status('installed', 'local-0.8b', 'ready'));
+      await modelButton('Studio One 0.8B on this computer').waitFor();
+      await page.evaluate('document.activeElement?.blur(); so.patch({ modal: null })');
+      await expect.poll(() => box().and(page.locator(':focus')).count()).toBe(1);
+      expect(await pins()).toBe(pinned);
+      expect(await box().inputValue()).toBe(DRAFT);
+      expect(await calls('ai.send')).toEqual([]);
+      // Only the author's Send sends it, to the size this chat was kept on.
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+      const [sent] = await calls('ai.send');
+      expect(sent[0]).toBe(DRAFT);
+      expect(JSON.stringify(sent)).toContain('local-0.8b');
+    });
+
+    it('offers no download it can’t make, and keeps the choice of another model', async () => {
+      await returning(earlier, { ...status('available'), downloads: false });
+      await says('Studio One 2B needs a download, which requires preview access. Choose another model to continue this chat.');
+      expect(await page.getByRole('button', { name: /Studio One 2B|offline models/ }).count()).toBe(0);
+      await page.getByRole('button', { name: 'Choose another model' }).click();
+      await page.getByRole('menuitemradio', { name: /^GPT B/ }).click();
+      await expect.poll(() => box().inputValue()).toBe(DRAFT);
+      expect(await calls('ai.send')).toEqual([]);
     });
   });
 

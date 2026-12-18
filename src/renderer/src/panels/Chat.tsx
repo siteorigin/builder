@@ -32,6 +32,7 @@ import { ChatNotices } from './chat/ChatNotices';
 import { QuestionCard } from './chat/QuestionCard';
 import { Composer } from './chat/Composer';
 import { AiSetup } from './chat/AiSetup';
+import { RecoveryActions } from './chat/RecoveryActions';
 import './Chat.css';
 
 export { Md } from './chat/Markdown';
@@ -102,14 +103,14 @@ export function Chat() {
     announce,
     elsewhereNote
   } = state;
-  const { waitingForDevice, provider, configured, anyConnected, settingUp, freeTier, msgs } = model;
+  const { recovery, provider, configured, anyConnected, settingUp, freeTier, msgs } = model;
   const { chatRoot } = shortcuts;
   const { asking } = run;
   const { openNamed } = box;
   const { headroomId } = recipient;
   const { turnForks, turnDirections } = tree;
   const { privacyLead } = target;
-  const { openSettings, openProviderSettings, useFreeTier, connectedModelButton } = models;
+  const { openSettings, openSetup, openProviderSettings, useFreeTier, connectedModelButton } = models;
   const { changedTarget } = requests;
   const { chipPopover } = menus;
   const { draftLink } = moves;
@@ -186,10 +187,12 @@ export function Chat() {
       )}
       {!requestsUnavailable && !configured && !asking && msgs.length > 0 && (
         <div className="chat-connect">
-          {waitingForDevice ? (
+          {recovery ? (
             <>
-              <span>{waitingForDevice}</span>
-              <span className="chat-connect-actions">{connectedModelButton(true, true)}</span>
+              <span role="status">{recovery.text}</span>
+              <RecoveryActions className="chat-connect-actions" small recovery={recovery} state={state} onOpen={openSetup}>
+                {connectedModelButton(!recovery.action, true)}
+              </RecoveryActions>
             </>
           ) : anyConnected ? (
             <>

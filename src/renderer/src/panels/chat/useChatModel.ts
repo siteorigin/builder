@@ -6,6 +6,8 @@ import { localStudentName } from '@shared/ai-students';
 import { chatAi, chatModelFor, defaultChatModel, deviceThinkingFor, storedPick } from '../../lib/chatModel';
 import { routingFrontier } from '../../lib/chatQueue';
 import { useBundledModel } from '../../lib/bundled-model';
+import { useOffline } from '../../lib/connection';
+import { deviceRecovery } from '../../lib/device-recovery';
 import { isRemoteShell } from '../../lib/remote-session';
 import type { ChatState } from './useChatState';
 
@@ -67,8 +69,9 @@ export function useChatModel(chat: { state: ChatState }) {
             );
           }
         };
-  const waitingForDevice =
-    pinned && pinned !== device ? `${localStudentName(pinned)} isn’t loaded. Wait for it or choose another model.` : null;
+  const noNetwork = useOffline();
+  /** This chat's own offline model isn't ready (#6980): what it is waiting for, and the way to get it back. */
+  const recovery = pinned && pinned !== device ? deviceRecovery(pinned, editorModels, settings?.ai.editorModel ?? null, noNetwork) : null;
   const offline = useSyncExternalStore(
     predictRecipient || installed ? watchNetwork : ignoreNetwork,
     () => (predictRecipient || installed) && navigator.onLine === false,
@@ -90,7 +93,7 @@ export function useChatModel(chat: { state: ChatState }) {
   const anyConnected =
     !!device || providers.some((p) => p.configured && (p.id === 'local' ? p.check?.ok : p.id === 'siteorigin' ? p.serviceCheck?.ok : true));
   /** Nothing connected and nothing to switch to: the chat is where AI is set up (#6137). */
-  const settingUp = !configured && !waitingForDevice && !anyConnected;
+  const settingUp = !configured && !recovery && !anyConnected;
   const freeTier = providers.find((p) => p.id === 'siteorigin');
   // The local server or model failed the last time anything asked it: Chat says so instead of offering starters.
   const notReady = configured && provider?.id === 'local' && provider.check && !provider.check.ok ? provider.check : null;
@@ -105,7 +108,7 @@ export function useChatModel(chat: { state: ChatState }) {
     device,
     installed,
     deviceThinking,
-    waitingForDevice,
+    recovery,
     offlineAvailable,
     offline,
     paidFrontier,

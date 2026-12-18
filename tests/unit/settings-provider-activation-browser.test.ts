@@ -52,7 +52,7 @@ const ENTRY = [
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { hostAiProblem } from ${src('renderer/src/lib/live-session')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
-  'window.mount = (providers, provider, viewed, { enabled = true, baseURL = "http://127.0.0.1:9/v1", toolMode = "native", localModels, holdFirst = false, offlinePhase } = {}) => {',
+  'window.mount = (providers, provider, viewed, { enabled = true, baseURL = "http://127.0.0.1:9/v1", toolMode = "native", localModels, holdFirst = false, offlinePhase, editorModel } = {}) => {',
   '  window.bridge.held = holdFirst;',
   '  if (localModels) window.bridge.answers["ai.localModels"] = () => localModels;',
   "  const settings = { appearance: 'system', developerMode: false, externalEditor: { kind: 'system' }, gitSnapshots: false, liveRelayUrl: null, shortcuts: { askAi: 'Mod+J' }, ai: { provider, models: { siteorigin: 'siteorigin-qwen4-35b-a3b', openai: 'gpt-a', anthropic: 'claude-a', local: '' }, local: { baseURL, allowRemote: false, toolMode, contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: false, ...(enabled ? {} : { enabled: false }) } };",
@@ -61,11 +61,12 @@ const ENTRY = [
   '    const ready = offlinePhase === "ready";',
   '    Object.assign(settings.ai, { enabled: true, editorModel: target, routing: ready ? "fixed" : "automatic" });',
   '    window.bridge.answers["app.editorModels"] = () => ({ sequence: 1, platform: "darwin-arm64", downloads: false, memory: { total: 16 * 1024 ** 3, available: 7 * 1024 ** 3 }, recommended: target, active: ready ? target : null, models: [{ target, inMemory: ready, phase: offlinePhase, bytes: 1000, received: 1000, version: "test", canReload: offlinePhase === "error" }] });',
+  '    if (editorModel) { const one = window.bridge.answers["app.editorModels"](); one.models.unshift({ target: "local-0.8b", phase: "available", bytes: 1000, received: 0, version: "test" }); window.bridge.answers["app.editorModels"] = () => one; }',
   '    window.setReplyBusy = (busy) => flushSync(() => useStore.setState({ aiRuns: busy ? { active: {} } : {} }));',
   '  }',
   '  window.bridge.settings = settings;',
   '  window.bridge.providers = providers;',
-  "  flushSync(() => useStore.setState({ settings, providers, modal: { kind: 'settings', tab: 'ai', ...(viewed ? { provider: viewed } : {}) } }));",
+  "  flushSync(() => useStore.setState({ settings, providers, modal: { kind: 'settings', tab: 'ai', ...(viewed ? { provider: viewed } : {}), ...(editorModel ? { editorModel } : {}) } }));",
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(SettingsModal), h(ConfirmHost))));",
   '};',
   // What the Share menu says beside Allow AI editing, from the same store.
@@ -173,6 +174,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
       toolMode?: string;
       holdFirst?: boolean;
       offlinePhase?: 'installed' | 'error' | 'ready';
+      editorModel?: 'local-2b';
       localModels?: { ok: boolean; models: string[]; message?: string; server?: string };
     } = {}
   ) => {
@@ -238,6 +240,18 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
       expect(await defaultChoice()).toBe('Automatic routing');
     }
   );
+
+  it('opens at the offline model a chat asked for, with its action next (#6980)', async () => {
+    await mount([free(), hosted('openai', false)], 'openai', undefined, undefined, { offlinePhase: 'installed', editorModel: 'local-2b' });
+    const row = page.getByRole('group', { name: 'Studio One 2B', exact: true });
+    await expect.poll(() => row.and(page.locator(':focus')).count()).toBe(1);
+    await page.keyboard.press('Tab');
+    const start = page.getByRole('button', { name: 'Start Studio One 2B', exact: true });
+    expect(await start.and(page.locator(':focus')).count()).toBe(1);
+    // Nothing starts until it is pressed.
+    expect(await asked('app.changeEditorModel')).toBe(0);
+    expect(await asked('app.setSettings')).toBe(0);
+  });
 
   it('shows available memory and keeps Free memory disabled during a reply', async () => {
     await mount([free(), hosted('openai', true)], 'openai', undefined, undefined, { offlinePhase: 'ready' });

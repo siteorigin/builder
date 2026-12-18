@@ -348,7 +348,7 @@ export function SettingsModal() {
   // provider stands is known (a set-up local server's models included, as they may be all there is to choose), and
   // never against the author: a row they opened or closed, or one asked for, wins. Saved keys that can't be read are
   // left to their own repair.
-  const landed = useRef(viewed !== null);
+  const landed = useRef(viewed !== null || revealModel !== null);
   useEffect(() => {
     if (landed.current || !settings || tab !== 'ai' || !aiFeaturesOn({ settings })) return;
     if ((Object.keys(PROVIDER_LABELS) as ProviderId[]).some((id) => !providers.some((p) => p.id === id))) return;

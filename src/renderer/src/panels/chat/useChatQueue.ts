@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { localStudentName } from '@shared/ai-students';
 import { codeModeOff, turnQuestions, type ChatContext, type SteerResult } from '@shared/api';
 import {
   api,
@@ -75,7 +76,7 @@ export function useChatQueue(chat: {
     setAnnounce,
     focusComposer
   } = chat.state;
-  const { routed, waitingForDevice, paidFrontier, configured, msgs } = chat.model;
+  const { routed, recovery, paidFrontier, configured, msgs } = chat.model;
   const { runHere, running, queuedHere, waiting, compactions } = chat.run;
   const { working, workingUser, next, notice } = chat.recipient;
   const { st, scope, draftContext } = chat.target;
@@ -345,13 +346,21 @@ export function useChatQueue(chat: {
     const head = queue.items[0];
     // It goes on its own only where it was meant to go when it was queued, and to a model known to have this
     // conversation's messages, as a handed request does.
-    if (!destination) return pause(queue.conversationId, waitingForDevice ?? 'The AI is not set up. Connect a provider, then resume.');
+    if (!destination)
+      return pause(
+        queue.conversationId,
+        // Kept while the model downloads and starts, so it says what holds the queue rather than how far that has got.
+        recovery
+          ? `${localStudentName(recovery.target)} wasn’t ready. Check the model under the box, then resume.`
+          : 'The AI is not set up. Connect a provider, then resume.'
+      );
     if (!sameDestination(head, destination) || !!chatNotice(msgs, next, routed, compactions) || (msgs.length > 0 && next?.id == null))
       return pause(queue.conversationId, 'Your next message goes to another model now. Check the model under the box, then resume.');
     sendQueued(queue, head, true);
     // `send` reads the state it needs when it runs; `next` is compared by what it names.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queue, queuedTurn, queueIdle, destination, msgs]);
+  const setupFirst = recovery ? `Available when ${localStudentName(recovery.target)} is ready` : 'Connect a provider first';
   /** Queued follow-ups wait to go by themselves: nothing else is sent before them. */
   const queuePending = !!queue && !queue.paused;
   /**
@@ -368,7 +377,7 @@ export function useChatQueue(chat: {
       const why = steerRefusal(item.context, runMode ?? 'edit', workingUser?.context);
       return why ? `Goes once this request finishes. ${why}` : undefined;
     }
-    if (!configured) return 'Connect a provider first';
+    if (!configured) return setupFirst;
     return queueIdle ? undefined : 'Available in a moment';
   };
   /** Why Resume is unavailable, or undefined when the paused queue's first message can go now. */
@@ -377,7 +386,7 @@ export function useChatQueue(chat: {
     : running
       ? 'Available when the current request finishes'
       : !configured
-        ? 'Connect a provider first'
+        ? setupFirst
         : !queueIdle || queue.sending || queue.items[0]?.editing
           ? 'Available in a moment'
           : undefined;
