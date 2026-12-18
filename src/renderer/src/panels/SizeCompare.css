@@ -274,4 +274,21 @@
     flex-direction: column;
     text-align: center;
   }
+  .size-compare-retry {
+    padding: 3px 10px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--border);
+    color: var(--text-1);
+    font: inherit;
+    cursor: pointer;
+  }
+  .size-compare-retry:hover {
+    background: var(--hover);
+  }
+  .size-compare-retry:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }

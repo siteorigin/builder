@@ -769,4 +769,24 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await emit('preview:load-failed', { url: '', frame: 'canvas' });
     expect(await page.locator('.size-compare [role="status"]').count()).toBe(1);
   });
+
+  it('retries one size that did not load and leaves the other pages where they are (#6984)', async () => {
+    await open();
+    await ready(3);
+    const [desktop, tablet] = await frames();
+    await page.frame({ name: desktop.name })!.evaluate('window.__kept = 1');
+    await emit('preview:load-failed', { url: '', frame: tablet.name });
+    const retry = page.locator('.size-compare-card[data-size="tablet"] .size-compare-retry');
+    await poll(() => retry.count()).toBe(1);
+    expect(await page.locator('.size-compare-retry').count()).toBe(1);
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    // The retried size loads again and clears its warning; the others were never reloaded.
+    await ready(3);
+    expect(await page.locator('.size-compare [role="status"]').count()).toBe(0);
+    expect(await page.frame({ name: desktop.name })!.evaluate('window.__kept')).toBe(1);
+    // A second failure offers another try.
+    await emit('preview:load-failed', { url: '', frame: tablet.name });
+    await poll(() => page.locator('.size-compare-card[data-size="tablet"] .size-compare-retry').count()).toBe(1);
+  });
 });

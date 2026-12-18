@@ -367,6 +367,9 @@ function CompareFrame({
   const view = useRef<FrameView | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Retry (#6984): the number of tries at this size's page. A try loads this frame alone, so the other sizes keep the
+  // place the author found in them, and the selection and editing scope are untouched.
+  const [attempt, setAttempt] = useState(0);
   const scale = useRef(card.scale);
   scale.current = card.scale;
   const height = useRef(card.pageHeight);
@@ -467,7 +470,19 @@ function CompareFrame({
     };
     // card.size is the card's own, which keys it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [origin, session]);
+  }, [origin, session, attempt]);
+
+  const retry = () => {
+    view.current = null;
+    edges.current = { top: true, bottom: false };
+    asks.current.clear();
+    showUntil.current = -Infinity;
+    setBoxes([]);
+    setAbsent(false);
+    setReady(false);
+    setFailed(false);
+    setAttempt((n) => n + 1);
+  };
 
   // Brings the selection into view on this page, as Layers shows it on the canvas (the copy this width shows, clear of a
   // header that stays at the top, from its top when it is taller than the frame). Where the page now is, after, is
@@ -608,6 +623,7 @@ function CompareFrame({
       data-pickable={(pickable && ready && !failed) || undefined}
     >
       <iframe
+        key={attempt}
         ref={el}
         name={session}
         title={`${card.name} preview`}
@@ -662,6 +678,9 @@ function CompareFrame({
           <span>
             <span className="sr-only">{card.name}: </span>The page did not load at this size.
           </span>
+          <button type="button" className="size-compare-retry" onClick={retry}>
+            Try again<span className="sr-only"> at {card.name}</span>
+          </button>
         </p>
       ) : (
         !ready && (
