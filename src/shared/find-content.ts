@@ -1987,8 +1987,11 @@ const ENTRY_LABEL_MAX = 40;
  * Whether a label only names the detail ("Studio", "Email hello@example.com"): short, and with the sample set aside, no
  * digit or "@", as a number, a street address or a mailbox of the business's own has.
  */
-const onlyNames = (kind: SampleContactKind, label: string): boolean =>
-  label.length <= ENTRY_LABEL_MAX && !/[\p{N}@]/u.test(label.replace(SAMPLE_PATTERNS[kind], ''));
+const onlyNames = (kind: SampleContactKind, label: string): boolean => {
+  // One that runs into more ("o'hello@example.com") is another address or number, as Find holds it.
+  const rest = label.replace(SAMPLE_PATTERNS[kind], (m, at: number) => (joinedReason(kind, label, at, at + m.length) ? m : ''));
+  return label.length <= ENTRY_LABEL_MAX && !/[\p{N}@]/u.test(rest);
+};
 
 /** Whether a text says nothing: no letter or digit in it. */
 const saysNothing = (text: string): boolean => !/[\p{L}\p{N}]/u.test(text);

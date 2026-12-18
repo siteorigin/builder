@@ -148,6 +148,9 @@ describe('removing a starter’s sample contact detail (#6832)', () => {
       expect(methods(after)).toEqual(methods(s));
       expect(footerDetails(after)).toHaveLength(2);
     }
+    // A label that runs the sample into an address of the business's own.
+    const joined = edited('Email', { label: "o'hello@example.com" });
+    expect(contactEntries(joined, sample(joined, 'email'), 'email').map((e) => e.keeps)).toEqual([true, undefined]);
     // An email card that copies the business in.
     const copied = edited('Email', { link: { type: 'email', target: 'hello@example.com?cc=jo%40repairs.example' } });
     expect(contactEntries(copied, sample(copied, 'email'), 'email').map((e) => [e.prop, e.keeps])).toEqual([
