@@ -6,7 +6,14 @@
  */
 import { describe, expect, it } from 'vitest';
 import { NOT_OPEN, NO_PAGE, STOPPED, createResponsiveChecks, type ResponsiveCheckDeps } from '../../src/main/responsive-check';
-import { needsLook, responsiveRows, responsiveWidthResult, unlistedContrast, type ResponsiveWidthResult } from '@shared/responsive-check';
+import {
+  findingPreset,
+  needsLook,
+  responsiveRows,
+  responsiveWidthResult,
+  unlistedContrast,
+  type ResponsiveWidthResult
+} from '@shared/responsive-check';
 
 const ref = { owner: { kind: 'page' as const, id: 'p_home' }, nodeId: 'n_hero' };
 
@@ -218,5 +225,16 @@ describe('a width’s report as the check lists it', () => {
         ]
       });
     expect([unlistedContrast(w(4)), unlistedContrast(w(7)), unlistedContrast(responsiveWidthResult('phone', {}))]).toEqual([0, 3, 0]);
+  });
+});
+
+describe('the size a finding is shown at (#6975)', () => {
+  it('styles Phone or Tablet alone for an editable element found at that size alone, and nothing else', () => {
+    expect(findingPreset({ viewports: ['phone'] }, true)).toBe('phone');
+    expect(findingPreset({ viewports: ['tablet'] }, true)).toBe('tablet');
+    // Desktop is where a page is designed: shown, as before, at its width.
+    expect(findingPreset({ viewports: ['desktop'] }, true)).toBeNull();
+    expect(findingPreset({ viewports: ['phone', 'tablet'] }, true)).toBeNull();
+    expect(findingPreset({ viewports: ['phone'] }, false)).toBeNull();
   });
 });

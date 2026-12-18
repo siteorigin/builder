@@ -15,6 +15,17 @@ export const responsiveWidth = (v: ResponsiveViewport): number => VIEWPORT_PRESE
 export const responsiveName = (v: ResponsiveViewport): string => VIEWPORT_PRESET_NAMES[v];
 
 /**
+ * The preview size a finding is shown at as if the author had chosen it (#6975): one found at Phone alone or Tablet
+ * alone, on an element the author can style, opens with that size styled alone, as the toolbar's preset does (a
+ * container width being edited stays). A finding at several widths, or with nothing to style, only changes the width.
+ */
+export function findingPreset(row: { viewports: readonly ResponsiveViewport[] }, editable: boolean): 'phone' | 'tablet' | null {
+  if (!editable || row.viewports.length !== 1) return null;
+  const [only] = row.viewports;
+  return only === 'phone' || only === 'tablet' ? only : null;
+}
+
+/**
  * The kinds of finding the check lists, and how a row leads with each. Others the inspection reports (an image with no
  * alt attribute, the page's headings) Project health already lists from the project itself.
  */
