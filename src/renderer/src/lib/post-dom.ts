@@ -2468,16 +2468,13 @@ export function readyHeading(root: HTMLElement, before: () => void = () => {}): 
 /**
  * Deleting everything in the writer, as a function that leaves one empty paragraph with the caret in it: the browser
  * would leave the first block, an empty heading or list item, as if the text had been started (#6921). Null when the
- * selection leaves anything out, or is only words within one table or figure, which stays.
+ * selection leaves anything out.
  */
 function clearing(root: HTMLElement): (() => void) | null {
   const sel = root.ownerDocument.getSelection();
   if (!sel?.rangeCount || sel.isCollapsed) return null;
   const range = sel.getRangeAt(0);
-  const within = range.commonAncestorContainer;
-  if (!root.contains(within)) return null;
-  const held = (within instanceof Element ? within : within.parentElement)?.closest('table, figure');
-  if (held && root.contains(held)) return null;
+  if (!root.contains(range.commonAncestorContainer)) return null;
   if (!atEdge(root, range.startContainer, range.startOffset, 'before') || !atEdge(root, range.endContainer, range.endOffset, 'after'))
     return null;
   return () => {

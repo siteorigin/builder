@@ -43,12 +43,12 @@ const ENTRY = [
   // Main's side of an edit and of History: each edit a step, Undo and Redo moving between them.
   'window.keys = []; window.past = []; window.future = [];',
   'const show = (state, s) => { const revision = s.revision + 1; useStore.setState({ snapshot: { ...s, state, revision, history: { canUndo: window.past.length > 0, canRedo: window.future.length > 0, entries: [] } } }); return revision; };',
-  'window.edit = async (batch) => {',
+  'window.edit = async (batch, opts) => {',
   '  await new Promise((r) => setTimeout(r, 20));',
   '  const s = useStore.getState().snapshot;',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== s.revision) return { ok: false, revision: s.revision, error: { code: 'STALE_REVISION', message: 'Stale' } };",
   '  const r = applyOperations(s.state, batch.operations);',
-  '  window.past.push(s.state); window.keys.push(batch.coalesceKey); window.future = [];',
+  '  window.past.push(s.state); window.keys.push(opts.steps?.at(-1) ?? opts.coalesceKey); window.future = [];',
   '  return { ok: true, revision: show(r.state, s), results: r.results };',
   '};',
   'window.step = async (action) => {',
@@ -66,7 +66,7 @@ const ENTRY = [
 const BRIDGE = `
   const answers = {
     'edit.plainText': () => Promise.resolve('Plain words'),
-    'project.apply': (batch) => window.edit(batch),
+    'project.apply': (batch, opts) => window.edit(batch, opts),
     'project.undo': () => window.step('undo'),
     'project.redo': () => window.step('redo'),
     'project.snapshot': () => Promise.resolve(window.store.getState().snapshot)
@@ -413,14 +413,6 @@ describe.skipIf(!browserInstalled)('replacing a body that opens with a heading (
     await select(0, 2, 1, 1);
     await page.keyboard.press('Delete');
     expect(await page.locator('#writer .post-body > pre').count()).toBe(1);
-    await close();
-
-    // The words of a table's only cell: the table stays.
-    await open([p('x')]);
-    await page.evaluate(`document.querySelector('#writer .post-body').innerHTML = '<table><tbody><tr><td>Tide</td></tr></tbody></table>'`);
-    await select(0, 0, 0, 4);
-    await page.keyboard.press('Delete');
-    expect(await page.locator('#writer .post-body td').count()).toBe(1);
   });
 
   it('keeps what was typed before a replacement as an undo step of its own', async () => {
