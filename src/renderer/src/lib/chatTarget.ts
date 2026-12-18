@@ -299,6 +299,19 @@ export function untouchedSite(state: ProjectState): boolean {
 }
 
 /**
+ * Whether the next edit starts from the whole site because the site is still as its starter made it (#3842): an edit
+ * with nothing selected, no grant already deciding it, and not about a page chosen in the SEO view. Studio One, chosen
+ * for the chat, starts on the page instead, with one small edit to it (#6981). Reads the site whole only when the rest
+ * holds.
+ */
+export function startsSiteWide(
+  state: ProjectState,
+  at: { ask: boolean; studioOne: boolean; granted: boolean; seoView: boolean; chosen: ChatEditScope; selected: boolean }
+): boolean {
+  return !at.ask && !at.studioOne && !at.granted && !at.seoView && at.chosen === 'selection' && !at.selected && untouchedSite(state);
+}
+
+/**
  * The composer's choice on a site still as its starter made it (#3842): an edit on a page with nothing selected starts
  * from the whole site, as if the author had allowed it (#1412), so a first request to make the starter into their own
  * site never stops to ask. Something selected, or This page chosen by hand, still narrows it, and an edited site starts
