@@ -14,11 +14,15 @@ describe('Insert panel compact grid', () => {
   });
 });
 
-describe('Insert panel column layouts', () => {
-  it('lists the column layouts one to a row, so no phrase wraps unevenly', () => {
+describe('Insert panel column layouts (#6831)', () => {
+  it('shows the column layouts as picture cards, two to a row, three in a wide panel and one in a narrow one', () => {
     const src = readFileSync('src/renderer/src/panels/InsertPanel.tsx', 'utf8');
-    expect(src).toContain("className={`compact${narrow || group === 'columns' ? ' list' : ''}`}");
-    expect(src).toContain("cols={narrow || group === 'columns' ? 1 : 2}");
+    expect(src).toContain("className={`layouts${narrow ? ' list' : wide ? ' wide' : ''}`}");
+    expect(src).toContain('cols={narrow ? 1 : wide ? 3 : 2}');
+    expect(css).toMatch(/\.insert-grid\.layouts \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+    expect(css).toMatch(/\.insert-grid\.layouts\.wide \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
+    // The basic elements stay compact tiles, two to a row.
+    expect(src).toContain("className={`compact${narrow ? ' list' : ''}`}");
   });
 });
 
@@ -33,7 +37,7 @@ describe('Insert panel layout (#6828)', () => {
     expect(basics).toBeGreaterThan(columns);
   });
   it('shows one section picture to a row, its name on one line', () => {
-    expect(src).not.toContain('cols={narrow ? 1 : 2}');
+    expect(src).toMatch(/className="list pictures"\s*cols=\{1\}/);
     expect(css).toMatch(
       /^\s*\.insert-tile\.section \.insert-label strong \{\s*overflow: hidden;\s*text-overflow: ellipsis;\s*white-space: nowrap;\s*\}/m
     );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BASICS, basicSpec } from '@shared/insert-search';
-import { layoutShape, rowsFilled } from '../../src/renderer/src/lib/layout-shape';
+import { layoutShape, layoutWords, rowsFilled } from '../../src/renderer/src/lib/layout-shape';
 
 const shape = (id: string) => layoutShape(basicSpec(BASICS.find((b) => b.id === id)!));
 
@@ -44,9 +44,26 @@ describe('the sketch of a column layout (#5670)', () => {
   });
 
   it('draws a plain Grid as four empty cells and a Row as items side by side', () => {
-    expect(shape('grid')).toEqual({ kind: 'grid', columns: 2, rows: 2, cells: [1, 2, 3, 4].map(() => ({ across: 1, down: 1 })) });
+    // It goes in with no cells of its own: its places are drawn open (#6831).
+    expect(shape('grid')).toEqual({ kind: 'grid', columns: 2, rows: 2, cells: [1, 2, 3, 4].map(() => ({ across: 1, down: 1 })), empty: true });
     expect(shape('columns-2')).toEqual({ kind: 'grid', columns: 2, rows: 1, cells: [1, 2].map(() => ({ across: 1, down: 1 })) });
     expect(shape('row')).toEqual({ kind: 'row' });
+  });
+
+  it("says each layout's shape in words, in reading order, never left or right (#6831)", () => {
+    const words = (id: string) => layoutWords(basicSpec(BASICS.find((b) => b.id === id)!));
+    expect(words('split-5-7')).toBe('A narrower column, then a wider one.');
+    expect(words('split-7-5')).toBe('A wider column, then a narrower one.');
+    expect(words('sidebar-4-8')).toBe('A narrow sidebar that stays in view, then a wide main column.');
+    expect(words('columns-2')).toBe('Two columns of equal width.');
+    expect(words('columns-3')).toBe('Three columns of equal width.');
+    expect(words('columns-4')).toBe('Four columns of equal width.');
+    expect(words('bento')).toMatch(/^A featured tile spans two columns, a tall tile beside it spans both rows/);
+    expect(words('row')).toBe('Items side by side, each as wide as its content.');
+    expect(words('grid')).toMatch(/^An empty grid/);
+    // Every layout the + offers says something, and in neither direction's words.
+    for (const b of BASICS.filter((b) => b.layout)) expect(words(b.id)).not.toMatch(/\b(left|right)\b/i);
+    expect(words('heading')).toBeNull();
   });
 
   it('counts the rows a grid places its cells on, stepping past the tracks a tall cell still holds', () => {

@@ -4,6 +4,7 @@ import {
   DEFAULT_VIEWPORT,
   FRAME_KEY_STEP,
   INSERT_NARROW_MAX,
+  INSERT_WIDE_MIN,
   PANEL_DEFAULTS,
   PANEL_LIMITS,
   RAILS_WIDTH,
@@ -16,6 +17,7 @@ import {
   fitPanels,
   frameKeyResize,
   narrowLayout,
+  wideLayout,
   panelMax,
   resizePanel,
   restorePanelWidth,
@@ -365,6 +367,16 @@ describe('Insert panel layout', () => {
     // Mounted behind another sidebar tab, the panel has no width: that is not a narrow panel.
     expect(narrowLayout(0, false)).toBe(false);
     expect(narrowLayout(0, true)).toBe(true);
+  });
+
+  it('puts three column layouts to a row only once a card keeps a usable picture, never at its usual width (#6831)', () => {
+    expect(wideLayout(INSERT_WIDE_MIN, false)).toBe(true);
+    expect(wideLayout(INSERT_WIDE_MIN - 1, true)).toBe(false);
+    expect(wideLayout(PANEL_DEFAULTS.left, false)).toBe(false);
+    expect(INSERT_WIDE_MIN).toBeGreaterThan(INSERT_NARROW_MAX);
+    // Hidden, it keeps the layout it had.
+    expect(wideLayout(0, true)).toBe(true);
+    expect(wideLayout(0, false)).toBe(false);
   });
 });
 
