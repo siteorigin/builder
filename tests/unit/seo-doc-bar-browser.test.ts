@@ -197,10 +197,16 @@ describe.skipIf(!browserInstalled)('a post in the SEO view at a 1200px window (#
 
   it('keeps the slug and most of the title readable at an 844px view, with a short Close and the bar inside the view', async () => {
     await mount();
+    // Its status keeps its words beside them, whole.
+    expect(await page.locator('.seo-bar .seo-status').innerText()).toBe('In next publish');
+    expect(await drawn('.seo-bar .seo-status')).toBe(true);
+    expect((await box('.seo-bar .seo-status')).cut).toBe(0);
     expect(await page.locator('.seo-view').evaluate((el) => (el as unknown as { clientWidth: number }).clientWidth)).toBe(844);
     // Past /journal/ into the slug: it was cut to "/journ…".
     const address = await box('.seo-bar .seo-address');
     expect(address.width, `address ${address.width}px`).toBeGreaterThanOrEqual(await room('.seo-bar .seo-address', SLUG_START));
+    // And into it past a longer collection's route too.
+    expect(address.width).toBeGreaterThanOrEqual(await room('.seo-bar .seo-address', '/case-studies/three'));
     const title = await box('.seo-bar .seo-title');
     expect(title.width, `title ${title.width}px`).toBeGreaterThanOrEqual(await room('.seo-bar .seo-title', TITLE_START));
     expect((await box('.seo-bar')).cut).toBe(0);
@@ -255,7 +261,9 @@ describe.skipIf(!browserInstalled)('a post in the SEO view at a 1200px window (#
         expect((await box('.seo-bar')).cut).toBe(0);
         const address = await box('.seo-bar .seo-address');
         expect(address.width).toBeGreaterThanOrEqual(Math.min(await room('.seo-bar .seo-address', SLUG_START), width * 0.2 - 1));
-        expect((await box('.seo-bar .seo-title')).width).toBeGreaterThanOrEqual(120);
+        // Beside its status, most of the name shows from the issue's view up; below it, some of it always does.
+        const name = width >= 844 ? await room('.seo-bar .seo-title', TITLE_START) : 120;
+        expect((await box('.seo-bar .seo-title')).width).toBeGreaterThanOrEqual(name);
         expect(await drawn('.seo-bar .seo-visibility .seo-leave-words')).toBe(false);
         expect(await drawn('.seo-bar .seo-back-words')).toBe(false);
       });

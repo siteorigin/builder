@@ -422,6 +422,16 @@
       display: none;
     }
   }
+  /* A status badge (In next publish) takes a name's worth of the bar, so a bar with one gives up what it is and the marks
+     around it sooner, and more of its address, which still shows its slug: the name stays readable beside it. */
+  @container seo-view (max-width: 1000px) {
+    .seo-bar:has(> .seo-status) > :is(svg, .seo-bar-sep, .seo-kind) {
+      display: none;
+    }
+    .seo-bar:has(> .seo-status) > .seo-address {
+      min-width: min(18ch, 20cqw, var(--seo-address-ch, 18ch));
+    }
+  }
   @container seo-view (max-width: 1100px) {
     .seo-back {
       gap: 0;
