@@ -324,7 +324,7 @@
     padding: 4px;
   }
   .entry-list-rows.picking {
-    --entry-pick-col: 20px;
+    --entry-pick-col: auto;
   }
   .entry-list-rows:is(.has-status, .has-dates) {
     grid-template-columns: var(--entry-pick-col) auto minmax(0, 1fr) auto auto;
@@ -333,12 +333,13 @@
     grid-template-columns: var(--entry-pick-col) auto minmax(0, 1fr) auto auto auto;
   }
   /* The check that picks a row: a 24px target at its start, its box at the control edge's 3:1, filled with the accent
-     once picked, as the sidebar's picked check is. Clicking it picks; anywhere else on the row opens the entry. */
+     once picked, as the sidebar's picked check is. Clicking it picks; anywhere else on the row opens the entry. The
+     target takes only the box's 16px of the column, so the box stands a column gap from the picture (#6923). */
   .entry-list-pick {
     width: 24px;
     height: 24px;
     justify-self: start;
-    margin-inline-start: -4px;
+    margin-inline: -4px;
     display: grid;
     place-items: center;
     border-radius: var(--r-xs);

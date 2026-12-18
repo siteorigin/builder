@@ -498,4 +498,48 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     await setHidden(false);
     await expect.poll(() => page.getByRole('radio', { name: /^All/ }).getAttribute('aria-checked')).toBe('true');
   });
+
+  it('keeps a row’s check as far from its picture or glyph as the row’s columns are from one another (#6923)', async () => {
+    await mount();
+    await so('set', { leftTab: 'posts' });
+    await page.locator('.entry-list-pick').first().waitFor();
+    /** The first row's spacing in px, and where every drawn row's text starts. */
+    const spacing = () =>
+      page.locator('[role="listbox"]').evaluate((list) => {
+        type El = { getBoundingClientRect(): { left: number; right: number } };
+        const root = list as unknown as { querySelector(s: string): El; querySelectorAll(s: string): Iterable<El> };
+        const box = (s: string) => root.querySelector(`[role="option"] ${s}`).getBoundingClientRect();
+        const row = root.querySelector('[role="option"]').getBoundingClientRect();
+        const [check, pick, thumb, text] = ['.entry-list-check', '.entry-list-pick', '.entry-list-thumb', '.entry-list-text'].map(box);
+        return {
+          checkStart: check.left - row.left,
+          checkToThumb: thumb.left - check.right,
+          thumbToText: text.left - thumb.right,
+          targetPastThumb: Math.max(0, pick.right - thumb.left),
+          textStarts: new Set([...root.querySelectorAll('.entry-list-text')].map((e) => e.getBoundingClientRect().left)).size
+        };
+      });
+    const spaced = (gap: number, pad: number) => ({
+      checkStart: pad,
+      checkToThumb: gap,
+      thumbToText: gap,
+      targetPastThumb: 0,
+      textStarts: 1
+    });
+    /** The list as one with pictures draws it: only the classes differ in what sizes the columns. */
+    const picture = (on: boolean) =>
+      page.locator('[role="listbox"]').evaluate((list, on) => {
+        (list as unknown as { classList: { toggle(c: string, on: boolean): void } }).classList.toggle('pictured', on);
+      }, on);
+    const wide = spaced(14, 10);
+    expect(await spacing()).toEqual(wide);
+    await picture(true);
+    expect(await spacing()).toEqual(wide);
+    // A narrow writer closes the columns up, the check with them.
+    await page.addStyleTag({ content: '#root, #writer { width: 600px; }' });
+    const narrow = spaced(10, 8);
+    await expect.poll(spacing).toEqual(narrow);
+    await picture(false);
+    expect(await spacing()).toEqual(narrow);
+  });
 });
