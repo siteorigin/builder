@@ -5,7 +5,7 @@
  */
 import type { Op } from '@shared/ops';
 import type { OwnerRef, ProjectState } from '@shared/types';
-import { dropIndexItems, followsPageOrder, headerOrder, indexMenuItems, menuItems } from './header-order';
+import { dropIndexItems, indexMenuItems, keepHeaderOrder, menuBefore } from './header-order';
 import { refuseLockedNodes } from './locks';
 import { indexLinkUses, pointAtPage, type PageLinkUse } from './page-links';
 import { isDraftPage } from './published-state';
@@ -48,16 +48,17 @@ export function settleIndexLinks(state: ProjectState, collectionId: string, choi
       pageId
     );
   const uses = indexLinkUses(state, collectionId);
-  const links = new Set(uses.map((u): unknown => u.link));
-  const headers = followsPageOrder(state)
-    ? shellMenus(state, 'header').filter((menu) => menuItems(menu)?.some((it) => links.has(it?.link)))
-    : [];
+  const before = menuBefore(state);
   point(uses);
-  // A locked header showing its design's own list holds none of those links, but following the pages would reorder it.
+  // A locked header showing its design's own list holds none of those links, but following the pages may give it a list
+  // of its own in another order: asked of the step that does it after every edit, on a copy.
+  const ordered = { ...state, site: structuredClone(state.site) };
+  keepHeaderOrder(ordered, before);
+  const listed = new Set(shellMenus(ordered, 'header').flatMap((menu) => (menu.node.props.links === undefined ? [] : [menu.node.id])));
   refuseLockedNodes(
     state,
-    headers
-      .filter((menu) => headerOrder(state, menu)?.changed)
+    shellMenus(state, 'header')
+      .filter((menu) => menu.node.props.links === undefined && listed.has(menu.node.id))
       .map((menu) => ({ owner: { kind: 'shell', id: 'header' }, nodeId: menu.node.id }))
   );
   // No edit of the pages that held them: their translations' review stays as it was, as when a page is deleted.

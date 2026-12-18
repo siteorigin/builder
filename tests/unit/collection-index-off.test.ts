@@ -177,6 +177,13 @@ describe('turning a collection index off with its links', () => {
     s.site.headerMenuOrder = 'follow';
     expect(collectionLinkUses(run(s, off({ pageId: open[0] })), 'work')).toEqual([]);
     expect(() => run(s, off({ pageId: open[2] }))).toThrow(/is locked/);
+    // One out of order already is left as it is, as after any other edit.
+    Object.assign(s.components[node.definitionId].properties.links, {
+      default: [to('b', { type: 'page', target: open[1] }), to('a', { type: 'page', target: open[0] }), to('c', INDEX)]
+    });
+    const next = run(s, off({ pageId: open[2] }));
+    expect(headerMenu(next)!.node.props.links).toBeUndefined();
+    expect(collectionLinkUses(next, 'work')).toEqual([]);
   });
 
   it('keeps each submenu whose link went to itself in a menu whose top level is full', () => {
