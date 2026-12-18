@@ -420,6 +420,171 @@
     margin-inline: -12px 6px;
     background: var(--border-strong);
   }
+  /* A side of Border or a corner of Corner radius is led by where it sits on the box (#6836), in place of the rule. */
+  .style-row.is-side.has-glyph > .style-label {
+    align-items: flex-start;
+    gap: 0;
+    padding-block-start: 5px;
+    padding-inline-start: 0;
+  }
+  /* The glyph takes the room the rule and its indent took; a reset gives the name a little more, so "Bottom left" and
+     its reset share a line in the narrowest dock. A longer name wraps under its own first line, beside the glyph. */
+  .style-row.has-glyph .reset-dot {
+    margin-block: -5px;
+  }
+  .style-row.is-side.has-glyph > .style-label::before {
+    content: none;
+  }
+  .style-label > .part-glyph {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    margin-block-start: 1.5px;
+    margin-inline-end: 4px;
+  }
+  /* The box around a glyph's part, one faint outline the part is drawn over. */
+  .part-glyph-box {
+    stroke: currentColor;
+    opacity: 0.3;
+  }
+  /* What follows a shorthand, in one line that lists it (#6836): indented as its sides are. */
+  /* Its chevron sits in the column of the parts' glyphs, its words on their names' edge. It closes its pair's block: what
+     it lists opens above it, so its chevron turns up. */
+  .style-pair-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    min-height: 24px;
+    padding: 4px 6px 4px 0;
+    line-height: 16px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-2);
+    font-size: 12px;
+    text-align: start;
+  }
+  .style-pair-toggle:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  /* Two short lines balance, and the shorthand's name stays whole. */
+  .style-pair-toggle > span {
+    text-wrap: balance;
+  }
+  /* Where every part that follows is listed already, the line only says so: its words stay on the same edge. */
+  .style-pair-toggle.is-told {
+    margin: 0;
+  }
+  .style-pair-toggle.is-told:hover {
+    background: none;
+    color: var(--text-2);
+  }
+  .style-pair-mark {
+    flex: none;
+    width: 12px;
+  }
+  /* A summary that wraps keeps its chevron on its first line. */
+  .style-pair-toggle svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    margin-block-start: 2px;
+    color: var(--text-3);
+    transition: transform 120ms;
+  }
+  .style-pair-toggle[aria-expanded='true'] svg {
+    transform: rotate(-90deg);
+  }
+  .style-pair-parts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .style-pair-parts:empty {
+    display: none;
+  }
+  /* The box's sides and corners where they sit, around the shape they make (#6836), on the page's left and right as the
+     Position box's are. Every part is a quiet field to press; one with its own value reads full strength in a firmer
+     ring, tinted where it is set here as a changed control is; one following its shorthand reads muted. */
+  .shape-map {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: 26px 40px 26px;
+    gap: 4px 6px;
+    align-items: center;
+    direction: ltr;
+  }
+  .shape-part {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    height: 26px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-3);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Each part that opens its row has a control's edge, as the fields under it do: its value in the placeholder's tone
+     while it follows, in full ink with a firmer edge where it has its own. */
+  button.shape-part {
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  .shape-part > span:not(.color-chip) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .shape-part > .part-glyph,
+  .shape-part > .color-chip {
+    flex: none;
+  }
+  .shape-part-swatch {
+    width: 10px;
+    height: 10px;
+  }
+  .shape-part.at-center {
+    justify-content: center;
+  }
+  .shape-part.at-end {
+    justify-content: flex-end;
+  }
+  button.shape-part:hover {
+    background: var(--hover);
+    color: var(--text-2);
+  }
+  button.shape-part:active {
+    background: var(--active);
+  }
+  .shape-part.is-own,
+  .shape-part.is-unlike {
+    color: var(--text);
+    font-weight: 500;
+  }
+  button.shape-part.is-own {
+    box-shadow: inset 0 0 0 1px var(--text-3);
+  }
+  .shape-part.is-set {
+    background: color-mix(in srgb, var(--accent) 10%, var(--raised));
+  }
+  button.shape-part.is-set:hover {
+    background: color-mix(in srgb, var(--accent) 16%, var(--raised));
+  }
+  :where(:root[data-appearance='dark']) .shape-part.is-set {
+    background: color-mix(in srgb, var(--accent) 7%, var(--raised));
+  }
+  button.shape-part.is-set:active {
+    background: color-mix(in srgb, var(--accent) 22%, var(--raised));
+  }
+  .shape-map-box {
+    justify-self: center;
+    max-width: 100%;
+  }
   .style-row > .style-label {
     font-size: 12px;
     color: var(--text-2);
@@ -1198,6 +1363,40 @@
   .style-custom > .font-select-group {
     flex: 1 0 100%;
   }
+  /* A border's parts take the row's whole width under its name (#6836), set in from the label's edge as a side's name
+     is: Width and Line share a line, and a colour's name and a whole CSS value read in full at the narrowest dock. The
+     row is measured so the parts can reach back across the label rail (the same rail as --style-rail). */
+  .style-row:has(> .style-control > .style-custom.is-wide) {
+    container-type: inline-size;
+  }
+  .style-custom.is-wide {
+    flex: none;
+    box-sizing: border-box;
+    width: 100cqw;
+    margin-inline-start: calc(-1 * (clamp(100px, calc(100px + (100cqw - 268px) * 1.2), 118px) + 8px));
+    padding-inline-start: 16px;
+  }
+  /* A side's parts sit a step further in than the side's own name, so the sides are found down one edge and Border's
+     parts are not read as a side's. Their names are quieter than any row's. */
+  .style-row.is-side .style-custom.is-wide {
+    padding-inline-start: 32px;
+  }
+  .style-custom.is-wide .style-piece-name {
+    color: var(--text-3);
+  }
+  .style-piece-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: 6px 12px;
+  }
+  .style-piece-pair > .style-custom-error {
+    grid-column: 1 / -1;
+  }
+  /* Line's name is short: its field takes the rest of its half. */
+  .style-piece-pair > .style-piece:last-child > .style-piece-name {
+    flex: none;
+  }
   /* A border's or shadow's parts (#4178): one to a row, each readable at the dock's width. */
   .style-pieces {
     display: flex;
@@ -1223,6 +1422,10 @@
     width: 0;
     min-width: 0;
   }
+  /* A value longer than its field ends in an ellipsis at rest rather than a glyph cut in half. */
+  .style-piece-css > input.input {
+    text-overflow: ellipsis;
+  }
   .style-piece-name {
     flex: 0 0 40px;
     font-size: 12px;
@@ -1236,6 +1439,14 @@
     flex: 0 0 40px;
     display: flex;
     justify-content: center;
+  }
+  /* A border's colour is named like its other parts, its swatch then beside its list. */
+  .style-piece-color.is-named > .style-piece-name {
+    display: block;
+  }
+  .style-piece-color.is-named > .style-piece-name + span {
+    display: flex;
+    flex: none;
   }
   .style-piece-check {
     display: flex;

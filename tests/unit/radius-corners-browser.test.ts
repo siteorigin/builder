@@ -121,13 +121,26 @@ describe.skipIf(!browserInstalled)('Per-corner radius (#4521)', { timeout: 60_00
     await page.goto(`${SITE}/`);
     await page.locator('[data-prop="radius"]').waitFor();
   };
-  /** What a corner's menu shows while it has no value of its own. */
-  const showing = (prop: string) => page.locator(`[data-prop="${prop}"] select option[value=""]`).textContent();
+  /** What a corner's field shows while it has no value of its own: its placeholder, the radius in use. */
+  const showing = (prop: string) =>
+    page.evaluate<string | null>(`(() => {
+      const control = document.querySelector('[data-prop="${prop}"] .style-control');
+      return control?.querySelector('input')?.placeholder || control?.querySelector('.cm-placeholder')?.textContent || null;
+    })()`);
+  /** The line under Corner radius saying which corners follow it, which lists them (#6836). */
+  const summary = () => page.locator('[data-pair="radius"]');
+  const listCorners = async () => {
+    if ((await summary().getAttribute('aria-expanded')) === 'false') await summary().click();
+  };
+  const rows = () => page.evaluate<string[]>("[...document.querySelectorAll('[data-prop]')].map((e) => e.getAttribute('data-prop'))");
 
   it('lists the corners under Corner radius, each showing the radius in use', async () => {
     await open({ styles: { base: { radius: '12px', radiusStartEnd: '2px', radiusEndEnd: '0' } } });
-    const rows = await page.evaluate<string[]>("[...document.querySelectorAll('[data-prop]')].map((e) => e.getAttribute('data-prop'))");
-    expect(rows).toEqual(['radius', 'radiusStartStart', 'radiusStartEnd', 'radiusEndStart', 'radiusEndEnd']);
+    // The corners with their own value are listed; those that follow Corner radius are behind the line that says so.
+    expect(await rows()).toEqual(['radius', 'radiusStartEnd', 'radiusEndEnd']);
+    expect((await summary().textContent())?.replace(/\u00a0/g, ' ')).toBe('Top left and bottom left follow Corner radius');
+    await listCorners();
+    expect(await rows()).toEqual(['radius', 'radiusStartStart', 'radiusStartEnd', 'radiusEndStart', 'radiusEndEnd']);
     expect(await page.locator('[data-prop="radiusStartStart"] .style-label').textContent()).toBe('Top left');
     expect(await showing('radiusStartStart')).toBe('12px');
     await page.getByRole('button', { name: 'Reset Top right corner to 12px from Corner radius' }).click();
@@ -137,6 +150,7 @@ describe.skipIf(!browserInstalled)('Per-corner radius (#4521)', { timeout: 60_00
 
   it('shows the radius from the design where nothing is set here', async () => {
     await open({ inherited: { base: { radius: '6px', radiusEndStart: '1px' }, phone: { radius: '6px', radiusEndStart: '1px' } } });
+    await listCorners();
     expect(await showing('radiusStartStart')).toBe('6px');
     expect(await showing('radiusEndStart')).toBe('1px');
   });

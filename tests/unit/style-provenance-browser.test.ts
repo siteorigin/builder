@@ -149,7 +149,7 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
       const el = document.querySelector('[data-prop="${prop}"]');
       return [el.textContent, ...[...el.querySelectorAll('input')].map((i) => i.placeholder + i.value)].join(' ');
     })()`);
-  const trigger = () => page.getByRole('button', { name: 'Provenance of Opacity' });
+  const trigger = () => page.getByRole('button', { name: 'Where it comes from, Opacity' });
   const menu = () => page.getByRole('menu', { name: 'Provenance of Opacity' });
   /** The popover's rows as they read: headings, then each row's text. */
   const rows = () =>
@@ -257,7 +257,7 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
     await menu().waitFor();
     await page.keyboard.press('Escape');
     await expect.poll(() => menu().count()).toBe(0);
-    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Provenance of Opacity');
+    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Where it comes from, Opacity');
   });
 
   it('keeps the untouched parts of a Text style set here on one line, and offers their trace at another size (#5220)', async () => {
@@ -268,12 +268,12 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
     expect(await indicators()).toEqual([]);
     // Editing Desktop, the Text style comes from All sizes: each part offers the way there.
     await page.evaluate(`window.store.setState({ styleScope: 'desktop' })`);
-    await expect.poll(indicators).toContain('Provenance of Text size');
+    await expect.poll(indicators).toContain('Where it comes from, Text size');
   });
 
   it('offers the trace of a Text style part whose Text style row is tucked away', async () => {
     await open('#tucked');
     expect(await page.locator('[data-prop="textStyle"] .style-control').count()).toBe(0);
-    expect(await page.getByRole('button', { name: 'Provenance of Font' }).count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Where it comes from, Font' }).count()).toBe(1);
   });
 });

@@ -133,6 +133,11 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
   };
   const choose = (label: string) => page.getByLabel(label, { exact: true }).selectOption({ label: 'Custom value…' });
   const field = (label: string) => page.getByLabel(label, { exact: true });
+  /** Lists Border's sides that follow it, where the line under Border tucks them away (#6836). */
+  const listSides = async () => {
+    const summary = page.locator('button[data-pair="border"][aria-expanded="false"]');
+    if (await summary.count()) await summary.click();
+  };
   const sets = () => page.evaluate<[string, unknown][]>('window.sets');
   const commit = async (label: string, text: string) => {
     await field(label).fill(text);
@@ -177,7 +182,8 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
 
   it('starts a side from the whole Border in effect', async () => {
     await open({ border: '4px dashed red' });
-    await choose('Top, border top');
+    await listSides();
+    await choose('Top border');
     const width = page.getByLabel(/top.* width$/i);
     expect(await width.inputValue()).toBe('4px');
     await width.fill('6');
@@ -188,14 +194,16 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
   it('starts a side from the Border set for the size, over a side value for all sizes', async () => {
     await open({}, { base: { borderBlockStart: '2px dotted blue' }, phone: { border: '4px dashed red' } });
     await page.evaluate("window.useStore.setState({ styleScope: 'phone' })");
-    await choose('Top, border top');
+    await listSides();
+    await choose('Top border');
     expect(await page.getByLabel(/top.* width$/i).inputValue()).toBe('4px');
     expect(await page.getByLabel(/top.* line style$/i).inputValue()).toBe('dashed');
   });
 
   it('says so before replacing a value in use that the fields cannot show', async () => {
     await open({ border: 'thin solid red' });
-    await choose('Top, border top');
+    await listSides();
+    await choose('Top border');
     expect(await page.getByText('The fields can’t show the border in use.').count()).toBe(1);
     expect(await sets()).toEqual([]);
   });
