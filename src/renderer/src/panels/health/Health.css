@@ -1029,11 +1029,12 @@
     border-color: var(--border-strong);
   }
   /* Text shown only to compare keeps the step from its frame that a choice's text has from its card. */
-  :is(.health-choice.view-only, .versions.attempted, .health-below > .versions) .code-view {
+  :is(.health-choice.view-only, .versions.attempted, .health-below > .versions:not(.conflict-merge)) .code-view {
     background: var(--panel-2);
   }
-  /* Two versions merged difference by difference (#4624), under the whole-file choices: each difference with both sides
-     beside each other and the picks under them, then the merged file and the choice that uses it. */
+  /* Two versions merged difference by difference (#4624, #6862), under the whole-file choices: the tally, then each
+     difference with its two sides as the cards that choose them and Both under them, then the page after the merge and
+     the choice that writes it. The fold's body fills the card, so nothing moves as the picks change. */
   .versions.conflict-merge {
     grid-template-columns: minmax(0, 1fr);
     padding: 9px 10px 10px;
@@ -1041,58 +1042,353 @@
     border-radius: var(--r-md);
     background: var(--panel-2);
   }
+  .conflict-merge > .health-details > .health-details-body {
+    align-items: stretch;
+  }
+  /* The count in the fold's name is for when it is closed: open, the tally under it says the same. */
+  .conflict-merge > .health-details[open] > summary .health-fold-aside {
+    display: none;
+  }
   .conflict-merge-body {
     display: grid;
-    gap: 10px;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .merge-tally {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
   }
   .merge-hunks {
     display: grid;
-    gap: 8px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
+  .merge-hunks > li + li {
+    border-top: 1px solid var(--border);
+  }
+  /* A difference: its number and what it changes, with "Not chosen yet" at the end until it is, then the two sides, then
+     Both where it is offered. The legend is floated, so it lays out as the grid's head row rather than on the
+     fieldset's edge, and the status is in it, so a screen reader entering the group hears it. */
   .merge-hunk {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     min-width: 0;
     margin: 0;
-    padding: 8px 10px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
+    padding: 9px 0 10px;
+    border: 0;
   }
-  .merge-hunk legend {
-    padding-inline: 4px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-2);
-  }
-  .merge-sides {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 8px;
-  }
-  .merge-picks {
+  .merge-hunk > legend {
+    float: inline-start;
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 14px;
+    align-items: baseline;
+    gap: 0 8px;
+    padding: 0;
     font-size: 12px;
+    line-height: 18px;
+  }
+  .merge-hunk-number {
+    font-weight: 500;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .merge-hunk-name {
+    font-weight: 600;
     color: var(--text);
   }
-  .merge-picks-label {
+  .merge-hunk-status {
+    margin-inline-start: auto;
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .merge-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  /* A side of a difference, as the choice that keeps it: the radio and the side's name, then its words. Not chosen
+     yet, both sides sit level on the raised face. Chosen, the side kept takes the house picked-option ring (as Site
+     styles' theme options do) and says Used; the side left out steps back to the panel, dashed, and says so. */
+  .merge-option {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 7px 10px 8px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--border-control);
+  }
+  .merge-hunks:not(.held) .merge-option:hover:not(.used) {
+    box-shadow: 0 0 0 1px var(--text-3);
+  }
+  .merge-option.used {
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+  .merge-option.left-out {
+    background: transparent;
+    box-shadow: none;
+    outline: 1px dashed var(--border-control);
+    outline-offset: -1px;
+  }
+  /* The radio is the shared one; focus is drawn round the whole card instead. */
+  .merge-option input:focus-visible {
+    outline: none;
+  }
+  .merge-option:has(input:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .merge-option-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .merge-option-name {
     font-weight: 600;
     color: var(--text-2);
   }
-  .merge-picks label {
+  .merge-option.used .merge-option-name {
+    color: var(--text);
+  }
+  .merge-option-state {
     display: inline-flex;
     align-items: center;
+    gap: 3px;
+    margin-inline-start: auto;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--text-2);
+  }
+  .merge-option.used .merge-option-state {
+    font-weight: 600;
+    color: var(--accent-text);
+  }
+  .merge-option-state svg {
+    width: 13px;
+    height: 13px;
+  }
+  /* The side's words: a field's text in the editor's own type, or its lines as code, under the name. */
+  .merge-option-value {
+    display: block;
+    padding-inline-start: 24px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .merge-option-value.empty,
+  .merge-option-none {
+    font-style: italic;
+    color: var(--text-2);
+  }
+  .merge-option-none {
+    display: block;
+    padding-inline-start: 24px;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .merge-option-code {
+    display: block;
+    padding-inline-start: 24px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .merge-option-line {
+    display: block;
+    padding-inline-start: calc(var(--indent, 0ch) + 2ch);
+    text-indent: calc(-1 * (var(--indent, 0ch) + 2ch));
+  }
+  /* Several fields on a side: each by its name in the label type, then its words. */
+  .merge-fields {
+    display: grid;
+    gap: 2px;
+    padding-inline-start: 24px;
+  }
+  .merge-field {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+  /* The field's name in the comparison's own field-label type (.version-fields dt), so it reads as a label, not a word. */
+  .merge-field-name {
+    flex: none;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .merge-fields .merge-option-value {
+    padding-inline-start: 0;
+  }
+  .merge-option.left-out :is(.merge-option-value, .merge-option-code) {
+    color: var(--text-2);
+  }
+  /* Under the pair, between the two cards, so it reads as a choice of both rather than a kind of the left one. */
+  .merge-both {
+    justify-self: center;
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding-inline: 10px 4px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text);
+  }
+  .merge-hunk-error {
+    margin: 0;
+    padding-inline-start: calc(10px + 18px);
+  }
+  .merge-hunk-error::before {
+    inset-inline-start: 10px;
+  }
+  /* The page after the merge: each difference's surviving words beside where they came from, the whole merged file
+     on request, then the choice that writes it. */
+  .merge-result {
+    display: grid;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-strong);
+  }
+  .merge-result-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .merge-result-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text);
+  }
+  .merge-result-head .version-next {
+    height: 24px;
+    margin-block: -3px;
+    margin-inline: 0 -4px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+  }
+  .merge-outcome {
+    display: grid;
+    grid-template-columns: fit-content(22ch) minmax(0, 1fr) 15rem;
+    margin: 0;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .merge-outcome > div {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+    column-gap: 14px;
+    padding: 6px 10px;
+  }
+  .merge-outcome > div + div {
+    border-top: 1px solid var(--border);
+  }
+  .merge-outcome dt {
+    display: flex;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  /* The difference's number, in the legend's muted figures, so two Headings are told apart and found above. */
+  .merge-outcome-number {
+    min-width: 1ch;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-3);
+  }
+  .merge-outcome dd {
+    margin: 0;
+    min-width: 0;
+  }
+  .merge-outcome-words {
+    display: grid;
+    gap: 2px;
+  }
+  .merge-outcome-words :is(.merge-option-value, .merge-option-code, .merge-option-none, .merge-fields) {
+    padding-inline-start: 0;
+  }
+  .merge-outcome-source {
+    font-size: 12px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .merge-outcome > div.unchosen .merge-outcome-source {
+    font-style: italic;
+  }
+  .merge-file {
+    display: grid;
+    gap: 4px;
+  }
+  /* The merged file in the comparison panes' own code type, not a fold's quieter preformatted text. */
+  .merge-file .code-view {
+    position: relative;
+    display: block;
+    height: auto;
+    max-height: min(calc(16lh + 16px), 44vh);
+    padding: 8px 0;
+    border-radius: var(--r-md);
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--text);
+    background: var(--raised);
+  }
+  .merge-file .code-view:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .merge-file-whole {
+    justify-self: end;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+  }
+  .merge-file-marker {
+    margin-top: 2px;
+    background: var(--hover);
+    color: var(--text-2);
+  }
+  .merge-file-marker.default {
+    font-style: italic;
+  }
+  .merge-commit {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
     gap: 6px;
   }
-  .merge-choice {
-    background: transparent;
-    border: 0;
-    padding: 0;
+  .merge-commit > span {
+    max-width: 72ch;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .merge-commit > span.field-error {
+    color: var(--red);
   }
   /* What an AI request tried to save, to look at only: framed like the other version with no choice of its own. */
   .versions.attempted {
@@ -1399,6 +1695,22 @@
     }
     .version-fold {
       border-block: 1px solid GrayText;
+    }
+    /* A merge's sides: chosen, a thick Highlight edge; left out, a dashed one; not chosen yet, a plain one. */
+    .merge-option,
+    .merge-outcome {
+      box-shadow: none;
+      border: 1px solid CanvasText;
+    }
+    .merge-option.used {
+      box-shadow: none;
+      border: 2px solid Highlight;
+      padding: 6px 9px 7px;
+    }
+    /* Left out is not unavailable: dashed in the text colour, never GrayText, which says disabled. */
+    .merge-option.left-out {
+      outline: none;
+      border: 1px dashed CanvasText;
     }
   }
 

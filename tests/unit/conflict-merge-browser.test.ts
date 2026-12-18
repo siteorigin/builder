@@ -1,13 +1,15 @@
 /**
- * Merging a file conflict difference by difference in Project health, in a real browser (#4624): compared, a project
- * document whose two versions are text offers each difference with both sides and a choice of either or both, shows the
- * merged file as it will be, and asks main to write exactly that over the file compared. A file that is not text is
- * settled whole, as before.
+ * Merging a file conflict difference by difference in Project health, in a real browser (#4624, #6862): compared, a
+ * project document whose two versions are text offers each difference as the cards that keep its sides, none chosen
+ * until the author chooses, and Both only where each side sets something the other doesn't. It shows the page after
+ * the merge with each difference's surviving words and where they came from, holds a merge it couldn't read or that
+ * sets a field twice, saying so at the difference, and asks main to write exactly what it shows over the file
+ * compared. A file that is not text is settled whole, as before.
  */
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
@@ -102,7 +104,8 @@ const BUILDER = lines(
   '  "a": 1,',
   '  "b": 2,',
   '  "c": 3,',
-  '  "tagline": "Old"',
+  '  "tagline": "Old",',
+  '  "end": true',
   '}'
 );
 const DISK = lines(
@@ -112,12 +115,14 @@ const DISK = lines(
   '  "a": 1,',
   '  "b": 2,',
   '  "c": 3,',
-  '  "tagline": "New"',
+  '  "motto": "New",',
+  '  "end": true',
   '}'
 );
+const MERGE = 'Merge the two versions of Site settings, difference by difference';
 const text = (t: string) => ({ state: 'text', text: t });
 
-describe.skipIf(!browserInstalled)('merging a file conflict difference by difference (#4624)', { timeout: 60_000 }, () => {
+describe.skipIf(!browserInstalled)('merging a file conflict difference by difference (#4624, #6862)', { timeout: 60_000 }, () => {
   let browser: Browser;
   let built: { script: string; styles: string };
   let page: Page;
@@ -156,27 +161,50 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
     await row.getByRole('button', { name: 'Hide versions' }).waitFor();
     return row;
   };
+  const texts = async (l: Locator) => (await l.allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
 
-  it('offers each difference with both sides, shows the merged file, and sends exactly that with the digest compared', async () => {
+  it('offers each difference as the cards that keep its sides, none chosen, and sends exactly the page it shows', async () => {
     const row = await open({ builder: text(BUILDER), disk: text(DISK) });
-    // The whole-file choices are still there, the merge under them.
+    // The whole-file choices are still there, the merge under them, named for the file.
     await expect.poll(() => row.getByRole('button', { name: 'Use SiteOrigin Studio’s version' }).count()).toBe(1);
     await expect.poll(() => row.getByRole('button', { name: 'Keep the file on disk' }).count()).toBe(1);
-    await row.getByText('Merge the two, difference by difference').click();
-    const hunks = row.getByRole('group', { name: /Difference \d of 2/ });
-    await expect.poll(() => hunks.count()).toBe(2);
-    const first = row.getByRole('group', { name: 'Difference 1 of 2' });
-    const second = row.getByRole('group', { name: 'Difference 2 of 2' });
-    expect(await first.locator('pre').allTextContents()).toEqual([
-      '  "description": "From SiteOrigin Studio",',
-      '  "description": "From disk",'
+    await row.getByText(MERGE).click();
+    await expect.poll(() => row.getByRole('group', { name: /^Difference \d of 2/ }).count()).toBe(2);
+    const first = row.getByRole('group', { name: /^Difference 1 of 2/ });
+    const second = row.getByRole('group', { name: /^Difference 2 of 2/ });
+    // Named by what they set, with the state in the legend; each side's words on its card, not the file's syntax.
+    expect(await texts(first.locator('legend'))).toEqual(['Difference 1 of 2 Description Not chosen yet']);
+    expect(await texts(second.locator('legend'))).toEqual(['Difference 2 of 2 Tagline and motto Not chosen yet']);
+    expect(await texts(first.locator('.merge-option-value'))).toEqual(['From SiteOrigin Studio', 'From disk']);
+    expect(await texts(second.locator('.merge-field'))).toEqual(['Tagline Old', 'Motto New']);
+    // Nothing is chosen until the author chooses; Both only where each side sets something the other doesn't.
+    expect(await row.getByRole('radio', { checked: true }).count()).toBe(0);
+    expect(await first.getByRole('radio', { name: /^Both/ }).count()).toBe(0);
+    expect(await second.getByRole('radio', { name: /^Both/ }).count()).toBe(1);
+    const tally = row.locator('.merge-tally');
+    expect(await tally.textContent()).toBe(
+      'Choose which version to keep for each difference. Where you leave the choice open, SiteOrigin Studio’s version is used.'
+    );
+    expect(await texts(row.locator('.merge-outcome-source'))).toEqual([
+      'SiteOrigin Studio’s version by default',
+      'SiteOrigin Studio’s version by default'
     ]);
-    // Each difference starts as SiteOrigin Studio's, so the merged file starts as SiteOrigin Studio's version.
-    expect(await first.getByRole('radio', { name: 'SiteOrigin Studio’s' }).isChecked()).toBe(true);
-    const preview = row.getByRole('figure', { name: 'The merged version' });
-    const previewText = async () => (await preview.locator('pre .version-line').allTextContents()).join('\n');
-    await first.getByRole('radio', { name: 'The file on disk’s' }).check();
-    await second.getByRole('radio', { name: 'Both' }).check();
+    await first.getByRole('radio', { name: 'The file on disk' }).check();
+    await second.getByRole('radio', { name: /^Both/ }).check();
+    await expect.poll(() => tally.textContent()).toBe('All 2 chosen: 1 from the file on disk and 1 with both.');
+    // The page after the merge: each difference's surviving words beside where they came from.
+    expect(await texts(row.locator('.merge-outcome-words'))).toEqual(['From disk', 'Tagline OldMotto New']);
+    expect(await texts(row.locator('.merge-outcome-source'))).toEqual(['From the file on disk', 'Both, SiteOrigin Studio’s first']);
+    expect(await texts(row.locator('.merge-commit > span'))).toEqual([
+      'Writes Site settings with 1 difference from the file on disk and 1 with both versions. Both whole versions are kept under Saved copies.'
+    ]);
+    // The merged file itself, each difference marked with where its lines came from, Both's second side included.
+    await row.getByRole('button', { name: 'Merged file text' }).click();
+    expect(await texts(row.locator('.merge-file-marker'))).toEqual([
+      'Difference 1, from the file on disk',
+      'Difference 2, both, SiteOrigin Studio’s first',
+      'Difference 2 continues with the file on disk’s lines'
+    ]);
     const merged = lines(
       '{',
       '  "name": "Studio",',
@@ -184,13 +212,11 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
       '  "a": 1,',
       '  "b": 2,',
       '  "c": 3,',
-      '  "tagline": "Old"',
-      '  "tagline": "New"',
+      '  "tagline": "Old",',
+      '  "motto": "New",',
+      '  "end": true',
       '}'
     );
-    // Compared with the file on disk, the merged file differs only where both taglines are kept.
-    await expect.poll(() => previewText()).toContain('  "tagline": "Old"\n  "tagline": "New"');
-    expect(await preview.locator('figcaption').textContent()).toContain('Differs from the file on disk in one place');
     await row.getByRole('button', { name: 'Use the merged version' }).click();
     await expect.poll(() => page.evaluate('window.__resolved.length')).toBe(1);
     expect(await page.evaluate('window.__resolved[0]')).toEqual([
@@ -207,6 +233,61 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
       .toBeGreaterThan(0);
   });
 
+  it('holds a merge that is not a file it can read, and says so at the difference kept both ways', async () => {
+    const row = await open({
+      builder: text(lines('{', '  "name": "Studio",', '  "tagline": "Old"', '}')),
+      disk: text(lines('{', '  "name": "Studio",', '  "motto": "New"', '}'))
+    });
+    await row.getByText(MERGE).click();
+    // One difference: headed by what it sets alone.
+    const only = row.getByRole('group', { name: /^Tagline and motto/ });
+    await only.getByRole('radio', { name: /^Both/ }).check();
+    await expect.poll(() => only.getByRole('alert').textContent()).toBe('Both together don’t make a file SiteOrigin Studio can read. Choose one version.');
+    const use = row.getByRole('button', { name: 'Use the merged version' });
+    expect(await use.getAttribute('aria-disabled')).toBe('true');
+    // Held, not disabled: it stays focusable and says why, and a press does nothing.
+    await use.click({ force: true });
+    expect(await page.evaluate('window.__resolved.length')).toBe(0);
+    // One version chosen instead: the error goes, and the merge can be used.
+    await only.getByRole('radio', { name: 'The file on disk' }).check();
+    await expect.poll(() => only.getByRole('alert').count()).toBe(0);
+    expect(await use.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('holds a merge that sets a field twice, at both differences that set it, but never a version’s own', async () => {
+    // The title moved down and changed on disk: kept where it was from Studio and where it went from disk, the file
+    // would set it twice and keep the last, whatever the merge said it kept.
+    const builder = lines('{', '  "title": "About",', '  "route": "/a",', '  "x": 1', '}');
+    const disk = lines('{', '  "route": "/a",', '  "x": 1,', '  "title": "About the studio"', '}');
+    const row = await open({ builder: text(builder), disk: text(disk) });
+    await row.getByText(MERGE).click();
+    await row.getByRole('group', { name: /^Difference 2 of 2/ }).getByRole('radio', { name: 'The file on disk' }).check();
+    await expect.poll(() => texts(row.getByRole('alert'))).toEqual([
+      'Difference 2 also sets the title here, and the file keeps only one. Choose so just one of them does.',
+      'Difference 1 also sets the title here, and the file keeps only one. Choose so just one of them does.'
+    ]);
+    expect(await texts(row.locator('.merge-commit > span'))).toEqual([
+      'Differences 1 and 2 each set the title, and the file keeps only one. Keep it in just one of them.'
+    ]);
+    expect(await row.getByRole('button', { name: 'Use the merged version' }).getAttribute('aria-disabled')).toBe('true');
+    // Both from disk is the file on disk whole: never held.
+    await row.getByRole('group', { name: /^Difference 1 of 2/ }).getByRole('radio', { name: 'The file on disk' }).check();
+    await expect.poll(() => row.getByRole('alert').count()).toBe(0);
+    expect(await row.getByRole('button', { name: 'Use the merged version' }).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('keeps the picks when the versions are hidden and compared again', async () => {
+    const row = await open({ builder: text(BUILDER), disk: text(DISK) });
+    await row.getByText(MERGE).click();
+    await row.getByRole('group', { name: /^Difference 1 of 2/ }).getByRole('radio', { name: 'The file on disk' }).check();
+    await row.getByRole('button', { name: 'Hide versions' }).click();
+    await row.getByRole('button', { name: 'Compare versions' }).click();
+    // Closed again, the merge says how far it got.
+    await expect.poll(() => row.getByText(`${MERGE} (1 of 2 chosen)`).count()).toBe(1);
+    await row.getByText(MERGE).click();
+    expect(await row.getByRole('group', { name: /^Difference 1 of 2/ }).getByRole('radio', { name: 'The file on disk' }).isChecked()).toBe(true);
+  });
+
   it('says beside the merge why it was refused, and reads the versions again when the file changed', async () => {
     const newer = DISK.replace('"b": 2', '"b": 20');
     const row = await open(
@@ -214,8 +295,8 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
       { ok: false, changed: true, message: 'The file changed since you compared the versions. Look again, then choose.' },
       { builder: text(BUILDER), disk: text(newer) }
     );
-    await row.getByText('Merge the two, difference by difference').click();
-    await row.getByRole('group', { name: 'Difference 2 of 2' }).getByRole('radio', { name: 'Both' }).check();
+    await row.getByText(MERGE).click();
+    await row.getByRole('group', { name: /^Difference 2 of 2/ }).getByRole('radio', { name: 'The file on disk' }).check();
     await row.getByRole('button', { name: 'Use the merged version' }).click();
     await expect
       .poll(() => row.getByRole('alert').textContent())
@@ -224,17 +305,10 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
     await expect.poll(() => page.evaluate('window.__compares')).toBe(3);
     // Focus carries on from the row's Compare control, as the merge it was in goes while the versions are read.
     expect(await page.evaluate('document.activeElement?.textContent')).toMatch(/versions/);
-    // The newer file's differences, each starting afresh as SiteOrigin Studio's: no pick made for the older one is kept.
-    await row.getByText('Merge the two, difference by difference').click();
-    const hunks = row.getByRole('group', { name: /Difference \d of 3/ });
-    await expect.poll(() => hunks.count()).toBe(3);
-    for (const k of [1, 2, 3])
-      expect(
-        await row
-          .getByRole('group', { name: `Difference ${k} of 3` })
-          .getByRole('radio', { name: 'SiteOrigin Studio’s' })
-          .isChecked()
-      ).toBe(true);
+    // The newer file's differences, none chosen: no pick made for the older one is kept.
+    await row.getByText(MERGE).click();
+    await expect.poll(() => row.getByRole('group', { name: /^Difference \d of 3/ }).count()).toBe(3);
+    expect(await row.getByRole('radio', { checked: true }).count()).toBe(0);
     // Hidden, the versions take the refusal with them.
     await row.getByRole('button', { name: 'Hide versions' }).click();
     expect(await row.getByRole('alert').count()).toBe(0);
@@ -244,11 +318,11 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
     for (const disk of [{ state: 'binary', size: 10 }, { state: 'missing' }, { state: 'too-large' }]) {
       const row = await open({ builder: text(BUILDER), disk });
       await row.getByRole('button', { name: 'Use SiteOrigin Studio’s version' }).waitFor();
-      expect(await row.getByText('Merge the two, difference by difference').count()).toBe(0);
+      expect(await row.getByText(MERGE).count()).toBe(0);
       await page.context().close();
     }
     // The last context is closed in afterEach: open one more so it has one to close.
     await open({ builder: text(BUILDER), disk: text(BUILDER) });
-    expect(await page.getByText('Merge the two, difference by difference').count()).toBe(0);
+    expect(await page.getByText(MERGE).count()).toBe(0);
   });
 });

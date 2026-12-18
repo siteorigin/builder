@@ -281,6 +281,218 @@ export function mergedText(d: MergeDiff, picks: readonly MergePick[]): string {
   return joinLines(out);
 }
 
+/**
+ * One line of a merged file, with where it came from: a line both versions share (`hunk` null), or one of a
+ * difference's lines, from the side it was taken from.
+ */
+export interface MergedRow {
+  text: string;
+  hunk: number | null;
+  side: 'builder' | 'disk' | null;
+  /** A place, not a line: the difference's pick keeps no lines there. Not part of the file's text. */
+  empty?: boolean;
+}
+
+/**
+ * The merged file's lines as `mergedText` assembles them from the picks, each with the difference it came from and the
+ * side it was taken from, so the result can show where each of its changed lines came from.
+ */
+export function mergedRows(d: MergeDiff, picks: readonly MergePick[]): MergedRow[] {
+  const pick = (k: number) => picks[k] ?? 'builder';
+  const rows: MergedRow[] = [];
+  const shared = (start: number, end: number) => {
+    for (let i = start; i < end; i++) rows.push({ text: d.disk[i].text, hunk: null, side: null });
+  };
+  let j = 0;
+  d.hunks.forEach((h, k) => {
+    shared(j, h.b);
+    const before = rows.length;
+    if (pick(k) !== 'disk') for (let i = h.a; i < h.a + h.aLines; i++) rows.push({ text: d.builder[i].text, hunk: k, side: 'builder' });
+    if (pick(k) !== 'builder') for (let i = h.b; i < h.b + h.bLines; i++) rows.push({ text: d.disk[i].text, hunk: k, side: 'disk' });
+    // A difference whose pick keeps no lines still has its place, so the file can say what was left out there.
+    if (rows.length === before) rows.push({ text: '', hunk: k, side: null, empty: true });
+    j = h.b + h.bLines;
+  });
+  shared(j, d.disk.length);
+  return rows;
+}
+
+/** A JSON member written on one line: its key, and its value when that is a string. */
+const MEMBER = /^\s*"((?:[^"\\]|\\.)*)"\s*:\s*(.*?)\s*,?\s*$/;
+
+/** A string value written as JSON on one line, read back as the text it holds; null for anything else. */
+function stringValue(raw: string): string | null {
+  if (!raw.startsWith('"')) return null;
+  try {
+    const v: unknown = JSON.parse(raw);
+    return typeof v === 'string' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "headingLevel" as the editor says it: "Heading level". */
+const spokenKey = (key: string) => {
+  const words = key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[-_]+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return words ? words[0].toUpperCase() + words.slice(1) : key;
+};
+
+/**
+ * Where a line of a JSON document sits, as the keys of the objects that hold it and its own: `seo.description` for a
+ * page's search description. Read from the indentation the file is written with, so only a document laid out one
+ * member to a line (as SiteOrigin Studio writes them) is named; anything else gives null.
+ */
+function memberPath(lines: readonly MergeLine[], at: number, key: string): string | null {
+  const indent = (s: string) => /^[\t ]*/.exec(s)![0].length;
+  const keys = [key];
+  let level = indent(lines[at].text);
+  for (let i = at - 1; i >= 0 && level > 0; i--) {
+    const text = lines[i].text;
+    if (!text.trim() || indent(text) >= level) continue;
+    level = indent(text);
+    const opens = /^\s*"((?:[^"\\]|\\.)*)"\s*:\s*[[{]\s*$/.exec(text);
+    if (opens) keys.unshift(opens[1]);
+    else if (!/^\s*[[{]\s*$/.test(text)) return null;
+  }
+  return keys.join('.');
+}
+
+/**
+ * The members a JSON text sets twice in one object, each with its key, what the editor calls it, where the object is
+ * (its keys and item numbers from the top, so the same object can be found in another text) and the lines (from 0)
+ * that set it. JSON.parse keeps the last and drops the rest, so a merge that makes one says two things where the
+ * document keeps one. Only for text that parses.
+ */
+export function duplicateMembers(text: string): Array<{ key: string; name: string; path: string; lines: number[] }> {
+  const found = new Map<string, { key: string; name: string; path: string; lines: number[] }>();
+  // Each open object or array: where it is, an object's keys with the lines that set them and the last key read (whose
+  // value may open the next), and an array's items so far.
+  const open: Array<{ path: string; keys: Map<string, number[]> | null; last: string; items: number }> = [];
+  let line = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const top = open[open.length - 1];
+    if (ch === '\n') line++;
+    else if (ch === ',' && top && !top.keys) top.items++;
+    else if (ch === '{' || ch === '[') {
+      const at = !top ? '' : `${top.path}/${top.keys ? top.last : top.items}`;
+      open.push({ path: at, keys: ch === '{' ? new Map() : null, last: '', items: 0 });
+    } else if (ch === '}' || ch === ']') open.pop();
+    else if (ch === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      let k = j + 1;
+      // Any JSON whitespace may stand between a key and its colon, a line break included; the lines it crosses are
+      // counted as the scan passes them, and the key keeps its own line.
+      while (k < text.length && (text[k] === ' ' || text[k] === '\t' || text[k] === '\r' || text[k] === '\n')) k++;
+      if (text[k] === ':' && top?.keys) {
+        const key = JSON.parse(text.slice(i, j + 1)) as string;
+        top.last = key;
+        const at = top.keys.get(key);
+        if (at) {
+          at.push(line);
+          found.set(`${top.path}\0${key}`, { key, name: spokenKey(key), path: top.path, lines: at });
+        } else top.keys.set(key, [line]);
+      }
+      i = j;
+    }
+  }
+  return [...found.values()];
+}
+
+/** One difference of a merge, as the merge shows it: what it is, each side's lines, and its words when it is one field. */
+export interface MergeHunk {
+  /** What the difference is in the editor's terms ("Title", "Search description", "Heading"), when its lines say. */
+  name: string | null;
+  /** Each side's lines, without the indentation both sides share, so the shallowest line starts at the edge. */
+  builder: string[];
+  disk: string[];
+  /** When each side is one line setting the same key to text: that text on each side, to show as words. */
+  values: { builder: string; disk: string } | null;
+  /**
+   * When every line of each side sets one field to text, but not all the same field: each side's fields by name, to
+   * show as named words rather than the file's syntax.
+   */
+  fields: { builder: Array<{ name: string; value: string }>; disk: Array<{ name: string; value: string }> } | null;
+  /**
+   * Whether keeping both sides' lines can make sense: each side has lines, and none sets what the other sets. Two
+   * lines setting one title would leave the page with one title, the last, whatever the merge said it kept.
+   */
+  both: boolean;
+}
+
+/**
+ * The differences of a merge as it shows them: each named by the key its lines set when they all set one (a page's
+ * title, its search description, a heading), with each side's text when the difference is that one value, and its lines
+ * without the indentation they share.
+ */
+export function mergeHunks(d: MergeDiff): MergeHunk[] {
+  return d.hunks.map((h) => {
+    const builder = d.builder.slice(h.a, h.a + h.aLines);
+    const disk = d.disk.slice(h.b, h.b + h.bLines);
+    const members = [...builder, ...disk].filter((l) => l.text.trim()).map((l) => MEMBER.exec(l.text));
+    const key = members.length && members.every((m) => m && m[1] === members[0]![1]) ? members[0]![1] : null;
+    const fieldName = (path: string | null, k: string) => (path !== null && Object.hasOwn(FIELD_NAMES, path) ? FIELD_NAMES[path] : spokenKey(k));
+    // Where each side's members sit in the document, by their keys' path: a path on both sides is set twice by Both.
+    // A member of an object the difference itself opens belongs to a new item (a section added on each side), which
+    // can't set what the other side's new item sets, so it is not counted.
+    const indent = (t: string) => /^[\t ]*/.exec(t)![0].length;
+    const paths = (lines: readonly MergeLine[], from: number, count: number) => {
+      const found = new Map<string, string>();
+      for (let i = from; i < from + count; i++) {
+        const m = MEMBER.exec(lines[i].text);
+        if (!m) continue;
+        let parent = i - 1;
+        while (parent >= 0 && (!lines[parent].text.trim() || indent(lines[parent].text) >= indent(lines[i].text))) parent--;
+        if (parent >= from) continue;
+        const path = memberPath(lines, i, m[1]);
+        if (path !== null && !found.has(path)) found.set(path, fieldName(path, m[1]));
+      }
+      return found;
+    };
+    const [pb, pd] = [paths(d.builder, h.a, h.aLines), paths(d.disk, h.b, h.bLines)];
+    const solid = (lines: MergeLine[]) => lines.some((l) => l.text.trim());
+    const both = solid(builder) && solid(disk) && ![...pb.keys()].some((p) => pd.has(p));
+    let name: string | null = null;
+    if (key !== null) {
+      const path = builder.length ? memberPath(d.builder, h.a, key) : memberPath(d.disk, h.b, key);
+      name = fieldName(path, key);
+    } else if (members.length && members.every(Boolean)) {
+      // Every line sets something, but not one thing: named by the few things it sets ("Secondary label and lead").
+      const names = [...new Set([...pb.values(), ...pd.values()])].map((n, i) => (i ? n.toLowerCase() : n));
+      if (names.length && names.length <= 3)
+        name = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+    }
+    const one = (lines: MergeLine[]) => (lines.length === 1 ? stringValue(MEMBER.exec(lines[0].text)?.[2] ?? '') : null);
+    const [vb, vd] = [one(builder), one(disk)];
+    const values = key !== null && vb !== null && vd !== null ? { builder: vb, disk: vd } : null;
+    // Each side's fields with their words, when every line of both is one field set to text.
+    const named = (lines: readonly MergeLine[], from: number, count: number) => {
+      const out: Array<{ name: string; value: string }> = [];
+      for (let i = from; i < from + count; i++) {
+        if (!lines[i].text.trim()) continue;
+        const m = MEMBER.exec(lines[i].text);
+        const value = m ? stringValue(m[2]) : null;
+        if (!m || value === null) return null;
+        out.push({ name: fieldName(memberPath(lines, i, m[1]), m[1]), value });
+      }
+      return out;
+    };
+    const [fb, fd] = values ? [null, null] : [named(d.builder, h.a, h.aLines), named(d.disk, h.b, h.bLines)];
+    const fields = fb && fd && (fb.length || fd.length) ? { builder: fb, disk: fd } : null;
+    // The indentation every line of both sides starts with, taken off them all.
+    const texts = [...builder, ...disk].map((l) => l.text).filter((t) => t.trim());
+    let common = texts.length ? /^[\t ]*/.exec(texts[0])![0] : '';
+    for (const t of texts) while (common && !t.startsWith(common)) common = common.slice(0, -1);
+    const strip = (l: MergeLine) => (l.text.startsWith(common) ? l.text.slice(common.length) : l.text.trimStart());
+    return { name, builder: builder.map(strip), disk: disk.map(strip), values, fields, both };
+  });
+}
+
 /** What a compared pair's bar says of how the two differ, once for both (`which`: what the two are called). */
 export function pairCaption(d: PairDiff, which = 'The versions'): string {
   if (d.a.approximate) return `${which} differ from line ${d.hunks[0].a + 1}`;

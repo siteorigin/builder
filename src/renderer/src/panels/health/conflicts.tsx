@@ -1,5 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ArrowDown, ArrowUp, CircleAlert, FolderOpen, TriangleAlert } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Check, CircleAlert, FolderOpen, TriangleAlert } from 'lucide-react';
 import type { CloudCopy, ConflictChoice, FileText as FileContent, ProjectSnapshot, SavedCopy } from '@shared/api';
 import { api, getState, toast } from '../../store';
 import type { ProjectState } from '@shared/types';
@@ -13,8 +13,10 @@ import {
   hunkRows,
   hunkStarts,
   mergeDiff,
+  duplicateMembers,
+  mergedRows,
   mergedText,
-  mergeHunkLines,
+  mergeHunks,
   pairCaption,
   pairDiff,
   sameVersions,
@@ -25,6 +27,8 @@ import {
   type ConflictVersions,
   type FieldChange,
   type MergeDiff,
+  type MergedRow,
+  type MergeHunk,
   type MergePick,
   type ShownPart
 } from '../../lib/conflict-versions';
@@ -483,97 +487,507 @@ const RUNNING: Record<ConflictChoice, string> = {
   merge: 'Using the merged version…'
 };
 
-/** No difference picked yet: each takes SiteOrigin Studio's lines. One list, so the merged file is made once for it. */
-const NO_PICKS: MergePick[] = [];
+/** A version's text, or null when it is not text. */
+const textOf = (t: ConflictVersions['builder']) => (t?.state === 'text' ? t.text : null);
 
-/** What each pick of a merge's difference is called, in the order offered. */
-const MERGE_PICKS: Array<{ pick: MergePick; label: string }> = [
-  { pick: 'builder', label: 'SiteOrigin Studio’s' },
-  { pick: 'disk', label: 'The file on disk’s' },
-  { pick: 'both', label: 'Both' }
-];
+/** No difference chosen yet: each keeps SiteOrigin Studio's lines. One list, so the merged file is made once for it. */
+const NO_PICKS: Array<MergePick | undefined> = [];
 
-/** One side's lines of a merge's difference, or what stands for them where that side has none there. */
-function MergeSide({ label, lines }: { label: string; lines: string[] }) {
+/** What each side of a merge is called, on its card and wherever a pick is said. */
+const SIDE_NAMES = { builder: 'SiteOrigin Studio’s version', disk: 'The file on disk' } as const;
+
+/** Where a difference's lines in the merged version come from, said beside its words. */
+const SOURCE: Record<MergePick, string> = {
+  builder: 'From SiteOrigin Studio’s version',
+  disk: 'From the file on disk',
+  both: 'Both, SiteOrigin Studio’s first'
+};
+/** Where a difference not chosen yet takes its lines from, said as plainly: the default, not a choice. */
+const NOT_CHOSEN = 'SiteOrigin Studio’s version by default';
+/** The same, as the merged file labels a difference: "Difference 1, from the file on disk". */
+const MARKED: Record<MergePick | 'none', string> = {
+  builder: 'from SiteOrigin Studio’s version',
+  disk: 'from the file on disk',
+  both: 'both, SiteOrigin Studio’s first',
+  none: 'SiteOrigin Studio’s version by default'
+};
+
+/** A run of phrases joined as a sentence says them: "a", "a and b", "a, b and c". */
+const sayList = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : (items[0] ?? ''));
+
+/**
+ * How many differences were chosen from each side, and those chosen said as a sentence's run: "2 from the file on
+ * disk and 1 with both".
+ */
+function pickCounts(
+  picks: readonly (MergePick | undefined)[],
+  count: number
+): { chosen: number; said: string; n: Record<MergePick, number> } {
+  const n = { builder: 0, disk: 0, both: 0 };
+  for (let k = 0; k < count; k++) {
+    const p = picks[k];
+    if (p) n[p]++;
+  }
+  const said = sayList(
+    [
+      n.disk ? `${n.disk} from the file on disk` : '',
+      n.builder ? `${n.builder} from SiteOrigin Studio’s version` : '',
+      n.both ? `${n.both} with both` : ''
+    ].filter(Boolean)
+  );
+  return { chosen: n.builder + n.disk + n.both, said, n };
+}
+
+/**
+ * The merge's tally, over its differences: how many have been chosen and from where, and that any left keep
+ * SiteOrigin Studio's lines until they are chosen, so someone coming back can tell a choice from a starting point.
+ */
+function mergeTally(picks: readonly (MergePick | undefined)[], count: number): string {
+  const { chosen, said, n } = pickCounts(picks, count);
+  if (count === 1) {
+    const pick = picks[0];
+    if (!pick) return 'Choose which version to keep. If you leave the choice open, SiteOrigin Studio’s version is used.';
+    return pick === 'both' ? 'Chosen: both, SiteOrigin Studio’s first.' : `Chosen: ${pick === 'disk' ? 'the file on disk' : 'SiteOrigin Studio’s version'}.`;
+  }
+  if (!chosen) return 'Choose which version to keep for each difference. Where you leave the choice open, SiteOrigin Studio’s version is used.';
+  // Counted, never read off the list: a difference not chosen yet is a hole in it, which every() would pass over.
+  const one = (['disk', 'builder', 'both'] as const).find((p) => n[p] === count);
+  if (one) return `All ${count} chosen, all ${one === 'disk' ? 'from the file on disk' : one === 'builder' ? 'from SiteOrigin Studio’s version' : 'with both'}.`;
+  if (chosen === count) return `All ${count} chosen: ${said}.`;
+  const left = count - chosen;
+  return `${chosen} of ${count} chosen: ${said}. The other ${left === 1 ? 'one uses' : `${left} use`} SiteOrigin Studio’s version until you choose.`;
+}
+
+/** A side's lines, or what stands for them where that side has none in this difference. */
+function MergeLines({ lines, id }: { lines: string[]; id: string }) {
+  return lines.length ? (
+    <span id={id} className="merge-option-code">
+      {lines.map((line, i) => (
+        <span key={i} className="merge-option-line" style={{ '--indent': `${indentOf(line)}ch` } as CSSProperties}>
+          {line || ' '}
+        </span>
+      ))}
+    </span>
+  ) : (
+    <span id={id} className="merge-option-none">
+      Nothing here in this version
+    </span>
+  );
+}
+
+/** Fields set to text, each by its name with its words, as a side's or a result's: never the file's syntax. */
+function Fields({ fields, id }: { fields: Array<{ name: string; value: string }>; id?: string }) {
+  return fields.length ? (
+    <span id={id} className="merge-fields">
+      {fields.map((f, i) => (
+        <span key={i} className="merge-field">
+          <span className="merge-field-name">{f.name}</span> <Words text={f.value} />
+        </span>
+      ))}
+    </span>
+  ) : (
+    <span id={id} className="merge-option-none">
+      Nothing here in this version
+    </span>
+  );
+}
+
+/** A field's text as the merge shows it: the words, or what stands for empty text. */
+const Words = ({ text, id }: { text: string; id?: string }) =>
+  text.trim() ? (
+    <span id={id} className="merge-option-value">
+      {text}
+    </span>
+  ) : (
+    <span id={id} className="merge-option-value empty">
+      Empty
+    </span>
+  );
+
+/**
+ * One side of a merge's difference as a choice: the card is the radio's label, with the side's name beside the radio
+ * and its words or lines under it, so the control sits on the words it keeps. Chosen, it takes the house picked-option
+ * face (raised, with an accent ring) and says it is used; the side left out steps back, dashed, and says so in words.
+ * Its accessible name is the side's name, and its words describe it.
+ */
+function MergeOption({
+  side,
+  hunk,
+  pick,
+  name,
+  held,
+  onPick,
+  error
+}: {
+  side: 'builder' | 'disk';
+  hunk: MergeHunk;
+  /** The difference's pick, undefined while it is not chosen. */
+  pick: MergePick | undefined;
+  name: string;
+  held: boolean;
+  onPick: () => void;
+  /** The difference's error, when its pick makes a file that can't be used: said with the radio chosen. */
+  error?: string;
+}) {
+  const ids = useId();
+  const used = pick === side || pick === 'both';
+  const state = !pick ? '' : used ? ' used' : ' left-out';
   return (
-    <figure className="version-pane">
-      <figcaption>{label}</figcaption>
-      {lines.length ? (
-        <pre className="code-view" tabIndex={0} aria-label={label}>
-          {lines.map((line, i) => (
-            <span key={i} className="version-line changed" style={{ '--indent': `${indentOf(line)}ch` } as CSSProperties}>
-              {line || ' '}
-            </span>
-          ))}
-        </pre>
+    <label className={`merge-option${state}`}>
+      <span className="merge-option-head">
+        <input
+          type="radio"
+          name={name}
+          value={side}
+          checked={pick === side}
+          aria-labelledby={`${ids}-name`}
+          aria-describedby={error && pick === side ? `${ids}-words ${error}` : `${ids}-words`}
+          aria-disabled={held || undefined}
+          onChange={onPick}
+        />
+        <span id={`${ids}-name`} className="merge-option-name">
+          {SIDE_NAMES[side]}
+        </span>
+        {pick && (
+          <span className="merge-option-state">
+            {used ? (
+              <>
+                <Check aria-hidden="true" />
+                {pick === 'both' ? (side === 'builder' ? 'Used, first' : 'Used, second') : 'Used'}
+              </>
+            ) : (
+              'Left out'
+            )}
+          </span>
+        )}
+      </span>
+      {hunk.values ? (
+        <Words text={hunk.values[side]} id={`${ids}-words`} />
+      ) : hunk.fields ? (
+        <Fields fields={hunk.fields[side]} id={`${ids}-words`} />
       ) : (
-        <p className="version-missing">No lines here.</p>
+        <MergeLines lines={hunk[side]} id={`${ids}-words`} />
       )}
-    </figure>
+    </label>
   );
 }
 
 /**
- * The two versions merged difference by difference (#4624): each difference with SiteOrigin Studio's lines and the
- * file on disk's side by side, and a choice of either or both; under them the merged file as it will be, compared with
- * the file on disk, made again on every pick. `name`: the radio groups' name.
+ * The merged version as the file it will be: every line, the unchanged ones folded around the differences, each
+ * difference labelled with where its lines came from. Shown on request under the words the merge keeps.
+ */
+function MergedFile({ rows, picks, id }: { rows: MergedRow[]; picks: readonly (MergePick | undefined)[]; id: string }) {
+  const [whole, setWhole] = useState(false);
+  const parts = useMemo(() => alignedParts(rows.map((r) => ({ a: null, b: null, hunk: r.hunk }))), [rows]);
+  const foldable = parts.some((p) => 'fold' in p);
+  const line = (i: number) => {
+    const row = rows[i];
+    const starts = row.hunk !== null && (i === 0 || rows[i - 1].hunk !== row.hunk);
+    // Both's second side is marked where it starts, so the two are told apart in the file too.
+    const turns = !starts && row.hunk !== null && row.side !== rows[i - 1].side;
+    const pick = row.hunk === null ? 'none' : (picks[row.hunk] ?? 'none');
+    const marker = (starts || turns) && (
+      <span key={`m${i}`} className={`version-marker merge-file-marker${pick === 'none' ? ' default' : ''}`}>
+        {turns
+          ? `Difference ${row.hunk! + 1} continues with the file on disk’s lines`
+          : `Difference ${row.hunk! + 1}, ${MARKED[pick]}${row.empty ? ', which has nothing here' : ''}`}
+      </span>
+    );
+    if (row.empty) return marker;
+    const el = (
+      <span
+        key={i}
+        className={`version-line${row.hunk !== null ? ' changed' : ''}`}
+        style={{ '--indent': `${indentOf(row.text)}ch` } as CSSProperties}
+      >
+        {row.text || ' '}
+      </span>
+    );
+    return marker ? [marker, el] : el;
+  };
+  return (
+    <div className="merge-file">
+      {foldable && (
+        <button className="version-next merge-file-whole" onClick={() => setWhole(!whole)}>
+          {whole ? 'Show changes only' : 'Show whole file'}
+        </button>
+      )}
+      <pre id={id} className="code-view" tabIndex={0} role="group" aria-label="The merged file">
+        {(whole ? [{ from: 0, to: rows.length }] : parts).map((part) =>
+          'fold' in part ? (
+            <span key={`fold-${part.at}`} className="version-fold">
+              {foldText(part.fold)}
+            </span>
+          ) : (
+            Array.from({ length: part.to - part.from }, (_, k) => line(part.from + k))
+          )
+        )}
+      </pre>
+    </div>
+  );
+}
+
+/**
+ * The two versions merged difference by difference (#4624, #6862). The tally says what has been chosen and from where.
+ * Each difference is named by what it changes (a title, a heading) and offers its two sides as cards, each the choice
+ * that keeps it, with Both under them; none is chosen until the author chooses, and one left unchosen keeps SiteOrigin
+ * Studio's lines. Under them, the page after the merge: each difference's surviving words beside where they came
+ * from, the whole merged file on request, and the choice that writes it, saying what it writes. `name`: the radio
+ * groups' name.
  */
 function MergeEditor({
   merge,
   picks,
   onPick,
   merged,
-  disk,
+  shown,
+  subject,
+  path,
   held,
-  name
+  name,
+  commit
 }: {
   merge: MergeDiff;
-  picks: readonly MergePick[];
+  picks: readonly (MergePick | undefined)[];
   onPick: (k: number, pick: MergePick) => void;
   merged: string;
-  disk: FileContent | undefined;
+  shown: ConflictVersions;
+  /** What the file is, in the words the user knows it by ("About page"). */
+  subject: string;
+  path: string;
   /** A choice is being made: the picks are held until it is done. */
   held: boolean;
   name: string;
+  /** The button that writes the merged version, held with `invalid` when it can't be written. */
+  commit: (invalid: boolean, describedBy: string) => ReactNode;
 }) {
-  const hunks = useMemo(() => mergeHunkLines(merge), [merge]);
+  const ids = useId();
+  const hunks = useMemo(() => mergeHunks(merge), [merge]);
+  const rows = useMemo(() => mergedRows(merge, picks as MergePick[]), [merge, picks]);
+  const [showFile, setShowFile] = useState(false);
+  const count = hunks.length;
+  const pickOf = (k: number) => picks[k];
+  // A project document must still be JSON: a merge that isn't (Both on two last members, say, with no comma between)
+  // is said here, naming the differences kept both ways that make it so, before anything is pressed.
+  // The differences whose Both makes it so are marked where they were chosen, and the merge isn't written until then.
+  // A merge that is JSON but sets one field twice in one place (a field moved and changed, taken from both sides) is
+  // held too: the document would keep the last, whatever the result says it kept.
+  const invalid = useMemo((): { culprits: Map<number, string>; message: string } | null => {
+    if (!path.endsWith('.json')) return null;
+    const culprits = new Map<number, string>();
+    if (!parses(merged)) {
+      // Each Both tried alone, every other Both as SiteOrigin Studio's: those that break the file on their own.
+      const base = picks.map((p) => (p === 'both' ? 'builder' : p)) as MergePick[];
+      if (parses(mergedText(merge, base)))
+        for (const k of hunks.keys())
+          if (picks[k] === 'both') {
+            const one = [...base];
+            one[k] = 'both';
+            if (!parses(mergedText(merge, one))) culprits.set(k, 'Both together don’t make a file SiteOrigin Studio can read. Choose one version.');
+          }
+      const named = sayList([...culprits.keys()].map((k) => `difference ${k + 1}`));
+      return {
+        culprits,
+        message: culprits.size
+          ? `Choose one version of ${named} first: keeping both doesn’t make a file SiteOrigin Studio can read.`
+          : 'These choices don’t make a file SiteOrigin Studio can read. Choose differently for some of the differences, or use one version whole.'
+      };
+    }
+    // Only what the merge makes: a field one version already sets twice is that version's own, written as it was by
+    // either whole choice, so a merge equal to it, or keeping it, is never blamed on a pick.
+    const own = new Set(
+      [textOf(shown.builder), textOf(shown.disk)].flatMap((t) => (t === null ? [] : duplicateMembers(t).map((d) => `${d.path}\0${d.key}`)))
+    );
+    const lines = rows.filter((r) => !r.empty);
+    // What to do, said as the outcome wanted, so either difference can be the one changed and neither is re-chosen
+    // for nothing: "Differences 1 and 2 both set the title. Keep it in just one of them."
+    const said: string[] = [];
+    for (const d of duplicateMembers(merged)) {
+      if (own.has(`${d.path}\0${d.key}`)) continue;
+      const from = [...new Set(d.lines.map((l) => lines[l]?.hunk).filter((k): k is number => k !== null && k !== undefined))];
+      if (!from.length) continue;
+      const field = d.name.toLowerCase();
+      const nums = from.map((k) => `${k + 1}`);
+      said.push(
+        from.length > 1
+          ? `Differences ${sayList(nums)} each set the ${field}, and the file keeps only one. Keep it in just one of them.`
+          : `Difference ${nums[0]} sets the ${field} the file already sets, and the file keeps only one. Choose ${picks[from[0]] === 'disk' ? 'SiteOrigin Studio’s version' : picks[from[0]] === 'both' ? 'one version' : 'the file on disk'} there.`
+      );
+      for (const k of from) {
+        const others = from.filter((o) => o !== k);
+        // The choice that leaves one, named: the other side where this difference's own pick sets it again.
+        const instead = picks[k] === 'disk' ? 'SiteOrigin Studio’s version' : picks[k] === 'both' ? 'one version' : 'the file on disk';
+        culprits.set(
+          k,
+          others.length
+            ? `Difference ${sayList(others.map((o) => `${o + 1}`))} also sets the ${field} here, and the file keeps only one. Choose so just one of them does.`
+            : `The file already sets the ${field} here. Choose ${instead} to keep one ${field}.`
+        );
+      }
+    }
+    return said.length ? { culprits, message: said.join(' ') } : null;
+  }, [path, merged, hunks, picks, merge, rows, shown]);
+  const { chosen, n } = pickCounts(picks, count);
+  // What is written, by where its differences come from: one not chosen keeps SiteOrigin Studio's lines.
+  const differences = (m: number) => `${m} ${m === 1 ? 'difference' : 'differences'}`;
+  const written = [
+    n.disk ? `${differences(n.disk)} from the file on disk` : '',
+    n.builder + count - chosen ? `${n.disk ? n.builder + count - chosen : differences(n.builder + count - chosen)} from SiteOrigin Studio’s version` : '',
+    n.both ? `${n.disk || n.builder + count - chosen ? n.both : differences(n.both)} with both versions` : ''
+  ].filter(Boolean);
+  const sameAs =
+    shown.builder?.state === 'text' && merged === shown.builder.text
+      ? 'builder'
+      : shown.disk?.state === 'text' && merged === shown.disk.text
+        ? 'disk'
+        : null;
+  const theSubject = Object.hasOwn(DOCUMENT_NAMES, path) ? subject : `the ${subject}`;
+  const writes = invalid
+    ? invalid.message
+    : sameAs === 'disk'
+      ? `Every difference is from the file on disk, so this writes the same file as Keep the file on disk. Both whole versions are kept under Saved copies.`
+      : sameAs === 'builder'
+        ? `${chosen ? 'Every difference is SiteOrigin Studio’s' : 'Nothing is chosen yet'}, so this writes the same file as Use SiteOrigin Studio’s version. Both whole versions are kept under Saved copies.`
+        : `Writes ${theSubject} with ${sayList(written)}. Both whole versions are kept under Saved copies.`;
   return (
     <div className="conflict-merge-body">
-      <ol className="merge-hunks">
-        {hunks.map((h, k) => (
-          <li key={k}>
-            <fieldset className="merge-hunk">
-              <legend>
-                Difference {k + 1} of {hunks.length}
-              </legend>
-              <div className="merge-sides">
-                <MergeSide label="SiteOrigin Studio’s version" lines={h.builder} />
-                <MergeSide label="The file on disk" lines={h.disk} />
-              </div>
-              <div className="merge-picks">
-                <span className="merge-picks-label">Use</span>
-                {MERGE_PICKS.map(({ pick, label }) => (
-                  <label key={pick}>
+      <p className="merge-tally" aria-live="polite">
+        {mergeTally(picks, count)}
+      </p>
+      <ol className={`merge-hunks${held ? ' held' : ''}`}>
+        {hunks.map((h, k) => {
+          const pick = pickOf(k);
+          // The difference's error, under the pick it is about: under the cards for a side, under Both for Both.
+          const errorId = invalid?.culprits.has(k) ? `${ids}-e${k}` : undefined;
+          const error = errorId && (
+            <p id={errorId} className="field-error merge-hunk-error" role="alert">
+              {invalid!.culprits.get(k)}
+            </p>
+          );
+          return (
+            <li key={k}>
+              <fieldset className={`merge-hunk${pick ? ' chosen' : ''}`} aria-describedby={errorId}>
+                <legend>
+                  {(count > 1 || !h.name) && (
+                    <span className="merge-hunk-number">
+                      Difference {k + 1} of {count}
+                    </span>
+                  )}{' '}
+                  {h.name && <span className="merge-hunk-name">{h.name}</span>}{' '}
+                  {!pick && <span className="merge-hunk-status">Not chosen yet</span>}
+                </legend>
+                <div className="merge-options">
+                  {(['builder', 'disk'] as const).map((side) => (
+                    <MergeOption
+                      key={side}
+                      side={side}
+                      hunk={h}
+                      pick={pick}
+                      name={`${name}-${k}`}
+                      held={held}
+                      onPick={() => onPick(k, side)}
+                      error={errorId}
+                    />
+                  ))}
+                </div>
+                {pick !== 'both' && error}
+                {/* Both only where each side sets something the other doesn't: two lines setting one title would
+                    leave the page with one of them, whatever the merge said it kept. */}
+                {h.both && (
+                  <label className="merge-both">
                     <input
                       type="radio"
                       name={`${name}-${k}`}
-                      value={pick}
-                      checked={(picks[k] ?? 'builder') === pick}
+                      value="both"
+                      checked={pick === 'both'}
                       aria-disabled={held || undefined}
-                      onChange={() => onPick(k, pick)}
+                      aria-describedby={pick === 'both' ? errorId : undefined}
+                      onChange={() => onPick(k, 'both')}
                     />
-                    {label}
+                    Both, SiteOrigin Studio’s first
                   </label>
-                ))}
-              </div>
-            </fieldset>
-          </li>
-        ))}
+                )}
+                {pick === 'both' && error}
+              </fieldset>
+            </li>
+          );
+        })}
       </ol>
-      <VersionText label="The merged version" version={{ state: 'text', text: merged }} against={disk} versus="the file on disk" />
+      <section className="merge-result" aria-labelledby={`${ids}-title`}>
+        <div className="merge-result-head">
+          <h4 id={`${ids}-title`} className="merge-result-title">
+            The {subject} after the merge
+          </h4>
+          <button
+            className="version-next"
+            aria-expanded={showFile}
+            aria-controls={showFile ? `${ids}-file` : undefined}
+            onClick={() => setShowFile(!showFile)}
+          >
+            <DisclosureMark />
+            Merged file text
+          </button>
+        </div>
+        <dl className="merge-outcome">
+          {hunks.map((h, k) => {
+            const pick = pickOf(k) ?? 'builder';
+            const words = h.values
+              ? pick === 'both'
+                ? [h.values.builder, h.values.disk]
+                : [h.values[pick]]
+              : null;
+            const lines = pick === 'both' ? [...h.builder, ...h.disk] : h[pick];
+            const fields = h.fields && (pick === 'both' ? [...h.fields.builder, ...h.fields.disk] : h.fields[pick]);
+            return (
+              <div key={k} className={pickOf(k) ? undefined : 'unchosen'}>
+                <dt>
+                  {h.name ? (
+                    <>
+                      {count > 1 && <span className="merge-outcome-number">{k + 1}</span>} {h.name}
+                    </>
+                  ) : (
+                    `Difference ${k + 1}`
+                  )}
+                </dt>
+                <dd className="merge-outcome-words">
+                  {words ? (
+                    words.map((w, i) => <Words key={i} text={w} />)
+                  ) : fields ? (
+                    fields.length ? <Fields fields={fields} /> : <span className="merge-option-none">Left out</span>
+                  ) : lines.length ? (
+                    <MergeLines lines={lines} id={`${ids}-o${k}`} />
+                  ) : (
+                    <span className="merge-option-none">Left out</span>
+                  )}
+                </dd>
+                <dd className="merge-outcome-source">{pickOf(k) ? SOURCE[pickOf(k)!] : NOT_CHOSEN}</dd>
+              </div>
+            );
+          })}
+        </dl>
+        {showFile && <MergedFile rows={rows} picks={picks} id={`${ids}-file`} />}
+        <div className="merge-commit">
+          {commit(!!invalid, `${ids}-writes`)}
+          {/* Said where it is made when a difference is to blame; when none is, the line under the button says it. */}
+          <span id={`${ids}-writes`} className={invalid ? 'field-error' : undefined} role={invalid && !invalid.culprits.size ? 'alert' : undefined}>
+            {writes}
+          </span>
+        </div>
+      </section>
     </div>
   );
 }
+
+/** Whether text is JSON. */
+const parses = (text: string) => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const RUNNING_DELETED = 'Keeping the file deleted…';
 
 /** A code component whose file was deleted outside the app, still in the project (#1540), with how many placements it has. */
@@ -721,10 +1135,18 @@ export function ConflictRow({
   // The two versions merged difference by difference (#4624), when both are text that can be matched line by line;
   // anything else is settled whole. Each difference starts as SiteOrigin Studio's.
   const merge = useMemo(() => (shown && !c.deletedCode ? mergeDiff(kind, shown) : null), [shown, kind, c.deletedCode]);
-  // The picks belong to the differences they were made for: versions read again start afresh, in the same render.
-  const [draft, setDraft] = useState<{ merge: MergeDiff | null; picks: MergePick[] }>({ merge: null, picks: [] });
-  const picks = draft.merge === merge ? draft.picks : NO_PICKS;
-  const merged = useMemo(() => (merge ? mergedText(merge, picks) : null), [merge, picks]);
+  // The picks belong to the two texts they were made for: hidden and compared again, the same texts keep them, so a
+  // merge half chosen can be put aside; either text changed, they start afresh, in the same render. A difference
+  // with no pick is one not chosen yet: it keeps SiteOrigin Studio's lines, and says it is not chosen.
+  const [draft, setDraft] = useState<{ builder: string | null; disk: string | null; picks: Array<MergePick | undefined> }>({
+    builder: null,
+    disk: null,
+    picks: []
+  });
+  const picks =
+    merge && shown && draft.builder === textOf(shown.builder) && draft.disk === textOf(shown.disk) ? draft.picks : NO_PICKS;
+  const merged = useMemo(() => (merge ? mergedText(merge, picks as MergePick[]) : null), [merge, picks]);
+  const mergeChosen = picks.filter(Boolean).length;
   // SiteOrigin Studio's version and the file on disk, compared once: both panes mark the same differences, and the
   // bar above them counts and steps through them for both.
   const pair = usePair(shown?.builder, shown?.disk);
@@ -796,14 +1218,14 @@ export function ConflictRow({
       </Disclosure>
     </div>
   );
-  const button = (choice: ConflictChoice, label: string, unavailable = false) => {
+  const button = (choice: ConflictChoice, label: string, unavailable = false, describedBy = `${ids}-${choice}`) => {
     const running = settling && pending === choice;
     return (
       // Held, not disabled, while a choice is being made: focus stays where it was. The one running keeps its ink.
       <button
         className={`btn btn-sm${running ? ' running' : ''}`}
         aria-disabled={held || unavailable || undefined}
-        aria-describedby={`${ids}-${choice}`}
+        aria-describedby={describedBy}
         onClick={() => !unavailable && choose(choice)}
       >
         {running ? (
@@ -960,9 +1382,21 @@ export function ConflictRow({
                   )
                 )}
               </div>
-              {merge && merged !== null && (
+              {merge && merged !== null && shown && (
                 <div className="versions conflict-merge">
-                  <Disclosure label="Merge the two, difference by difference">
+                  <Disclosure
+                    label={
+                      <span>
+                        Merge the two versions of {Object.hasOwn(DOCUMENT_NAMES, c.path) ? subject : `the ${subject}`}, difference by difference
+                        {mergeChosen > 0 && (
+                          <span className="health-fold-aside">
+                            {' '}
+                            ({mergeChosen} of {merge.hunks.length} chosen)
+                          </span>
+                        )}
+                      </span>
+                    }
+                  >
                     <MergeEditor
                       merge={merge}
                       picks={picks}
@@ -971,19 +1405,16 @@ export function ConflictRow({
                         setMergeRefused(null);
                         const next = [...picks];
                         next[k] = pick;
-                        setDraft({ merge, picks: next });
+                        setDraft({ builder: textOf(shown.builder), disk: textOf(shown.disk), picks: next });
                       }}
                       merged={merged}
-                      disk={shown?.disk}
+                      shown={shown}
+                      subject={subject}
+                      path={c.path}
                       held={held}
                       name={`${ids}-merge`}
+                      commit={(invalid, describedBy) => button('merge', 'Use the merged version', invalid, describedBy)}
                     />
-                    <div className="health-choice merge-choice">
-                      {button('merge', 'Use the merged version')}
-                      <span id={`${ids}-merge`}>
-                        Writes the merged version to the file. The file on disk and SiteOrigin Studio’s version are kept under Saved copies.
-                      </span>
-                    </div>
                   </Disclosure>
                 </div>
               )}
