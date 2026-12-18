@@ -23,6 +23,7 @@ import { pageShell } from '@engine/tree';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { rendersAsShipped, shippedAsIs } from '@engine/shipped-copy';
 import { canLeaveNone, canShowTogether, type EntryCondition } from '@shared/entry-conditions';
+import { entryListField } from '@shared/entry-list-binding';
 import { isMenuSection, menuSection } from './menu-section';
 import { isScheduleSection, scheduleSection } from './schedule-section';
 import { bundledOutline, headingInMarkdownOnly, itemHeadingTag, shownWhenChosen } from './shipped-outlines';
@@ -428,9 +429,13 @@ function headingsIn(
       },
       enter: (n, scope) => {
         // A collection loop the walk does not list (an index's cards): its headings are each entry's, so before them is not known.
-        // A list of the entry's own rows shows nothing for an entry without any.
-        if (n.kind === 'repeat' && mayShowHeadings(tree, n))
-          brk(scope, undefined, isEntryListLoop(n) ? [{ key: `stored:${(n.list as { $entry: string }).$entry}`, test: 'present' }] : []);
+        // A list of one of the collection's own list fields shows nothing for an entry without rows. (The authors'
+        // list is not one: what reads an author reads its first row, so the two are not apart.)
+        if (n.kind === 'repeat' && mayShowHeadings(tree, n)) {
+          const field = isEntryListLoop(n) ? (n.list as { $entry?: unknown }).$entry : undefined;
+          const rows = typeof field === 'string' && field.startsWith('field.') && !!collection && !!entryListField(collection, field);
+          brk(scope, undefined, rows ? [{ key: `stored:${field}`, test: 'present' }] : []);
+        }
         const off = ownVisibility(state, n).hiddenAt;
         const outer = showing[showing.length - 1];
         const sizes = outer.filter((z) => !off.includes(z));
@@ -450,7 +455,7 @@ function headingsIn(
         around.pop();
         if (hiding.pop()) hidden--;
       },
-      again: (slot, scope, { first, now }) => {
+      again: (slot, scope) => {
         // Two slots ask the same of an entry in conditions of their own: alike when they test the field alike.
         const asked = (c: EntryCondition) => !!scope.conditions?.some((x) => x.key === c.key && x.test === c.test && x.value === c.value);
         for (const h of bySlot.get(slot) ?? []) {
@@ -459,14 +464,11 @@ function headingsIn(
           // Either slot may show it: only what both ask of the entry still says when it shows.
           h.conditions = h.conditions?.filter(asked);
         }
-        // A break shows for the entries either slot shows it to, still read where it first shows: what the content
-        // asks of the entry inside the slot, and what both slots ask.
-        const both = (c: EntryCondition) => now.some((x) => x.key === c.key && x.test === c.test && x.value === c.value);
-        for (const b of breaksBySlot.get(slot) ?? []) {
-          const kept = b.conditions?.filter((c) => !first.includes(c) || both(c));
-          if (kept?.length) b.conditions = kept;
-          else delete b.conditions;
-        }
+        // A break a slot shows again counts for every entry, where it first shows and, in a collection's layout,
+        // where it shows again: which entries see it in either place is not followed through the slots.
+        const shown = breaksBySlot.get(slot) ?? [];
+        for (const b of shown) delete b.conditions;
+        if (shown.length && (owner.kind === 'template' || owner.kind === 'archive')) breaks.push({ at: out.length });
       },
       node: (n, scope, reportId, inDef) => {
         if (!inDef) return;

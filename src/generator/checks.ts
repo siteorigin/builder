@@ -314,12 +314,8 @@ export interface Visit {
     ownId: string | undefined,
     def: ComponentDefinition | undefined
   ) => void;
-  /**
-   * Content of the slot named (as in `Scope.slots`) is shown again, by another slot of the same name, in this scope.
-   * `shown` (Visit.entryValues): what the content was walked under, through the first slot, and what it shows under
-   * through this one, before anything inside it asks more.
-   */
-  again?: (slot: string, scope: Scope, shown: { first: readonly EntryCondition[]; now: readonly EntryCondition[] }) => void;
+  /** Content of the slot named (as in `Scope.slots`) is shown again, by another slot of the same name, in this scope. */
+  again?: (slot: string, scope: Scope) => void;
   /** An image node about to render; `inDef` when it is a component definition's node rather than the tree's own. */
   image?: (n: GraphNode & { kind: 'image' }, scope: Scope, reportId: string, inDef: boolean) => void;
   /**
@@ -550,10 +546,11 @@ function lets(c: Condition, negate: boolean, scope: Scope, state: ProjectState):
     return !gate || holds(gate, scope, state);
   }
   // What shows only without an entry's field (Visit.entryValues) may show: an entry may leave any but its title empty.
-  // So may what shows only for some of its values: the condition on the entry says which (Scope.conditions).
-  if (negate || isComparison(c)) {
+  // So may what shows for one of a yes/no field's values: the condition on the entry says which (Scope.conditions).
+  const yesNo = isComparison(c) && typeof ('eq' in c ? c.eq : c.ne) === 'boolean';
+  if ((negate && !isComparison(c)) || yesNo) {
     const v = evaluate(ref, scope);
-    if (isEntryBinding(v) && (isComparison(c) || v.$entry !== 'title')) return true;
+    if (isEntryBinding(v) && (yesNo || v.$entry !== 'title')) return true;
   }
   return holds(c, scope, state) !== negate;
 }
@@ -633,8 +630,6 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
   // A slot a definition renders once per list item shows the same content, in the same frame, each time: it is
   // walked once per frame, which keeps nested placements of such a component from multiplying the walk.
   const slotsWalked = new WeakMap<Frame, Set<string>>();
-  // What each slot's content was first walked under (Visit.again).
-  const slotConditions = new Map<string, readonly EntryCondition[]>();
   // Worked out once per definition per walk, sharing the site's card analysis between definitions.
   const keptIn = new Map<string, ReadonlySet<string>>();
   const keptMemo = {};
@@ -738,13 +733,10 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const walked = slotsWalked.get(supplier) ?? new Set<string>();
         // Named by the supplying frame and the item it renders for: rows of one list copy one frame, each its own slot.
         const slot = JSON.stringify([from.frame.n, from.owner, n.slot, from.frame.scope.path ?? []]);
-        // It shows only where both what supplies it and the design around the slot do.
-        const conditions = [...new Set([...(from.frame.scope.conditions ?? []), ...(frame.scope.conditions ?? [])])];
         if (walked.has(k)) {
-          visit.again?.(slot, frame.scope, { first: slotConditions.get(slot) ?? [], now: conditions });
+          visit.again?.(slot, frame.scope);
           break;
         }
-        slotConditions.set(slot, conditions);
         slotsWalked.set(supplier, walked.add(k));
         // Content a slot inside a list shows once per item, though it is walked once, in the frame that supplied it.
         const multiple = from.frame.scope.multiple || frame.scope.multiple || (frame.scope.repeats ?? 0) > (from.frame.scope.repeats ?? 0);
@@ -761,6 +753,8 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const keptHidden = from.frame.scope.keptHidden || frame.scope.keptHidden;
         // Handed on into code, it is shown as that code likes, however the supplier shows it.
         const codeSlot = from.frame.scope.codeSlot || frame.scope.codeSlot;
+        // It shows only where both what supplies it and the design around the slot do.
+        const conditions = [...new Set([...(from.frame.scope.conditions ?? []), ...(frame.scope.conditions ?? [])])];
         const target = {
           ...from.frame,
           origin: supplier,

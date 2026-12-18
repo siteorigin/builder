@@ -2756,8 +2756,8 @@ describe('collection layouts (#2305)', () => {
     expect(place(projectDef(s, 'doubled', properties, twice({ when: given }), { slots }), title)).toEqual([
       ['HEADING_MULTIPLE_H1', 'n_title']
     ]);
-    // The entry's own text in the slot, between a Heading 1 and a Heading 3: shown by either branch, every entry
-    // shows it; shown only by branches that need a role, entries without one step straight to the Heading 3 (#6969).
+    // The entry's own text in the slot, between a Heading 1 and a Heading 3: a slot shown again counts it for every
+    // entry, which errs toward no warning, as ever (#6969).
     const text = { id: 'n_text', kind: 'text', rich: true, text: { $entry: 'body' } } as unknown as TextNode;
     const across = (def: ComponentDefinition) => {
       place(def, text, heading('n_after', 'h3', 'After'));
@@ -2766,7 +2766,7 @@ describe('collection layouts (#2305)', () => {
       return flagged(s);
     };
     expect(across(moved)).toEqual([]);
-    expect(across(s.components.doubled)).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
+    expect(across(s.components.doubled)).toEqual([]);
   });
 
   it('lists what each item of a design’s list shows in a slot, also inside a condition (#6919)', () => {
@@ -2865,6 +2865,11 @@ describe('collection layouts (#2305)', () => {
 
   it('judges a level across a list of the entry’s rows for the entries without any (#6969)', () => {
     const { s, layout, reading } = team();
+    s.collections.team.settings.fields.sessions = {
+      type: 'list',
+      label: 'Sessions',
+      fields: { notes: { type: 'richtext', label: 'Notes' } }
+    } as never;
     const body = Object.values(layout.nodes).find((n) => n.kind === 'text' && n.rich)!;
     const column = layout.nodes[reading] as { children: string[] };
     // The rows in place of the entry's text: a list of the entry's own sessions, each with its notes.
