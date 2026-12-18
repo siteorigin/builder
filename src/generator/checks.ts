@@ -346,7 +346,7 @@ export interface Visit {
    */
   outline?: (def: ComponentDefinition) => ComponentDefinition | undefined;
   /** A page-level node (page or shell tree) about to render, before anything inside it. */
-  enter?: (n: GraphNode) => void;
+  enter?: (n: GraphNode, scope: Scope) => void;
   /** After everything inside a page-level node has been visited. */
   leave?: (n: GraphNode) => void;
   /** After everything inside any node `node` was called for has been visited: page and component nodes alike, in pairs. */
@@ -662,7 +662,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
     active.add(key);
     const reportId = frame.reportId ?? n.id;
     const page = !frame.def;
-    if (page) visit.enter?.(n);
+    if (page) visit.enter?.(n, frame.scope);
     // A definition's root takes the id its placement gives it first (`so_id ?? anchor`).
     const ownId = frame.def && frame.def.tree?.rootIds[0] === id ? (frame.soId ?? n.anchor) : n.anchor;
     visit.node?.(n, frame.scope, reportId, !!frame.def, frame.def);

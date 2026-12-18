@@ -2833,6 +2833,23 @@ describe('collection layouts (#2305)', () => {
     expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_deeper']]);
   });
 
+  it('judges a level across an entry’s own text only for the entries that show it (#6969)', () => {
+    const { s, layout, reading } = team();
+    addTo(layout, reading, heading('n_more', 'h3', 'More from the team'));
+    const body = Object.values(layout.nodes).find((n) => n.kind === 'text' && n.rich)!;
+    const box: GraphNode = { id: 'n_box', kind: 'element', tag: 'div', children: [body.id], when: { $entry: 'field.role' } } as GraphNode;
+    layout.nodes.n_box = box;
+    const parent = Object.values(layout.nodes).find((n) => (n as { children?: string[] }).children?.includes(body.id) && n.id !== 'n_box') as {
+      children: string[];
+    };
+    parent.children.splice(parent.children.indexOf(body.id), 1, 'n_box');
+    // Entries without a role show no text between the title and the Heading 3.
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_more']]);
+    // Nor do they show the Heading 3 when it needs the role too.
+    (layout.nodes.n_more as TextNode).when = { $entry: 'field.role' };
+    expect(headingWarnings(s)).toEqual([]);
+  });
+
   it('judges no level across an index’s list of entries, whose cards each entry fills', () => {
     const { s } = team();
     s.collections.team.settings.archiveTemplate = {
