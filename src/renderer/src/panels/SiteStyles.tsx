@@ -3024,7 +3024,8 @@ function ThemedSiteStyles() {
     const { lines, count } = usesOf(id);
     // A theme's own value set nowhere by hand is simply in use where the theme puts it, which the rows above say:
     // nothing to list, so nothing is shown.
-    if (!lines.length && theme.tokens.some((x) => x.id === id)) return null;
+    // Nor for a text style the sections named above it read.
+    if (!lines.length && (theme.tokens.some((x) => x.id === id) || usage.value.textReach[id]?.sections.length)) return null;
     return (
       <div className="ss-uses-block">
         <div className="ss-detail-label">Set directly in this project{count ? ` (${count})` : ''}</div>
@@ -3057,8 +3058,8 @@ function ThemedSiteStyles() {
         {lead && <p className="ss-theme-use">{lead}</p>}
         {list.length > 0 && (
           <ul className="ss-reach-list">
-            {list.map((line) => (
-              <li key={line}>{line}</li>
+            {list.map((line, i) => (
+              <li key={i}>{line}</li>
             ))}
           </ul>
         )}

@@ -1,4 +1,4 @@
-import { importedFiles } from '@engine/component-package';
+import { importSpecifiers } from '@engine/component-package';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { hasStorefront, storefrontTemplate, TEMPLATE_KINDS, withStorefrontTemplates } from '@engine/storefront-templates';
 import { CSS_COMMENT } from '@engine/tokens';
@@ -7,11 +7,16 @@ import { siteTheme } from '@catalogue/index';
 import { RUNTIME_DIR } from '@generator/primitives';
 import { entryNounLower } from '@shared/collections';
 import { defFile } from '@shared/component-paths';
+import { elementTextStyle, fallbackTextStyle } from '@shared/element-defaults';
+import { collectionLanguage, siteLanguage } from '@shared/languages';
+import { pagesShowing, type ShellPart } from '@shared/page-shell';
+import { shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import { ruleToken } from '@shared/start-styles';
 import { linkOf, TEXT_VAR_SUFFIXES, tokenVar } from '@shared/styles';
 import type { ComponentDefinition, GraphNode, OwnerRef, ProjectState } from '@shared/types';
+import { itemStyleRecords } from '@shared/item-styles';
 import { variantOptions } from '@shared/variants';
-import { layoutShows, listed, shellReach } from '../../component-reach';
+import { layoutShows, listed } from '../../component-reach';
 
 /** A section that can read a text style, and where it shows: "Centered hero", "on Home and About, and on every service". */
 export interface TextStyleSection {
@@ -50,57 +55,149 @@ export const HELPER_READS: Readonly<Record<string, { classes?: string[]; styles?
   'Table.svelte': { classes: LINK_CLASSES }
 };
 
+const HELPER_CLASSES: ReadonlySet<string> = new Set(['so-filter__pill', ...Object.values(HELPER_READS).flatMap((r) => r.classes ?? [])]);
+
 const VAR_READ = new RegExp(`var\\(\\s*(?:${CSS_COMMENT}\\s*){0,8}(--so-text-[\\w-]+)`, 'gi');
 
-/** A selector's alternatives, split at the commas outside its parentheses. */
-function alternatives(selector: string): string[] {
-  const out = [''];
+/** The text split at each `at` outside parentheses. */
+function splitOutside(text: string, at: string): string[] {
+  const out: string[] = [];
   let depth = 0;
-  for (const c of selector) {
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
     if (c === '(') depth++;
     else if (c === ')') depth--;
-    if (c === ',' && !depth) out.push('');
-    else out[out.length - 1] += c;
+    else if (c === at && depth <= 0) (out.push(text.slice(from, i)), (from = i + 1));
   }
-  return out;
+  return [...out, text.slice(from)];
 }
 
-/** Where a tree shows: every page, pages by title, collections' archives, and every page a layout makes. */
+/** The most ways one selector is read: past it, the rest are left out. */
+const MAX_WAYS = 64;
+
+/**
+ * The classes an element's markup must have for a selector to match, for each way it can: `:is(.a, .b) h2` matches with
+ * either. What `:not()` and `:has()` hold is no class of it.
+ */
+export function classesNeeded(selector: string): string[][] {
+  return splitOutside(selector, ',').flatMap((one) => {
+    let ways: string[][] = [[]];
+    let plain = '';
+    let at = 0;
+    for (const m of one.matchAll(/:([\w-]+)\(/g)) {
+      if (m.index < at) continue;
+      plain += one.slice(at, m.index) + ' ';
+      let depth = 1;
+      let end = m.index + m[0].length;
+      const from = end;
+      while (end < one.length && depth) (one[end] === '(' ? depth++ : one[end] === ')' && depth--, end++);
+      at = end;
+      if (/^(?:is|where|global|host)$/i.test(m[1])) {
+        const inner = classesNeeded(one.slice(from, end - 1));
+        ways = ways.flatMap((w) => inner.map((i) => [...w, ...i])).slice(0, MAX_WAYS);
+      }
+    }
+    plain += one.slice(at);
+    const classes = [...plain.matchAll(/\.(-?[A-Za-z_][\w-]*)/g)].map((m) => m[1]);
+    return ways.map((w) => [...w, ...classes]);
+  });
+}
+
+/** Each declaration of a stylesheet with the selectors of the rules it is in, outermost first, read in one pass. */
+export function* declarations(css: string): Generator<{ selectors: string[]; text: string }> {
+  const text = css.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' ');
+  const within: string[] = [];
+  let from = 0;
+  let parens = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      // A string's braces and semicolons are its own.
+      for (i++; i < text.length && text[i] !== c; i++) if (text[i] === '\\') i++;
+    } else if (c === '(') parens++;
+    else if (c === ')') parens--;
+    else if (c === '{' || c === '}' || (c === ';' && parens <= 0)) {
+      const part = text.slice(from, i).trim();
+      from = i + 1;
+      parens = 0;
+      if (c === '{') within.push(part);
+      else {
+        if (part && within.length) yield { selectors: within.filter((s) => !s.startsWith('@')), text: part };
+        if (c === '}') within.pop();
+      }
+    }
+  }
+}
+
+/** Where a tree shows: every page, pages and archives by their names, and every page a layout makes; each by its identity. */
 interface Shown {
   everyPage?: boolean;
-  named: string[];
-  every: string[];
+  named: Map<string, string>;
+  every: Map<string, string>;
 }
 
-/** Where a tree's sections show, or null for one that shows nowhere yet (a layout of a collection with no pages). */
+/** A collection's entry or archive layout, added as a place. */
+function addLayout(state: ProjectState, kind: string, id: string, to: Shown) {
+  const c = Object.hasOwn(state.collections ?? {}, id) ? state.collections[id] : undefined;
+  if (kind === 'template') to.every.set(`template:${id}`, `every ${entryNounLower(c)}`);
+  else to.named.set(`archive:${id}`, `the ${c?.settings?.name || id} archive`);
+}
+const addPage = (state: ProjectState, id: string, to: Shown) => to.named.set(`page:${id}`, state.pages[id]?.title || 'a page');
+const addStorefront = (kind: string, to: Shown) => to.every.set(`storefront:${kind}`, `every ${kind} page`);
+
+/** Where a page's or a collection layout's sections show, or null for a layout that shows nowhere yet. */
 function shownAt(state: ProjectState, owner: OwnerRef): Shown | null {
-  const layout = (kind: string, id: string): Shown => {
-    const c = Object.hasOwn(state.collections ?? {}, id) ? state.collections[id] : undefined;
-    return kind === 'template'
-      ? { named: [], every: [`every ${entryNounLower(c)}`] }
-      : { named: [`the ${c?.settings?.name || id} archive`], every: [] };
+  const at: Shown = { named: new Map(), every: new Map() };
+  if (owner.kind === 'page') addPage(state, owner.id, at);
+  else if (layoutShows(state, owner)) addLayout(state, owner.kind, owner.id, at);
+  else return null;
+  return at;
+}
+
+/**
+ * Where the header's or footer's sections show, by node: on every page, or where one hides that part or the section is
+ * in another language's version of it, on the pages that show it. Null for a section that shows nowhere.
+ */
+function shellShown(state: ProjectState, part: ShellPart): (nodeId: string) => Shown | null {
+  const tree = state.site.shell[part];
+  const marks = shellLanguages(tree);
+  const site = siteLanguage(state.site);
+  const known = new Map<string | undefined, Shown | null>();
+  return (nodeId) => {
+    const mark = shellMarkOf(tree, nodeId);
+    const before = known.get(mark);
+    if (before !== undefined) return before;
+    const at: Shown = { named: new Map(), every: new Map() };
+    const pages = pagesShowing(state, part, nodeId);
+    for (const p of pages) addPage(state, p.id, at);
+    let all = pages.length === state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).length;
+    const shows = (language: string) => mark === undefined || shellMarkFor(marks, language, site) === mark;
+    for (const [id, c] of Object.entries(state.collections ?? {}))
+      for (const kind of ['template', 'archive'] as const)
+        if (layoutShows(state, { kind, id })) {
+          if (shows(collectionLanguage(state, c.settings))) addLayout(state, kind, id, at);
+          else all = false;
+        }
+    if (hasStorefront(state.site)) {
+      if (shows(site)) for (const kind of TEMPLATE_KINDS) addStorefront(kind, at);
+      else all = false;
+    }
+    const shown = all ? { ...at, everyPage: true } : at.named.size || at.every.size ? at : null;
+    known.set(mark, shown);
+    return shown;
   };
-  if (owner.kind === 'page') return { named: [state.pages[owner.id]?.title || 'a page'], every: [] };
-  if (owner.kind === 'shell') {
-    const r = shellReach(state, owner.id);
-    if (r.everyPage) return { everyPage: true, named: [], every: [] };
-    const layouts = [...r.layouts.keys()].map((key) => layout(key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)));
-    const named = [...r.pages.map((id) => state.pages[id]?.title || 'a page'), ...layouts.flatMap((l) => l.named)];
-    const every = layouts.flatMap((l) => l.every);
-    return named.length || every.length ? { named, every } : null;
-  }
-  return layoutShows(state, owner) ? layout(owner.kind, owner.id) : null;
 }
 
 /** "on Home and About, and on every service": each place once, the first few named. */
 function whereText(places: Iterable<Shown>): string {
   const all = [...places];
   if (all.some((p) => p.everyPage)) return 'on every page';
-  const named = new Set(all.flatMap((p) => p.named));
-  const every = new Set(all.flatMap((p) => p.every));
+  const named = new Map(all.flatMap((p) => [...p.named]));
+  const every = new Map(all.flatMap((p) => [...p.every]));
   return [named, every]
     .filter((names) => names.size)
-    .map((names) => `on ${listed([...names])}`)
+    .map((names) => `on ${listed([...names.values()])}`)
     .join(', and ');
 }
 
@@ -115,7 +212,7 @@ export function* textStyleReachSteps(project: ProjectState): Generator<void, Rec
   const state = withStorefrontTemplates(project);
   const texts = effectiveTokens(state).filter((t) => t.group === 'text');
   const ids = new Set(texts.map((t) => t.id));
-  const byVar = new Map(texts.flatMap((t) => TEXT_VAR_SUFFIXES.map((k) => [`${tokenVar(t.id)}-${k}`, t.id] as const)));
+  const byVar = new Map<string, string>(texts.flatMap((t) => TEXT_VAR_SUFFIXES.map((k) => [`${tokenVar(t.id)}-${k}`, t.id] as const)));
 
   /** Adds the text styles CSS text reads. */
   const readText = (css: string, into: Set<string>) => {
@@ -151,22 +248,26 @@ export function* textStyleReachSteps(project: ProjectState): Generator<void, Rec
   // What the theme's base stylesheet gives a text style to: classes a component's markup can carry, or any element.
   const byClass: Array<{ classes: string[]; styles: Set<string> }> = [];
   const base = new Set<string>();
-  for (const [, selector, body] of (siteTheme(state).baseCss ?? '').replace(/\/\*[\s\S]*?\*\//g, ' ').matchAll(/([^{};]+)\{([^{}]*)\}/g)) {
+  let read = 0;
+  for (const { selectors, text } of declarations(siteTheme(state).baseCss ?? '')) {
+    if (++read % 200 === 0) yield;
+    // A text style's own variable set again (a script's larger Eyebrow) changes that style rather than using it.
+    if (text.startsWith('--so-text-')) continue;
     const styles = new Set<string>();
-    // A variable set from a text style's (a script's larger Eyebrow) changes that style rather than using it.
-    for (const rule of body.split(';')) if (!rule.trim().startsWith('--')) readText(rule, styles);
+    readText(text, styles);
     if (!styles.size) continue;
     withFollowed(styles);
-    for (const one of alternatives(selector.replace(/:not\([^()]*\)/g, ''))) {
-      const classes = [...one.matchAll(/\.(-?[A-Za-z_][\w-]*)/g)].map((m) => m[1]);
-      if (classes.length) byClass.push({ classes, styles });
+    let ways: string[][] = [[]];
+    for (const selector of selectors) ways = ways.flatMap((w) => classesNeeded(selector).map((c) => [...w, ...c])).slice(0, MAX_WAYS);
+    for (const classes of ways)
+      // A class of SiteOrigin Studio's own that none of the helpers below is known to write can be on any page.
+      if (classes.length && classes.every((c) => !c.startsWith('so-') || HELPER_CLASSES.has(c))) byClass.push({ classes, styles });
       else for (const id of styles) base.add(id);
-    }
   }
   const classNames = new Set(byClass.flatMap((r) => r.classes));
   yield;
 
-  const byFile = new Map(Object.values(state.components).map((d) => [defFile(d), d.id]));
+  const byFile = new Map(Object.values(state.components).map((d) => [defFile(d).split('/').pop()!, d.id]));
   /** What one design reads itself, the classes its markup can carry, and the designs it renders. */
   interface Reads {
     styles: Set<string>;
@@ -178,6 +279,11 @@ export function* textStyleReachSteps(project: ProjectState): Generator<void, Rec
     for (const c of reads?.classes ?? []) into.classes.add(c);
     for (const id of reads?.styles ?? []) if (ids.has(id)) into.styles.add(id);
   };
+  const tagStyles = new Map<unknown, string | null>();
+  const tagStyle = (tag: unknown) => {
+    if (!tagStyles.has(tag)) tagStyles.set(tag, typeof tag === 'string' ? elementTextStyle(state.tokens, texts, tag) : null);
+    return tagStyles.get(tag);
+  };
   const readNode = (n: GraphNode, into: Reads) => {
     if ('styles' in n) readValue(n.styles, into.styles);
     if (n.kind === 'instance') {
@@ -186,36 +292,34 @@ export function* textStyleReachSteps(project: ProjectState): Generator<void, Rec
     } else if (n.kind === 'text' && n.rich) helper('RichText.svelte', into);
     else if (n.kind === 'link') helper('Link.svelte', into);
     else if (n.kind === 'element' && n.carousel) helper('Carousel.svelte', into);
+    else if (n.kind === 'repeat' && n.filter) into.classes.add('so-filter__pill');
+    if (n.kind === 'text' && !n.rich && n.styles?.base?.textStyle === undefined) {
+      // Drawn in the site's style for its tag, else, for a heading that follows its tag's default, in the theme's.
+      const id = tagStyle(n.tag) ?? fallbackTextStyle(state.tokens, texts, n);
+      if (id && ids.has(id)) into.styles.add(id);
+    }
   };
-  /** What a placement names of its own: its style changes, for every item or one, and the text styles it chooses. */
+  /** What a placement names of its own: its style changes, for every item or one. */
   const readPlacement = (n: Extract<GraphNode, { kind: 'instance' }>, into: Set<string>) => {
     readValue(n.overrides, into);
-    readValue(n.itemOverrides, into);
-    const schemas = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId].properties : undefined;
-    for (const [k, schema] of Object.entries(schemas ?? {}))
-      if (schema.type === 'token' && schema.tokenGroup === 'text') readValue(n.props?.[k], into);
-      else if (schema.type === 'list' || schema.type === 'object') {
-        const value = n.props?.[k];
-        const fields = Object.entries(schema.fields).filter(([, f]) => f.type === 'token' && f.tokenGroup === 'text');
-        if (fields.length)
-          for (const item of Array.isArray(value) ? value : [value])
-            for (const [f] of fields) readValue((item as Record<string, unknown> | undefined)?.[f], into);
-      }
+    for (const styles of itemStyleRecords(n)) readValue(styles, into);
   };
   const readDesign = (def: ComponentDefinition): Reads => {
-    const reads: Reads = { styles: new Set(), classes: new Set(), inside: new Set(def.dependencies ?? []) };
-    for (const schema of Object.values(def.properties ?? {}))
-      for (const s of schema.type === 'list' || schema.type === 'object' ? Object.values(schema.fields) : [schema])
-        if (s.type === 'token' && s.tokenGroup === 'text') readValue(s.default, reads.styles);
+    const reads: Reads = {
+      styles: new Set(),
+      classes: new Set(),
+      inside: new Set(Array.isArray(def.dependencies) ? def.dependencies : [])
+    };
     for (const n of Object.values(def.tree?.nodes ?? {})) readNode(n, reads);
     for (const { option } of variantOptions(def)) readValue(option.styles, reads.styles);
     if (def.kind === 'code' && def.source) {
       readText(def.source, reads.styles);
       for (const c of classNames) if (new RegExp(`(?<![\\w-])${c}(?![\\w-])`).test(def.source)) reads.classes.add(c);
-      for (const file of importedFiles(def.source, defFile(def))) {
+      for (const specifier of importSpecifiers(def.source)) {
+        const file = specifier.slice(specifier.lastIndexOf('/') + 1);
         const id = byFile.get(file);
-        if (id) reads.inside.add(id);
-        else if (file.startsWith(`${RUNTIME_DIR}/`)) helper(file.slice(RUNTIME_DIR.length + 1), reads);
+        if (id && id !== def.id) reads.inside.add(id);
+        else if (specifier.includes('/runtime/')) helper(file, reads);
       }
     }
     // A design's generated file edited outside the app still takes that design's shared styles.
@@ -248,45 +352,50 @@ export function* textStyleReachSteps(project: ProjectState): Generator<void, Rec
     return styles;
   }
 
-  /** Where each section that reads a style shows, by style and then by the section's name. */
-  const found = new Map<string, Map<string, Set<Shown>>>([...ids].map((id) => [id, new Map()]));
-  const add = (read: Iterable<string>, name: string, at: Shown) => {
-    for (const id of read) {
+  /** Where each section that reads a style shows, by style and then by its design. */
+  const found = new Map<string, Map<string, { name: string; places: Set<Shown> }>>([...ids].map((id) => [id, new Map()]));
+  const add = (styles: Iterable<string>, def: ComponentDefinition, at: Shown) => {
+    for (const id of styles) {
       const bySection = found.get(id)!;
-      const places = bySection.get(name);
-      if (places) places.add(at);
-      else bySection.set(name, new Set([at]));
+      const known = bySection.get(def.id);
+      if (known) known.places.add(at);
+      else bySection.set(def.id, { name: def.name, places: new Set([at]) });
     }
   };
   for (const { owner, tree } of allTrees(state)) {
     if (owner.kind === 'component') continue;
-    const at = shownAt(state, owner);
-    if (!at) continue;
+    const shell = owner.kind === 'shell' ? shellShown(state, owner.id as ShellPart) : null;
+    const everywhere = shell ? null : shownAt(state, owner);
+    if (!shell && !everywhere) continue;
     for (const n of Object.values(tree.nodes)) {
       if (n.kind !== 'instance' || !Object.hasOwn(state.components, n.definitionId)) continue;
-      const name = state.components[n.definitionId].name;
-      add(yield* sectionReads(n.definitionId), name, at);
+      const at = shell ? shell(n.id) : everywhere;
+      if (!at) continue;
+      const def = state.components[n.definitionId];
+      add(yield* sectionReads(def.id), def, at);
       const own = new Set<string>();
       readPlacement(n, own);
-      if (own.size) add(withFollowed(own), name, at);
+      if (own.size) add(withFollowed(own), def, at);
     }
     yield;
   }
   // A store's own pages, each made from one design without placing it.
   if (hasStorefront(state.site))
     for (const kind of TEMPLATE_KINDS) {
+      const at: Shown = { named: new Map(), every: new Map() };
+      addStorefront(kind, at);
       const def = storefrontTemplate(state, kind);
-      add(yield* sectionReads(def.id), def.name, { named: [], every: [`every ${kind} page`] });
+      add(yield* sectionReads(def.id), def, at);
     }
 
   const out: Record<string, TextStyleReach> = {};
   for (const [id, bySection] of found) {
-    const all = [...bySection];
+    const all = [...bySection.values()];
     const shown = all.length > MAX_SECTIONS ? all.slice(0, MAX_SECTIONS - 1) : all;
     const rest = all.slice(shown.length);
     out[id] = {
-      sections: shown.map(([name, places]) => ({ name, where: whereText(places) })),
-      ...(rest.length ? { more: { count: rest.length, where: whereText(new Set(rest.flatMap(([, places]) => [...places]))) } } : {}),
+      sections: shown.map(({ name, places }) => ({ name, where: whereText(places) })),
+      ...(rest.length ? { more: { count: rest.length, where: whereText(new Set(rest.flatMap(({ places }) => [...places]))) } } : {}),
       base: base.has(id)
     };
     yield;
