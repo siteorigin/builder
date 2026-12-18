@@ -2671,9 +2671,10 @@ describe('collection layouts (#2305)', () => {
     const { s, layout, reading } = team();
     addTo(layout, reading, heading('n_more', 'h3', 'More from the team'));
     const body = Object.values(layout.nodes).find((n) => n.kind === 'text' && n.rich)!;
-    // The container around the text is shown only without a role.
-    const block = Object.values(layout.nodes).find((n) => 'children' in n && (n.children ?? []).includes(body.id))!;
-    block.unless = { $entry: 'field.role' };
+    // The text, in a container shown only without a role.
+    const column = layout.nodes[reading] as { children: string[] };
+    column.children = column.children.map((id) => (id === body.id ? 'n_wrap' : id));
+    layout.nodes.n_wrap = { id: 'n_wrap', kind: 'element', tag: 'div', children: [body.id], unless: { $entry: 'field.role' } } as GraphNode;
     // Entries with a role show no text between the title and the Heading 3.
     expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_more']]);
     // Nor do they show the Heading 3 when it needs no role too.
