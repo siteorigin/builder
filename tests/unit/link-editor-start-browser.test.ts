@@ -31,11 +31,12 @@ const ENTRY = [
     JSON.stringify(DEV) +
     ' } });',
   'window.writes = [];',
+  'window.edits = [];',
   'function Host({ state, start, startAs, words }) {',
   '  const [value, setValue] = useState(start);',
   // A change to the saved link made elsewhere (an undo, a change on disk), heard while the editor is open.
   '  window.resave = (v) => flushSync(() => setValue(v));',
-  '  return h(LinkEditor, { value, state, label: "Profile", startAs, words, onChange: (v) => { window.writes.push(v); setValue(v); } });',
+  '  return h(LinkEditor, { value, state, label: "Profile", startAs, words, onChange: (v, edit) => { window.writes.push(v); window.edits.push(edit); setValue(v); } });',
   '}',
   'window.link = (state, start, startAs, words) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " +
@@ -250,6 +251,8 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     await field.fill('');
     await emailButton().click();
     await expect.poll(writes).toEqual([{ type: 'email', target: 'ann@shop.test' }]);
+    // Sent for the project it was shown on alone, so a destination saved meanwhile is never written over.
+    expect(await page.evaluate('window.edits')).toEqual([{ operations: [], separate: true, expectedRevision: 1 }]);
     await expect.poll(() => field.inputValue()).toBe('ann@shop.test');
     expect(await field.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
     expect(await emailButton().count()).toBe(0);
