@@ -1,7 +1,8 @@
 /**
- * Site settings' Crawlers section with a Custom policy (#4552), in a real browser with the real panel: a whole kind of
- * crawler is let in or kept out at once, a crawler set on its own row stands out and Reset hands it back, and closed
- * paths are built in plain words, each saying how many of the website's pages it closes.
+ * Site settings' Crawlers section with a Custom policy (#4552, #6833), in a real browser with the real panel: a whole
+ * group of crawlers is let in or kept out at once, each crawler's control says what it follows, a group's rule names the
+ * crawlers set apart from it and a reset mark hands a choice back, and closed paths are built in plain words, each
+ * saying how many of the website's pages it closes.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -121,35 +122,89 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
     await page.goto(`${SITE}/`);
   };
   const saves = () => page.evaluate<unknown[]>('window.saves');
-  const outcome = (token: string) => page.locator(`[id="site-crawler-${token}-o"]`);
-  const reset = (token: string) => page.getByRole('button', { name: new RegExp(`^Reset ${token} `) });
+  /** What a crawler's control shows: the answer it follows and where from, or its own Allow or Block. */
+  const shown = (token: string) =>
+    page.evaluate<string>(`document.getElementById(${JSON.stringify(`site-crawler-${token}`)}).selectedOptions[0]?.textContent ?? ''`);
+  const described = (token: string) => page.locator(`[id="site-crawler-${token}-o"]`).textContent();
+  const rule = (kind: string) => page.locator(`[id="site-crawler-group-${kind}-o"]`).textContent();
+  const choose = (kind: string, name: string) =>
+    page
+      .getByRole('radiogroup', { name: `Rule for ${kind}` })
+      .getByRole('radio', { name })
+      .click();
+  const reset = (name: string) => page.getByRole('button', { name: new RegExp(`^Set ${name} back to `) });
+  const summary = () => page.getByText(/^Your changes: /).textContent();
+  // The section's own polite status, which says what a reset did (each field has a quiet status of its own).
+  // A second announcement ends in a space, so the same words are heard again: compare the words.
+  const said = async () => ((await page.locator('div[role="status"][aria-live="polite"]').textContent()) ?? '').trim();
   const preview = () => page.getByTestId('robots-txt-preview');
 
-  it('blocks a whole kind at once, its crawlers quietly following, and resets a crawler set on its own', async () => {
+  it('blocks a whole group at once, names the crawler set apart from it, and hands that crawler back with its reset', async () => {
     await open(customSite());
-    await page.locator('#site-crawler-group-ai-search').selectOption('disallow');
+    expect(await shown('PerplexityBot')).toBe('Allowed by preset');
+    expect(await rule('ai-search')).toBe('Allowed by the preset');
+    await choose('AI search', 'Block');
     expect(await saves()).toEqual([{ crawlerPolicy: { groups: { 'ai-search': 'disallow' } } }]);
-    await expect.poll(() => outcome('PerplexityBot').textContent()).toBe('Blocked with its group');
-    expect(await page.locator('[id="site-crawler-group-ai-search-o"]').textContent()).toBe('Blocked for the whole group');
+    await expect.poll(() => shown('PerplexityBot')).toBe('Blocked by group');
+    expect(await rule('ai-search')).toBe('Blocked by your choice');
+    expect(await described('PerplexityBot')).toBe('Blocked by the AI search group, which you set.');
+    expect(await summary()).toBe('Your changes: AI search blocked.');
     expect(await reset('PerplexityBot').count()).toBe(0);
     expect(await preview().textContent()).toContain('User-agent: PerplexityBot');
 
     await page.locator('#site-crawler-PerplexityBot').selectOption('allow');
-    await expect.poll(() => outcome('PerplexityBot').textContent()).toBe('Allowed here');
-    const overridden = async (id: string) =>
-      (await page.locator('.crawler-row.overridden', { has: page.locator(`[id="${id}"]`) }).count()) > 0;
-    expect(await overridden('site-crawler-PerplexityBot')).toBe(true);
-    // The rest of the kind stays quiet, following its group.
-    expect(await overridden('site-crawler-OAI-SearchBot')).toBe(false);
+    await expect.poll(() => rule('ai-search')).toBe('Blocked by your choice, except PerplexityBot');
+    expect(await shown('PerplexityBot')).toBe('Allow');
+    expect(await described('PerplexityBot')).toBe('Allowed by your choice. The AI search group is blocked.');
+    expect(await summary()).toBe('Your changes: AI search blocked. PerplexityBot allowed as an exception.');
+    // The rest of the group follows it, quietly, with nothing to reset.
+    expect(await page.locator('#site-crawler-OAI-SearchBot').getAttribute('class')).toContain('inherit');
+    expect(await page.locator('#site-crawler-PerplexityBot').getAttribute('class')).not.toContain('inherit');
     expect(await reset('OAI-SearchBot').count()).toBe(0);
+
     await reset('PerplexityBot').click();
     expect((await saves()).at(-1)).toEqual({ crawlerPolicy: { overrides: { PerplexityBot: null } } });
-    await expect.poll(() => outcome('PerplexityBot').textContent()).toBe('Blocked with its group');
+    await expect.poll(() => shown('PerplexityBot')).toBe('Blocked by group');
     expect(await page.locator('#site-crawler-PerplexityBot').inputValue()).toBe('');
+    expect(await rule('ai-search')).toBe('Blocked by your choice');
+    // Focus stays on the crawler's control, not on the mark that went, and the reset is said once it lands.
+    expect(await page.evaluate<string>('document.activeElement?.id')).toBe('site-crawler-PerplexityBot');
+    await expect.poll(said).toBe('PerplexityBot follows AI search again: blocked.');
 
-    // Inherit hands the kind back to the preset.
-    await page.locator('#site-crawler-group-ai-search').selectOption('');
-    await expect.poll(() => outcome('PerplexityBot').textContent()).toBe('Allowed by the preset');
+    // The group's own reset hands it back to the preset, its crawlers with it.
+    await reset('AI search').click();
+    expect((await saves()).at(-1)).toEqual({ crawlerPolicy: { groups: { 'ai-search': null } } });
+    await expect.poll(() => shown('PerplexityBot')).toBe('Allowed by preset');
+    expect(await page.evaluate<string>('document.activeElement?.textContent')).toBe('Use preset');
+    await expect.poll(said).toBe('AI search follows the preset again: allowed.');
+    expect(await page.getByText(/^Your changes: /).count()).toBe(0);
+  });
+
+  it('tells a choice that matches what it would follow from an exception', async () => {
+    await open(
+      run(customSite(), {
+        type: 'site.update',
+        crawlerPolicy: { groups: { search: 'allow', 'ai-training': 'disallow' }, overrides: { Googlebot: 'allow', ClaudeBot: 'allow' } }
+      })
+    );
+    // Search engines allowed as the preset does, Googlebot allowed as its group is: choices, but no exceptions.
+    expect(await rule('search')).toBe('Allowed by your choice, matching the preset');
+    expect(await described('Googlebot')).toBe('Allowed by your choice, matching the Search engines group.');
+    expect(await rule('ai-training')).toBe('Blocked by your choice, except ClaudeBot');
+    expect(await summary()).toBe(
+      'Your changes: AI training blocked. ClaudeBot allowed as an exception. Search engines set to Allow, matching the preset. Googlebot set to Allow, matching its group.'
+    );
+    expect(await reset('Googlebot').count()).toBe(1);
+  });
+
+  it('says nothing of a reset the project refuses, and keeps the choice', async () => {
+    await open(run(customSite(), { type: 'site.update', crawlerPolicy: { overrides: { GPTBot: 'disallow' } } }));
+    await page.evaluate('window.refuse = true');
+    await reset('GPTBot').click();
+    expect((await saves()).at(-1)).toEqual({ crawlerPolicy: { overrides: { GPTBot: null } } });
+    await page.waitForTimeout(300);
+    expect(await said()).toBe('');
+    expect(await shown('GPTBot')).toBe('Block');
   });
 
   it('adds a closed path from a folder of the site, says what it closes, and removes it', async () => {
