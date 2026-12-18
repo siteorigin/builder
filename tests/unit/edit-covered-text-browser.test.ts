@@ -219,6 +219,8 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
     } finally {
       await setMode('edit');
     }
+    // Back in Edit with the pointer where it was: the label's again before it moves.
+    await expect.poll(() => hitAt(p)).toBe('label');
   });
 
   it.each([
@@ -299,6 +301,34 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
     await frame.evaluate(`(() => { const v = document.querySelector('${at('phone', 'value')}'); v.replaceWith(v.cloneNode(true)); })()`);
     await frame.evaluate(`document.querySelector('${at('phone', 'value')}').removeAttribute('style')`);
     await expect.poll(() => hitAt(p)).toBe('label');
+  });
+
+  it('reaches the label a scroll brings under the pointer, and not while a button is held', async () => {
+    const scrollBy = (y: number) => frame.evaluate(`scrollBy(0, ${y})`);
+    const settled = () => frame.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))))`);
+    await frame.evaluate(`document.body.style.paddingBottom = '2000px'`);
+    const label = await wordIn(at('studio', 'label'), 'Studio');
+    const value = await wordIn(at('studio', 'value'), '12');
+    const by = value.y - label.y;
+    try {
+      // On the value's letters, and the page scrolls back to put the label's there.
+      await scrollBy(by);
+      await settled();
+      await page.mouse.move(label.x, label.y);
+      await expect.poll(() => hitAt(label)).toBe('value');
+      await scrollBy(-by);
+      await expect.poll(() => hitAt(label)).toBe('label');
+      await scrollBy(by);
+      await expect.poll(() => hitAt(label)).toBe('value');
+      await page.mouse.down();
+      await scrollBy(-by);
+      await settled();
+      expect(await hitAt(label)).toBe('value');
+      await page.mouse.up();
+      await expect.poll(() => hitAt(label)).toBe('label');
+    } finally {
+      await frame.evaluate(`document.body.style.paddingBottom = ''`);
+    }
   });
 
   it('gives the value its pointer back where a drag from the label is let go, with no move after it', async () => {

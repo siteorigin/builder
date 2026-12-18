@@ -456,7 +456,7 @@ export function reachCovered(target, x, y) {
 /** Where the pointer was last, with no button held, and what it was on; null while one is, and off the page. */
 let pointer = null;
 /**
- * The pointer is at `e` in Edit: what it is on there (reachCovered). Not with a button held: words dragged over keep to
+ * The pointer is at `e`: what it is on there, in Edit through what covers it (reachCovered). Not with a button held: words dragged over keep to
  * the text the drag began in, until it is let go. The browser looks once for a move and the `mouseover` it sends before
  * it, so what that one found, with the pointer let through or given back, is what the move is on.
  */
@@ -465,7 +465,7 @@ export function followPointer(e) {
   const told = e.type === 'mousemove' && pointer && pointer.x === x && pointer.y === y && pointer.on.isConnected;
   const from = told ? pointer.on : e.target;
   if (e.buttons) pointer = null;
-  else pointer = { x, y, on: reachCovered(from, x, y) };
+  else pointer = { x, y, on: bridge.mode === 'edit' ? reachCovered(from, x, y) : from };
   return pointer ? pointer.on : e.target;
 }
 /** What is under a pointer that stayed put, found again: the page moved under it, or another point was asked about. */

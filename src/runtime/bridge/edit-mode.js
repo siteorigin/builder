@@ -59,10 +59,9 @@ export function installEditMode() {
   document.addEventListener(
     'mousemove',
     (e) => {
-      if (bridge.mode !== 'edit') return;
       // Text covered by another text's link is reached before it is pressed, while text is edited too.
       const target = followPointer(e);
-      if (bridge.editing) return;
+      if (bridge.mode !== 'edit' || bridge.editing) return;
       // Report what is under the pointer; the editor decides what that hover means (what a click would
       // select) and sends it back with `track`, which is what gets outlined. While the pointer stays on the
       // same element nothing is reported, so the elements around it are only looked at once it reaches another.
@@ -85,7 +84,9 @@ export function installEditMode() {
   );
   // So it is where the pointer stayed put: let go after a drag, over text the page rendered again under it (the browser
   // tells of the element now there, with no move), or over a page that scrolled.
-  for (const t of ['mouseup', 'mouseover']) document.addEventListener(t, (e) => void (bridge.mode === 'edit' && followPointer(e)), true);
+  // Presses are read as pointer events: Edit cancels those, so the browser sends no mousedown or mouseup for them.
+  for (const t of ['pointerdown', 'pointerup', 'mouseover'])
+    document.addEventListener(t, (e) => void (e.pointerType !== 'touch' && followPointer(e)), true);
   let scrolled = 0;
   document.addEventListener(
     'scroll',

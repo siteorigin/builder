@@ -125,8 +125,6 @@ export function installCommands() {
               stopScrollMotionPreview();
             }
             bridge.mode = next;
-            // Preview's links take the pointer over their whole box, as the website's do.
-            endPassing();
             bridge.canvasFrame = m.payload.canvas === true;
             bridge.formEpoch++;
             // Preview shows the page as it is saved, where the visitor scrolls it.
@@ -146,6 +144,9 @@ export function installCommands() {
             if (bridge.editing) commitEdit();
             if (bridge.mode !== 'edit') dropGhost();
             document.documentElement.toggleAttribute('data-so-editing', bridge.mode === 'edit');
+            // Preview's links take the pointer over their whole box, as the website's do; Edit reaches what they cover.
+            endPassing();
+            reachAgain();
             // A button that copies or calls the site's endpoint runs only in the canvas's Preview, as a visitor's click
             // would (generator/button-action.ts): never in Edit, nor in a frame the editor only shows the page in.
             document.documentElement.toggleAttribute('data-so-live-actions', bridge.mode === 'preview' && bridge.canvasFrame);
