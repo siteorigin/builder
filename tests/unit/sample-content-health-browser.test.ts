@@ -34,6 +34,7 @@ const ENTRY = [
   'window.__send = (diagnostics, extra) => flushSync(() => useStore.setState({ snapshot: { ...snapshot(diagnostics), ...extra } }));',
   'window.__kept = () => useStore.getState().keptSampleContent;',
   'window.__selected = () => useStore.getState().selection;',
+  'window.__opened = () => ((s) => [s.post, s.postReveal?.text?.words, s.sampleReview?.at?.area])(useStore.getState());',
   'window.__where = () => [useStore.getState().modal, useStore.getState().leftTab];'
 ].join('\n');
 
@@ -228,6 +229,48 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     if (process.env.SHOT) await page.locator('.modal').first().screenshot({ path: process.env.SHOT });
     await entry.getByRole('button', { name: 'Keep as is' }).click();
     expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(entries.find((d) => d.sample!.words === title)!)]);
+  });
+
+  it('names each field of a starter’s entry still the starter’s, each a way to it, and keeps the entry at once (#6931)', async () => {
+    const journal = createStarterState('journal', 'Kitchen notes', true);
+    const entry = Object.values(journal.collections.journal.entries).find((e) => e.title.startsWith('Three questions'))!;
+    const project = applyOperations(journal, [
+      { type: 'entry.update', collectionId: 'journal', entryId: entry.id, title: 'Our first job' }
+    ]).state;
+    const samples = validateState(project).filter((d) => d.code === 'SAMPLE_STARTER_ENTRY');
+    await open(false, { project, diagnostics: [...contacts, ...samples] });
+    const item = row('Our first job');
+    expect(await item.locator('.sample-fields').textContent()).toBe('. Still from the starter: Excerpt, Featured image and Text');
+    expect(await item.locator('.sample-fields button').allTextContents()).toEqual(['Excerpt', 'Featured image', 'Text']);
+    if (process.env.SHOT) await panel().screenshot({ path: process.env.SHOT });
+    await item.getByRole('button', { name: 'Keep as is, Post “Our first job”' }).click();
+    expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(samples.find((d) => d.owner!.id === entry.id)!)]);
+    // Each link goes to its own field, and the review remembers where it was left.
+    const words = samples.find((d) => d.owner!.id === entry.id)!.sample!.fields!.find((x) => x.label === 'Text')!.at.text!.words;
+    for (const [label, text] of [
+      ['Text', words],
+      ['Excerpt', undefined],
+      ['Featured image', undefined]
+    ] as const) {
+      await page.context().close();
+      await open(false, { project, diagnostics: [...contacts, ...samples] });
+      // Stand-ins for the writer's controls: the one the link is for takes the focus.
+      const writer = `<div class="post-writer-holder"><input class="post-title-input" aria-label="Title"></div><div class="post-inspector">
+        <div data-entry-field="excerpt"><textarea aria-label="Excerpt"></textarea></div>
+        <div data-entry-field="featuredImage"><div class="insp-image-acts"><button aria-label="Featured image">Change</button></div></div>
+      </div>`;
+      await page.evaluate(`document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(writer)})`);
+      await row('Our first job')
+        .getByRole('button', { name: `${label}, Post “Our first job”` })
+        .click();
+      await expect.poll(() => page.evaluate('window.__where()')).toEqual([null, 'posts']);
+      expect(await page.evaluate('window.__opened()')).toEqual([
+        { collectionId: 'journal', entryId: entry.id },
+        text,
+        'collection:journal'
+      ]);
+      if (!text) await expect.poll(() => page.evaluate('document.activeElement?.ariaLabel')).toBe(label);
+    }
   });
 
   it('shows every detail left of a sample row written over in part, and keeps them together (#6851)', async () => {

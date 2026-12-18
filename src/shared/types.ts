@@ -2728,11 +2728,10 @@ export interface ProjectManifest {
   starterParts?: Record<string, string>;
   /**
    * Each collection entry the kit made, by ID, with what it said and showed as the kit made it (shared/starter-entries.ts):
-   * while one still does, and the website includes it, Project health offers it for review with the sample content
-   * (#6443). A change made elsewhere that rewrites it (a picture replaced everywhere, a field removed) adds how it reads
-   * then to the marks it has.
+   * while any of that is left, and the website includes it, Project health offers it for review with the sample content
+   * (#6443, #6931).
    */
-  starterEntries?: Record<string, string[]>;
+  starterEntries?: Record<string, StarterEntryMarks>;
   /**
    * The whole site as its starter (blank included) made it (see starterSiteMark): while the site is still exactly that,
    * the AI composer's first request with nothing selected reaches the whole site without asking first (#3842).
@@ -3448,6 +3447,17 @@ export interface CollectionBrowse {
   search?: boolean;
   filters?: string[];
   sort?: string[];
+}
+
+/** What a site's kit made of an entry, as marks (shared/starter-entries.ts). */
+export interface StarterEntryMarks {
+  /**
+   * The whole entry: as the kit made it, then as it read each time a change made elsewhere rewrote it untouched (a
+   * picture replaced everywhere, a field removed).
+   */
+  whole: string[];
+  /** Each line, paragraph and picture the kit wrote in it, by field: what tells the kit's from the author's once it is edited. */
+  pieces: string[];
 }
 
 /** One entry of a collection: `siteorigin/collections/<collectionId>/entries/<id>.json`. */

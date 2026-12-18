@@ -1,11 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FileText, Newspaper, PanelBottom, PanelTop, Settings, SquarePen } from 'lucide-react';
 import type { Diagnostic } from '@shared/api';
-import { keptSampleKey } from '@pipeline/sample-content';
+import { keptSampleKey, samplePlace } from '@pipeline/sample-content';
 import { getState, keepSampleContent, setState, useStore, type SampleSpot } from '../../store';
 import type { ProjectState } from '@shared/types';
 import { aiHandoffOffered, viewRole } from '../../lib/remote-session';
-import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../../lib/destinations';
+import { destinationForDiagnostic, destinationLabel, diagnosticTarget, sampleFieldDestination } from '../../lib/destinations';
 import { openEditorDestination } from '../../lib/open-destination';
 import { listOf } from '../../lib/list-of';
 import { sampleInventory, splitQuotedName, type SampleArea, type SampleItem } from '../../lib/sample-review';
@@ -420,6 +420,7 @@ export function SampleContent({
     const area = place.key;
     const at = { area, key: keptSampleKey(item.d), index, placeIndex };
     const d = item.d;
+    const entry = samplePlace(d);
     const dest = reachable(destinationForDiagnostic(state, d), role, state);
     const target = dest ? null : reachableTarget(diagnosticTarget(state, d), role, state);
     const fix = offeredFix(offersAi, role, () => diagnosticHandoff(state, d));
@@ -495,6 +496,33 @@ export function SampleContent({
             <span className="sample-what sample-also">
               <span className="sr-only">. </span>
               Other sample details: {listOf(item.also.map((a) => `${a.label} “${a.words}”`))}
+            </span>
+          )}
+          {item.fields.length > 0 && (
+            <span className="sample-what sample-fields">
+              <span className="sr-only">. </span>
+              Still from the starter:{' '}
+              {item.fields.map((f, i) => {
+                const to = entry?.kind === 'entry' ? reachable(sampleFieldDestination(state, entry, f.at), role, state) : null;
+                return (
+                  <Fragment key={JSON.stringify(f.at)}>
+                    {i === 0 ? '' : i === item.fields.length - 1 ? ' and ' : ', '}
+                    {to ? (
+                      <button
+                        type="button"
+                        className="link-btn linked-text"
+                        aria-label={`${f.label}, ${name}`}
+                        onClick={() => (remember({ at }), openEditorDestination(to))}
+                        {...ignoreHeldKey}
+                      >
+                        {f.label}
+                      </button>
+                    ) : (
+                      f.label
+                    )}
+                  </Fragment>
+                );
+              })}
             </span>
           )}
         </span>

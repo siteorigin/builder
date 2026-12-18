@@ -242,9 +242,9 @@ describe('the one field a selected part shows (#6933)', () => {
     expect(items.map((i) => i.label)).toEqual(['Edit Reed roof’s featured image']);
     expect(menu.feedEntryItems(s, part('card'), feedAt(s, part('card')), () => undefined).map((i) => i.label)).toEqual(['Edit Reed roof']);
     // The writer's details are closed: the group holding the picture opens, then its Change is focused.
-    const change = { focus: vi.fn(), scrollIntoView: vi.fn(), closest: () => body, isConnected: true };
+    const change = { focus: vi.fn(), scrollIntoView: vi.fn(), closest: () => body, contains: () => true, isConnected: true };
     const body = { id: 'details-body' };
-    const decoy = { focus: vi.fn(), scrollIntoView: vi.fn(), closest: () => body, isConnected: true };
+    const decoy = { focus: vi.fn(), scrollIntoView: vi.fn(), closest: () => body, contains: () => true, isConnected: true };
     const head = { click: vi.fn() };
     const asked: string[] = [];
     vi.stubGlobal('document', {
@@ -330,7 +330,7 @@ describe('the one field a selected part shows (#6933)', () => {
   it('focuses a custom picture’s Change, not its alt text', async () => {
     const { s } = placed('blog.featured');
     s.collections.posts.settings.fields = { photo: { type: 'image', label: 'Photo' } } as never;
-    const change = { focus: vi.fn(), scrollIntoView: vi.fn(), closest: () => null, isConnected: true };
+    const change = { focus: vi.fn(), scrollIntoView: vi.fn(), closest: () => null, contains: () => true, isConnected: true };
     const alt = { ...change, focus: vi.fn() };
     vi.stubGlobal('document', {
       querySelector: (sel: string) =>

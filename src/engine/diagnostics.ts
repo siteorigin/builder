@@ -1,4 +1,5 @@
 /** What a check of a project finds: the engine's checks report these, and pipeline/validate.ts gathers them. */
+import type { SampleEntryField } from '@shared/api';
 import type { ContentField } from './content-field';
 
 export interface Diagnostic {
@@ -80,6 +81,8 @@ export interface SampleNaming {
   words?: string;
   /** What else of the same sample a list item still shows (#6851), each by its field: kept, or replaced, with `words`. */
   also?: Array<{ label: string; words: string }>;
+  /** For a starter's entry edited in part (#6931): its fields that still hold what the starter gave them, each with its place. */
+  fields?: SampleEntryField[];
   /** For a sample photo: its ID in the project's library, so Project health can show the picture itself. */
   photo?: string;
 }

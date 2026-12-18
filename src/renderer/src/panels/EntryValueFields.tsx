@@ -178,7 +178,9 @@ function EntryValueField({
       />
     );
   if (schema.type === 'gallery')
-    return <GalleryValue state={state} name={name} schema={schema} value={value} read={() => readValue(name)} set={set} />;
+    return (
+      <GalleryValue key={self} self={self} state={state} name={name} schema={schema} value={value} read={() => readValue(name)} set={set} />
+    );
   if (schema.type === 'list')
     return (
       <ListValue
@@ -216,12 +218,22 @@ function EntryValueField({
   );
 }
 
+/** A row of a field asked for from elsewhere (Find's Open, Project health): the editor opens it as it hears of it, once. */
+function useAskedRow(entryId: string, name: string) {
+  const asked = useStore((s) => (s.openRow?.entryId === entryId && s.openRow.field === name ? s.openRow : undefined));
+  useEffect(() => {
+    if (asked) setState({ openRow: null });
+  }, [asked]);
+  return asked;
+}
+
 /**
  * A gallery's photos (#1320), in the list editor a Gallery's images have in the Inspector: Choose images… adds several
  * from Assets at once, in the order chosen, and each photo can be moved, removed, given a caption, or described. Each
  * of those is the gallery's whole new value, one undo step. A photo is only ever added with its picture.
  */
 function GalleryValue({
+  self,
   state,
   name,
   schema,
@@ -229,6 +241,7 @@ function GalleryValue({
   read,
   set
 }: {
+  self: string;
   state: ProjectState;
   name: string;
   schema: GalleryFieldSchema;
@@ -236,6 +249,7 @@ function GalleryValue({
   /** The gallery as the project holds it now; undefined once the entry is gone. */ read: () => unknown;
   set: (name: string, value: unknown, label: string) => unknown;
 }) {
+  const asked = useAskedRow(self, name);
   const list = galleryListProp(schema);
   const rows = galleryRows(value);
   const field = schema.label.toLowerCase();
@@ -296,6 +310,7 @@ function GalleryValue({
           onList={onList}
           onTable={() => Promise.resolve(false)}
           state={state}
+          openItem={asked}
           pickImages="image"
           pickOnly
         />
@@ -328,11 +343,7 @@ function ListValue({
   /** The list as the project holds it now; undefined once the entry is gone. */ read: () => unknown;
   set: (name: string, value: unknown, label: string, edit?: PendingEdit) => unknown;
 }) {
-  // A row asked for from elsewhere (Find's Open): the editor opens it as it hears of it, once.
-  const asked = useStore((s) => (s.openRow?.entryId === self && s.openRow.field === name ? s.openRow : undefined));
-  useEffect(() => {
-    if (asked) setState({ openRow: null });
-  }, [asked]);
+  const asked = useAskedRow(self, name);
   // The most it holds: the list's own, never past what a field can hold (so Add is not offered at the hard cap).
   const list = { ...listFieldProp(schema), max: Math.min(schema.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS) };
   const saved = listFieldRows(schema, value);

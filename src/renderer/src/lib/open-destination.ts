@@ -217,7 +217,17 @@ export function openEditorDestination(
       ? snap.state.collections[dest.collectionId]
       : undefined;
     if (!collection || !Object.hasOwn(collection.entries, dest.entryId)) return toast('That post is no longer on the site.', 'info');
-    return void openEntryField(dest.collectionId, dest.entryId, dest.field, dest.picture, undefined, dest.value);
+    return void openEntryField(
+      dest.collectionId,
+      dest.entryId,
+      dest.field,
+      dest.picture,
+      dest.text && { ...dest.text, start: 0, end: dest.text.words.length },
+      dest.value,
+      dest.control === 'alt',
+      dest.row,
+      dest.control === 'replace'
+    );
   }
   if (dest.kind === 'collection') {
     if (!Object.hasOwn(snap.state.collections ?? {}, dest.collectionId)) return toast('That collection is no longer in the site.', 'info');
@@ -383,16 +393,20 @@ export async function openEntryField(
   /** An image's alt text (#4140): a picture field's description, or picture `picture` of the text opened at its own. */
   alt?: boolean,
   /** In a list field (#6407): the row to open, by its ID, and the cell to focus in it. */
-  row?: { id: string; cell: string }
+  row?: { id: string; cell: string },
+  /** A picture: the button that changes it, rather than its alt text. */
+  replace?: boolean
 ): Promise<boolean> {
   const typed = ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])';
   // A custom field is found by its own marker (see EntryValueFields).
   const writer = valueName
     ? // A decorative picture's words are hidden: its Decorative switch, after them, is where it is described again.
-      `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? ':is(textarea.insp-alt, [role="switch"])' : typed}`
-    : field !== 'body' && Object.hasOwn(POST_FIELDS, field)
-      ? POST_FIELDS[field]
-      : undefined;
+      `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? ':is(textarea.insp-alt, [role="switch"])' : replace ? CHANGE_PICTURE : typed}`
+    : field === 'featuredImage' && alt
+      ? POST_FIELDS.featuredImageAlt
+      : field !== 'body' && Object.hasOwn(POST_FIELDS, field)
+        ? POST_FIELDS[field]
+        : undefined;
   const ok = await openPost(
     collectionId,
     entryId,
@@ -406,13 +420,19 @@ export async function openEntryField(
   const collection = getState().snapshot?.state.collections[collectionId];
   const inInspector = valueName ? !!collection && collectionKind(collection.settings) !== 'structured' : field !== 'title';
   const still = () => getState().post?.entryId === entryId;
-  const held = valueName ? `[data-entry-value="${CSS.escape(valueName)}"]` : undefined;
-  if (ok && held && row && still()) {
+  const held = valueName
+    ? `[data-entry-value="${CSS.escape(valueName)}"]`
+    : field === 'featuredImage'
+      ? '[data-entry-field="featuredImage"]'
+      : field === 'socialImage'
+        ? '[data-seo-field="socialImage"]'
+        : undefined;
+  if (ok && valueName && row && still()) {
     // A row's cells show only while it is open: its list opens it (read-only too, where its head can't be pressed).
-    setState({ openRow: { seq: Date.now(), entryId, field: valueName!, itemId: row.id } });
+    setState({ openRow: { seq: Date.now(), entryId, field: valueName, itemId: row.id } });
     const cell = `${held} #list-item-${CSS.escape(row.id)} [data-field="${CSS.escape(row.cell)}"]`;
     // One with no text to type in (a link to the site's feed, say) takes focus at its first control.
-    revealInWriter(`${cell} ${typed}`, `${cell} :is(select, button)`, still, inInspector);
+    revealInWriter(`${cell} ${replace ? CHANGE_PICTURE : typed}`, `${cell} :is(select, button)`, still, inInspector);
   } else if (ok && writer && still()) revealInWriter(writer, held, still, inInspector);
   return ok;
 }
@@ -708,11 +728,15 @@ function showField(state: ProjectState, opening: string, dest: Extract<EditorDes
 /** Frames to wait for the Inspector of a new selection (or the post writer) to show a control, before giving up quietly. */
 const REVEAL_FRAMES = 60;
 
+/** A picture field's button that chooses another (see ImageEditor). */
+const CHANGE_PICTURE = '.insp-image-acts button:not([disabled])';
+
 /** An entry's fields the post writer edits, by the control that edits each (see PostWriter). */
 export const POST_FIELDS: Record<string, string> = {
   title: '.post-title-input',
   author: '[data-entry-field="author"] input',
   excerpt: '[data-entry-field="excerpt"] textarea',
+  featuredImage: `[data-entry-field="featuredImage"] ${CHANGE_PICTURE}`,
   // A decorative featured image has no words to write: its Decorative switch, where it is described again (#4143).
   featuredImageAlt:
     ':is([data-entry-field="featuredImageAlt"] :is(input, textarea), [data-entry-field="featuredImage"][data-decorative] [role="switch"])',
@@ -722,6 +746,7 @@ export const POST_FIELDS: Record<string, string> = {
   canonical: '[data-entry-field="canonical"] input',
   socialTitle: '[data-entry-field="socialTitle"] textarea',
   socialDescription: '[data-entry-field="socialDescription"] textarea',
+  socialImage: `[data-seo-field="socialImage"] ${CHANGE_PICTURE}`,
   structuredType: '[data-entry-field="structuredType"] select'
 };
 
@@ -768,6 +793,14 @@ function revealInWriter(control: string | string[], field?: string, still: () =>
       if (!still() || !el.isConnected) return;
       el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       el.focus({ preventScroll: true });
+      // One that takes no focus (the field itself, or a control locked to read) is still where the keyboard goes on from.
+      if (el.contains(document.activeElement)) return;
+      const holder =
+        el.closest<HTMLElement>('[data-field], [data-entry-value], [data-entry-field], [data-seo-field]') ?? el.parentElement ?? el;
+      // A list row's is a wrapper with no box of its own (display: contents), which can't take focus.
+      const box = holder.getClientRects().length ? holder : ((holder.firstElementChild as HTMLElement | null) ?? holder);
+      box.tabIndex = -1;
+      box.focus({ preventScroll: true });
     });
   };
   requestAnimationFrame(step);
