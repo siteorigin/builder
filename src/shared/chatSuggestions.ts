@@ -730,7 +730,8 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
         const field = codeTextTarget(state, { ...descOf(state, ref), bind: codeTextValue(paths[0], itemId) });
         if (field && (!itemId || r.def.parts[ref.partId].list === field.prop)) {
           const value = codeTextShown(state, field);
-          if (!isBinding(value)) return textStarters(`the ${label}`, !plainOf(value).trim(), focused).map((text) => ({ kind: 'selection', text }));
+          if (!isBinding(value))
+            return textStarters(`the ${label}`, !plainOf(value).trim(), focused).map((text) => ({ kind: 'selection', text }));
         }
       }
       // A repeated decorative picture is a layout choice, with no description to write.
