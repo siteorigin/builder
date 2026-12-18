@@ -290,6 +290,15 @@ const altReview = either(
 const briefAnswer = arg('an answer of at most 400 characters', (v): v is string => typeof v === 'string' && v.length <= 400);
 /** A contact detail given with Personalize with AI's brief (#5507), as long as the card lets it be (PERSONALIZE_CONTACT_MAX). */
 const contactAnswer = arg('a contact detail of at most 200 characters', (v): v is string => typeof v === 'string' && v.length <= 200);
+/** What Site details held for a contact detail given (#6974): at most as long as its longest, an address; null once changed. */
+const contactBase = arg(
+  'a contact detail of at most 300 characters, or null',
+  (v): v is string | null => v === null || (typeof v === 'string' && v.length <= 300)
+);
+const contactBases = shape({ email: opt(contactBase), phone: opt(contactBase), address: opt(contactBase) });
+/** What Site details held for each contact detail given, as Personalize last saw it (#6974). */
+const seenDetail = arg('a contact detail of at most 300 characters', (v): v is string => typeof v === 'string' && v.length <= 300);
+const contactSeen = shape({ email: opt(seenDetail), phone: opt(seenDetail), address: opt(seenDetail) });
 /** Get started's record of a project (FirstStepsRecord): main reads its `hidden`; the editor reads it all back. */
 const firstStepsRecord = shape({
   start: shape({
@@ -361,7 +370,9 @@ const localWorkspaceState = shape({
       next: opt(briefAnswer),
       email: opt(contactAnswer),
       phone: opt(contactAnswer),
-      address: opt(contactAnswer)
+      address: opt(contactAnswer),
+      contactBase: opt(contactBases),
+      contactSeen: opt(contactSeen)
     })
   ),
   // Main's alone (#5341): taken by the first request to the assistant, or removed by dismissStartupBrief.

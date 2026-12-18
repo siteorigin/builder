@@ -10,7 +10,21 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { isUntouchedStarterPart, starterPartKey, starterPartMarks, starterPartsOf } from '@shared/starter-parts';
-import { personalizeSitePlan, siteContact, siteSummaryText, type PersonalizeProgress, type SiteDraft } from '@shared/personalize';
+import {
+  PERSONALIZE_SITE_LABEL,
+  contactBaseValue,
+  contactIdentity,
+  contactSeen,
+  noticeContactChanges,
+  settleContactBase,
+  personalizeSitePlan,
+  siteContactOf,
+  siteSummaryText,
+  type ContactBase,
+  type ContactView,
+  type PersonalizeProgress,
+  type SiteDraft
+} from '@shared/personalize';
 import { planSitePersonalization, type SiteJob } from '@pipeline/personalize-site';
 import { inventsNumbers, readSiteSection, siteSectionPrompt } from '@agent/personalize';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
@@ -280,9 +294,12 @@ describe('main’s whole-site draft', () => {
     const heard: PersonalizeProgress[] = [];
     const p = createPersonalizer({ model, aiOn: () => true, progress: (x) => heard.push(x) });
     const state = business();
+    state.site.identity = { email: 'orders@kestrel.coffee' };
     const plan = planSitePersonalization(state);
     const r = await p.draft({ state, revision: 3, readOnly: null }, request, () => true);
     if (!r.ok || !('site' in r)) throw new Error(JSON.stringify(r));
+    // Site details as the draft found it is no guide to what the author changed (#6974): the brief keeps that.
+    expect(Object.keys(r.site)).not.toContain('contact');
     const total = plan.jobs.length + plan.seo.length;
     expect(adapter.requests).toHaveLength(total);
     expect(heard.at(-1)).toEqual({ requestId: 'r1', done: total, total });
@@ -366,12 +383,20 @@ describe('main’s whole-site draft', () => {
   });
 });
 
+const NONE = { edited: 0, details: 0, failed: 0 };
+
+/** What Site details holds for each contact detail now, as the brief takes it when the author enters one. */
+const baseOf = (state: ProjectState): ContactBase => ({
+  email: siteContactOf(state, 'email'),
+  phone: siteContactOf(state, 'phone'),
+  address: siteContactOf(state, 'address')
+});
+
 /** A whole-site draft of `state`, every piece rewritten as the Writer would. */
 function draftOf(state: ProjectState): SiteDraft {
   const plan = planSitePersonalization(state);
   return {
     name: state.site.name,
-    contact: siteContact(state),
     sections: plan.jobs.map((j) => ({
       part: j.part,
       nodeId: j.nodeId,
@@ -393,7 +418,7 @@ describe('writing a whole-site draft', () => {
     const draft = draftOf(s);
     const { node } = named(s, 'Home', 'cta.banner');
     node.props.heading = 'Changed while it drafted';
-    const plan = personalizeSitePlan(s, draft, { email: 'hello@kestrel.coffee' })!;
+    const plan = personalizeSitePlan(s, draft, { email: 'hello@kestrel.coffee' }, baseOf(s))!;
     const touched = plan.operations.flatMap((op) => (op.type === 'instance.setProp' ? [op.nodeId] : []));
     expect(touched).not.toContain(node.id);
     expect(plan.summary.skipped.edited).toBe(1);
@@ -404,16 +429,18 @@ describe('writing a whole-site draft', () => {
 
   it('keeps a contact detail the author set in Site details while it drafted, and counts search settings changed meanwhile', () => {
     const s = business();
+    const base = baseOf(s);
     const draft = draftOf(s);
     s.site.identity = { email: 'orders@kestrel.coffee' };
     const about = sectionsOf(s, 'About').page;
     about.seo = { ...about.seo, description: 'Ours.' };
-    const plan = personalizeSitePlan(s, draft, { email: 'hello@kestrel.coffee', phone: '0113 496 0000' })!;
+    const plan = personalizeSitePlan(s, draft, { email: 'hello@kestrel.coffee', phone: '0113 496 0000' }, base)!;
     expect(plan.operations.at(-1)).toEqual({ type: 'site.update', identity: { telephone: '0113 496 0000' } });
     expect(plan.operations.some((op) => op.type === 'page.update' && op.pageId === about.id)).toBe(false);
     expect(plan.summary.skipped.edited).toBe(1);
+    expect(plan.summary.kept).toEqual(['email']);
     // Nothing of the card's left to set: no Site details edit at all.
-    expect(personalizeSitePlan(s, draft, { email: 'hello@kestrel.coffee' })!.operations.some((op) => op.type === 'site.update')).toBe(
+    expect(personalizeSitePlan(s, draft, { email: 'hello@kestrel.coffee' }, base)!.operations.some((op) => op.type === 'site.update')).toBe(
       false
     );
   });
@@ -446,11 +473,15 @@ describe('writing a whole-site draft', () => {
         footer: true,
         seo: 3,
         contact: true,
+        kept: [],
         skipped: { edited: 1, details: 2, failed: 0 }
       })
     ).toBe(
       'Rewrote 7 sections on 2 pages, the header and footer and 3 pages’ search settings. Your contact details are set in Site details. Left as they were: 1 part you had already changed and 2 sections that need your own details, such as testimonials or team members.'
     );
+    expect(
+      siteSummaryText({ pages: [], header: false, footer: false, seo: 0, contact: false, kept: ['email', 'address'], skipped: NONE })
+    ).toBe('Kept the email and address you changed in Site details.');
   });
 
   it('is one History entry that one Undo takes back whole, the site, its search settings and contact details as they were', async () => {
@@ -459,7 +490,12 @@ describe('writing a whole-site draft', () => {
     const session = await ProjectSession.create(dir, business());
     try {
       const before = structuredClone({ site: session.state.site, pages: session.state.pages });
-      const plan = personalizeSitePlan(session.state, draftOf(session.state), { email: 'hello@kestrel.coffee', phone: '0113 496 0000' })!;
+      const plan = personalizeSitePlan(
+        session.state,
+        draftOf(session.state),
+        { email: 'hello@kestrel.coffee', phone: '0113 496 0000' },
+        baseOf(session.state)
+      )!;
       expect(plan.summary.pages.map((p) => p.title)).toEqual(['Home', 'About', 'Contact']);
       const entries = session.historyInfo().entries.length;
       const r = await session.apply(
@@ -506,6 +542,205 @@ describe('writing a whole-site draft', () => {
       expect(r.ok).toBe(false);
       expect(session.state.pages).toEqual(before);
       expect(session.historyInfo().entries.length).toBe(entries);
+    } finally {
+      await session.close();
+    }
+  });
+});
+
+describe('contact details changed in Site details since the brief took them (#6974)', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  const GIVEN = { email: 'hello@kestrel.coffee', phone: '0113 496 0000' };
+  const identityOf = (plan: ReturnType<typeof personalizeSitePlan>) =>
+    plan!.operations.flatMap((op) => (op.type === 'site.update' ? [op.identity] : []));
+  /** The project with Site details' contact details `identity`, and History listing `entries`. */
+  const view = (
+    identity: Record<string, string> | undefined,
+    entries: Array<{ id: string; label: string; applied: boolean }> = []
+  ): ContactView => {
+    const state = business();
+    if (identity) state.site.identity = identity;
+    return { state, history: { entries } };
+  };
+  const card = (applied: boolean) => ({ id: 'e1', label: PERSONALIZE_SITE_LABEL, applied });
+  const author = { id: 'e2', label: 'Site details', applied: true };
+  it('keeps an email changed in Site details before the draft was asked for, and sets the phone still wanted', () => {
+    const s = business();
+    s.site.identity = { email: 'old@kestrel.coffee' };
+    // Entered in the brief while Site details held the old email and no phone.
+    const base = baseOf(s);
+    s.site.identity = { email: 'orders@kestrel.coffee' };
+    // Drafted from the site as it is now: what it held when the draft was asked for is no guide.
+    const plan = personalizeSitePlan(s, draftOf(s), GIVEN, base)!;
+    expect(identityOf(plan)).toEqual([{ telephone: '0113 496 0000' }]);
+    expect(plan.contact).toEqual({ telephone: '0113 496 0000' });
+    expect(plan.summary.kept).toEqual(['email']);
+    expect(plan.summary.contact).toBe(true);
+    expect(siteSummaryText(plan.summary)).toContain('Kept the email you changed in Site details.');
+  });
+
+  it('keeps a deliberate clear, and one changed while the draft was written, and sets one still as it was', () => {
+    const s = business();
+    s.site.identity = { email: 'old@kestrel.coffee', telephone: '0113 000 0000', address: '1 Wharf Street, Leeds' };
+    const base = baseOf(s);
+    expect(base).toEqual({ email: 'old@kestrel.coffee', phone: '0113 000 0000', address: '1 Wharf Street, Leeds' });
+    const draft = draftOf(s);
+    s.site.identity = { telephone: '0113 999 9999', address: '1 Wharf Street, Leeds' };
+    const plan = personalizeSitePlan(s, draft, { ...GIVEN, address: '2 Mill Lane,  Leeds' }, base)!;
+    expect(identityOf(plan)).toEqual([{ address: '2 Mill Lane, Leeds' }]);
+    expect(plan.summary.kept).toEqual(['email', 'phone']);
+    // A base of nothing is no wildcard: Site details holding a detail now is a change.
+    expect(personalizeSitePlan(s, draft, GIVEN, { email: '', phone: '' })!.summary.kept).toEqual(['phone']);
+  });
+
+  it('sets a detail entered again, or chosen, after Site details changed, and one it already holds, for the samples', () => {
+    const s = business();
+    s.site.identity = { email: 'orders@kestrel.coffee', telephone: '0113 496 0000' };
+    // Entered, or chosen with Use this email, against what Site details holds now.
+    const plan = personalizeSitePlan(s, draftOf(s), GIVEN, baseOf(s))!;
+    expect(identityOf(plan)).toEqual([{ email: 'hello@kestrel.coffee', telephone: '0113 496 0000' }]);
+    expect(plan.summary.kept).toEqual([]);
+    // One Site details already holds is no change of the author's, whatever its base.
+    expect(personalizeSitePlan(s, draftOf(s), GIVEN, { email: '', phone: null })!.summary.kept).toEqual(['email']);
+  });
+
+  it('never sets a detail with no base, or one Site details won’t take', () => {
+    const s = business();
+    expect(personalizeSitePlan(s, draftOf(s), GIVEN, {})!.summary.kept).toEqual(['email', 'phone']);
+    const plan = personalizeSitePlan(s, draftOf(s), { email: 'hello@office', phone: '0113 496 0000' }, { email: '', phone: '' })!;
+    expect(identityOf(plan)).toEqual([{ telephone: '0113 496 0000' }]);
+    expect(plan.summary.kept).toEqual([]);
+  });
+
+  it('marks a detail Site details was seen to change for good, even back again, and to the brief’s own value', () => {
+    let base: ContactBase = { email: 'old@kestrel.coffee', phone: '', address: '' };
+    // Set by hand to the very address the brief gives, then cleared: the author's change and the author's clear.
+    base = noticeContactChanges(view({ email: 'old@kestrel.coffee' }), view({ email: 'hello@kestrel.coffee' }, [author]), GIVEN, base);
+    expect(base).toEqual({ email: null, phone: '', address: '' });
+    const after = noticeContactChanges(view({ email: 'hello@kestrel.coffee' }, [author]), view(undefined, [author]), GIVEN, base);
+    expect(after).toBe(base);
+    const s = view(undefined).state;
+    const plan = personalizeSitePlan(s, draftOf(s), GIVEN, base)!;
+    expect(identityOf(plan)).toEqual([{ telephone: '0113 496 0000' }]);
+    expect(plan.summary.kept).toEqual(['email']);
+    // A detail not given is never marked, nor one with no base; a change elsewhere in Site details is none of theirs.
+    const fresh: ContactBase = { phone: '', address: '' };
+    expect(noticeContactChanges(view(undefined), view({ address: '1 Wharf Street, Leeds', email: 'x@y.co' }), GIVEN, fresh)).toBe(fresh);
+    const mine: ContactBase = { email: '', phone: '' };
+    expect(noticeContactChanges(view({ email: '' }), view({ email: '', address: '1 Wharf Street, Leeds' }), GIVEN, mine)).toBe(mine);
+  });
+
+  it('takes the card’s own draft, its Undo and its Redo as the card’s, and any other change as the author’s', () => {
+    const base: ContactBase = { email: '', phone: '' };
+    const written = { email: 'hello@kestrel.coffee', telephone: '0113 496 0000' };
+    // Written, undone and redone: History says the card's own entry moved with each.
+    expect(noticeContactChanges(view(undefined), view(written, [card(true)]), GIVEN, base)).toBe(base);
+    expect(noticeContactChanges(view(written, [card(true)]), view(undefined, [card(false)]), GIVEN, base)).toBe(base);
+    expect(noticeContactChanges(view(undefined, [card(false)]), view(written, [card(true)]), GIVEN, base)).toBe(base);
+    // Undone, a retry sets both again.
+    const s = view(undefined).state;
+    expect(identityOf(personalizeSitePlan(s, draftOf(s), GIVEN, base))).toEqual([written]);
+    // Cleared by hand while the draft stands, with History's entry as it was: the author's clear, kept after its Undo too.
+    const cleared = noticeContactChanges(
+      view(written, [card(true)]),
+      view({ telephone: '0113 496 0000' }, [card(true), author]),
+      GIVEN,
+      base
+    );
+    expect(cleared).toEqual({ email: null, phone: '' });
+    const u = view(undefined, [card(false), author]).state;
+    expect(personalizeSitePlan(u, draftOf(u), GIVEN, cleared)!.summary.kept).toEqual(['email']);
+    expect(identityOf(personalizeSitePlan(u, draftOf(u), GIVEN, cleared))).toEqual([{ telephone: '0113 496 0000' }]);
+    // An entry of the card's History lets go of is no move of the card's: a change beside it is the author's.
+    expect(noticeContactChanges(view(written, [card(true)]), view({ telephone: '0113 496 0000' }), GIVEN, base)).toEqual({
+      email: null,
+      phone: ''
+    });
+  });
+
+  it('takes a jump through History that moves the author’s steps with the card’s as the author’s', () => {
+    const base: ContactBase = { email: '', phone: '' };
+    // The draft set the phone; the author set the email; both undone, then redone, in one step each. Which step changed
+    // which detail is not said, so neither is taken for the draft's: both are kept unless the author chooses them.
+    const both = { email: 'orders@kestrel.coffee', telephone: '0113 496 0000' };
+    const redone = [card(true), author];
+    const undone = [card(false), { ...author, applied: false }];
+    expect(noticeContactChanges(view(both, redone), view(undefined, undone), GIVEN, base)).toEqual({ email: null, phone: null });
+    expect(noticeContactChanges(view(undefined, undone), view(both, redone), GIVEN, base)).toEqual({ email: null, phone: null });
+  });
+
+  it('marks, as the card starts watching, a detail Site details changed while it couldn’t see, but not the brief’s own', () => {
+    const base: ContactBase = { email: 'old@kestrel.coffee', phone: '', address: '' };
+    const s = view({ email: 'orders@kestrel.coffee', telephone: '0113 496 0000' }).state;
+    expect(settleContactBase(s, GIVEN, base)).toEqual({ email: null, phone: '', address: '' });
+    const still: ContactBase = { email: 'orders@kestrel.coffee', phone: '' };
+    expect(settleContactBase(s, GIVEN, still)).toBe(still);
+    expect(settleContactBase(s, {}, base)).toBe(base);
+    // What the card last saw decides, when it saw anything: the card's own Redo of an older draft is no change of the
+    // author's, and a change to the brief's own value while it couldn't see is.
+    const fresh: ContactBase = { email: 'sales@kestrel.coffee', phone: '' };
+    expect(settleContactBase(s, GIVEN, fresh, { email: 'orders@kestrel.coffee', phone: '0113 496 0000' })).toBe(fresh);
+    expect(settleContactBase(s, GIVEN, fresh, { email: 'orders@kestrel.coffee', phone: '' })).toEqual({
+      email: 'sales@kestrel.coffee',
+      phone: null
+    });
+    // A clear while it couldn't see.
+    const cleared = view(undefined).state;
+    expect(settleContactBase(cleared, GIVEN, still, { email: 'orders@kestrel.coffee', phone: '' })).toEqual({ email: null, phone: '' });
+    expect(settleContactBase(cleared, GIVEN, still)).toEqual({ email: null, phone: '' });
+  });
+
+  it('says what Site details holds now for each detail given, leaving out one too long to keep whole', () => {
+    expect(contactSeen(view({ email: 'orders@kestrel.coffee' }).state, GIVEN)).toEqual({ email: 'orders@kestrel.coffee', phone: '' });
+    expect(contactSeen(view(undefined).state, {})).toEqual({});
+    const long = view({ address: 'a'.repeat(301), telephone: '0113 496 0000' }).state;
+    expect(contactSeen(long, { phone: '0113 496 0000', address: '1 Wharf Street' })).toEqual({ phone: '0113 496 0000' });
+    expect(contactSeen(view({ address: 'a'.repeat(300) }).state, { address: 'x' })).toEqual({ address: 'a'.repeat(300) });
+  });
+
+  it('takes a base too long to compare as changed', () => {
+    expect(contactBaseValue('a'.repeat(300))).toBe('a'.repeat(300));
+    expect(contactBaseValue('a'.repeat(301))).toBeNull();
+  });
+
+  it('takes the brief’s detail as Site details keeps it', () => {
+    expect(contactIdentity({ phone: ' 0113  496\t0000 ', address: ' 1  Wharf Street ' })).toEqual({
+      telephone: '0113 496 0000',
+      address: '1 Wharf Street'
+    });
+  });
+
+  it('keeps the newer email through the draft’s Undo and a retry, while setting the phone each time', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-personalize-site-'));
+    dirs.push(dir);
+    const session = await ProjectSession.create(dir, business());
+    try {
+      const base = baseOf(session.state);
+      // The author's own Site details edit after answering the brief.
+      const own = await session.apply(
+        { operations: [{ type: 'site.update', identity: { email: 'orders@kestrel.coffee' } }], expectedRevision: session.revision },
+        { label: 'Site details', source: 'user' }
+      );
+      expect(own.ok).toBe(true);
+      const write = async () => {
+        const plan = personalizeSitePlan(session.state, draftOf(session.state), GIVEN, base)!;
+        expect(identityOf(plan)).toEqual([{ telephone: '0113 496 0000' }]);
+        const r = await session.apply(
+          { operations: plan.operations, expectedRevision: session.revision },
+          { label: 'Personalize with AI: whole site', source: 'user' }
+        );
+        expect(r.ok).toBe(true);
+        expect(session.state.site.identity).toMatchObject({ email: 'orders@kestrel.coffee', telephone: '0113 496 0000' });
+        return r.entryId!;
+      };
+      const first = await write();
+      expect((await session.undoEntry(first)).ok).toBe(true);
+      expect(session.state.site.identity?.email).toBe('orders@kestrel.coffee');
+      expect(session.state.site.identity?.telephone).toBeUndefined();
+      await write();
     } finally {
       await session.close();
     }

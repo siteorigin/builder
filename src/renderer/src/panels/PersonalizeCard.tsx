@@ -4,19 +4,32 @@ import { Check, Sparkles, X } from 'lucide-react';
 import { newId } from '@shared/ids';
 import {
   PERSONALIZE_ANSWER_MAX,
+  CONTACT_KEYS,
+  CONTACT_WORDS,
   PERSONALIZE_CONTACT_MAX,
+  PERSONALIZE_SITE_LABEL,
+  contactBaseValue,
+  contactPlan,
+  contactSeen,
+  keptContactText,
+  noticeContactChanges,
+  settleContactBase,
   openingStillStarter,
   personalizeOps,
   personalizeSitePlan,
   personalizeTarget,
   sameTarget,
+  siteContactOf,
   siteSummaryText,
+  type ContactBase,
+  type ContactKey,
   type PersonalizeProgress,
   type PersonalizeRecord,
   type PersonalizeScope,
   type SiteDraft
 } from '@shared/personalize';
 import { readStartupBrief, startupBriefAnswers } from '@shared/startup-brief';
+import type { ProjectState } from '@shared/types';
 import { api, commitOps, getState, saveLocal, setState, toast, trackHistory, useStore, type UndoTarget } from '../store';
 import { checkEmail, checkTelephone } from '@shared/site-identity';
 import { setMode } from '../lib/actions';
@@ -181,6 +194,13 @@ export function PersonalizeCard() {
   const [email, setEmail] = useState(record?.email ?? '');
   const [phone, setPhone] = useState(record?.phone ?? '');
   const [address, setAddress] = useState(record?.address ?? '');
+  /** What Site details held for each contact detail as the author entered it here (#6974): one changed there since is kept. */
+  const [base, setBase] = useState<ContactBase>(record?.contactBase ?? {});
+  /** The base as last set, for a draft that arrives, or a save made, after the render that asked for it. */
+  const baseNow = useRef(base);
+  /** The contact details as last drawn, for the watch on Site details. */
+  const givenNow = useRef({ email, phone, address });
+  givenNow.current = { email, phone, address };
   /** The contact details folded open: at first while any is kept, then as the author leaves it. */
   const [contactOpen, setContactOpen] = useState(() => !!(record?.email || record?.phone || record?.address));
   /** How far the whole-site draft under way has got. */
@@ -230,14 +250,69 @@ export function PersonalizeCard() {
     });
   }, [draftingId]);
 
-  /** The answers as the project keeps them: the contact details only once given. */
-  const answers = (): PersonalizeRecord => ({
-    doing,
-    next,
-    ...(email ? { email } : {}),
-    ...(phone ? { phone } : {}),
-    ...(address ? { address } : {})
-  });
+  /** The answers as the project keeps them: the contact details only once given, each with its base (#6974). */
+  const answers = (b: ContactBase = baseNow.current): PersonalizeRecord => {
+    const given = { email, phone, address };
+    const kept = Object.fromEntries(CONTACT_KEYS.flatMap((k) => (given[k] && b[k] !== undefined ? [[k, b[k]]] : [])));
+    return {
+      doing,
+      next,
+      ...(email ? { email } : {}),
+      ...(phone ? { phone } : {}),
+      ...(address ? { address } : {}),
+      ...(Object.keys(kept).length ? { contactBase: kept } : {}),
+      ...seenNow(given)
+    };
+  };
+
+  /** What Site details holds now for each detail given, as the record keeps it: what the card last saw there. */
+  const seenNow = (given: { email?: string; phone?: string; address?: string }): PersonalizeRecord => {
+    const s = getState().snapshot;
+    const seen = s && s.workspaceKey === opening ? contactSeen(s.state, given) : {};
+    return Object.keys(seen).length ? { contactSeen: seen } : {};
+  };
+
+  /** A new base, in the card now (the record follows when the answers are next kept). */
+  const setBaseNow = (b: ContactBase) => {
+    baseNow.current = b;
+    setBase(b);
+  };
+
+  // A contact detail given here that Site details changes, from there, the assistant or a collaborator, is the author's
+  // newer one from then on (#6974), even if it changes back. Every change the editor hears of is looked at, in order, as
+  // it lands; the card's own whole-site draft, its Undo and its Redo are known by their History entry. The record the
+  // project keeps says so of the answers it keeps, so they are kept after reopening too.
+  useEffect(() => {
+    /**
+     * Details newly marked changed, in the card; and in the record, of the answers it keeps, with what Site details holds
+     * for each now (`seen`), so a change made while the card can't see is known when it opens again.
+     */
+    const mark = (b: ContactBase, seen: ProjectState) => {
+      const changed = CONTACT_KEYS.filter((k) => b[k] === null && baseNow.current[k] !== null);
+      if (b !== baseNow.current) setBaseNow(b);
+      const kept = getState().personalize;
+      if (!kept || kept.closed) return;
+      const stored = changed.filter((k) => kept[k]);
+      const now = contactSeen(seen, kept);
+      const same = CONTACT_KEYS.every((k) => now[k] === kept.contactSeen?.[k]);
+      if (!stored.length && same) return;
+      keep({
+        ...kept,
+        ...(stored.length ? { contactBase: { ...kept.contactBase, ...Object.fromEntries(stored.map((k) => [k, null])) } } : {}),
+        ...(Object.keys(now).length ? { contactSeen: now } : {})
+      });
+    };
+    // What changed before the card started watching, then every change as it lands.
+    const first = getState().snapshot;
+    if (first && first.workspaceKey === opening)
+      mark(settleContactBase(first.state, givenNow.current, baseNow.current, getState().personalize?.contactSeen), first.state);
+    return useStore.subscribe((s, was) => {
+      const before = was.snapshot;
+      const after = s.snapshot;
+      if (!before || !after || before === after || before.workspaceKey !== opening || after.workspaceKey !== opening) return;
+      mark(noticeContactChanges(before, after, givenNow.current, baseNow.current), after.state);
+    });
+  }, []);
 
   // Look for something to draft only when the card can show. Once taken up it stays until it is done with.
   const engaged = phase.kind !== 'offer';
@@ -266,6 +341,7 @@ export function PersonalizeCard() {
       setEmail('');
       setPhone('');
       setAddress('');
+      setBaseNow({});
       setContactOpen(false);
     }
     // A draft under way stays: its outcome is still to come. One closed while it drafted was stopped, so it is not.
@@ -334,7 +410,9 @@ export function PersonalizeCard() {
     if (!snap || snap.workspaceKey !== opening || !doing.trim() || !next.trim()) return;
     keep(answers());
     // The contact details go to Site details: one it wouldn't take is said now, before the model is asked.
-    const invalid = scope === 'site' ? contactProblem(email, phone) : null;
+    // Only those it would set: one kept as Site details has it is never sent there, so never stands in the way.
+    const kept = scope === 'site' ? contactPlan(snap.state, { email, phone, address }, baseNow.current).kept : [];
+    const invalid = scope === 'site' ? contactProblem(kept.includes('email') ? '' : email, kept.includes('phone') ? '' : phone) : null;
     if (invalid) return setPhase({ kind: 'brief', problem: invalid });
     if (!ready) return setPhase({ kind: 'brief', waiting: true });
     // The project takes no other edit until the AI is done with it: a draft written meanwhile could not be put in.
@@ -419,11 +497,13 @@ export function PersonalizeCard() {
       if (aiOff() || !aiFeaturesOn(state)) return setPhase({ kind: 'brief', problem: AI_TURNED_OFF });
       if (!writable(state)) return setPhase({ kind: 'brief', problem: CANT_WRITE });
       if (!caught) return setPhase({ kind: 'brief', problem: STILL_SAVING });
-      const plan = personalizeSitePlan(now.state, site, { email, phone, address });
+      const plan = personalizeSitePlan(now.state, site, { email, phone, address }, baseNow.current);
       if (!plan) return setPhase({ kind: 'brief', problem: RENAMED });
-      if (!plan.operations.length)
-        return setPhase({ kind: 'brief', problem: site.sections.length || site.seo.length ? SITE_SAME : NOTHING_NEW });
-      const done = await commitOps(plan.operations, `${LABEL}: whole site`, undefined, now.revision, { replanStale: true });
+      if (!plan.operations.length) {
+        const why = site.sections.length || site.seo.length ? SITE_SAME : NOTHING_NEW;
+        return setPhase({ kind: 'brief', problem: plan.summary.kept.length ? `${why} ${keptContactText(plan.summary.kept)}` : why });
+      }
+      const done = await commitOps(plan.operations, PERSONALIZE_SITE_LABEL, undefined, now.revision, { replanStale: true });
       if (!mounted.current || getState().snapshot?.workspaceKey !== opening) return;
       if (!done) return setPhase({ kind: 'brief', problem: 'The draft could not be written.' });
       // The project moved on as it was written: planned once more, once the editor has the project as it is now.
@@ -431,7 +511,11 @@ export function PersonalizeCard() {
         want = Math.max(now.revision + 1, done.revision);
         continue;
       }
-      if (!done.entryId) return setPhase({ kind: 'brief', problem: SITE_SAME });
+      if (!done.entryId)
+        return setPhase({
+          kind: 'brief',
+          problem: plan.summary.kept.length ? `${SITE_SAME} ${keptContactText(plan.summary.kept)}` : SITE_SAME
+        });
       const summary = siteSummaryText(plan.summary);
       finished({ entryId: done.entryId, workspaceKey: done.workspaceKey, revision: done.revision }, summary);
       // Written while the author was elsewhere in the site: said where they are, with History to take it back.
@@ -588,21 +672,71 @@ export function PersonalizeCard() {
   const working = phase.kind === 'drafting' || phase.kind === 'saving' ? workingText(phase, progress) : '';
   // The whole site, when its starter's parts are known; the home page's opening, when it has one a draft can write.
   const primary: PersonalizeScope = wholeSite ? 'site' : 'hero';
-  const contactField = (label: string, value: string, set: (v: string) => void, type: 'email' | 'tel' | 'text', auto: string) => (
-    <label className="personalize-question">
-      <span>{label}</span>
-      <input
-        className="input"
-        type={type}
-        autoComplete={auto}
-        maxLength={PERSONALIZE_CONTACT_MAX}
-        readOnly={busy}
-        value={value}
-        onChange={(e) => edit(set)(e.target.value)}
-        onBlur={keepTyped}
-      />
-    </label>
-  );
+  // Each contact detail Site details holds a newer one of, or has had cleared, since it was given here (#6974): kept,
+  // unless the author chooses this one.
+  const newer = wholeSite ? contactPlan(state, { email, phone, address }, base).kept : [];
+  const contactField = (
+    k: ContactKey,
+    label: string,
+    value: string,
+    set: (v: string) => void,
+    type: 'email' | 'tel' | 'text',
+    auto: string
+  ) => {
+    const noteId = `${id}-${k}-newer`;
+    const inputId = `${id}-${k}`;
+    const now = newer.includes(k) ? siteContactOf(state, k) : null;
+    const what = CONTACT_WORDS[k];
+    // Entered now, against what Site details holds now: set from here, unless that changes before the draft is written.
+    const take = (v: string) => {
+      const snap = getState().snapshot;
+      setBaseNow({ ...baseNow.current, [k]: snap ? contactBaseValue(siteContactOf(snap.state, k)) : undefined });
+      edit(set)(v);
+    };
+    const useThis = () => {
+      const snap = getState().snapshot;
+      if (!snap || busy) return;
+      const b = { ...baseNow.current, [k]: contactBaseValue(siteContactOf(snap.state, k)) };
+      setBaseNow(b);
+      const kept = getState().personalize;
+      if (!kept?.closed) keep({ ...answers(b), ...(kept?.drafted ? { drafted: true } : {}) });
+      // The button goes with the note: the detail it chose keeps the focus.
+      document.getElementById(inputId)?.focus();
+    };
+    return (
+      <>
+        <label className="personalize-question">
+          <span>{label}</span>
+          <input
+            id={inputId}
+            className="input"
+            type={type}
+            autoComplete={auto}
+            maxLength={PERSONALIZE_CONTACT_MAX}
+            readOnly={busy}
+            value={value}
+            aria-describedby={now !== null ? noteId : undefined}
+            onChange={(e) => take(e.target.value)}
+            onBlur={keepTyped}
+          />
+        </label>
+        {now !== null && (
+          <div className="personalize-newer">
+            <p id={noteId} className="personalize-note">
+              {now
+                ? `The draft keeps the ${what} Site details has now: ${now}`
+                : `The ${what} was cleared in Site details, so the draft leaves it empty.`}
+            </p>
+            {!busy && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={useThis}>
+                Use this {what}
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    );
+  };
   return wrap(
     <form
       className="personalize-card"
@@ -656,9 +790,9 @@ export function PersonalizeCard() {
           <details className="personalize-contact" open={contactOpen} onToggle={(e) => setContactOpen(e.currentTarget.open)}>
             <summary>Contact details (optional)</summary>
             <p className="personalize-note">Set in Site details for the whole site. The AI never sees them.</p>
-            {contactField('Email', email, setEmail, 'email', 'email')}
-            {contactField('Phone', phone, setPhone, 'tel', 'tel')}
-            {contactField('Address', address, setAddress, 'text', 'street-address')}
+            {contactField('email', 'Email', email, setEmail, 'email', 'email')}
+            {contactField('phone', 'Phone', phone, setPhone, 'tel', 'tel')}
+            {contactField('address', 'Address', address, setAddress, 'text', 'street-address')}
           </details>
         )}
       </div>

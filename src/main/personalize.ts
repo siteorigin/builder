@@ -5,7 +5,6 @@ import {
   openingStillStarter,
   personalizeLanguage,
   personalizeTarget,
-  siteContact,
   type PersonalizeProgress,
   type PersonalizeRequest,
   type PersonalizeResult,
@@ -140,7 +139,6 @@ export function createPersonalizer(deps: PersonalizerDeps) {
     const plan = planSitePersonalization(session.state);
     if (!plan.jobs.length && !plan.seo.length) return { ok: false, reason: 'changed', message: NOTHING };
     const input = { name: session.state.site.name, brief };
-    const contact = siteContact(session.state);
     const ctl = new AbortController();
     const entry = { ctl, opened: false };
     running.set(request.requestId, entry);
@@ -162,7 +160,6 @@ export function createPersonalizer(deps: PersonalizerDeps) {
       let lastProblem = '';
       const site: SiteDraft = {
         name: input.name,
-        contact,
         sections: [],
         seo: [],
         skipped: { ...plan.skipped }

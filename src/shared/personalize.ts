@@ -2,6 +2,7 @@ import type { EditOperation } from './ops';
 import type { LocalStudent } from './ai-students';
 import type { GraphNode, LinkValue, ProjectState } from './types';
 import { isUntouchedStarterPart, starterPartKey, type StarterPart } from './starter-parts';
+import { IDENTITY_LIMITS, checkEmail, checkTelephone } from './site-identity';
 
 /**
  * Personalize with AI (#4996): a quick brief on a new starter, answered on this computer by the offline editor
@@ -136,8 +137,6 @@ export interface SiteContact {
 /** A whole-site draft: what it wrote, for the site under the name it was written with, and what it left. */
 export interface SiteDraft {
   name: string;
-  /** The site's contact details when the draft was asked for: one changed in Site details since is the author's. */
-  contact: SiteContact;
   sections: SiteSectionDraft[];
   seo: SiteSeoDraft[];
   skipped: SiteSkips;
@@ -166,12 +165,43 @@ export interface PersonalizeRecord {
   email?: string;
   phone?: string;
   address?: string;
+  /** What Site details held for each contact detail given, as the brief last took it (#6974): see ContactBase. */
+  contactBase?: ContactBase;
+  /** What Site details held for each, as the card last saw it: a change made while it couldn't see is the author's. */
+  contactSeen?: PersonalizeContact;
+}
+
+/**
+ * For each contact detail given in the brief, what Site details held when the author last entered it there, or chose to
+ * use it over what Site details holds: '' when it held none (#6974). Null once Site details has been seen to change since
+ * by anything but the card's own whole-site draft, its Undo or its Redo: by hand, the assistant, a collaborator, even back
+ * again (a detail set and then cleared there is a deliberate clear). A detail is set from the brief only while Site
+ * details still holds its base, so one the author changed there since, before the draft or while it was written, is
+ * theirs. With none, it is never set.
+ */
+export type ContactBase = Partial<Record<ContactKey, string | null>>;
+
+/** The label of a whole-site draft's History entry: how the card knows its own change to Site details from the author's. */
+export const PERSONALIZE_SITE_LABEL = 'Personalize with AI: whole site';
+
+/** What the card reads of a project's snapshot to see who changed Site details. */
+export interface ContactView {
+  state: ProjectState;
+  history: { entries: ReadonlyArray<{ id: string; label: string; applied: boolean }> };
 }
 
 /** How long each contact detail the card takes may be, in characters. */
 export const PERSONALIZE_CONTACT_MAX = 200;
+/** How long a contact detail Site details holds may be, in characters (its address, the longest it takes). */
+export const PERSONALIZE_CONTACT_BASE_MAX = IDENTITY_LIMITS.address;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** The contact details the card takes, by the names it keeps them under. */
+export const CONTACT_KEYS = ['email', 'phone', 'address'] as const;
+export type ContactKey = (typeof CONTACT_KEYS)[number];
+/** Where Site details keeps each of them. */
+const SITE_KEY: Record<ContactKey, keyof SiteContact> = { email: 'email', phone: 'telephone', address: 'address' };
 
 /** The record as kept, with anything not its own left out. */
 export function readPersonalizeRecord(v: unknown): PersonalizeRecord | null {
@@ -182,8 +212,21 @@ export function readPersonalizeRecord(v: unknown): PersonalizeRecord | null {
   if (r.drafted === true) out.drafted = true;
   if (typeof r.doing === 'string') out.doing = r.doing.slice(0, PERSONALIZE_ANSWER_MAX);
   if (typeof r.next === 'string') out.next = r.next.slice(0, PERSONALIZE_ANSWER_MAX);
-  for (const k of ['email', 'phone', 'address'] as const)
-    if (typeof r[k] === 'string') out[k] = (r[k] as string).slice(0, PERSONALIZE_CONTACT_MAX);
+  for (const k of CONTACT_KEYS) if (typeof r[k] === 'string') out[k] = (r[k] as string).slice(0, PERSONALIZE_CONTACT_MAX);
+  const base = r.contactBase && typeof r.contactBase === 'object' ? (r.contactBase as Record<string, unknown>) : null;
+  if (base) {
+    const kept: ContactBase = {};
+    // Never cut short: a base that no longer matches what Site details holds would keep the detail from being set.
+    for (const k of CONTACT_KEYS)
+      if (base[k] === null || (typeof base[k] === 'string' && base[k].length <= PERSONALIZE_CONTACT_BASE_MAX)) kept[k] = base[k];
+    if (Object.keys(kept).length) out.contactBase = kept;
+  }
+  const seen = r.contactSeen && typeof r.contactSeen === 'object' ? (r.contactSeen as Record<string, unknown>) : null;
+  if (seen) {
+    const kept: PersonalizeContact = {};
+    for (const k of CONTACT_KEYS) if (typeof seen[k] === 'string' && seen[k].length <= PERSONALIZE_CONTACT_BASE_MAX) kept[k] = seen[k];
+    if (Object.keys(kept).length) out.contactSeen = kept;
+  }
   return out;
 }
 
@@ -374,6 +417,8 @@ export interface SiteSummary {
   /** Pages whose search title or description was written. */
   seo: number;
   contact: boolean;
+  /** Contact details given that Site details holds newer ones of, kept as they are (#6974). */
+  kept: ContactKey[];
   skipped: SiteSkips;
 }
 
@@ -381,13 +426,16 @@ export interface SiteSummary {
  * The edit that writes a whole-site draft into the project as it is now (`state`): one batch, one Undo. Each part is
  * written only while it is still exactly as the kit made it, so an author's edit made while the draft was written keeps
  * that part theirs; the contact details given are set in Site details, which carries them to every place still showing
- * the sample ones. Null when the site has been renamed meanwhile (the words name it as it was called).
+ * the sample ones, each only while Site details still holds what it did when the author entered it in the brief (`base`,
+ * #6974), so a detail changed there since, before the draft was asked for or while it was written, is kept. Null when
+ * the site has been renamed meanwhile (the words name it as it was called).
  */
 export function personalizeSitePlan(
   state: ProjectState,
   draft: SiteDraft,
-  contact: PersonalizeContact = {}
-): { operations: EditOperation[]; summary: SiteSummary } | null {
+  contact: PersonalizeContact = {},
+  base: ContactBase = {}
+): { operations: EditOperation[]; summary: SiteSummary; contact: SiteContact } | null {
   if (state.site.name !== draft.name) return null;
   const operations: EditOperation[] = [];
   const skipped = { ...draft.skipped };
@@ -438,17 +486,114 @@ export function personalizeSitePlan(
     });
     seo++;
   }
-  // A detail the author changed in Site details while the draft was written is theirs: the card's is not written over it.
-  const given = contactIdentity(contact);
-  const now = siteContact(state);
-  const identity = given
-    ? Object.fromEntries(Object.entries(given).filter(([k]) => now[k as keyof SiteContact] === draft.contact[k as keyof SiteContact]))
-    : {};
+  const { identity, kept } = contactPlan(state, contact, base);
   if (Object.keys(identity).length) operations.push({ type: 'site.update', identity });
   const pages = state.site.pageOrder.flatMap((id) =>
     byPage.has(id) && Object.hasOwn(state.pages, id) ? [{ title: state.pages[id].title, sections: byPage.get(id)! }] : []
   );
-  return { operations, summary: { pages, header, footer, seo, contact: Object.keys(identity).length > 0, skipped } };
+  return {
+    operations,
+    summary: { pages, header, footer, seo, contact: Object.keys(identity).length > 0, kept, skipped },
+    contact: identity
+  };
+}
+
+/**
+ * The contact details a whole-site draft sets in Site details, and those it keeps there (#6974): each given detail is set
+ * only while Site details still holds its base (ContactBase), so one the author changed or cleared there since is theirs.
+ * One Site details won't take is left out of both: the brief says so before the draft is asked for, unless it is kept.
+ */
+export function contactPlan(
+  state: ProjectState,
+  contact: PersonalizeContact,
+  base: ContactBase
+): { identity: SiteContact; kept: ContactKey[] } {
+  const given = contactIdentity(contact) ?? {};
+  const now = siteContact(state);
+  const identity: SiteContact = {};
+  const kept: ContactKey[] = [];
+  for (const k of CONTACT_KEYS) {
+    const site = SITE_KEY[k];
+    const value = given[site];
+    if (!value) continue;
+    const was = base[k];
+    if (typeof was !== 'string' || (now[site] ?? '') !== was) {
+      if (now[site] !== value) kept.push(k);
+      continue;
+    }
+    if ((k === 'email' && !checkEmail(value).ok) || (k === 'phone' && !checkTelephone(value).ok)) continue;
+    // Set again even when Site details already holds it: the sample details still on the site follow it.
+    identity[site] = value;
+  }
+  return { identity, kept };
+}
+
+/** What Site details holds for a detail, as a base: one too long to keep whole can't be compared, so it counts as changed. */
+export const contactBaseValue = (value: string): string | null => (value.length > PERSONALIZE_CONTACT_BASE_MAX ? null : value);
+
+/**
+ * Whether the step between two snapshots was the card's own whole-site draft, its Undo or its Redo, and nothing else: one
+ * of its History entries was written, undone or redone, and no other entry moved with it. A jump through History that
+ * takes the author's steps too is the author's: what it changes is kept, unless they choose the brief's detail.
+ */
+function ownDraftAlone(was: ContactView, now: ContactView): boolean {
+  const before = new Map(was.history.entries.map((e) => [e.id, e.applied]));
+  const moved = now.history.entries.filter((e) => (before.has(e.id) ? before.get(e.id) !== e.applied : e.applied));
+  return moved.length > 0 && moved.every((e) => e.label === PERSONALIZE_SITE_LABEL);
+}
+
+/**
+ * The base once the project has gone from snapshot `was` to `now` (#6974): each detail given whose Site details value
+ * changed between them is marked changed for good, unless the step was the card's own whole-site draft, its Undo or its
+ * Redo alone (ownDraftAlone). The same object when none is.
+ */
+export function noticeContactChanges(was: ContactView, now: ContactView, contact: PersonalizeContact, base: ContactBase): ContactBase {
+  const given = contactIdentity(contact) ?? {};
+  const changed = CONTACT_KEYS.filter(
+    (k) => given[SITE_KEY[k]] && typeof base[k] === 'string' && siteContactOf(was.state, k) !== siteContactOf(now.state, k)
+  );
+  if (!changed.length || ownDraftAlone(was, now)) return base;
+  return { ...base, ...Object.fromEntries(changed.map((k) => [k, null])) };
+}
+
+/**
+ * The base as Site details is when the card starts watching it (#6974), for changes it couldn't see: made before it was
+ * shown, or on disk while the project was closed. Each detail given whose Site details value is not what the card last
+ * saw there (`seen`, the card's own drafts and their Undo included) is marked changed; with nothing seen, one that is
+ * neither its base nor the detail itself (as the card's own draft leaves it). The same object when none is.
+ */
+export function settleContactBase(
+  state: ProjectState,
+  contact: PersonalizeContact,
+  base: ContactBase,
+  seen: PersonalizeContact = {}
+): ContactBase {
+  const given = contactIdentity(contact) ?? {};
+  const changed = CONTACT_KEYS.filter((k) => {
+    const value = given[SITE_KEY[k]];
+    const now = siteContactOf(state, k);
+    if (!value || typeof base[k] !== 'string') return false;
+    const last = seen[k];
+    return last !== undefined ? now !== last : now !== base[k] && now !== value;
+  });
+  return changed.length ? { ...base, ...Object.fromEntries(changed.map((k) => [k, null])) } : base;
+}
+
+/** What Site details holds now for each contact detail given, as the card last saw it (#6974): '' for nothing. */
+export function contactSeen(state: ProjectState, contact: PersonalizeContact): PersonalizeContact {
+  const given = contactIdentity(contact) ?? {};
+  // One too long to keep whole is left out: its base is already marked changed (contactBaseValue).
+  return Object.fromEntries(
+    CONTACT_KEYS.flatMap((k) => {
+      const now = siteContactOf(state, k);
+      return given[SITE_KEY[k]] && now.length <= PERSONALIZE_CONTACT_BASE_MAX ? [[k, now]] : [];
+    })
+  );
+}
+
+/** What Site details holds now for one contact detail, by the card's name for it: '' for nothing. */
+export function siteContactOf(state: ProjectState, k: ContactKey): string {
+  return siteContact(state)[SITE_KEY[k]] ?? '';
 }
 
 /** The site's contact details in Site details now. */
@@ -462,11 +607,20 @@ export function siteContact(state: ProjectState): SiteContact {
 /** The contact details given, as Site details takes them; null when none was. */
 export function contactIdentity(contact: PersonalizeContact): SiteContact | null {
   const email = contact.email?.trim();
-  const telephone = contact.phone?.trim();
+  // As Site details keeps them: a detail it already holds is one this sets.
+  const telephone = contact.phone?.replace(/\s+/g, ' ').trim();
   const address = contact.address?.replace(/\s+/g, ' ').trim();
   if (!email && !telephone && !address) return null;
   return { ...(email ? { email } : {}), ...(telephone ? { telephone } : {}), ...(address ? { address } : {}) };
 }
+
+/** That the contact details given and changed in Site details since were left as they are there (#6974). */
+export function keptContactText(kept: readonly ContactKey[]): string {
+  return `Kept the ${inWords(kept.map((k) => CONTACT_WORDS[k]))} you changed in Site details.`;
+}
+
+/** Each contact detail, as a sentence names it. */
+export const CONTACT_WORDS: Record<ContactKey, string> = { email: 'email', phone: 'phone number', address: 'address' };
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -493,6 +647,7 @@ export function siteSummaryText(summary: SiteSummary): string {
   const said: string[] = [];
   if (done.length) said.push(`Rewrote ${inWords(done)}.`);
   if (summary.contact) said.push('Your contact details are set in Site details.');
+  if (summary.kept.length) said.push(keptContactText(summary.kept));
   const { edited, details, failed } = summary.skipped;
   const left: string[] = [];
   if (edited) left.push(`${count(edited, 'part')} you had already changed`);
