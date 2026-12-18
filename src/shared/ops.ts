@@ -3624,6 +3624,19 @@ export const OPERATION_SCHEMAS = operationSchemas({
         .describe(
           "true: visitors must give the site's password to see this collection's entries, index and archives, which are left out of search engines, the sitemap, feeds, site search and public pages' lists. Only a Node.js server export checks it. The author sets the password in Site visibility. false: public."
         ),
+      indexLinks: z
+        .object({
+          pageId: z.string().optional().describe('The published page they open instead, at its top.'),
+          removeMenuItems: z
+            .literal(true)
+            .optional()
+            .describe('Takes the header and footer menu items for the index out, where the menu can do without them.')
+        })
+        .strict()
+        .optional()
+        .describe(
+          'Only with `pages` turning its index off: what becomes of the links to the index, its own layouts and entries included. Links to its terms, authors and entries stay as they are.'
+        ),
       termSearch: z
         .object({
           taxonomyId: z.string().max(60),

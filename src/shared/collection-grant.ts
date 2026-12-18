@@ -301,6 +301,8 @@ function schemaRefusal(
     return 'The collection tool never sets what an index or archive tells search engines.';
   if (NEVER_SET.some((k) => k in op && (op as Record<string, unknown>)[k] !== undefined))
     return 'The collection tool never detaches a collection from its source, nor sets its index layout.';
+  // Where links across the site go as an index goes is the author's to choose in the collection's settings (#6929).
+  if ((op as { indexLinks?: unknown }).indexLinks !== undefined) return 'The collection tool never changes the links to an index.';
   // Who new posts are credited to is the author's to choose from their directory (#4327).
   if ('defaultAuthorId' in op && op.defaultAuthorId !== undefined) return 'The collection tool never sets who new entries are credited to.';
   // A translation link writes the other collection too: only the one the call was asked to link.

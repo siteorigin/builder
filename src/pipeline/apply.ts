@@ -657,7 +657,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     }
     case 'collection.update': {
       const before = own(state.collections, op.collectionId)?.settings.name;
-      const made = collectionUpdate(state, op, ctx.entryAddressesAtStart, ctx.archivesAtStart);
+      const made = collectionUpdate(state, op, ctx.entryAddressesAtStart, ctx.archivesAtStart, ctx.reviewBaseline);
       const after = state.collections[op.collectionId].settings.name;
       if (before !== undefined && after !== before)
         relabelIndexLinks(state, op.collectionId, indexNavLabel(op.collectionId, before), indexNavLabel(op.collectionId, after));

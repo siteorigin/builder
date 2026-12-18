@@ -321,9 +321,19 @@ function dropMenuLinks(menu: ReturnType<typeof headerMenu>, pageId: string, dupl
     if (duplicateOf !== undefined) return plain(it, pageId);
     return !!link && typeof link === 'object' && link.type === 'page' && link.target === pageId && (!plainOnly || !link.anchor);
   };
-  if (!items.some(goes)) return [];
+  return takeItemsOut(menu, items, goes);
+}
+
+/** Whether a menu may lose the items `goes` picks: it has some, and keeps as many links as it must hold. */
+function canTakeOut(menu: Menu, items: MenuItem[], goes: (it: MenuItem) => boolean): boolean {
+  const left = items.filter((it) => !goes(it)).length;
+  return left < items.length && (menu.schema.min === undefined || left >= menu.schema.min);
+}
+
+/** Takes the items `goes` picks out of a menu, returning their labels: see dropHeaderLinks for what becomes of the rest. */
+function takeItemsOut(menu: Menu, items: MenuItem[], goes: (it: MenuItem) => boolean): string[] {
+  if (!canTakeOut(menu, items, goes)) return [];
   const kept = items.filter((it) => !goes(it));
-  if (menu.schema.min !== undefined && kept.length < menu.schema.min) return [];
   const under = menuGroups(menu.schema) ? shownUnder(items) : items.map(() => false);
   const out = structuredClone(kept);
   // Every link left of a submenu whose link went is top-level now, so none of them joins the submenu above.
@@ -349,6 +359,30 @@ function dropMenuLinks(menu: ReturnType<typeof headerMenu>, pageId: string, dupl
   menu.node.props.links = out;
   const label = (it: MenuItem) => (typeof it?.label === 'string' && it.label.trim() ? it.label.trim() : 'Link');
   return items.filter(goes).map(label);
+}
+
+/** Whether a menu item goes to the index of a collection itself, not to the archive of one of its terms or authors. */
+const goesToIndex = (collectionId: string) => (it: MenuItem) => {
+  const link = it?.link as LinkValue | undefined;
+  return !!link && typeof link === 'object' && link.type === 'collection' && link.target === collectionId && !link.term && !link.authorId;
+};
+
+/**
+ * The header and footer menus, every language's own included, that can let go of their items for the index of
+ * `collectionId`, each with those items: a menu that must keep them is left out, and so is one showing its design's
+ * own list, which other placements show too.
+ */
+export function indexMenuItems(state: ProjectState, collectionId: string): Array<{ menu: Menu; items: MenuItem[] }> {
+  const goes = goesToIndex(collectionId);
+  return [...shellMenus(state, 'header'), ...shellMenus(state, 'footer')].flatMap((menu) => {
+    const items = menu.node.props.links === undefined ? null : menuItems(menu);
+    return items && canTakeOut(menu, items, goes) ? [{ menu, items: items.filter(goes) }] : [];
+  });
+}
+
+/** Takes the items for the index of `collectionId` out of every menu that can let go of them (indexMenuItems). */
+export function dropIndexItems(state: ProjectState, collectionId: string): void {
+  for (const { menu } of indexMenuItems(state, collectionId)) takeItemsOut(menu, menuItems(menu)!, goesToIndex(collectionId));
 }
 
 /** Whether a menu item is a plain link to the page (a link to one of its sections is content, not the page's place in the menu). */

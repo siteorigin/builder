@@ -55,6 +55,57 @@ export function collectionLinkUses(state: ProjectState, collectionId: string): P
   return linkUses(state, 'collection', collectionId);
 }
 
+/** Whether a stored link to a collection goes to its index itself, not to the archive of one of its terms or authors. */
+const toIndex = (link: LinkValue) => !link.term && !link.authorId;
+
+/**
+ * Every stored link to the index of `collectionId` itself, with the node that holds each one in a tree: links to the
+ * archives of its terms and authors are left out (`archiveLinkUses`).
+ */
+export function indexLinkUses(state: ProjectState, collectionId: string): PageLinkUse[] {
+  return storedLinks(state, (v) => v.type === 'collection' && v.target === collectionId && toIndex(v), { nodes: true });
+}
+
+/** Every stored link to the archive of one of `collectionId`'s terms or authors, which the website has only with its index. */
+export function archiveLinkUses(state: ProjectState, collectionId: string): PageLinkUse[] {
+  return collectionLinkUses(state, collectionId).filter((u) => !toIndex(u.link));
+}
+
+/** Points each link at the page `pageId`, at its top: its words, and whether it opens a new tab, stay as they are. */
+export function pointAtPage(links: Iterable<LinkValue>, pageId: string): void {
+  for (const link of links) {
+    link.type = 'page';
+    link.target = pageId;
+  }
+}
+
+/**
+ * Field settings as given to `collection.update`, with the links their defaults hold to the index of `collectionId`
+ * pointed at `pageId`: the same change as the stored defaults they replace take. `fields` is left as it is.
+ */
+export function pointFieldDefaults(
+  fields: Record<string, Record<string, unknown>>,
+  collectionId: string,
+  pageId: string
+): Record<string, Record<string, unknown>> {
+  const next = structuredClone(fields);
+  const links: LinkValue[] = [];
+  const walk = (v: unknown) => {
+    if (!v || typeof v !== 'object') return;
+    const l = v as LinkValue;
+    if (l.type === 'collection' && l.target === collectionId && toIndex(l)) links.push(l);
+    else Object.values(v).forEach(walk);
+  };
+  const linking = (f: Record<string, unknown> | undefined) => f?.type === 'link' || f?.type === 'richtext';
+  for (const f of Object.values(next)) {
+    if (linking(f)) walk(f.default);
+    else if (f?.type === 'list' && f.fields && typeof f.fields === 'object')
+      for (const cell of Object.values(f.fields as Record<string, Record<string, unknown>>)) if (linking(cell)) walk(cell.default);
+  }
+  pointAtPage(links, pageId);
+  return next;
+}
+
 /**
  * Text's links to the archives of `collectionId`'s terms, kept to the terms it has (#2278): one to `renamed`'s old ID
  * follows it to its new one, and one to a term it no longer has goes to its index instead.
