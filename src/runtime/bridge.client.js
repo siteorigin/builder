@@ -10,7 +10,7 @@ import { bridge, measuring, parentWin, sessionId } from './bridge/state.js';
 import { installNavigation, reloadMissingPage, shownPath, shownAddress } from './bridge/navigation.js';
 import { layersPassStyle, MOVE_HIDDEN, send } from './bridge/dom.js';
 import { installGhost } from './bridge/ghost.js';
-import { scheduleRects } from './bridge/rects.js';
+import { scheduleRects, UNLINKED_SELECTED } from './bridge/rects.js';
 import { installKeepInView } from './bridge/keep-in-view.js';
 import { installScrollTo } from './bridge/scroll-to.js';
 import { settleDrafts } from './bridge/reveal.js';
@@ -125,7 +125,7 @@ if (import.meta.hot) {
 }
 
 const style = document.createElement('style');
-// A button with no destination is left out of the site: Edit shows it flagged so it can be fixed, Preview leaves it
+// A button with no destination is left out of the site: Edit shows it dashed so it can be fixed, Preview leaves it
 // out as visitors will see the page. A note only for the author (a video section with no video yet) is the same.
 // A placement's styles for a code component are important, so hiding takes the weight of an id no element has.
 style.textContent =
@@ -142,7 +142,10 @@ style.textContent =
   // A blog feed that lists nothing is left off the website (the theme's base styles); Edit shows it, to be changed.
   " html[data-so-editing] :is([class$='-blog-posts__root'], [class*='-blog-posts__root ']):not(:has(li)):not(#so-editor)," +
   " html[data-so-editing] :is([class$='-blog-featured__root'], [class*='-blog-featured__root ']):not(:has([class$='__card'], [class*='__card '])):not(#so-editor) { display: block; }" +
-  ' html[data-so-editing] [data-so-unlinked] { cursor: default; box-shadow: none; opacity: 0.6; outline: 2px dashed #d97706; outline-offset: 2px; }' +
+  // In its own colours and shadow, so it can be styled as it will look, and without the dashes while it is selected
+  // itself: the editor's rings are around it then, and the Inspector says it has no link (markUnlinked, rects.js).
+  ' html[data-so-editing] [data-so-unlinked] { cursor: default; }' +
+  ` html[data-so-editing] [data-so-unlinked]:where(:not([${UNLINKED_SELECTED}])) { outline: 2px dashed #d97706; outline-offset: 2px; }` +
   // An empty slot, where the author can put content: a labelled drop area, never part of the site, on a light
   // ground of its own so its words read on a dark section too.
   ' html[data-so-editing] [data-so-slot-empty] { cursor: default; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-sizing: border-box; min-height: 72px; padding: 12px 16px; border: 2px dashed rgba(100, 116, 139, 0.55); border-radius: 8px; background: #f8fafc; color: #475569; font: 13px/1.35 system-ui, -apple-system, sans-serif; text-align: center; }' +

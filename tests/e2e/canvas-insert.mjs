@@ -169,6 +169,26 @@ assert.equal(button.kind, 'link', 'a Button');
 assert.deepEqual((await home()).rootIds, rootsBefore, 'the page’s sections are as they were');
 assert.equal((await applied()).length, before2.length + 1, 'one change');
 assert.equal((await applied()).at(-1).label, 'Insert Button on Home');
+
+step('the new Button has no link: only the selection’s rings while it is selected, and nothing in Preview');
+const buttonOnPage = (id) => frame.locator(`[data-so-ctx="page:${pageId}"][data-so-node="${id}"]:not([data-so-stand-in])`);
+const newButton = buttonOnPage(rowAfter.at(-1));
+const buttonLook = (locator) =>
+  locator.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { outline: s.outlineStyle, opacity: s.opacity };
+  });
+await newButton.waitFor();
+await eventually(async () => assert.match(await chip(), /^Button/, 'the new Button is selected'));
+await eventually(async () => assert.deepEqual(await buttonLook(newButton), { outline: 'none', opacity: '1' }));
+await win.locator('.ov-selected').first().waitFor();
+await win.screenshot({ path: join(SHOTS, 'canvas-insert-unlinked-selected.png') });
+await win.getByText('Visitors won’t see this button.', { exact: true }).waitFor();
+await win.getByRole('button', { name: 'Choose a link' }).waitFor();
+await win.locator('.toolbar').getByRole('radio', { name: 'Preview', exact: true }).click();
+await newButton.waitFor({ state: 'hidden' });
+await win.locator('.toolbar').getByRole('radio', { name: 'Edit', exact: true }).click();
+await newButton.waitFor();
 await undo();
 await eventually(async () => assert.deepEqual((await home()).nodes[row].children, rowBefore, 'one Undo takes it away'));
 
@@ -255,6 +275,12 @@ assert.equal(await allAdds.count(), 0, 'no + in Preview');
 assert.equal(await list.count(), 0, 'and no list');
 await win.locator('.toolbar').getByRole('radio', { name: 'Edit', exact: true }).click();
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached' });
+
+step('a Button with no link that is not selected is dashed, at full strength');
+const [{ nodeId: other }] = await apply([{ type: 'node.insert', owner, parentId: row, primitive: 'button' }], 'Insert button');
+await buttonOnPage(other).waitFor();
+await eventually(async () => assert.deepEqual(await buttonLook(buttonOnPage(other)), { outline: 'dashed', opacity: '1' }));
+await win.screenshot({ path: join(SHOTS, 'canvas-insert-unlinked.png') });
 
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();
