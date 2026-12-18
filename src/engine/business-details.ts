@@ -742,8 +742,9 @@ function asFollowed(spot: Spot, kept: ReadonlySet<string>, site: Texts): Spot {
 function besideMoved(s: DetailSwap, spot: Spot): Spot {
   const { link } = spot;
   if (s.detail !== 'telephone' || !isLink(link) || !opens('telephone', link, s.to)) return spot;
-  const was = s.from.map((f) => ({ f, link: { ...link, target: dials(f) } })).find((w) => numberIn(spot.value, w.link, w.f));
-  return was ? { ...spot, link: was.link } : spot;
+  // The site's own old number, which comes first, never the catalogue's sample: words beside another are the author's.
+  const was = { ...link, target: dials(s.from[0] ?? '') };
+  return s.keepOwn && numberIn(spot.value, was, s.from[0]) ? { ...spot, link: was } : spot;
 }
 
 /** A planned change: the writes, and the detail values each placement keeps after it. */
@@ -1549,9 +1550,9 @@ function detailGiven(detail: DetailDeparture['detail'], spot: Spot): string | nu
   return null;
 }
 
-/** Whether a text reads as an address or number not finished yet ("repairs@", "+27 21"), rather than as a label. */
+/** Whether a text reads as an address or number not finished yet ("repairs@", "+27 21"), rather than as a label ("Email"). */
 const halfTyped = (detail: DetailDeparture['detail'], { value }: Spot) =>
-  typeof value === 'string' && (detail === 'email' ? !/\s/.test(value.trim()) : !value.trim() || PHONE_TEXT.test(value.trim()));
+  typeof value === 'string' && (detail === 'email' ? /^\S*@\S*$/.test(value.trim()) : PHONE_TEXT.test(value.trim()));
 
 /** What an author who gave a place a contact detail of its own is offered (detailOffer). */
 export interface DetailOffer {
@@ -1576,15 +1577,11 @@ export function detailOffer(state: ProjectState, { detail, from, spots }: Detail
   });
   const others = left.length ? detailPlaces(state).filter((p) => p.detail === detail && p.shows === 'site' && !p.kept) : [];
   if (!others.length) return null;
-  // A link beside words still being typed opens what they said before, which is no longer what the author means. One
-  // changed after its words comes before them (noteDepartures), and is the author's answer: words such as “Email” stay.
-  const order = new Map(left.map(({ place }, i) => [placeId(place), i]));
+  // A link beside an address or number not finished yet opens what the words said before, no longer what the author means.
   const behind = new Set(
-    left.flatMap(({ place, spot }, i) => {
-      if (!spot.linkAt || detailGiven(detail, spot) || !halfTyped(detail, spot)) return [];
-      const link = placeId({ ...place, key: spot.linkAt.key });
-      return (order.get(link) ?? -1) > i ? [link] : [];
-    })
+    left.flatMap(({ place, spot }) =>
+      spot.linkAt && !detailGiven(detail, spot) && halfTyped(detail, spot) ? [placeId({ ...place, key: spot.linkAt.key })] : []
+    )
   );
   const source = left.find(({ place, spot }) => !behind.has(placeId(place)) && detailGiven(detail, spot));
   const to = source ? detailGiven(detail, source.spot) : null;

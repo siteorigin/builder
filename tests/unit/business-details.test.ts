@@ -1701,6 +1701,12 @@ describe('a contact detail the author changes in one place on a page (#6839)', (
     const s = apply(after, ...offer.operations);
     expect(action(s)).toEqual([`Call ${offer.to} today`, { type: 'tel', target: '+27215550111' }]);
     expect(action(apply(s, identity({ telephone: '+27 21 555 0122' })))[0]).toBe('Call +27 21 555 0122 today');
+    expect(footerRows(s)[1][0]).toBe(offer.to);
+    // Words that showed another number, the catalogue's sample even, never followed the site's.
+    const other = apply(start, ...callAction(start, `Call ${SAMPLE_CONTACT.phone}`, '+27215550199'));
+    const moved = edited(other, callAction(other, '', '+27215550111')[1]);
+    const adopted = apply(moved.after, ...detailOffer(moved.after, moved.departed[0])!.operations);
+    expect(action(adopted)).toEqual([`Call ${SAMPLE_CONTACT.phone}`, { type: 'tel', target: '+27215550111' }]);
   });
 
   it('offers the address a link was given after its words became a label', () => {
@@ -1712,10 +1718,11 @@ describe('a contact detail the author changes in one place on a page (#6839)', (
       field: 'link',
       value: mail('repairs@fernfield.co.za')
     } as EditOperation);
-    // As the store joins them: the latest edit's places first.
+    // In either order of the edits: a label is never taken for an address half typed.
     const joined = { ...words.departed[0], spots: [...link.departed[0].spots, ...words.departed[0].spots] };
     const offer = detailOffer(link.after, joined)!;
     expect(offer.to).toBe('repairs@fernfield.co.za');
+    expect(detailOffer(link.after, { ...joined, spots: [...joined.spots].reverse() })!.to).toBe('repairs@fernfield.co.za');
     expect(details(apply(link.after, ...offer.operations))[0]).toEqual(['Email', mail('repairs@fernfield.co.za')]);
   });
 
@@ -1766,7 +1773,7 @@ describe('a contact detail the author changes in one place on a page (#6839)', (
     expect(detailOffer(half, departed[0])).toMatchObject({ to: null, operations: [] });
     // Nor the address typed before it, which the link beside it still opens.
     const whole = edited(before, row(before, 0, 'first@fernfield.co.za'));
-    const again = apply(whole.after, row(whole.after, 0, 'second'));
+    const again = apply(whole.after, row(whole.after, 0, 'second@'));
     expect(details(again)[0][1]).toEqual(mail('first@fernfield.co.za'));
     expect(detailOffer(again, whole.departed[0])).toMatchObject({ to: null, operations: [] });
     const next = edited(half, row(half, 0, 'repairs@fernfield.co.za'));
