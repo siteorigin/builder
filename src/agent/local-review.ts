@@ -106,6 +106,7 @@ interface Review {
   orders?: string[];
   replacements?: string[];
   splits?: string[];
+  destinations?: string[];
 }
 
 // A model can put a paragraph in a list instead of adding it after that
@@ -303,11 +304,66 @@ export function localReviewDetails(before: ProjectState, operations: EditOperati
   return review;
 }
 
-function reviewQuestion({ moves = [], orders = [], replacements = [], splits = [], removals, links }: Review) {
-  const extra = [moves, orders, replacements, splits].filter((list) => list.length);
+// In a whole-site request a model can read a valid page and then insert
+// supplied copy there even though the referenced section is on another page.
+// Do not infer a different destination or silently move the author's edit.
+function checkInsertionPage(state: ProjectState, operations: EditOperation[], request: string): string | undefined {
+  const inserts = operations.filter((op) => op.type === 'node.insert');
+  if (inserts.length !== 1) return;
+  const op = inserts[0];
+  if (op.owner.kind !== 'page' || op.parentId || !op.props) return;
+  const target = state.pages[op.owner.id];
+  if (!target) return;
+  const body = op.props.body ? richTextToPlain(toRichText(op.props.body)).trim() : '';
+  const heading = typeof op.props.heading === 'string' ? op.props.heading.trim() : '';
+  const copy = body || heading;
+  if (!copy || !request.includes(copy)) return;
+  const instruction = request.replaceAll(copy, ' ');
+  if (mentioned(instruction, target)) return;
+
+  // Quoted section headings and standalone acronyms can be identified
+  // without interpreting the rest of the sentence in a particular language.
+  const labels = quotedLabels(instruction);
+  for (const token of instruction.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []) {
+    if (/^\p{Lu}{2,10}$/u.test(token)) labels.add(token);
+  }
+  if (!labels.size) return;
+  let other: { page: PageDoc; label: string } | undefined;
+  for (const page of Object.values(state.pages)) {
+    for (const id of page.rootIds) {
+      const n = page.nodes[id];
+      if (n?.kind !== 'instance') continue;
+      const label = [n.name, state.components[n.definitionId]?.name, n.props.heading].find(
+        (text): text is string => typeof text === 'string' && labels.has(text.trim())
+      );
+      if (!label) continue;
+      if (page.id === target.id || (other && other.page.id !== page.id)) return;
+      other = { page, label };
+    }
+  }
+  if (!other) return;
+  const pageName = (p: PageDoc) => clean(p.title) + ' (' + clean(p.route) + ')';
+  return (
+    '“' +
+    clean(other.label) +
+    '” is on ' +
+    pageName(other.page) +
+    '. This would add a ' +
+    (body ? 'paragraph' : 'heading') +
+    ' to ' +
+    pageName(target) +
+    ' beginning “' +
+    clean(copy) +
+    '”.'
+  );
+}
+
+function reviewQuestion({ moves = [], orders = [], replacements = [], splits = [], destinations = [], removals, links }: Review) {
+  const extra = [moves, orders, replacements, splits, destinations].filter((list) => list.length);
   if (extra.length) {
     if (links.length || removals.length || extra.length > 1)
       return ['Apply these changes to the site?', 'Keep the site as it is', 'Apply changes'] as const;
+    if (destinations.length) return ['Add this section on the proposed page?', 'Cancel', 'Add section'] as const;
     if (splits.length) return ['Use part of your quoted text as a heading?', 'Cancel', 'Use heading'] as const;
     if (orders.length) return ['Change the order of these items?', 'Keep the order', 'Reorder items'] as const;
     if (moves.length)
@@ -347,17 +403,24 @@ export async function approveLocalChanges(attempt: RunAttempt, operations: EditO
         true
       );
     review = localReviewDetails(session.state, operations, request);
+    if (attempt.authority.kind === 'site' && !attempt.delegation) {
+      const warning = checkInsertionPage(session.state, operations, request);
+      if (warning) review.destinations = [warning];
+    }
   } catch (err) {
     return refused(attempt, 'VALIDATION_FAILED', err instanceof Error ? err.message : 'Check the proposed changes.', true);
   }
-  const { removals, links, moves = [], orders = [], replacements = [], splits = [] } = review;
+  const { removals, links, moves = [], orders = [], replacements = [], splits = [], destinations = [] } = review;
   const lines = [
     ...moves,
     ...orders,
     ...replacements,
     ...splits,
+    ...destinations,
     ...links,
-    ...removals.map((text) => (moves.length || orders.length || replacements.length || splits.length ? 'Remove ' + text : text))
+    ...removals.map((text) =>
+      moves.length || orders.length || replacements.length || splits.length || destinations.length ? 'Remove ' + text : text
+    )
   ];
   if (!lines.length) return null;
   if (attempt.delegation) return refused(attempt, 'SCOPE_MISMATCH', 'These changes need the project owner.', false);

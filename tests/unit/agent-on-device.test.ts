@@ -1078,6 +1078,80 @@ describe('SiteOrigin Studio’s own model loader', () => {
     expect(session.state).toEqual(before);
   });
 
+  it.each([false, true])('checks a paragraph proposed for a different page from the referenced section, allow %s', async (allow) => {
+    const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
+    const before = structuredClone(session.state);
+    const decide = vi.fn((choices: string[], _detail?: string) => {
+      expect(session.state).toEqual(before);
+      return choices[Number(allow)];
+    });
+    const body = 'The showroom will be closed for the long weekend.';
+    const { undo } = await send(
+      'Onder die FAQ, voeg hierdie paragraaf in. “' + body + '”',
+      { scope: 'site' },
+      [
+        { id: 'read', name: 'read_page', args: { pageId: id } },
+        { id: 'w', name: 'add_section', args: { componentId: 'content.text', props: { body } } }
+      ],
+      allow ? 'completed' : 'no-changes',
+      allow ? 'Done.' : 'Nothing changed.',
+      decide
+    );
+    expect(decide).toHaveBeenCalledExactlyOnceWith(['Cancel', 'Add section'], expect.stringMatching(/FAQ.*Contact.*Home.*showroom/u));
+    if (allow) {
+      expect(session.state.pages[id].rootIds).toHaveLength(before.pages[id].rootIds.length + 1);
+      await undo();
+    }
+    expect(session.state).toEqual(before);
+  });
+
+  it('reviews a proposed heading on a different page from a quoted section title', async () => {
+    const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
+    const before = structuredClone(session.state);
+    const title = 'Summer opening times start in June.';
+    const decide = vi.fn(() => 'Cancel');
+    const contact = Object.values(before.pages).find((p) => p.route === '/contact/')!;
+    const reference = contact.nodes[contact.rootIds.at(-1)!];
+    if (reference.kind !== 'instance' || !reference.props.heading) throw Error('Expected a named section.');
+    await send(
+      'After “' + reference.props.heading + '” put “' + title + '” here.',
+      { scope: 'site' },
+      [
+        { id: 'read', name: 'read_page', args: { pageId: id } },
+        { id: 'w', name: 'add_section', args: { componentId: 'content.text', props: { heading: title } } }
+      ],
+      'no-changes',
+      'Nothing changed.',
+      decide
+    );
+    expect(decide).toHaveBeenCalledExactlyOnceWith(['Cancel', 'Add section'], expect.stringMatching(/Contact.*heading.*Home.*Summer/u));
+    expect(session.state).toEqual(before);
+  });
+
+  it.each([
+    ['The team can answer your questions.', 'Add a paragraph on Home referring to the FAQ.'],
+    ['See the FAQ for delivery times.', 'Add the following short paragraph.']
+  ])('keeps the intended destination when the author names it or mentions a section only in the copy (%s)', async (body, request) => {
+    const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
+    const before = structuredClone(session.state);
+    const decide = vi.fn(() => 'Cancel');
+    const { undo } = await send(
+      request + ' “' + body + '”',
+      { scope: 'site' },
+      [
+        { id: 'read', name: 'read_page', args: { pageId: id } },
+        { id: 'w', name: 'add_section', args: { componentId: 'content.text', props: { body } } }
+      ],
+      'completed',
+      'Done.',
+      decide
+    );
+    expect(decide).not.toHaveBeenCalled();
+    expect(session.state.pages[id].rootIds).toHaveLength(before.pages[id].rootIds.length + 1);
+    await undo();
+    expect(session.state).toEqual(before);
+  });
+
   it.each([false, true])('checks before splitting a quoted paragraph into a title and body, allow %s', async (allow) => {
     const { session, id, send } = await offlineEditor('local-2b', false, false, true, true);
     const before = structuredClone(session.state);

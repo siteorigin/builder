@@ -6,7 +6,9 @@ The weights, native builds, tokens and release credentials stay out of Git. The 
 
 ## Preview behavior
 
-Studio recommends the smaller 0.8B download below 11 GiB of system memory and the 2B download otherwise. This is a starting suggestion. An author can install both and choose which one to use. The model file size measures disk space. Generation also needs memory for the engine, token history and temporary buffers.
+Studio recommends 2B with at least 11 GiB of total memory and 4 GiB available. Otherwise it recommends 0.8B with at least 6 GiB total and 2 GiB available. Below those thresholds it warns about memory pressure. The recommendation leaves the author's choice intact. The download size measures disk space. Generation also uses memory for the engine, token history and temporary buffers.
+
+After a restart, the selected model stays on standby until the first request. **Free memory** releases it without removing its files or changing the selected size. Studio also releases an idle model after three minutes, or after 15 seconds when less than 2 GiB was available at the end of a request.
 
 Use the selected text or style tools for a first test. Confirm the target on the canvas and try Undo. Then try a change on the whole page, for example moving one existing section. A successful model load does not prove a correct edit. Check the saved document as well as the answer. Local section and list item removals can leave an edit waiting for the author's confirmation.
 
