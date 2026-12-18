@@ -1,6 +1,47 @@
 @layer components {
   .editor-models .editor-model {
-    gap: 9px;
+    gap: 10px;
+  }
+  .editor-model-profile {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .editor-model-profile + .editor-model-profile {
+    padding-top: 10px;
+    border-top: 1px dashed var(--border);
+  }
+  .editor-model-suggestion {
+    white-space: normal;
+    text-align: start;
+    height: auto;
+  }
+  .editor-model-extra {
+    font-weight: 550;
+  }
+  .editor-models .editor-model-options > summary {
+    border-radius: 0;
+  }
+  .editor-model-options .select {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .editor-precision-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr));
+    gap: 10px;
+    margin-top: 4px;
+  }
+  .editor-precision-grid > div {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .editor-precision-grid .select {
+    font-weight: 400;
   }
   .editor-models p,
   .editor-models small,
@@ -8,10 +49,10 @@
     color: var(--text-2);
     line-height: 1.45;
     margin: 0;
+    overflow-wrap: anywhere;
   }
   .editor-models small {
     font-size: 12px;
-    overflow-wrap: anywhere;
   }
   .editor-model-line,
   .editor-model-title,
@@ -21,6 +62,7 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+    min-width: 0;
   }
   .editor-model-line {
     justify-content: space-between;

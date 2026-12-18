@@ -105,6 +105,13 @@ describe('Native student component tools', () => {
     expect(names(first)).not.toContain(create);
     expect(menu(basic)).toContain('component_details');
     expect(params(basic)).not.toHaveProperty('variantAxes');
+    const component = basic.tools.find((t) => t.name === create)!;
+    for (const text of [component.description, component.brief]) {
+      expect(text).toMatch(/layout.+stack.+row.+grid/);
+      expect(text).toContain('marginBlockStart');
+      expect(text).toContain('defaults');
+    }
+    expect(component.description).toContain('rejected component call');
     expect(params(full)).toHaveProperty('variantAxes');
     expect(params(full)).toHaveProperty('definitionId');
     expect(menu(full)).not.toContain('component_details');

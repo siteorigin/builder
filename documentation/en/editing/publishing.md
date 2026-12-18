@@ -29,6 +29,8 @@ A domain you own can come later. After the first publish, choose **Add a domain*
 
 ## Publish changes to a live website {#publish}
 
+Choose **Preview** on the toolbar to try the page and its links without publishing. [Check phone and tablet widths](help:editing.screen-sizes#preview) before you go live.
+
 For later updates, **Publish changes** can send all saved changes ready for publication straight to the connected site. To check the destination first, open the site status next to that button and choose **Publish settings**.
 
 If you turned on **Publish the site with each post**, publishing a post or moving one to drafts can also put other saved changes online.

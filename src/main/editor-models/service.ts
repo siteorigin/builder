@@ -1,6 +1,10 @@
 import type { LocalStudent } from '@shared/ai-students';
 import type {
   EditorMemory,
+  EditorMemoryTarget,
+  EditorBuffers,
+  EditorPerformance,
+  EditorPrecision,
   EditorBackend,
   EditorModelAction,
   EditorModelInfo,
@@ -8,9 +12,9 @@ import type {
   EditorModelStatus
 } from '@shared/editor-models';
 import type { DeviceModels } from '../on-device';
-import { editorPlan, type EditorPlan } from './catalogue';
+import { editorInstallKey, editorPrecisions, editorPlan, type EditorPlan } from './catalogue';
 import { EditorFileError, fileFailure, type EditorFiles } from './files';
-import { recommendEditor } from './memory';
+import { editorBuffers, editorWorkingMemory, recommendEditor } from './memory';
 import type { LoadedEditor } from './runtime';
 
 interface Dependencies {
@@ -23,17 +27,19 @@ interface Dependencies {
   create: (plan: EditorPlan, backend: (value: EditorBackend | undefined) => void, unavailable: (error: unknown) => void) => LoadedEditor;
   emit: (snapshot: EditorModelStatus) => void;
 }
-type Job = { target: LocalStudent; stop: AbortController; done: Promise<void> };
-type Active = { target: LocalStudent; runtime: LoadedEditor; detach: () => void };
+type Job = { row: EditorModelInfo; stop: AbortController; done: Promise<void> };
+type Active = { row: EditorModelInfo; buffers: EditorBuffers; runtime: LoadedEditor; detach: () => void };
 
 /** Owns the installation queue, activation and lifetime of Studio's editor-only
  * device. Starting or stopping it never opens a remote model or changes a chat. */
 export class EditorModelService {
   private sequence = 0;
-  private readonly items = new Map<LocalStudent, EditorModelInfo>();
+  private readonly items = new Map<string, EditorModelInfo>();
   private current?: Active;
   private job?: Job;
-  private selected: LocalStudent | null = null;
+  private selected: EditorModelInfo | null = null;
+  private performance: EditorPerformance = 'auto';
+  private memoryTarget: EditorMemoryTarget = 0;
   private enabled = false;
   // An off request must be visible even while the queue is waiting for a switch.
   private wanted = false;
@@ -46,12 +52,25 @@ export class EditorModelService {
 
   private async scan() {
     if (!this.deps.platform) return;
-    for (const target of ['local-2b', 'local-0.8b'] as const) {
-      const plan = editorPlan(this.deps.platform, target);
-      const row: EditorModelInfo = { target, version: plan.version, bytes: plan.bytes, received: 0, phase: 'available' };
-      await this.refresh(plan, row);
-      this.items.set(target, row);
+    for (const target of ['local-2b', 'local-0.8b', 'local-4b'] as const) {
+      for (const precision of editorPrecisions(this.deps.platform, target)) {
+        const plan = editorPlan(this.deps.platform, target, precision);
+        const row: EditorModelInfo = {
+          target,
+          precision,
+          version: plan.version,
+          bytes: plan.bytes,
+          memoryBytes: editorWorkingMemory(plan.platform, target, plan.bytes, plan.buffers),
+          received: 0,
+          phase: 'available'
+        };
+        await this.refresh(plan, row);
+        this.items.set(editorInstallKey(target, precision), row);
+      }
     }
+  }
+  private find(target: LocalStudent, precision: EditorPrecision) {
+    return this.items.get(editorInstallKey(target, precision));
   }
   private async refresh(plan: EditorPlan, row: EditorModelInfo) {
     delete row.canReload;
@@ -65,17 +84,41 @@ export class EditorModelService {
       row.error = fileFailure(e);
     }
   }
+  private buffers(row: EditorModelInfo, memory: EditorMemory, performance = this.performance, target = this.memoryTarget) {
+    return editorBuffers(performance, memory, target, editorWorkingMemory(this.deps.platform!, row.target, row.bytes, 'balanced'));
+  }
   private snapshot(): EditorModelStatus {
     const { platform, downloads } = this.deps;
     const memory = this.deps.memory();
+    const allowance = this.memoryTarget ? Math.min(memory.available, this.memoryTarget * 1024 ** 3) : memory.available;
+    const models = [...this.items.values()].map((item) => {
+      const buffers = this.current?.row === item ? this.current.buffers : this.buffers(item, memory);
+      return { ...item, memoryBytes: editorWorkingMemory(platform!, item.target, item.bytes, buffers) };
+    });
+    const preferred = recommendEditor(memory);
+    const ranks: LocalStudent[] = ['local-4b', 'local-2b', 'local-0.8b'];
+    const candidates = preferred ? ranks.slice(ranks.indexOf(preferred)) : [];
+    // Prefer the standard weights at a given size. Never recommend a preset
+    // whose estimated footprint is already beyond the available memory.
+    const suggestion = candidates.flatMap((target) =>
+      models
+        .filter((item) => item.target === target && item.memoryBytes <= allowance)
+        .sort((a, b) => Number(b.precision === 'q6') - Number(a.precision === 'q6'))
+    )[0];
+    const basis = this.selected ?? suggestion;
     return {
       platform,
       memory,
-      recommended: recommendEditor(memory),
+      memoryTarget: this.memoryTarget,
+      recommended: suggestion?.target ?? null,
+      recommendedPrecision: suggestion?.precision ?? 'q6',
+      performance: this.performance,
+      resolvedPerformance: this.current?.buffers ?? (basis ? this.buffers(basis, memory) : editorBuffers(this.performance, memory)),
       downloads,
       sequence: this.sequence,
-      active: this.current?.target ?? null,
-      models: [...this.items.values()].map((item) => ({ ...item })),
+      active: this.current?.row.target ?? null,
+      activePrecision: this.current?.row.precision ?? null,
+      models,
       ...(!platform
         ? {
             unavailable:
@@ -106,7 +149,7 @@ export class EditorModelService {
     if (!active) return;
     this.current = undefined;
     active.detach();
-    const row = this.items.get(active.target)!;
+    const { row } = active;
     row.phase = 'installed';
     // Said as it detaches, not once its process has gone: what it was writing is refused from now on.
     this.publish();
@@ -127,10 +170,17 @@ export class EditorModelService {
   /** Only commit a change from a working local model once its replacement
    * starts. Release the first engine before loading the next, then re-open
    * the previous choice from disk on cancellation or failure. */
-  async switchSize(target: LocalStudent | null) {
+  async switchSize(
+    target: LocalStudent | null,
+    precision: EditorPrecision = 'q6',
+    performance: EditorPerformance = this.performance,
+    memoryTarget: EditorMemoryTarget = this.memoryTarget
+  ) {
     let ready = false;
     await this.order(async () => {
-      const previous = this.current?.target;
+      const previous = this.current?.row;
+      const oldPerformance = this.performance;
+      const oldTarget = this.memoryTarget;
       if (target === null) {
         // Detach while still idle. Waiting for the preference write first would admit a new local request.
         if (previous) this.requireIdle();
@@ -140,21 +190,33 @@ export class EditorModelService {
         ready = true;
         return;
       }
-      if (!previous || previous === target) {
+      const row = this.find(target, precision);
+      if (!row) return;
+      if (!previous || (previous === row && oldPerformance === performance && oldTarget === memoryTarget)) {
         ready = true;
         return;
       }
       this.requireIdle();
-      const row = this.items.get(target);
-      if (!row || (row.phase !== 'installed' && !row.canReload) || this.job) return;
+      if (this.job || (row !== previous && row.phase !== 'installed' && !row.canReload)) return;
+      if (previous === row && this.current?.buffers === this.buffers(row, this.deps.memory(), performance, memoryTarget)) {
+        // A preference may resolve to the same native options. Apply it in sync after the settings write.
+        ready = true;
+        return;
+      }
+      const mode = previous === row && !previous.inMemory ? 'restore' : 'activate';
+      const previousMode = previous.inMemory ? 'activate' : 'restore';
       await this.drop();
       if (this.closing || !this.wanted) return;
-      this.selected = target;
-      await this.start(target, false)?.done;
-      ready = this.current?.target === target && this.wanted && !this.closing;
+      this.performance = performance;
+      this.memoryTarget = memoryTarget;
+      this.selected = row;
+      await this.start(row, false, mode)?.done;
+      ready = this.current?.row === row && this.wanted && !this.closing;
       if (!ready) {
         this.selected = previous;
-        if (this.wanted && !this.closing) this.start(previous, false);
+        this.performance = oldPerformance;
+        this.memoryTarget = oldTarget;
+        if (this.wanted && !this.closing) this.start(previous, false, previousMode);
       }
     });
     return ready;
@@ -162,45 +224,56 @@ export class EditorModelService {
 
   /** Follow the preference even if files are missing. Rendering a pinned but
    * unavailable model is safer than silently switching a chat to the network. */
-  sync(enabled: boolean, selected: LocalStudent | null, mode: 'restore' | 'activate' = 'activate') {
+  sync(
+    enabled: boolean,
+    target: LocalStudent | null,
+    mode: 'restore' | 'activate' = 'activate',
+    precision: EditorPrecision = 'q6',
+    performance: EditorPerformance = 'auto',
+    memoryTarget: EditorMemoryTarget = 0
+  ) {
     this.wanted = enabled;
     if (!enabled) this.job?.stop.abort();
     return this.order(async () => {
-      if (this.enabled === enabled && this.selected === selected) return;
+      const selected = target ? (this.find(target, precision) ?? null) : null;
+      const preferenceChanged = this.performance !== performance || this.memoryTarget !== memoryTarget;
+      if (this.enabled === enabled && this.selected === selected && !preferenceChanged) return;
       this.enabled = enabled;
       this.selected = selected;
-      if (!enabled || this.current?.target !== selected) {
+      this.performance = performance;
+      this.memoryTarget = memoryTarget;
+      const buffersChanged = preferenceChanged && selected && this.current?.buffers !== this.buffers(selected, this.deps.memory());
+      if (!enabled || this.current?.row !== selected || buffersChanged) {
         await this.cancel();
         await this.drop();
       }
-      const next = selected && this.items.get(selected);
-      if (enabled && selected && (next?.phase === 'installed' || next?.canReload)) this.start(selected, false, mode);
+      if (enabled && selected && (selected.phase === 'installed' || selected.canReload)) this.start(selected, false, mode);
       this.publish();
     });
   }
 
-  async act(target: LocalStudent, action: EditorModelAction) {
+  async act(target: LocalStudent, action: EditorModelAction, precision: EditorPrecision = 'q6') {
     // A switch waits inside the queue. Cancel its load before queuing the acknowledgement.
-    if (action === 'pause' && this.job?.target === target) this.job.stop.abort();
+    if (action === 'pause' && this.job && this.job.row === this.find(target, precision)) this.job.stop.abort();
     await this.order(async () => {
-      const row = this.items.get(target);
+      const row = this.find(target, precision);
       if (!this.deps.platform || !row) return;
       if (action === 'unload') {
-        if (this.current?.target === target) {
+        if (this.current?.row === row) {
           this.requireIdle();
           await this.current.runtime.unload();
         }
         return;
       }
       if (action === 'pause' || action === 'remove') {
-        if (this.job?.target === target) await this.cancel();
+        if (this.job?.row === row) await this.cancel();
         if (action === 'remove') {
-          if (this.current?.target === target) {
+          if (this.current?.row === row) {
             this.requireIdle();
             await this.drop();
           }
           try {
-            await this.deps.files.remove(editorPlan(this.deps.platform, target));
+            await this.deps.files.remove(editorPlan(this.deps.platform, target, precision));
             Object.assign(row, { received: 0, phase: 'available' });
             delete row.backend;
             delete row.canReload;
@@ -213,20 +286,19 @@ export class EditorModelService {
         this.publish();
         return;
       }
-      if (!this.enabled || this.current?.target === target || this.job?.target === target) return;
-      if (action === 'reload' && target !== this.selected) return;
+      if (!this.enabled || this.current?.row === row || this.job?.row === row) return;
+      if (action === 'reload' && row !== this.selected) return;
       if (action === 'download' && (!this.deps.downloads || row.phase === 'installed')) return;
       await this.cancel();
-      this.start(target, action === 'download');
+      this.start(row, action === 'download');
     });
     return this.status();
   }
-  private start(target: LocalStudent, download: boolean, mode: 'restore' | 'activate' = 'activate') {
+  private start(row: EditorModelInfo, download: boolean, mode: 'restore' | 'activate' = 'activate') {
     if (this.closing) return;
-    const plan = editorPlan(this.deps.platform!, target);
-    const row = this.items.get(target)!;
+    const plan = editorPlan(this.deps.platform!, row.target, row.precision, this.buffers(row, this.deps.memory()));
     const stop = new AbortController();
-    const job: Job = { target, stop, done: Promise.resolve() };
+    const job: Job = { row, stop, done: Promise.resolve() };
     this.job = job;
     row.phase = download ? 'downloading' : 'loading';
     delete row.error;
@@ -268,7 +340,7 @@ export class EditorModelService {
       row.phase = 'installed';
       row.received = plan.bytes;
     }
-    if (this.selected !== plan.target || !this.enabled) return;
+    if (this.selected !== row || !this.enabled) return;
     signal.throwIfAborted();
     row.phase = 'loading';
     this.publish();
@@ -297,7 +369,7 @@ export class EditorModelService {
       await runtime.load(signal, mode);
       signal.throwIfAborted();
       const detach = this.deps.device.attach(runtime);
-      this.current = { target: plan.target, runtime, detach };
+      this.current = { row, buffers: plan.buffers, runtime, detach };
       row.phase = 'ready';
       if (mode === 'activate') await this.deps.files.retireOlder(plan).catch(() => {});
     } catch (e) {

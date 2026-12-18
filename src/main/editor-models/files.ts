@@ -3,7 +3,7 @@ import { constants, createReadStream } from 'node:fs';
 import { chmod, copyFile, lstat, mkdir, open, readdir, rename, rm, statfs, truncate } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Artifact, EditorPlan } from './catalogue';
+import { editorInstallKey, type Artifact, type EditorPlan } from './catalogue';
 
 /** Every network read is one content-addressed part. The caller supplies Chromium's
  * fetch and the preview credential. File paths and credentials stay in main. */
@@ -66,7 +66,7 @@ export class EditorFiles {
   ) {}
 
   private base(plan: EditorPlan) {
-    return join(this.root, plan.target);
+    return join(this.root, editorInstallKey(plan.target, plan.precision));
   }
   path(plan: EditorPlan) {
     return join(this.base(plan), plan.pin);
@@ -150,7 +150,7 @@ export class EditorFiles {
 
   async remove(plan: EditorPlan) {
     if (await directory(this.root)) {
-      // One fixed directory per model size, including any older revisions and
+      // One fixed directory for this size and precision, including any older revisions and
       // partial downloads. rm unlinks a symlink instead of following its target.
       await rm(this.base(plan), { recursive: true, force: true, maxRetries: 4 });
     }

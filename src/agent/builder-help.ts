@@ -42,7 +42,7 @@ type Topic = (typeof BUILDER_TOPICS)[number];
  */
 // A contributor link is a separate path from live guest roles. See ContributorsDialog and guestEntryChange.
 const ASSIGNMENTS =
-  'Live roles apply to the whole project. On pages, Copy editors may replace existing pictures from the asset library. They cannot add pictures in empty slots, clear them, reorder list items or change link destinations. Guests can write local drafts, but only the host can edit published entries. For a specific page or entry, open Share, Contributors, Contributor links…, then New link. Choose Contributor and select only the available page copy, prose or entries needed under What they can write. Choose Make link and copy it. The writer submits drafts for review in a browser. ';
+  'Live roles apply to the whole project. On pages, Copy editors may replace existing pictures from the asset library. They cannot add pictures in empty slots, clear them, reorder list items or change link destinations. Guests can write local drafts, but only the host can edit published entries. For a specific page or entry, open Share, Contributors, Contributor links…, then New link. Choose Contributor and select only the available page copy, prose or entries needed under What they can write. You cannot restrict a page assignment to one section or field. If that gives too much access, ask for the wording and enter it yourself. Choose Make link and copy it. The writer submits drafts for review in a browser. ';
 
 const SHARING_GUIDANCE =
   ASSIGNMENTS +

@@ -1715,6 +1715,37 @@ describe('update_site_brand', () => {
     expect(full).toHaveProperty('styleProperties');
   });
 
+  it('keeps the local editor’s component lists short without losing available designs or block markers', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 7, deviceSections: { canMove: true } } as unknown as ToolHost;
+    const query = async (args: object) => (await executeTool('read_project', JSON.stringify(args), host, 'list')).content;
+    const expected = catalogueIndex(state).map(({ props: _props, parts: _parts, variants: _variants, ...entry }) => entry);
+    const entries: unknown[] = [];
+    do {
+      const content = await query({ sections: ['catalogue'], offset: entries.length });
+      expect(content).toMatchObject({
+        ok: true,
+        revision: 7,
+        total: expected.length,
+        offset: entries.length,
+        catalogueNote: expect.stringContaining('read_component')
+      });
+      expect(JSON.stringify(content).length).toBeLessThan(7000);
+      if (!content.ok || !Array.isArray(content.catalogue)) throw new Error('Expected a page of catalogue entries');
+      expect(content.catalogue.length).toBeGreaterThan(0);
+      entries.push(...content.catalogue);
+      expect(content.nextOffset).toBe(entries.length === expected.length ? undefined : entries.length);
+    } while (entries.length < expected.length);
+    expect(entries).toEqual(expected);
+    const local = await query({ sections: ['components'] });
+    expect(local).not.toHaveProperty('styleProperties');
+    expect(local).toMatchObject({
+      installedComponents: Object.values(state.components).map((d) => expect.objectContaining({ definitionId: d.id, name: d.name }))
+    });
+    expect(await query({ sections: ['components', 'catalogue'] })).toMatchObject({ ok: false });
+    expect(await query({})).toHaveProperty('styleProperties');
+  });
+
   it('pages every theme contract in local Ask without filling the context window', async () => {
     const state = createStarterState('business', 'Test', false);
     const host = { state: () => state, revision: () => 7, pageEvidence: true } as unknown as ToolHost;
@@ -4793,6 +4824,72 @@ describe('context budget', () => {
       expect(at(items, 'c1')).toContain('offset 0');
       expect(at(items, 'c2')).toBe(at(before, 'c2'));
     });
+    it('releases old uninstalled catalogue examples on device but keeps placed and project references', () => {
+      const design = (id: string, extra: object = {}, placement?: string) =>
+        read(
+          id,
+          { componentId: id, structure: true, ...(placement ? { placement } : {}) },
+          JSON.stringify({
+            ok: true,
+            revision: 11,
+            owner: 'theme',
+            catalogueOnly: true,
+            componentId: id,
+            structure: { markup: pad, ...(placement ? { placement: { nodeId: placement } } : {}) },
+            ...extra
+          }),
+          'read_component'
+        );
+      const items: CanonicalItem[] = [
+        ...design('custom', { owner: 'project', catalogueOnly: false }),
+        ...design('placed', {}, 'n_hero'),
+        ...design('installed', { catalogueOnly: false }),
+        ...design('files', { referenceFiles: ['siteorigin/tokens.json'] }),
+        ...design('example'),
+        ...design('current'),
+        ...filler('last')
+      ];
+      const before = structuredClone(items);
+      expect(collapseOldestPart(items)).toBe(false);
+      expect(collapseOldestPart(items, 11, true)).toBe(true);
+      expect(at(items, 'example')).toContain('read_component componentId example with structure');
+      expect(collapseOldestPart(items, 11, true)).toBe(false);
+      for (const id of ['custom', 'placed', 'installed', 'files', 'current']) expect(at(items, id)).toBe(at(before, id));
+      expect(applyContextBudget(before, optsWith(3000, { device: true })).tombstoned).toBe(1);
+      expect(before).toEqual(items);
+    });
+
+    it('makes room for a local edit by releasing older standalone lookups only when the next step cannot fit', () => {
+      const part = (id: string, sections: string[], data: object) =>
+        read(
+          id,
+          { sections, ...('offset' in data ? { offset: data.offset } : {}) },
+          JSON.stringify({ ok: true, revision: 8, ...data }),
+          'read_project'
+        );
+      const items: CanonicalItem[] = [
+        ...part('p1', ['components', 'tokens'], { pages: [{ id: 'pg_1' }], installedComponents: [pad], tokens: [pad] }),
+        ...part('i1', ['components'], { installedComponents: [pad] }),
+        ...part('t1', ['tokens'], { offset: 11, tokens: [pad] }),
+        ...part('t2', ['tokens'], { offset: 33, tokens: [pad] }),
+        ...filler('last')
+      ];
+      const before = structuredClone(items);
+      expect(applyContextBudget(items, optsWith(5000)).tombstoned).toBe(0);
+      expect(applyContextBudget(items, optsWith(5000, { device: true, evictParts: false })).tombstoned).toBe(0);
+      expect(applyContextBudget(items, optsWith(65000, { device: true })).tombstoned).toBe(0);
+      expect(collapseOldestPart(items)).toBe(false);
+      const retry = structuredClone(before);
+      expect(collapseOldestPart(retry, 8, true)).toBe(true);
+      expect(at(retry, 'i1')).toContain('components');
+      expect(collapseOldestPart(retry, 8, true)).toBe(true);
+      expect(at(retry, 't1')).toContain('offset 11');
+      expect(collapseOldestPart(retry, 8, true)).toBe(false);
+      expect(applyContextBudget(items, optsWith(1500, { device: true })).tombstoned).toBe(2);
+      expect(items).toEqual(retry);
+      for (const id of ['p1', 't2']) expect(at(items, id)).toBe(at(before, id));
+    });
+
     it('preserves the initial project review and recent warnings when releasing an older warning page', () => {
       const content = JSON.stringify({
         ok: true,

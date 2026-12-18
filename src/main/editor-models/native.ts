@@ -58,6 +58,7 @@ class NativePipe implements NativeSession {
     for (const key of ['SystemRoot', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'PROGRAMDATA'])
       if (process.env[key]) env[key] = process.env[key];
     const args = plan.platform === 'darwin-arm64' ? [dir] : [join(dir, 'model.gguf'), ...(cpu ? ['--cpu'] : [])];
+    if (plan.buffers !== 'balanced') args.push(plan.buffers === 'compact' ? '--compact' : '--fast');
     const p = (this.child = spawn(join(dir, plan.executable), args, {
       cwd: dir,
       stdio: ['pipe', 'pipe', 'ignore'],

@@ -64,6 +64,23 @@ describe('preparing the native editor engine', () => {
     await expect(loading).rejects.toThrow('engine stopped');
     expect(child.kill).toHaveBeenCalledOnce();
   });
+  it.each(['compact', 'balanced', 'fast'] as const)('passes the %s memory option separately from CPU fallback', async (buffers) => {
+    for (const backend of ['mlx', 'cpu'] as const) {
+      const apple = backend === 'mlx';
+      pipe(backend);
+      const device = await openNative(
+        '.tmp/device',
+        editorPlan(apple ? 'darwin-arm64' : 'win32-x64', 'local-2b', 'q6', buffers),
+        !apple,
+        new AbortController().signal
+      );
+      const [, args, options] = launch.mock.calls.at(-1)!;
+      expect(args.slice(1)).toEqual([...(apple ? [] : ['--cpu']), ...(buffers === 'balanced' ? [] : ['--' + buffers])]);
+      expect(options.windowsHide).toBe(true);
+      await device.close();
+    }
+  });
+
   it.each(['cpu', 'mlx'] as const)('skips GPU preparation for %s', async (backend) => {
     const { frames } = pipe(backend);
     const device = await openNative(

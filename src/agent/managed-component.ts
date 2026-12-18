@@ -172,10 +172,17 @@ const STYLE_HINTS = new Map([
   ['justifyContent', 'justify'],
   ['gridTemplateColumns', 'gridTemplate'],
   ['borderRadius', 'radius'],
-  ['backgroundColor', 'background']
+  ['backgroundColor', 'background'],
+  ['marginTop', 'marginBlockStart'],
+  ['marginBottom', 'marginBlockEnd'],
+  ['paddingTop', 'paddingBlockStart'],
+  ['paddingBottom', 'paddingBlockEnd']
 ]);
 function styleHint(property: string): string {
-  const suggestion = STYLE_HINTS.get(property.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()));
+  const name = property.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+  if (name === 'display' || name === 'flexDirection')
+    return ' Use one "layout" row with "stack" for a column, "row" for a row or "grid" for a grid.';
+  const suggestion = STYLE_HINTS.get(name);
   return suggestion ? ` Use "${suggestion}" for ${property}.` : '';
 }
 const STYLE_FIELDS = {
@@ -946,6 +953,21 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
       });
     if (refused.length) return fieldError(refused, 'Nothing was applied.');
   }
+  // Updating a design after checking its layout must not create a second
+  // definition or repeat the placement. Never infer permission to overwrite
+  // one by name. A separate design needs a distinct name in this request.
+  if (!pin && host.deviceSections && !parsed.data.definitionId && memory.createdComponents) {
+    const name = parsed.data.name.trim().toLowerCase();
+    for (const id of memory.createdComponents) {
+      if (state.components[id]?.name.trim().toLowerCase() !== name) continue;
+      drafts.delete(draftKey(held));
+      const details = host.basicComponent ? 'Request component_details first. ' : '';
+      return fieldError(
+        [{ field: 'definitionId', message: `this request already created "${id}" with this name` }],
+        `Nothing was applied. ${details}To revise it, send the whole design with definitionId "${id}" and omit placeOnPage to keep its placements. For a separate design use a different name.`
+      );
+    }
+  }
   // Every call, the new design and each repair of it, is held to what a rebuild may place (never the original).
   const compiled = compile(state, parsed.data, pin ? pin.sourceId : undefined);
   if ('issues' in compiled) return fieldError(compiled.issues.slice(0, MAX_ISSUES), NOTHING_APPLIED);
@@ -1002,6 +1024,8 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
   const placed = place ? ((res.results?.[1] ?? {}) as { nodeId?: string }) : null;
   const definitionId = made.definitionId ?? op.definitionId ?? op.newDefinitionId;
   if (pin && op.definitionId === undefined && definitionId) pin.made = definitionId;
+  if (!pin && host.deviceSections && op.definitionId === undefined && definitionId)
+    (memory.createdComponents ??= new Set()).add(definitionId);
   const after = host.state();
   const unshown = unshownTables(after, definitionId);
   // Surface the same findings as apply_operations while the caller still has the design and its node IDs.
@@ -1022,7 +1046,10 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
       rootNodeId: made.rootNodeId,
       ...reuse,
       ...(placed && place ? { placed: { pageId: place.owner.id, nodeId: placed.nodeId ?? place.newNodeId } } : {}),
-      note: `Change it again with this tool and definitionId "${definitionId}", which replaces the whole design.` + placementHint,
+      note:
+        (host.basicComponent ? 'To revise this design, first request component_details. ' : '') +
+        `Change it again with this tool and definitionId "${definitionId}", which replaces the whole design.` +
+        (placed && host.deviceSections ? ' Keep the existing placement and omit placeOnPage when revising.' : placementHint),
       ...(unshown.length ? { repairHint: tableRepairHint(unshown, !!catalogueComponent(after, 'block.table')) } : {})
     }
   };
@@ -1258,14 +1285,21 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
     return s?.type === 'list' ? s.fields : null;
   };
   /** The property or item field a binding shows, or null (with the problem noted) when there is none. */
-  const checkBinding = (b: { $prop: string; field?: string } | { $item: string }, at: string, id: string): PropSchema | null => {
+  const checkBinding = (
+    b: { $prop: string; field?: string } | { $item: string },
+    at: string,
+    id: string,
+    condition?: 'when' | 'unless'
+  ): PropSchema | null => {
     if ('$prop' in b) {
       const p = props.get(b.$prop)?.schema;
       if (!p) {
         if (!Object.hasOwn(properties, b.$prop))
           issues.push({
             field: at,
-            message: `"${id}" shows "${b.$prop}", which is not one of the properties${props.size ? ` (${[...props.keys()].join(', ')})` : ''}`
+            message: condition
+              ? `The ${condition} condition on "${id}" needs a declared property. Declare "${b.$prop}", use an existing property or resend the whole node "${id}" without ${condition}. Omit its id from removeNodes when replacing it`
+              : `"${id}" shows "${b.$prop}", which is not one of the properties${props.size ? ` (${[...props.keys()].join(', ')})` : ''}`
           });
         return null;
       }
@@ -1332,7 +1366,7 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
       if (v === undefined) continue;
       const ref: unknown = isRecord(v) && 'ref' in v ? v.ref : v;
       if (isRecord(ref) && typeof ref.$state === 'string') checkStateCondition(v, ref.$state, `${at}.${c}`, n.id);
-      else checkBinding(ref as Parameters<typeof checkBinding>[0], `${at}.${c}`, n.id);
+      else checkBinding(ref as Parameters<typeof checkBinding>[0], `${at}.${c}`, n.id, c);
     }
     // A button's state action changes state the call declares, in a way that state can change.
     if (n.kind === 'link' && n.stateAction && !refusedStates.has(n.stateAction.state)) {

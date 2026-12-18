@@ -45,7 +45,7 @@ async function files(group, names) {
   );
 }
 const targets = {};
-for (const id of ['local-0.8b', 'local-2b']) {
+for (const id of ['local-0.8b', 'local-2b', 'local-4b']) {
   const { version, sectionEdits, pageEvidence, sectionInserts = false } = input[id];
   if (
     !slug(version) ||
@@ -55,13 +55,35 @@ for (const id of ['local-0.8b', 'local-2b']) {
     (sectionInserts && !sectionEdits)
   )
     throw new Error('Invalid version or profile.');
+  const { precisions } = input[id];
+  if (!precisions || Object.keys(precisions).sort().join() !== 'gguf,mlx') throw new Error('Missing platform precisions.');
+  const variants = {};
+  for (const type of ['mlx', 'gguf']) {
+    const supported = type === 'mlx' ? ['q4', 'q6', 'q8'] : ['q5', 'q6', 'q8'];
+    const available = precisions[type];
+    if (
+      !Array.isArray(available) ||
+      !available.includes('q6') ||
+      new Set(available).size !== available.length ||
+      !available.every((p) => supported.includes(p))
+    )
+      throw new Error('Invalid model precisions.');
+    const weights = new Set();
+    for (const precision of available) {
+      const group = precision === 'q6' ? id : `${id}-${precision}`;
+      const assets = await files(group, type === 'mlx' ? ['config.json', 'model.safetensors'] : ['model.gguf']);
+      const digest = assets.at(-1).sha256;
+      if (weights.has(digest)) throw new Error('Two quality settings point to identical weights.');
+      weights.add(digest);
+      (variants[precision] ??= {})[type] = assets;
+    }
+  }
   targets[id] = {
     version,
     sectionEdits,
     pageEvidence,
     ...(sectionInserts ? { sectionInserts } : {}),
-    mlx: await files(id, ['config.json', 'model.safetensors']),
-    gguf: await files(id, ['model.gguf'])
+    variants
   };
 }
 const manifest = {

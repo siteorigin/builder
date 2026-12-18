@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { LocalStudent } from '@shared/ai-students';
-import type { EditorModelPlatform } from '@shared/editor-models';
+import { EDITOR_PRECISIONS, type EditorModelPlatform, type EditorPrecision, type EditorBuffers } from '@shared/editor-models';
 import { QWEN35_TOKENIZER_SHA256 } from './qwen35-tokenizer';
 import release from './release.json';
 
@@ -15,6 +15,8 @@ export interface Artifact {
 
 export interface EditorPlan {
   target: LocalStudent;
+  precision: EditorPrecision;
+  buffers: EditorBuffers;
   version: string;
   pin: string;
   platform: EditorModelPlatform;
@@ -27,17 +29,43 @@ export interface EditorPlan {
   pageEvidence: boolean;
 }
 
+/** Distinct download directories. Switching quality never deletes another install. */
+export function editorInstallKey(target: LocalStudent, precision: EditorPrecision) {
+  return precision === 'q6' ? target : `${target}-${precision}`;
+}
+
+type Weights = { mlx?: Artifact[]; gguf?: Artifact[] };
+function variants(target: LocalStudent): Partial<Record<EditorPrecision, Weights>> {
+  return release.targets[target].variants;
+}
+
+export function editorPrecisions(platform: EditorModelPlatform, target: LocalStudent) {
+  const available = variants(target);
+  const backend = platform === 'darwin-arm64' ? 'mlx' : 'gguf';
+  if (!available.q6?.[backend]) throw new Error('Missing standard on-device download.');
+  return EDITOR_PRECISIONS.filter((precision) => !!available[precision]?.[backend]);
+}
+
 /** Only the copy shipped in Studio defines what to install. Neither the network
  * nor a renderer can choose an executable, a path, a URL or an expected digest. */
-export function editorPlan(platform: EditorModelPlatform, target: LocalStudent): EditorPlan {
+export function editorPlan(
+  platform: EditorModelPlatform,
+  target: LocalStudent,
+  precision: EditorPrecision = 'q6',
+  buffers: EditorBuffers = 'balanced'
+): EditorPlan {
   const model = release.targets[target];
   const apple = platform === 'darwin-arm64';
   const executable = apple ? 'studio-mlx' : platform === 'win32-x64' ? 'studio-gguf.exe' : 'studio-gguf';
-  const files: Artifact[] = [...release.shared, ...release.engines[platform], ...(apple ? model.mlx : model.gguf)];
+  const weights = variants(target)[precision]?.[apple ? 'mlx' : 'gguf'];
+  if (!weights) throw new Error('Unavailable on-device model quality.');
+  const files: Artifact[] = [...release.shared, ...release.engines[platform], ...weights];
   const { block } = release;
   const names = new Set(files.map((f) => f.name));
   if (
     !names.has(executable) ||
+    !names.has(apple ? 'model.safetensors' : 'model.gguf') ||
+    (apple && !names.has('config.json')) ||
     !names.has('NOTICES.txt') ||
     names.size !== files.length ||
     !files.some((f) => f.name === 'tokenizer.json' && f.sha256 === QWEN35_TOKENIZER_SHA256)
@@ -62,6 +90,8 @@ export function editorPlan(platform: EditorModelPlatform, target: LocalStudent):
     .slice(0, 24);
   return {
     target,
+    precision,
+    buffers,
     version,
     pin,
     platform,

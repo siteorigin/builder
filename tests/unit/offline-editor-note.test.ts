@@ -20,13 +20,18 @@ function note(
   const models = [
     { target: BIG, ...big },
     { target: SMALL, ...small }
-  ].map((m) => ({ version: 'v', bytes: 1000, received: 0, ...m })) as EditorModelInfo[];
+  ].map((m) => ({ version: 'v', bytes: 1000, precision: 'q6', memoryBytes: 3 * 1024 ** 3, received: 0, ...m })) as EditorModelInfo[];
   const status: EditorModelStatus = {
     sequence: 1,
     platform: 'darwin-arm64',
     downloads: true,
     memory: { total: 1, available: 1 },
     recommended,
+    memoryTarget: 0,
+    performance: 'auto',
+    resolvedPerformance: 'balanced',
+    recommendedPrecision: 'q6',
+    activePrecision: models.some((m) => m.phase === 'ready') ? 'q6' : null,
     models,
     active: models.find((m) => m.phase === 'ready')?.target ?? null
   };
@@ -35,6 +40,47 @@ function note(
 const none: Row = { phase: 'available' };
 
 describe('the Offline editor row on Welcome', () => {
+  it('reports another precision downloading while the same size is ready and names the right start action', () => {
+    const running: EditorModelInfo = {
+      target: BIG,
+      precision: 'q6',
+      version: 'v',
+      phase: 'ready',
+      received: 1000,
+      bytes: 1000,
+      memoryBytes: 3000
+    };
+    const small: EditorModelInfo = { ...running, precision: 'q4', phase: 'downloading', received: 520 };
+    const status: EditorModelStatus = {
+      sequence: 2,
+      platform: 'darwin-arm64',
+      downloads: true,
+      memory: { total: 10000, available: 6000 },
+      recommended: BIG,
+      recommendedPrecision: 'q6',
+      performance: 'auto',
+      resolvedPerformance: 'balanced',
+      memoryTarget: 0,
+      active: BIG,
+      activePrecision: 'q6',
+      models: [running, small]
+    };
+    const progress = offlineEditorNote(status, BIG, true, 'q6');
+    expect(progress.badge).toBe('52%');
+    expect(progress.detail).toMatch(/4-bit.*6-bit.*ready/);
+    const idle: EditorModelStatus = {
+      ...status,
+      active: null,
+      activePrecision: null,
+      models: [
+        { ...running, phase: 'available', received: 0 },
+        { ...small, phase: 'installed', received: 1000 }
+      ]
+    };
+    expect(offlineEditorNote(idle, BIG, true, 'q6').detail).toContain('Use for new chats');
+    expect(offlineEditorNote(idle, BIG, true, 'q4').detail).toContain('choose Start');
+  });
+
   it('says nothing before a download', () => {
     expect(note(none, none)).toEqual({ target: null });
     // A chosen size whose files were removed leaves the other to speak of.

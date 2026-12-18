@@ -10,6 +10,7 @@ import { eventually, scratch, step } from './harness.mjs';
 
 const live = process.env.SITEORIGIN_TEST_MODEL_DOWNLOADS === '1';
 const source = process.env.SITEORIGIN_TEST_MODEL_ROOT;
+const checkAlternatives = Boolean(source) && !live && process.env.SITEORIGIN_TEST_MODEL_PRECISIONS === '1';
 const recovery = live && process.env.SITEORIGIN_TEST_MODEL_RECOVERY === '1';
 if (!live && !source) {
   console.log(
@@ -19,7 +20,8 @@ if (!live && !source) {
   const { WORK, SHOTS, cleanup } = scratch('editor-models');
   const folder = join(WORK, 'userdata', 'editor-models');
   const server = await new MockOpenAIServer().start();
-  const sizes = ['local-0.8b', 'local-2b'];
+  const sizes = ['local-0.8b', 'local-2b', 'local-4b'];
+  const largest = sizes.at(-1);
   let session;
   const pin = (target) => {
     const paths = readdirSync(join(folder, target));
@@ -67,16 +69,30 @@ if (!live && !source) {
   };
   const status = async () => session.win.evaluate(() => window.builder.app.editorModels());
   const row = (target) => session.win.locator('[data-editor-model="' + target + '"]');
-  const action = (target, verb) =>
-    row(target)
+  const advanced = async () => {
+    const panel = session.win.locator('.editor-model-options');
+    if (!(await panel.evaluate((el) => el.open))) await panel.locator('summary').click();
+  };
+  const choose = async (target, precision) => {
+    if ((await row(target).getAttribute('data-precision')) === precision) return;
+    await advanced();
+    await session.win.locator('#editor-precision-' + target).selectOption(precision);
+    await eventually(async () => assert.equal(await row(target).getAttribute('data-precision'), precision));
+  };
+  const profile = (target, precision = 'q6') => row(target).locator('[data-editor-precision="' + precision + '"]');
+  const find = (s, target, precision = 'q6') => s.models.find((m) => m.target === target && m.precision === precision);
+  const action = async (target, verb, precision = 'q6') => {
+    if (!(await profile(target, precision).count())) await choose(target, precision);
+    await profile(target, precision)
       .getByRole('button', { name: new RegExp('^' + verb) })
       .click({ timeout: 15000 });
-  const ready = async (target, phase, timeout = 120000) => {
+  };
+  const ready = async (target, phase, timeout = 120000, precision = 'q6') => {
     const then = Date.now();
     let last = 0;
     while (Date.now() - then < timeout) {
       const s = await status();
-      const info = s.models.find((m) => m.target === target);
+      const info = find(s, target, precision);
       assert.ok(info, s.unavailable);
       assert.notEqual(info.phase, 'error', info.error);
       if (Date.now() - last >= 30000 || info.phase === phase) {
@@ -84,7 +100,10 @@ if (!live && !source) {
         last = Date.now();
       }
       if (info.phase === phase) {
-        if (phase === 'ready') assert.equal(s.active, target);
+        if (phase === 'ready') {
+          assert.equal(s.active, target);
+          assert.equal(s.activePrecision, precision);
+        }
         return;
       }
       await session.win.waitForTimeout(250);
@@ -95,21 +114,32 @@ if (!live && !source) {
     const { win } = session;
     await win.getByRole('button', { name: /^Offline editor/ }).click();
     await row(sizes[0]).waitFor();
-    assert.equal(await win.locator('[data-editor-model]').count(), 2);
+    assert.equal(await win.locator('[data-editor-model]').count(), sizes.length);
     assert.equal(await win.locator('.editor-model-intro > strong').innerText(), 'SiteOrigin Studio One');
     const { memory } = await status();
     assert.ok(memory.total > 0 && memory.available >= 0 && memory.available <= memory.total);
     assert.match(await win.locator('.editor-model-memory').innerText(), /GB of memory.*available/u);
     for (const [target, size] of [
       ['local-0.8b', '0.8B'],
-      ['local-2b', '2B']
+      ['local-2b', '2B'],
+      ['local-4b', '4B']
     ]) {
       assert.equal(await row(target).locator('.editor-model-title strong').innerText(), 'Studio One ' + size);
       assert.ok((await row(target).innerText()).includes('Qwen3.5 ' + size));
+      await row(target).scrollIntoViewIfNeeded();
+      const layout = await row(target).evaluate((card) => {
+        const box = card.getBoundingClientRect();
+        const fits = [...card.querySelectorAll('button, .editor-model-title, .editor-model-size')].every((el) => {
+          const rect = el.getBoundingClientRect();
+          return rect.left >= box.left - 1 && rect.right <= box.right + 1;
+        });
+        return fits && card.scrollWidth <= card.clientWidth + 1 && box.height > 0 && box.top < innerHeight && box.bottom > 0;
+      });
+      assert.ok(layout, 'The controls must fit inside the ' + size + ' model row');
     }
     assert.match(await win.locator('.editor-models').innerText(), /Apache 2\.0/u);
   };
-  const edit = async (target, restarted, label) => {
+  const edit = async (target, restarted, label, precision = 'q6') => {
     const { win } = session;
     const stamp = target + '-' + (label ?? (restarted ? 'restart' : 'first'));
     const { initial, hero, heading, snapshot, send, messages } = await headingChat(win, join(WORK, stamp));
@@ -129,9 +159,10 @@ if (!live && !source) {
     const last = (await messages()).at(-1);
     assert.equal(last.model.provider, 'local');
     assert.equal(last.model.id, 'siteorigin-qwen3.5-' + target.slice(6));
-    assert.equal(last.model.label, target === 'local-2b' ? 'Studio One 2B' : 'Studio One 0.8B');
+    assert.equal(last.model.label, 'Studio One ' + target.slice(6).toUpperCase());
     assert.equal(answer.canUndo, true);
-    assert.equal((await status()).models.find((m) => m.target === target).inMemory, true);
+    assert.equal(find(await status(), target, precision).inMemory, true);
+    assert.equal((await status()).activePrecision, precision);
     assert.equal(answer.usage?.reasoningTokens, undefined);
     const expected = structuredClone(initial);
     hero(expected).props.heading = text;
@@ -257,6 +288,87 @@ if (!live && !source) {
     }
   };
 
+  const checkPrecisions = async () => {
+    // Selecting a download preview must never change what runs in Chat.
+    step('choose memory preferences without changing models');
+    const change = async (name, value, key) => {
+      await advanced();
+      const select = session.win.getByLabel(name, { exact: true });
+      await select.selectOption(String(value), { timeout: 120000 });
+      await eventually(async () => {
+        const s = await status();
+        assert.equal(s[key], value);
+        assert.equal(await select.inputValue(), String(value));
+        assert.equal(await select.isEnabled(), true);
+      }, 120000);
+    };
+    await settings();
+    await change('Memory target', 2, 'memoryTarget');
+    await ready(largest, 'ready');
+    assert.equal((await status()).resolvedPerformance, 'compact');
+    await change('Working memory', 'compact', 'performance');
+    await screenshot('options');
+    await session.win.keyboard.press('Escape');
+    await finish();
+    await open(false);
+    await ready(largest, 'ready');
+    const restored = await status();
+    assert.equal(restored.memoryTarget, 2);
+    assert.equal(restored.performance, 'compact');
+    assert.equal(restored.activePrecision, 'q6');
+    assert.ok(!find(restored, largest).inMemory);
+    await settings();
+    const small = process.platform === 'darwin' ? 'q4' : 'q5';
+    for (const precision of [small, 'q8']) {
+      const perf = precision === small ? 'compact' : 'fast';
+      if (precision === 'q8') {
+        await change('Memory target', 0, 'memoryTarget');
+        await change('Working memory', perf, 'performance');
+      }
+      for (const target of sizes) {
+        const initial = await status();
+        const alternative = find(initial, target, precision);
+        if (!alternative) continue;
+        step('preview, activate and test ' + target + ' ' + precision);
+        assert.equal(alternative.phase, 'installed');
+        await choose(target, precision);
+        const shown = await status();
+        assert.equal(shown.active, initial.active);
+        assert.equal(shown.activePrecision, initial.activePrecision);
+        await action(target, 'Use', precision);
+        await ready(target, 'ready', 120000, precision);
+        assert.equal((await status()).resolvedPerformance, perf);
+        assert.equal(find(await status(), target).phase, 'installed');
+        await screenshot(target + '-' + precision + '-preferences');
+        await session.win.keyboard.press('Escape');
+        if (target === sizes[0]) {
+          await finish();
+          await open(false);
+          await ready(target, 'ready', 120000, precision);
+          assert.equal((await status()).resolvedPerformance, perf);
+          assert.ok(!find(await status(), target, precision).inMemory);
+        }
+        await edit(target, false, precision, precision);
+        await settings();
+        await action(target, 'Use');
+        await ready(target, 'ready');
+        await action(target, 'Remove', precision);
+        await session.win.getByRole('button', { name: 'Remove model', exact: true }).click();
+        await ready(target, 'available', 120000, precision);
+        const after = await status();
+        assert.equal(after.active, target);
+        assert.equal(after.activePrecision, 'q6');
+        assert.equal(find(after, target).phase, 'ready');
+        assert.ok(pin(target));
+      }
+    }
+    await change('Working memory', 'balanced', 'performance');
+    await change('Working memory', 'auto', 'performance');
+    if ((await status()).active !== largest) await action(largest, 'Use');
+    await ready(largest, 'ready');
+    await session.win.keyboard.press('Escape');
+  };
+
   try {
     // Development builds need the starter packages separately. An isolated,
     // prefilled cache lets this test start offline even in a new profile.
@@ -264,18 +376,20 @@ if (!live && !source) {
     if (cache) cpSync(join(cache, '_cacache'), join(WORK, 'userdata', 'npm-cache', '_cacache'), { recursive: true });
     if (source) {
       mkdirSync(folder, { recursive: true });
-      for (const target of sizes) cpSync(join(source, target), join(folder, target), { recursive: true });
+      const extras = checkAlternatives ? readdirSync(source).filter((k) => /^local-(?:0\.8b|2b|4b)-q[458]$/u.test(k)) : [];
+      if (checkAlternatives) assert.ok(extras.length > 0, 'Supply an installation with alternate precisions.');
+      for (const target of [...sizes, ...extras]) cpSync(join(source, target), join(folder, target), { recursive: true });
     }
     await open(live);
     await screenshot('welcome');
     await settings();
     await screenshot('settings');
     for (const target of sizes) {
-      const phase = (await status()).models.find((r) => r.target === target).phase;
+      const phase = find(await status(), target).phase;
       if (live && phase !== 'installed') {
         step('download, pause and resume ' + target);
         await action(target, phase === 'update' ? 'Update' : phase === 'paused' ? 'Resume' : 'Download');
-        await eventually(async () => assert.ok((await status()).models.find((m) => m.target === target).received > 0), 120000);
+        await eventually(async () => assert.ok(find(await status(), target).received > 0), 120000);
         await action(target, 'Pause');
         await ready(target, 'paused');
         await screenshot('paused-' + target);
@@ -291,7 +405,7 @@ if (!live && !source) {
       await eventually(async () => {
         const s = await status();
         assert.equal(s.active, target);
-        const model = s.models.find((m) => m.target === target);
+        const model = find(s, target);
         assert.equal(model.phase, 'ready');
         assert.equal(model.inMemory, false);
         assert.match(await row(target).innerText(), /Loads on your next request/u);
@@ -302,7 +416,7 @@ if (!live && !source) {
       step('cold start offline with ' + target);
       await open(false);
       await ready(target, 'ready');
-      assert.ok(!(await status()).models.find((m) => m.target === target).inMemory);
+      assert.ok(!find(await status(), target).inMemory);
       await edit(target, true);
       if (process.env.SITEORIGIN_TEST_MODEL_TASKS === '1') await checkOfflineTools(target);
       if (target !== sizes.at(-1)) {
@@ -313,10 +427,11 @@ if (!live && !source) {
         await settings();
       }
     }
+    if (checkAlternatives) await checkPrecisions();
     if (recovery) {
       step('repair same-size damage and update a previous revision inside the scratch profile');
       await finish();
-      const large = pin(sizes[1]);
+      const large = pin(largest);
       const weights = join(large, process.platform === 'darwin' ? 'model.safetensors' : 'model.gguf');
       const index = 64 * 1024 ** 2 + 1;
       const byte = Buffer.alloc(1);
@@ -334,19 +449,19 @@ if (!live && !source) {
       await open(true);
       await eventually(async () => {
         const s = await status();
-        const broken = s.models.find((m) => m.target === sizes[1]);
+        const broken = find(s, largest);
         assert.equal(broken.phase, 'error');
         assert.match(broken.error, /repair/);
         assert.equal(s.active, null);
-        assert.equal(s.models.find((m) => m.target === sizes[0]).phase, 'update');
+        assert.equal(find(s, sizes[0]).phase, 'update');
       }, 30000);
       await settings();
       await screenshot('repair');
-      await action(sizes[1], 'Repair');
-      await row(sizes[1])
+      await action(largest, 'Repair');
+      await profile(largest)
         .getByRole('button', { name: /^Repair/ })
         .waitFor({ state: 'hidden' });
-      await ready(sizes[1], 'ready', 7200000);
+      await ready(largest, 'ready', 7200000);
       await action(sizes[0], 'Update');
       await ready(sizes[0], 'installed', 7200000);
       assert.deepEqual(
@@ -355,15 +470,15 @@ if (!live && !source) {
           .sort(),
         [previous, small].sort()
       );
-      assert.equal((await status()).active, sizes[1]);
+      assert.equal((await status()).active, largest);
       step('retire the previous revision only after the updated model starts');
       await action(sizes[0], 'Use');
       await ready(sizes[0], 'ready');
       assert.equal((await status()).active, sizes[0]);
       await eventually(() => assert.equal(pin(sizes[0]), small));
-      await action(sizes[1], 'Use');
-      await ready(sizes[1], 'ready');
-      assert.equal((await status()).active, sizes[1]);
+      await action(largest, 'Use');
+      await ready(largest, 'ready');
+      assert.equal((await status()).active, largest);
     } else await settings();
     if (!live && source) {
       step('recover the working model when the other size disappears mid-switch');
@@ -374,32 +489,32 @@ if (!live && !source) {
         await action(sizes[0], 'Use');
         await eventually(async () => {
           const s = await status();
-          assert.equal(s.models.find((m) => m.target === sizes[0]).phase, 'error');
-          assert.equal(s.active, sizes[1]);
-          assert.equal(await session.win.evaluate(async () => (await window.builder.app.getSettings()).ai.editorModel), sizes[1]);
+          assert.equal(find(s, sizes[0]).phase, 'error');
+          assert.equal(s.active, largest);
+          assert.equal(await session.win.evaluate(async () => (await window.builder.app.getSettings()).ai.editorModel), largest);
         }, 120000);
       } finally {
         renameSync(moved, small);
       }
       await finish();
       await open(false);
-      await ready(sizes[1], 'ready');
+      await ready(largest, 'ready');
       await ready(sizes[0], 'installed');
       await settings();
     }
     await action(sizes[0], 'Remove');
     await session.win.getByRole('button', { name: 'Remove model', exact: true }).click();
     await ready(sizes[0], 'available');
-    assert.equal((await status()).active, sizes[1]);
+    assert.equal((await status()).active, largest);
     if (recovery) {
       step('reinstall the smaller model while the larger model stays selected');
       await action(sizes[0], 'Download');
       await ready(sizes[0], 'installed', 7200000);
-      assert.equal((await status()).active, sizes[1]);
+      assert.equal((await status()).active, largest);
       await screenshot('reinstalled');
       await finish();
       await open(false);
-      await ready(sizes[1], 'ready');
+      await ready(largest, 'ready');
       await settings();
       await action(sizes[0], 'Use');
       await ready(sizes[0], 'ready');

@@ -298,25 +298,28 @@ describe('one-message design advice on an installed editor model', () => {
     expect(readTurnModel({ ...intended, id: intended.model })).not.toHaveProperty('deviceAdvice');
   });
 
-  it.each(['local-0.8b', 'local-2b'] as const)('shows the exact outgoing payload and sends just it once at low on %s', async (target) => {
-    const r = await run('low', { target, calls: [call('read_project', {}), consult(), consult(1)] });
-    expect(offered(r.prompts[0])).toBe(true);
-    expect(r.prompts[0].messages[0].content).toContain('consult_frontier');
-    expect(r.prompts[0].messages[0].content).toContain('At most one question.');
-    expect(r.confirmations).toHaveLength(1);
-    const preview = r.confirmations[0];
-    expect(preview).toMatchObject({ own: true, choices: ['Keep local', approved] });
-    expect(preview.text).toMatch(/OpenAI.*saved.*key/i);
-    const payload = consultItems(question, [{ path: tokens, text: r.docs.get(tokens)! }]);
-    expect(preview.detail).toContain((payload[0] as { text: string }).text);
-    expect(r.requests).toHaveLength(1);
-    expect(r.requests[0]).toMatchObject({ model: ASTRA.model, items: payload, system: CONSULT_SYSTEM, tools: [], once: true });
-    expect(r.prompts.some((p) => p.messages.some((m) => m.role === 'tool' && m.content.includes(advice)))).toBe(true);
-    expect(offered(r.prompts.at(-1)!)).toBe(false);
-    expect(r.messages.at(-1)?.model?.onDevice).toBe(target);
-    expect(r.messages.at(-1)?.questions?.[0].detail).not.toContain(r.docs.get(tokens)!);
-    expect(JSON.stringify(r.messages)).not.toContain('deviceAdvice');
-  });
+  it.each(['local-0.8b', 'local-2b', 'local-4b'] as const)(
+    'shows the exact outgoing payload and sends just it once at low on %s',
+    async (target) => {
+      const r = await run('low', { target, calls: [call('read_project', {}), consult(), consult(1)] });
+      expect(offered(r.prompts[0])).toBe(true);
+      expect(r.prompts[0].messages[0].content).toContain('consult_frontier');
+      expect(r.prompts[0].messages[0].content).toContain('At most one question.');
+      expect(r.confirmations).toHaveLength(1);
+      const preview = r.confirmations[0];
+      expect(preview).toMatchObject({ own: true, choices: ['Keep local', approved] });
+      expect(preview.text).toMatch(/OpenAI.*saved.*key/i);
+      const payload = consultItems(question, [{ path: tokens, text: r.docs.get(tokens)! }]);
+      expect(preview.detail).toContain((payload[0] as { text: string }).text);
+      expect(r.requests).toHaveLength(1);
+      expect(r.requests[0]).toMatchObject({ model: ASTRA.model, items: payload, system: CONSULT_SYSTEM, tools: [], once: true });
+      expect(r.prompts.some((p) => p.messages.some((m) => m.role === 'tool' && m.content.includes(advice)))).toBe(true);
+      expect(offered(r.prompts.at(-1)!)).toBe(false);
+      expect(r.messages.at(-1)?.model?.onDevice).toBe(target);
+      expect(r.messages.at(-1)?.questions?.[0].detail).not.toContain(r.docs.get(tokens)!);
+      expect(JSON.stringify(r.messages)).not.toContain('deviceAdvice');
+    }
+  );
 
   it('requires fresh approval each time and stops at three even if a fourth call is emitted', async () => {
     const r = await run('high', { calls: [call('read_project', {}), consult(), consult(1), consult(2), consult(3)] });
@@ -363,6 +366,8 @@ describe('one-message design advice on an installed editor model', () => {
       required: ['question', 'files']
     });
     expect(ask.messages[0].content).toContain('Call consult_frontier now.');
+    expect(ask.messages[0].content).toContain('Send just one call this turn.');
+    expect(ask.tools[0].function.description).toContain('Send one call, then wait');
     expect(ask.tools[0].function.description).toContain('The author reviews');
     expect(ask.tools[0].function.description.length).toBeLessThan(200);
     expect(ask.tools[0].function.description).not.toContain('search_components');

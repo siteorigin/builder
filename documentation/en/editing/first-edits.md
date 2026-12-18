@@ -30,12 +30,13 @@ Changing the words on the page leaves the amount charged at checkout alone. Chec
 
 ## Replace a picture {#replace-picture}
 
-To replace a photo or illustration, look for its **Image** field. Start on the page.
+To replace a photo or illustration in a section such as the Split hero, use its **Image** field.
 
-1. Double-click it on the page.
-2. In that panel, the **Inspector**, choose the button that starts **Show in** or **Open** and ends **list**. If there is none, select the whole section in **Layers** and open the list, by its name, under **Content**.
-3. Choose **Change…**, or **Choose image…** if it is empty.
-4. Pick a picture, or choose **Import…** to add a file from your computer.
+1. Select the section in **Layers** and look in the **Inspector** under **Content** for **Image**. You can also double-click the picture on the page.
+2. Choose **Change…** for an existing picture or **Choose image…** for an empty field.
+3. Pick a picture or choose **Import…** to add a file from your computer.
+
+If the picture belongs to a list, use **Show in** or **Open** followed by the list name to find its item. You can also open the list under the section's **Content** and select the item there. Change the picture in that item's **Image** field.
 
 If the panel is hidden, choose **Inspect** on the toolbar. If there is no picture field, choose the section's name beside **Part of** and look under its **Content**, or pick another part from **Parts**. For a picture behind other things, select the section or part that has it, then open its **Picture** layer under **Style**, in **Background layers**.
 

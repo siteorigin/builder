@@ -96,7 +96,7 @@ export class EditorRuntime implements LoadedEditor {
     private readonly backend: (value: EditorBackend | undefined) => void,
     private readonly unavailable: (error: unknown) => void,
     private readonly open = openNative,
-    private readonly idleMs: () => number = () => editorIdleDelay(editorMemory())
+    private readonly idleMs: () => number = () => editorIdleDelay(editorMemory(), plan.buffers)
   ) {
     this.target = plan.target;
     this.sectionEdits = plan.sectionEdits;

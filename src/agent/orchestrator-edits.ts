@@ -11,7 +11,7 @@ import type { EditOperation, ToolError } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { asksDecorative, newlyDecorative } from './alt-text';
 import { assetUseLoss } from './asset-removal';
-import { misplacedButton, misplacedHeading, misplacedListEntry } from './local-buttons';
+import { misplacedDestination, misplacedButton, misplacedHeading, misplacedListEntry } from './local-buttons';
 import { approveLocalChanges } from './local-review';
 import { approvePageRemoval } from './page-removal';
 import { checksReached } from './preview-check';
@@ -270,6 +270,7 @@ export async function applyChange(
   ) {
     const text = maskCode(attempt.userMsg.text);
     const conflict =
+      misplacedDestination(session.state, text, operations) ??
       misplacedButton(session.state, text, operations) ??
       misplacedHeading(session.state, text, operations) ??
       misplacedListEntry(session.state, text, operations);

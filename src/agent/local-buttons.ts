@@ -243,6 +243,32 @@ export function misplacedListEntry(state: ProjectState, text: string, operations
   );
 }
 
+/** A link suggestion sometimes turns into a label or heading replacement
+ * after a rejected field. Do not turn an inferred project address into page
+ * copy. Keep literal text supplied by the author and genuine link edits. */
+export function misplacedDestination(state: ProjectState, text: string, operations: EditOperation[]) {
+  for (const op of operations) {
+    if (
+      op.type !== 'instance.setProp' ||
+      op.owner.kind !== 'page' ||
+      op.itemId ||
+      op.field ||
+      typeof op.value !== 'string' ||
+      (op.prop !== 'heading' && !op.prop.endsWith('Label'))
+    )
+      continue;
+    const value = op.value.trim();
+    if (!value || text.includes(value)) continue;
+    const address = value.split('#', 1)[0];
+    if (!address || (!Object.hasOwn(state.pages, value) && !Object.values(state.pages).some((p) => p.route === address))) continue;
+    const node = state.pages[op.owner.id]?.nodes[op.nodeId];
+    if (node?.kind !== 'instance') continue;
+    const schema = state.components[node.definitionId]?.properties[op.prop];
+    if (schema?.type !== 'string' || schema.format) continue;
+    return 'That would replace visible text with a page address or ID. Nothing was applied. Read the intended section and check its link field. If the link already points there, leave it unchanged.';
+  }
+}
+
 /** Handle only a direct quoted replacement. Leave other instructions and
  * ambiguous labels to the ordinary read and edit checks. Never retarget a write. */
 export function misplacedButton(state: ProjectState, text: string, operations: EditOperation[]) {

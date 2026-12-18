@@ -26,6 +26,14 @@ constexpr llama_token eos = 248046, pad = 248044;
 using Model = std::unique_ptr<llama_model, decltype(&llama_model_free)>;
 using Context = std::unique_ptr<llama_context, decltype(&llama_free)>;
 
+// The two compact models share a layer count. The larger model has
+// additional blocks. Check the width together with the depth.
+constexpr bool supported_shape(int layers, int width) {
+    return (layers == 24 && (width == 1024 || width == 2048)) || (layers == 32 && width == 2560);
+}
+static_assert(supported_shape(24, 1024) && supported_shape(24, 2048) && supported_shape(32, 2560));
+static_assert(!supported_shape(24, 2560) && !supported_shape(32, 2048) && !supported_shape(28, 2560));
+
 void check(bool good, const char *what) {
     if (!good)
         throw std::runtime_error(what);
@@ -34,11 +42,12 @@ int number(const json &v, int low, int high) {
     check(v.is_number_integer() && v >= low && v <= high, "integer out of bounds");
     return v.get<int>();
 }
-Context open_context(llama_model *m, bool gpu) {
+Context open_context(llama_model *m, bool gpu, int micro_batch) {
     auto opts = llama_context_default_params();
     opts.n_ctx = window;
     opts.n_batch = batch;
-    opts.n_ubatch = 256;
+    // Only the physical prompt batch changes. Keep the full KV window.
+    opts.n_ubatch = micro_batch;
     opts.n_seq_max = 1;
     opts.n_threads = opts.n_threads_batch = threads;
     opts.offload_kqv = gpu;
@@ -111,7 +120,7 @@ ggml_backend_dev_t choose_gpu(const std::filesystem::path &path) {
     }
     return best;
 }
-void serve(const std::filesystem::path &path, bool cpu) {
+void serve(const std::filesystem::path &path, bool cpu, int micro_batch) {
     auto gpu = cpu ? nullptr : choose_gpu(path);
     ggml_backend_dev_t devices[] = {gpu, nullptr};
     auto mp = llama_model_default_params();
@@ -125,13 +134,14 @@ void serve(const std::filesystem::path &path, bool cpu) {
     char architecture[32] = {};
     check(llama_model_meta_val_str(model.get(), "general.architecture", architecture, sizeof(architecture)) >
                   0 &&
-              std::string(architecture) == "qwen35" && llama_model_n_layer(model.get()) == 24 &&
+              std::string(architecture) == "qwen35" &&
+              supported_shape(llama_model_n_layer(model.get()), llama_model_n_embd(model.get())) &&
               llama_model_n_ctx_train(model.get()) >= window,
           "wrong architecture");
     check(vocab && llama_vocab_n_tokens(vocab) == 248320 && llama_vocab_eos(vocab) == eos &&
               llama_vocab_pad(vocab) == pad,
           "wrong vocabulary");
-    auto ctx = open_context(model.get(), gpu != nullptr);
+    auto ctx = open_context(model.get(), gpu != nullptr, micro_batch);
     std::cout << json{{"ready", true}, {"context", window}, {"backend", gpu ? "vulkan" : "cpu"}}.dump()
               << std::endl;
     std::string line;
@@ -139,7 +149,7 @@ void serve(const std::filesystem::path &path, bool cpu) {
     while (std::getline(std::cin, line)) {
         check(!line.empty() && line.size() <= 1048576, "invalid frame");
         if (!ctx)
-            ctx = open_context(model.get(), gpu != nullptr);
+            ctx = open_context(model.get(), gpu != nullptr, micro_batch);
         auto reply = generate(json::parse(line), ctx.get(), llama_vocab_n_tokens(vocab));
         // Drop the entire context, including the recurrent state, between requests.
         ctx.reset();
@@ -155,9 +165,21 @@ int wmain(int argc, wchar_t **argv) {
 #else
 int main(int argc, char **argv) {
 #endif
-    if ((argc != 2 && argc != 3) || (argc == 3 && std::filesystem::path(argv[2]) != "--cpu"))
+    if (argc < 2 || argc > 4)
         return 2;
-    const bool cpu = argc == 3;
+    bool cpu = false;
+    int micro_batch = 256;
+    for (int i = 2; i < argc; ++i) {
+        const std::filesystem::path flag(argv[i]);
+        if (flag == "--cpu" && !cpu)
+            cpu = true;
+        else if (flag == "--compact" && micro_batch == 256)
+            micro_batch = 128;
+        else if (flag == "--fast" && micro_batch == 256)
+            micro_batch = batch;
+        else
+            return 2;
+    }
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
     llama_log_set([](ggml_log_level, const char *, void *) {}, nullptr);
@@ -179,7 +201,7 @@ int main(int argc, char **argv) {
     llama_backend_init();
     int status = 0;
     try {
-        serve(argv[1], cpu);
+        serve(argv[1], cpu, micro_batch);
     } catch (const json::exception &) {
         std::cerr << "invalid input frame\n";
         status = 2;

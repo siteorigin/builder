@@ -6,7 +6,7 @@ import { localStudentName, STUDIO_ONE, studentModel } from '@shared/ai-students'
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import release from '../../src/main/editor-models/release.json';
 import { checkIpcArgs, IpcPayloadError } from '@shared/ipc-contract';
-import { editorPlan, editorPlatform, type EditorPlan } from '../../src/main/editor-models/catalogue';
+import { editorPlan, editorPlatform, editorPrecisions, type EditorPlan } from '../../src/main/editor-models/catalogue';
 import { EditorFiles, fileFailure, type PartReader } from '../../src/main/editor-models/files';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -37,6 +37,8 @@ describe('the offline editor catalogue', () => {
     expect(localStudentName('local-2b')).toBe('Studio One 2B');
     expect(studentModel('local-0.8b')).toBe('siteorigin-qwen3.5-0.8b');
     expect(studentModel('local-2b')).toBe('siteorigin-qwen3.5-2b');
+    expect(localStudentName('local-4b')).toBe('Studio One 4B');
+    expect(studentModel('local-4b')).toBe('siteorigin-qwen3.5-4b');
     expect(SITEORIGIN_AI_MODEL).toMatchObject({ id: 'siteorigin-qwen4-35b-a3b', label: 'Studio Two' });
   });
 
@@ -54,7 +56,7 @@ describe('the offline editor catalogue', () => {
   it('pins a distinct set of files for each platform and size', () => {
     const pins = new Set<string>();
     for (const platform of ['win32-x64', 'linux-x64', 'darwin-arm64'] as const) {
-      for (const target of ['local-0.8b', 'local-2b'] as const) {
+      for (const target of ['local-0.8b', 'local-2b', 'local-4b'] as const) {
         const item = editorPlan(platform, target);
         expect(item.files.reduce((n, f) => n + f.bytes, 0)).toBe(item.bytes);
         const names = item.files.map((f) => f.name);
@@ -68,8 +70,30 @@ describe('the offline editor catalogue', () => {
         pins.add(item.pin);
       }
     }
-    expect(pins.size).toBe(6);
+    expect(pins.size).toBe(9);
   });
+  it('offers verified weights per platform, independent of the runtime buffer size', () => {
+    for (const platform of ['win32-x64', 'linux-x64', 'darwin-arm64'] as const) {
+      const apple = platform === 'darwin-arm64';
+      for (const target of ['local-0.8b', 'local-2b', 'local-4b'] as const) {
+        const supported = editorPrecisions(platform, target);
+        expect(supported[0]).toBe('q6');
+        expect(supported).not.toContain(apple ? 'q5' : 'q4');
+        expect(() => editorPlan(platform, target, apple ? 'q5' : 'q4')).toThrow(/Unavailable/);
+        const plans = supported.map((p) => editorPlan(platform, target, p));
+        expect(new Set(plans.map((p) => p.pin)).size).toBe(supported.length);
+        expect(new Set(plans.map((p) => p.files.find((f) => f.name === (apple ? 'model.safetensors' : 'model.gguf'))!.sha256)).size).toBe(
+          supported.length
+        );
+        for (const p of plans) {
+          expect(editorPlan(platform, target, p.precision, 'compact')).toEqual({ ...p, buffers: 'compact' });
+          expect(editorPlan(platform, target, p.precision, 'fast')).toEqual({ ...p, buffers: 'fast' });
+          expect(p.files.reduce((n, f) => n + f.bytes, 0)).toEqual(p.bytes);
+        }
+      }
+    }
+  });
+
   it('leaves unsupported machines alone and never accepts a provider, path, or URL over IPC', () => {
     expect(editorPlatform('darwin', 'arm64', '13.7')).toBeNull();
     expect(editorPlatform('darwin', 'arm64', '14.4')).toBe('darwin-arm64');
@@ -80,13 +104,33 @@ describe('the offline editor catalogue', () => {
     expect(editorPlatform('linux', 'x64', '', '2.31')).toBeNull();
     expect(editorPlatform('linux', 'x64', '', '2.35')).toBe('linux-x64');
     for (const args of [
-      ['siteorigin', 'pause'],
-      ['../local-2b', 'remove'],
-      ['local-2b', 'get'],
+      ['siteorigin', 'pause', 'q6'],
+      ['../local-2b', 'remove', 'q6'],
+      ['local-2b', 'get', 'q6'],
+      ['local-2b', 'pause'],
+      ['local-4b', 'reload', 'q2'],
+      ['local-2b', 'remove', '../q6'],
+      ['local-2b', 'download', 'q6', 'https://example.test'],
       ['local-2b', 'download', 'https://example.test']
     ])
       expect(() => checkIpcArgs('app:changeEditorModel', args)).toThrow(IpcPayloadError);
-    expect(checkIpcArgs('app:changeEditorModel', ['local-2b', 'pause'])).toEqual(['local-2b', 'pause']);
+    for (const size of ['local-0.8b', 'local-2b', 'local-4b'])
+      for (const precision of ['q4', 'q5', 'q6', 'q8']) {
+        const args = [size, 'pause', precision];
+        expect(checkIpcArgs('app:changeEditorModel', args)).toEqual(args);
+      }
+    const patch = { ai: { editorModel: 'local-2b', editorPerformance: 'compact', editorPrecision: 'q5', editorMemoryTarget: 3 } };
+    expect(checkIpcArgs('app:setSettings', [patch])).toEqual([patch]);
+    for (const ai of [
+      { editorMemoryTarget: '2' },
+      { editorMemoryTarget: -1 },
+      { editorMemoryTarget: 10 },
+      { editorPerformance: 1024 },
+      { editorPrecision: '4' },
+      { editorPerformance: 'unsafe' },
+      { editorPrecision: '--cpu' }
+    ])
+      expect(() => checkIpcArgs('app:setSettings', [{ ai }])).toThrow(IpcPayloadError);
     expect(() => checkIpcArgs('app:setSettings', [{ ai: { editorModel: '../../file' } }])).toThrow(IpcPayloadError);
   });
 });
@@ -122,6 +166,17 @@ describe('verified editor downloads', () => {
     await store.install(plan, signal(), ignore);
     expect(fetchPart).toHaveBeenCalledTimes(8);
   });
+  it('does not retire or delete another quality of the same size', async () => {
+    const other = { ...plan, precision: 'q5' as const, pin: 'c'.repeat(24) };
+    for (const item of [plan, other]) await store.install(item, signal(), ignore);
+    await store.retireOlder(other);
+    expect((await store.inspect(plan)).installed).toBe(true);
+    expect((await store.inspect(other)).installed).toBe(true);
+    await store.remove(plan);
+    expect((await store.inspect(plan)).installed).toBe(false);
+    expect((await store.inspect(other)).installed).toBe(true);
+  });
+
   it('persists the written bytes on pause and asks only for the missing range on restart', async () => {
     const stop = new AbortController();
     fetchPart.mockResolvedValueOnce(new Response('ab'));

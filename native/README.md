@@ -1,14 +1,16 @@
 # Offline editor builds
 
-The Studio editor can load two text-only Qwen3.5 previews. Each runs on the user's computer in a subprocess with a private pipe. The native helpers have no server, editor access or tool execution loop. Studio owns tokenization, the prompt, tool definitions, call validation, execution and Undo. Welcome, dictation, image descriptions and compatible model servers are separate.
+The Studio editor can load three text-only Qwen3.5 previews. Each runs on the user's computer in a subprocess with a private pipe. The native helpers have no server, editor access or tool execution loop. Studio owns tokenization, the prompt, tool definitions, call validation, execution and Undo. Welcome, dictation, image descriptions and compatible model servers are separate.
 
 The weights, native builds, tokens and release credentials stay out of Git. The desktop app ships a reviewed [file list](../src/main/editor-models/release.json) with full SHA-256 digests. A new file at the download origin cannot change which code Studio runs. Each cold start verifies the files and rejects extra libraries.
 
 ## Preview behavior
 
-Studio recommends 2B with at least 11 GiB of total memory and 4 GiB available. Otherwise it recommends 0.8B with at least 6 GiB total and 2 GiB available. Below those thresholds it warns about memory pressure. The recommendation leaves the author's choice intact. The download size measures disk space. Generation also uses memory for the engine, token history and temporary buffers.
+Studio recommends 4B with at least 24 GiB of total memory and 8 GiB available. The next recommendation is 2B with at least 11 GiB of total memory and 4 GiB available. Otherwise it recommends 0.8B with at least 6 GiB total and 2 GiB available. Below those thresholds it warns about memory pressure. The recommendation leaves the author's choice intact. The download size measures disk space. Generation also uses memory for the engine, token history and temporary buffers.
 
-After a restart, the selected model stays on standby until the first request. **Free memory** releases it without removing its files or changing the selected size. Studio also releases an idle model after three minutes, or after 15 seconds when less than 2 GiB was available at the end of a request.
+After a restart, the selected model stays on standby until the first request. **Free memory** releases it without removing its files or changing the selected size. Studio also releases an idle model after three minutes in Balanced or Fast, after one minute in Compact, or after 15 seconds when less than 2 GiB was available at the end of a request.
+
+**Advanced model options** lets the author set a target for model memory. The target guides recommendations and the automatic buffer choice. It does not reserve memory, enforce a process limit or switch the active model. The estimate includes the weights and an allowance for runtime memory. In Automatic, a smaller buffer also takes effect below 11 GiB total or 4 GiB available. Each native engine keeps the 24,576-token context. The Compact, Balanced and Fast presets process prompts in chunks of 128, 256 or 2,048 tokens on Metal, or micro-batches of 128, 256 or 512 tokens for GGUF. A manual buffer choice overrides Automatic.
 
 Use the selected text or style tools for a first test. Confirm the target on the canvas and try Undo. Then try a change on the whole page, for example moving one existing section. A successful model load does not prove a correct edit. Check the saved document as well as the answer. Local section and list item removals can leave an edit waiting for the author's confirmation.
 
@@ -36,11 +38,11 @@ codesign --verify --strict engine/studio-mlx
 otool -L engine/studio-mlx
 ```
 
-Include both files. This helper uses the [MLX Swift language model library](https://github.com/ml-explore/mlx-swift-lm) with 6-bit affine weights. Test the copied helper apart from Xcode's build tree. The above uses an ad hoc signature for development.
+Include both files. This helper uses the [MLX Swift language model library](https://github.com/ml-explore/mlx-swift-lm) with affine weights, 6-bit by default. Smaller variants may keep selected layers at a higher precision. Test the copied helper apart from Xcode's build tree. The above uses an ad hoc signature for development.
 
 ### Windows and Linux
 
-Both helpers use the same Q6_K GGUF and the same [llama.cpp b11429 sources](https://codeload.github.com/ggml-org/llama.cpp/tar.gz/d81235049384534c167caea52b85a694f6103d14) saved as `llama.cpp.tar.gz`. Each script checks the download before extracting. Run from a new scratch directory for each build.
+Both helpers use the same GGUF files (Q6_K by default) and the same [llama.cpp b11429 sources](https://codeload.github.com/ggml-org/llama.cpp/tar.gz/d81235049384534c167caea52b85a694f6103d14) saved as `llama.cpp.tar.gz`. Each script checks the download before extracting. Run from a new scratch directory for each build.
 
 * On x64 Windows, also save the matching [Vulkan archive](https://github.com/ggml-org/llama.cpp/releases/download/b11429/llama-b11429-bin-win-vulkan-x64.zip) as `win-vk.zip`. Run [build-windows.ps1](editor-gguf/build-windows.ps1) in an x64 Visual Studio developer shell and use `editor-build/engine`. Test both automatic GPU selection and `--cpu`. Vulkan uses an available discrete GPU with enough memory. A driver failure can retry the same inference once on CPU before any reply reaches Studio.
 * On x64 Linux, run [build-linux.sh](editor-gguf/build-linux.sh) with Bash, CMake, GNU tools and a C++17 compiler. Use `engine/`. Build against the oldest supported glibc and libstdc++ and check each shared object with `readelf --version-info`. The preview targets a glibc 2.34 baseline. Test on a clean machine without any llama.cpp installation. This release uses CPU inference.
@@ -60,19 +62,67 @@ win32-x64/            files from the Windows build
 linux-x64/            files from the Linux build
 local-0.8b/           config.json, model.safetensors, model.gguf
 local-2b/             config.json, model.safetensors, model.gguf
+local-4b/             config.json, model.safetensors, model.gguf
+local-2b-q4/          config.json, model.safetensors (optional MLX)
+local-2b-q5/          model.gguf (optional GGUF)
+local-2b-q8/          config.json, model.safetensors, model.gguf (optional)
 ```
 
-Use this structure for `versions.json`, with new release and model IDs.
+Use this structure for `versions.json`, with new release and model IDs. Each size needs the standard q6 files for both engines. List additional precision options only where the files have passed verification. Suffix the directory with the precision for those options. Studio checks and stores each download separately. The buffer setting never creates another copy.
 
 ```json
 {
   "release": "qwen35-studio-example",
-  "local-0.8b": { "version": "small-example", "sectionEdits": true, "sectionInserts": true, "pageEvidence": true },
-  "local-2b": { "version": "large-example", "sectionEdits": true, "sectionInserts": true, "pageEvidence": true }
+  "local-0.8b": {
+    "version": "small-example",
+    "sectionEdits": true,
+    "sectionInserts": true,
+    "pageEvidence": true,
+    "precisions": {
+      "mlx": [
+        "q6"
+      ],
+      "gguf": [
+        "q6"
+      ]
+    }
+  },
+  "local-2b": {
+    "version": "medium-example",
+    "sectionEdits": true,
+    "sectionInserts": true,
+    "pageEvidence": true,
+    "precisions": {
+      "mlx": [
+        "q6",
+        "q4",
+        "q8"
+      ],
+      "gguf": [
+        "q6",
+        "q5",
+        "q8"
+      ]
+    }
+  },
+  "local-4b": {
+    "version": "large-example",
+    "sectionEdits": true,
+    "sectionInserts": true,
+    "pageEvidence": true,
+    "precisions": {
+      "mlx": [
+        "q6"
+      ],
+      "gguf": [
+        "q6"
+      ]
+    }
+  }
 }
 ```
 
-Set these flags from the chosen checkpoint's evaluated tool profile. In particular, `sectionInserts` needs `sectionEdits`. Use the same compact prompt for evaluation and inference. Verify the tokenizer matches both models and the tokenizer digest in Studio. Use only the merged, text-only artifacts. Include the upstream [0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) and [2B](https://huggingface.co/Qwen/Qwen3.5-2B) notices, the changes to the weights, and the notices for all libraries and redistributables, including MLX, Swift Numerics, llama.cpp, JSON and LLVM OpenMP.
+Set these flags from the chosen checkpoint's evaluated tool profile. In particular, `sectionInserts` needs `sectionEdits`. Use the same compact prompt for evaluation and inference. Verify the tokenizer matches all three models and the tokenizer digest in Studio. Use only the merged, text-only artifacts. Include the upstream [0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B), [2B](https://huggingface.co/Qwen/Qwen3.5-2B) and [4B](https://huggingface.co/Qwen/Qwen3.5-4B) notices, the changes to the weights, and the notices for all libraries and redistributables, including MLX, Swift Numerics, llama.cpp, JSON and LLVM OpenMP.
 
 From the repository root, with `STAGE` pointing to the folder, run these steps one at a time. Review the manifest before uploading. Publication and verification require read access to the private preview. Only the publisher needs the Wrangler account with write access to the model bucket.
 
@@ -91,7 +141,7 @@ The [Worker](../scripts/models/download-worker.mjs) only serves GET and HEAD req
 
 Build Studio, open **Offline editor** on Welcome or in **App settings** under **AI assistant** or **Downloads**, download one size and choose **Use for new chats**. Select page text and ask for a change. Check the saved field and Undo. Existing conversations keep their model. Removing the default leaves those chats waiting until a model is chosen or installed again.
 
-Run the real headless test in a scratch profile after `npm run build`. Choose one of the following. The first copies an existing pair of installed models. The second requires preview access, pauses and resumes real downloads, then tests an offline restart. Both require sufficient temporary disk space for two copies during setup.
+Run the real headless test in a scratch profile after `npm run build`. Choose one of the following. The first copies all three installed models. The second requires preview access, pauses and resumes real downloads, then tests an offline restart. Both require sufficient temporary disk space for two copies during setup.
 
 ```sh
 SITEORIGIN_TEST_MODEL_ROOT="$INSTALL" node tests/e2e/editor-models.mjs

@@ -31,6 +31,14 @@ describe('the shipped Help source', () => {
     expect(corpus.problems.map((p) => `${p.file} ${p.line}:${p.column} ${p.message}`)).toEqual([]);
   });
 
+  it('distinguishes the scope of page redirects, local preview and field choices', () => {
+    const redirects = section('editing.links#redirects').text;
+    expect(redirects).toMatch(/keeps only the path/i);
+    expect(redirects).toMatch(/old domain.+old host/i);
+    expect(section('editing.publishing#publish').text).toMatch(/Preview.+without publishing/i);
+    expect(section('editing.contact-form#choices').text).toMatch(/instead of (?:\*\*)?Dropdown/i);
+  });
+
   it('publishes the seed articles, and never the template or the guides', () => {
     expect([...corpus.locales.get('en')!.keys()]).toEqual(expect.arrayContaining(['history.versions', 'importing.wordpress']));
     expect(corpus.skipped).toEqual(expect.arrayContaining(['README.md', 'AUTHORING.md', '_template.md']));
@@ -44,24 +52,40 @@ describe('the shipped Help source', () => {
       'offline editor',
       'download local model',
       'Qwen3.5 2B',
+      'Qwen3.5 4B',
       'Qwen3.5 0.8B',
       'Studio One',
       'Studio One 0.8B',
-      'Studio One 2B'
+      'Studio One 2B',
+      'Studio One 4B'
     ])
       expect(first(query), query).toMatch(/^editing\.offline-editor(?:#|$)/u);
     expect(first('OpenAI design advice')).toBe('editing.offline-editor#advice');
     const downloads = section('editing.offline-editor#download').text;
     expect(downloads).toContain('Use for new chats');
     expect(downloads).toContain('Studio One 2B');
+    expect(downloads).toContain('Studio One 4B');
     expect(downloads).toContain('Studio One 0.8B');
     expect(downloads).toContain('Resume');
+    expect(first('offline model memory target and precision')).toBe('editing.offline-editor#memory');
+    const controls = section('editing.offline-editor#memory').text;
+    for (const term of [
+      'Advanced model options',
+      'Memory target',
+      'Working memory',
+      'Model precision',
+      'Compact',
+      'Balanced',
+      'Fast',
+      '6-bit'
+    ])
+      expect(controls).toContain(term);
     const advice = section('editing.offline-editor#advice').text;
     for (const term of ['Off', 'OpenAI', 'files', 'question', 'Low', 'High']) expect(advice).toContain(term);
     expect(section('editing.offline-editor#retry').text).toContain('Undo all');
     expect(first('turn off local thinking')).toBe('editing.offline-editor#thinking');
     const thinking = section('editing.offline-editor#thinking').text;
-    for (const phrase of ['on by default', 'both model sizes', 'Automatic', 'Local thinking', 'Design advice'])
+    for (const phrase of ['on by default', 'all three model sizes', 'Automatic', 'Local thinking', 'Design advice'])
       expect(thinking).toContain(phrase);
   });
 
@@ -126,6 +150,15 @@ describe('the shipped Help source', () => {
         ).toContain(ref);
       for (const label of controls) expect(section(ref).text, ref).toContain(label);
     }
+  });
+
+  it('explains the direct hero image control before optional list navigation', () => {
+    const text = section('editing.first-edits#replace-picture').text;
+    expect(text).toMatch(/Layers[^.]*Inspector[^.]*Content[^.]*Image/iu);
+    expect(text).toMatch(/Change…/u);
+    expect(text).toMatch(/Choose image…/u);
+    expect(text).toMatch(/If the picture belongs to a list[^.]*Show in[^.]*Open/iu);
+    expect(text.indexOf('Choose image…')).toBeLessThan(text.indexOf('Show in'));
   });
 
   it('finds the controls for specific Foundation blocks, links and picture questions', () => {

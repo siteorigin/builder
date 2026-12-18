@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { misplacedHeading, misplacedButton, misplacedListEntry, withSectionCues } from '@agent/local-buttons';
+import { misplacedDestination, misplacedHeading, misplacedButton, misplacedListEntry, withSectionCues } from '@agent/local-buttons';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode } from '@shared/types';
 
@@ -21,6 +21,31 @@ describe('quoted button names in local editing', () => {
     });
     return { state, glance, first, last, rename, page };
   }
+
+  it('does not let an inferred page route or page ID replace a heading or button caption', () => {
+    const { state, page, rename, last, first } = fixture();
+    const target = Object.values(state.pages).find((p) => p.route === '/contact/')!;
+    const request = 'اجعل زر الدعوة إلى الإجراء يفتح صفحة Contact دون تغيير النص.';
+    const section = Object.values(page.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.testimonials.grid')!;
+    const set = (value: unknown, prop = 'heading', nodeId = section.id): EditOperation => ({
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: page.id },
+      nodeId,
+      prop,
+      value
+    });
+    expect(misplacedDestination(state, request, [set(target.route)])).toContain('link');
+    expect(misplacedDestination(state, request, [rename(), set(target.id, 'primaryLabel', first)])).toContain('link');
+    expect(misplacedDestination(state, 'Point the button to Contact.', [set(target.route + '#hours', 'primaryLabel', last)])).toContain(
+      'link'
+    );
+    expect(misplacedDestination(state, 'Use “/contact/” as the heading.', [set(target.route)])).toBeUndefined();
+    expect(misplacedDestination(state, 'Use /contact/ for this heading.', [set(target.route)])).toBeUndefined();
+    expect(misplacedDestination(state, request, [set('Contact')])).toBeUndefined();
+    expect(misplacedDestination(state, request, [set('Visit /contact/ today')])).toBeUndefined();
+    expect(misplacedDestination(state, request, [set({ type: 'page', target: target.id }, 'primaryLink', first)])).toBeUndefined();
+    expect(misplacedDestination(state, request, [set('/unknown/')])).toBeUndefined();
+  });
 
   it('requests another read only for a duplicated value and a unique different list heading', () => {
     const {

@@ -457,6 +457,45 @@ describe('upsert_managed_component: the role Insert gives it (#670)', () => {
     ).toEqual(['divider', 'element']);
   });
 
+  it('points a local editor at the missing rebuild controls on the first successful placement', async () => {
+    const { call, host, home } = await session();
+    Object.assign(host, { basicComponent: true, deviceSections: { canMove: true } });
+    const saved = await call({ name: 'Details', nodes: [{ kind: 'element', id: 'root', tag: 'div' }], placeOnPage: { pageId: home } });
+    expect(saved.ok).toBe(true);
+    expect(saved.content.note).toMatch(/component_details.*definitionId.*omit placeOnPage/);
+    expect(saved.content.note).toContain(saved.content.definitionId);
+  });
+
+  it('keeps one local design and placement when a revision omits the returned definitionId', async () => {
+    const { s, call, host, home, applies } = await session();
+    Object.assign(host, { deviceSections: { canMove: true } });
+    const first = await call(pricing({ placeOnPage: { pageId: home } }), 'once');
+    expect(first.ok).toBe(true);
+    const id = first.content.definitionId;
+    const revision = s.revision;
+    const saved = s.state;
+    for (const repeat of [pricing({ repair: false }), pricing({ name: ' PRICING TABLE ', placeOnPage: { pageId: home } })]) {
+      const duplicate = await call(repeat);
+      expect(duplicate.ok).toBe(false);
+      expect(duplicate.content.error.message).toContain(id);
+      expect(duplicate.content.error.message).toContain('definitionId');
+      expect(s.revision).toBe(revision);
+      expect(s.state).toEqual(saved);
+    }
+    expect((await call(pricing({ placeOnPage: { pageId: home } }), 'once')).ok).toBe(true);
+    expect(applies()).toBe(1);
+    const updated = await call(pricing({ definitionId: id, description: 'Updated prices.' }));
+    expect(updated.ok).toBe(true);
+    expect(updated.content.definitionId).toBe(id);
+    expect(s.state.pages[home].rootIds).toEqual(saved.pages[home].rootIds);
+    expect((await call(pricing({ name: 'Other prices' }))).ok).toBe(true);
+    // A fresh request is independent. Names alone never select a pre-existing component.
+    host.macros = newMacroMemory();
+    const next = await call(pricing());
+    expect(next.ok).toBe(true);
+    expect(next.content.definitionId).not.toBe(id);
+  });
+
   it('records insertAs, keeps it through a rebuild that leaves it out, and keeps it for a repair', async () => {
     const { s, call } = await session();
     const card = { name: 'Card', nodes: [{ kind: 'element', id: 'root', tag: 'div' }] };
@@ -797,6 +836,47 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect(s.state.pages[home].rootIds.at(-1)).toBe(last.content.placed.nodeId);
   });
 
+  it('repairs a CSS layout and edge names with native style rows, never translating a rejected call', async () => {
+    const { call, applies } = await session();
+    const name = 'Information card';
+    const element = { kind: 'element', id: 'root' };
+    const rejected = await call({
+      name,
+      nodes: [
+        {
+          ...element,
+          styles: [
+            { property: 'display', value: 'flex' },
+            { property: 'flex-direction', value: 'column' },
+            { property: 'marginTop', value: '12px' },
+            { property: 'padding-bottom', value: '8px' }
+          ]
+        }
+      ]
+    });
+    expect(rejected.ok).toBe(false);
+    expect(rejected.content.error.message).toMatch(
+      /display.*layout.*flex-direction.*stack.*marginTop.*marginBlockStart.*padding-bottom.*paddingBlockEnd/
+    );
+    expect(applies()).toBe(0);
+    const corrected = await call({
+      name,
+      repair: true,
+      nodes: [
+        {
+          ...element,
+          styles: [
+            { property: 'layout', value: 'stack' },
+            { property: 'marginBlockStart', value: '12px' },
+            { property: 'paddingBlockEnd', value: '8px' }
+          ]
+        }
+      ]
+    });
+    expect(corrected.ok).toBe(true);
+    expect(applies()).toBe(1);
+  });
+
   it('guides CSS-style names to the managed property on both a node and a public part without accepting either mistake', async () => {
     const { call, applies } = await session();
     for (const text of [MANAGED_COMPONENT_FOCUSED_DESCRIPTION, MANAGED_COMPONENT_BRIEF])
@@ -923,6 +1003,26 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect(nodes.badge).toBeUndefined();
     expect(nodes.price).toMatchObject({ text: { $item: 'price' } });
     expect(Object.keys(nodes)).toHaveLength(13);
+  });
+
+  it('shows how to drop an undeclared visibility condition without removing the list it controls', async () => {
+    const { s, call, applies } = await session();
+    const design = pricing();
+    const list = design.nodes.find((node) => node.id === 'list')!;
+    const hidden = { ...list, unless: { $prop: 'hidePlans' } };
+    const first = await call({ ...design, nodes: design.nodes.map((node) => (node === list ? hidden : node)) });
+    expect(first.ok).toBe(false);
+    expect(first.content.error.message).toContain('unless');
+    expect(first.content.error.message).toContain('hidePlans');
+    expect(first.content.error.message).toContain('resend the whole node "list" without unless');
+    const repeated = await call({ name: design.name, repair: true, nodes: [hidden], removeNodes: ['list'] });
+    expect(repeated.ok).toBe(false);
+    expect(repeated.content.error.message).toContain('removeNodes');
+    expect(applies()).toBe(0);
+    const repaired = await call({ name: design.name, repair: true, nodes: [list] });
+    expect(repaired.ok).toBe(true);
+    expect(applies()).toBe(1);
+    expect(s.state.components[repaired.content.definitionId].tree!.nodes.list).toMatchObject({ children: ['plans'] });
   });
 
   it('repairs a rebuild only by its definitionId, and never reads a list sent as something else as an empty one', async () => {

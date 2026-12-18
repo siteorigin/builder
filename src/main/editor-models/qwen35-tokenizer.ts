@@ -1,5 +1,5 @@
 /**
- * CPU-only tokenizer for the pinned Qwen3.5 0.8B / 2B tokenizer.json.
+ * CPU-only tokenizer for the pinned Qwen3.5 0.8B, 2B and 4B tokenizer.json.
  * Verify its SHA-256 in the package loader before parsing. Build one instance
  * in the model worker. Never add a BOS, additional wrapper or special suffix.
  */

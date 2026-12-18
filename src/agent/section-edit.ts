@@ -552,6 +552,10 @@ export async function editSection(a: z.infer<typeof EDIT_SECTION_ARGS>, host: To
   const [prop, part, ...rest] = field.split('.');
   const def = state.components[node.definitionId];
   const schema = def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
+  if (def?.owner === 'project' && !Object.keys(def.properties).length)
+    return invalid(
+      'This project component has no editable fields on the page. Changing its definition affects every placement. Ask before changing shared content.'
+    );
   if (!schema || !Object.hasOwn(seen, prop) || rest.length || part === '') return invalid('Use the field shown in the section props.');
   const base = { owner: { kind: 'page' as const, id: page.id }, nodeId, prop };
   // Sending the value from read_page proves only that it is still there. It

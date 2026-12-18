@@ -1,4 +1,5 @@
-import type { EditorModelStatus } from '@shared/editor-models';
+import { editorProfile, inProgress } from './editor-profile';
+import type { EditorModelStatus, EditorPrecision } from '@shared/editor-models';
 import { localStudentName, type LocalStudent } from '@shared/ai-students';
 
 /** Why a chat kept on one of Studio's offline models can't use it now, and what brings that size back (#6980). */
@@ -22,7 +23,8 @@ export function deviceRecovery(
   target: LocalStudent,
   status: EditorModelStatus | null,
   selected: LocalStudent | null,
-  offline: boolean
+  offline: boolean,
+  selectedPrecision: EditorPrecision = 'q6'
 ): DeviceRecovery {
   const name = localStudentName(target);
   const say = (text: string, label?: string): DeviceRecovery => ({
@@ -34,10 +36,10 @@ export function deviceRecovery(
   const wait = (text: string): DeviceRecovery => ({ target, busy: true, text, action: { label: 'View progress', at: target } });
   if (!status) return say(`${name} isn’t available right now.`);
   if (!status.platform) return say(`${name} can’t run on this computer. Choose another model to continue this chat.`);
-  const info = status.models.find((m) => m.target === target);
+  const info = editorProfile(status, target, selected, selectedPrecision);
   if (!info) return say(`${name} isn’t available right now.`);
 
-  const starts = selected === target;
+  const starts = selected === target && selectedPrecision === info.precision;
   const then = starts ? '' : ' When it finishes, choose Use for new chats in Settings to start it.';
   switch (info.phase) {
     case 'downloading':
@@ -52,7 +54,7 @@ export function deviceRecovery(
       break;
   }
   // Settings works on one size at a time, so this one's buttons wait for the other. It can be watched or paused there.
-  const ahead = status.models.find((m) => m.target !== target && ['downloading', 'verifying', 'loading'].includes(m.phase));
+  const ahead = status.models.find((m) => m.target !== target && inProgress(m));
   if (ahead)
     return say(
       `${name} isn’t ready, and Settings is still setting up ${localStudentName(ahead.target)}. Once that finishes, come back to ${name}.`,

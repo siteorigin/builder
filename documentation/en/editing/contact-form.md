@@ -52,7 +52,7 @@ Select the **Contact form** and open **Content**, then **Messages**. Edit **Sent
 
 Select the Foundation **Contact form**. In **Content**, open **Fields**, choose **Add field** and set **Type** to **Dropdown**. Use **Label** for the question and **Choices** for the answers visitors can select. **Field name** is the name sent to the form service. You can change the label while keeping the name your service expects.
 
-Choose **Single choice** to show the options on the page, or **Multiple choice** to let visitors select more than one. [Try the form](help:editing.contact-form#test) before publishing.
+To show all options on the page, choose **Single choice** instead of **Dropdown** in **Type**. Choose **Multiple choice** if visitors can select several answers. [Try the form](help:editing.contact-form#test) before publishing.
 
 ## Connect a newsletter signup form to a mailing list provider {#signup}
 

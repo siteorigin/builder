@@ -61,7 +61,7 @@ const toLocal = (id: string) => nextRecipient(local, models({ local: id }))!;
 describe('the next message recipient', () => {
   it('uses Thinking only when sending directly to the loaded editor, never a hosted model or a server with the same name', () => {
     const enabled = { routed: false, deviceThinking: true };
-    for (const onDevice of ['local-0.8b', 'local-2b'] as const) {
+    for (const onDevice of ['local-0.8b', 'local-2b', 'local-4b'] as const) {
       const id = onDevice === 'local-0.8b' ? 'siteorigin-qwen3.5-0.8b' : 'siteorigin-qwen3.5-2b';
       const next = { provider: 'local' as const, id, label: 'Qwen', onDevice };
       const pinned = { provider: 'local', model: id, onDevice };

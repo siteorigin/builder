@@ -75,6 +75,23 @@ const registered = (): string[] =>
   });
 
 describe('the IPC contract', () => {
+  it('binds downloads, pauses and removals to an exact size and precision', () => {
+    for (const precision of ['q4', 'q5', 'q6', 'q8']) {
+      for (const action of ['download', 'pause', 'remove', 'unload', 'reload']) {
+        const args = ['local-4b', action, precision];
+        expect(checkIpcArgs('app:changeEditorModel', args)).toEqual(args);
+      }
+    }
+    for (const args of [
+      ['local-2b', 'remove'],
+      ['local-2b', 'remove', null],
+      ['local-2b', 'remove', 'q7'],
+      ['local-3b', 'download', 'q6']
+    ]) {
+      expect(() => checkIpcArgs('app:changeEditorModel', args)).toThrow(IpcPayloadError);
+    }
+  });
+
   it('names every channel the main process registers, each registered once, and no other', () => {
     const channels = registered();
     expect(channels.length).toBeGreaterThan(250);

@@ -7,6 +7,7 @@ aliases:
   - on-device assistant
   - Qwen3.5
   - Qwen3.5 2B
+  - Qwen3.5 4B
   - Qwen3.5 0.8B
   - Studio One
   - without Wi-Fi
@@ -17,7 +18,7 @@ The **Offline editor** runs on your computer. **SiteOrigin Studio One** is a fam
 ## Download a local model and start a new chat {#download}
 
 1. With AI features enabled, open **Offline editor** on the Welcome screen or go to **App settings**, then **Downloads**. Preview access is required for model downloads and updates.
-2. Choose **Studio One 2B** for everyday edits or **Studio One 0.8B** if you have less memory. You can install both. Studio uses your computer’s total memory and the amount available now to recommend a size. If memory is low, close other apps and check again. The download size tells you how much storage the files need.
+2. Choose **Studio One 2B** for everyday edits, **Studio One 0.8B** if you have less memory or **Studio One 4B** if you have room for a larger model. You can install more than one size. Studio uses your computer’s total memory and the amount available now to recommend a size. If memory is low, close other apps and check again. The download size tells you how much storage the files need.
 3. Choose **Download**. You can **Pause** and **Resume** a download. Wait for Studio to check the files.
 4. Choose **Use for new chats**. In the editor, start a [new chat](help:history.versions#new-chat) and check that **Studio One** is selected. Hover over the model name to see the size. An existing chat can still use a different model.
 
@@ -25,9 +26,19 @@ After you restart Studio, the model loads on your first request. Studio frees me
 
 You can use a downloaded model offline. Downloading a new theme, publishing to a host and using online services still need a connection.
 
+## Choose a memory target and model precision {#memory}
+
+In **Settings**, open **Advanced model options** under **Offline editor**. Leave the settings on automatic to start with Studio’s recommendation.
+
+- **Memory target** guides the recommendation and automatic working memory. Choose a target in GB to leave room for other apps. The estimate covers the model and its helper. Your project and Studio need additional memory. Actual use can be higher.
+- **Model precision** sets how much space the model weights take. Try 6-bit first. Fewer bits usually save memory and disk space but can reduce accuracy. The options depend on your computer and model size. Changing this menu previews a download. Choose **Download**, then **Use for new chats** to switch. You can keep the previous version.
+- **Working memory** controls how much of a request Studio processes at once. **Compact** uses smaller chunks and frees idle memory sooner. **Balanced** works well for most projects. **Fast** uses larger chunks and may speed up long requests when memory is available. A manual choice takes priority over your target. Changing the working buffers restarts a loaded model without downloading it again.
+
+Studio keeps your chosen model when the recommendation changes. Use **Free memory** if another app needs the space.
+
 ## Turn off local thinking for faster replies {#thinking}
 
-**Thinking** is on by default. A downloaded model can spend extra time working out what to do before it replies. To try a faster reply, turn off **Thinking** in the chat box before sending your request. Studio remembers your choice for both model sizes.
+**Thinking** is on by default. A downloaded model can spend extra time working out what to do before it replies. To try a faster reply, turn off **Thinking** in the chat box before sending your request. Studio remembers your choice for all three model sizes.
 
 If you use **Automatic**, the switch is called **Local thinking**. It applies only when Studio chooses a downloaded editor model. Automatic can still choose an online model. To keep an edit on this computer, choose the downloaded model directly and leave **Design advice** off.
 

@@ -71,7 +71,10 @@ export function useChatModel(chat: { state: ChatState }) {
         };
   const noNetwork = useOffline();
   /** This chat's own offline model isn't ready (#6980): what it is waiting for, and the way to get it back. */
-  const recovery = pinned && pinned !== device ? deviceRecovery(pinned, editorModels, settings?.ai.editorModel ?? null, noNetwork) : null;
+  const recovery =
+    pinned && pinned !== device
+      ? deviceRecovery(pinned, editorModels, settings?.ai.editorModel ?? null, noNetwork, settings?.ai.editorPrecision)
+      : null;
   const offline = useSyncExternalStore(
     predictRecipient || installed ? watchNetwork : ignoreNetwork,
     () => (predictRecipient || installed) && navigator.onLine === false,

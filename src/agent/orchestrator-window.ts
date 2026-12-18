@@ -79,6 +79,7 @@ export function fit(attempt: RunAttempt, step: Pick<FittedStep, 'system' | 'tool
     argumentsOf: decodedArguments,
     revision: readRevision(attempt),
     evictParts,
+    device: !!attempt.ad.onDevice || isLocalStudent(teacher),
     // A teacher's (#4919) is fitted as its target's request, which replays none of the teacher's provider data.
     replay: !teacher
   });
@@ -400,7 +401,8 @@ export function endIfTooLong(attempt: RunAttempt, step: SentStep): Promise<void>
       isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n),
       argumentsOf: decodedArguments,
       revision: readRevision(attempt),
-      evictParts: true
+      evictParts: true,
+      device: isLocalStudent(teacher)
     });
     if (teaching.overflow && actual.contextWindowKnown) {
       if (changedHere(attempt)) return stopAtLimit(attempt, "the teacher's context limit", 'context limit');

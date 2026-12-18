@@ -1,9 +1,9 @@
 import { expect, describe, it, vi } from 'vitest';
 import type { LocalStudent } from '@shared/ai-students';
 import { studentModel } from '@shared/ai-students';
-import type { EditorModelStatus } from '@shared/editor-models';
+import type { EditorModelStatus, EditorPrecision } from '@shared/editor-models';
 import { DeviceModels } from '../../src/main/on-device';
-import type { EditorPlan } from '../../src/main/editor-models/catalogue';
+import { editorInstallKey, type EditorPlan } from '../../src/main/editor-models/catalogue';
 import { EditorFileError, type ReportDownload } from '../../src/main/editor-models/files';
 import { EditorModelService } from '../../src/main/editor-models/service';
 import type { LoadedEditor } from '../../src/main/editor-models/runtime';
@@ -11,26 +11,27 @@ import type { LoadedEditor } from '../../src/main/editor-models/runtime';
 const small = 'local-0.8b',
   large = 'local-2b';
 function prepare(installed: LocalStudent[] = [], downloads = true, update?: LocalStudent, busy = () => false) {
-  const saved = new Set(installed);
+  const key = (p: EditorPlan) => editorInstallKey(p.target, p.precision);
+  const saved = new Set<string>(installed);
   const device = new DeviceModels();
   const events: EditorModelStatus[] = [];
-  const installedBytes = new Map<LocalStudent, number>();
+  const installedBytes = new Map<string, number>();
   const files = {
     retireOlder: vi.fn(async (_plan: EditorPlan) => {}),
     inspect: vi.fn(async (p: EditorPlan) => ({
-      installed: saved.has(p.target),
-      update: p.target === update && !saved.has(p.target),
-      received: saved.has(p.target) ? p.bytes : (installedBytes.get(p.target) ?? 0)
+      installed: saved.has(key(p)),
+      update: key(p) === update && !saved.has(key(p)),
+      received: saved.has(key(p)) ? p.bytes : (installedBytes.get(key(p)) ?? 0)
     })),
     install: vi.fn(async (p: EditorPlan, stop: AbortSignal, report: ReportDownload) => {
       stop.throwIfAborted();
       report(p.bytes, true);
-      saved.add(p.target);
+      saved.add(key(p));
       return p.pin;
     }),
     remove: vi.fn(async (p: EditorPlan) => {
-      saved.delete(p.target);
-      installedBytes.delete(p.target);
+      saved.delete(key(p));
+      installedBytes.delete(key(p));
     })
   };
   const memory = vi.fn(() => ({ total: 16 * 1024 ** 3, available: 6 * 1024 ** 3 }));
@@ -61,11 +62,30 @@ function prepare(installed: LocalStudent[] = [], downloads = true, update?: Loca
     files,
     emit: (s) => events.push(s)
   });
-  const row = async (target: LocalStudent) => (await service.status()).models.find((m) => m.target === target)!;
+  const row = async (target: LocalStudent, precision: EditorPrecision = 'q6') =>
+    (await service.status()).models.find((m) => m.target === target && m.precision === precision)!;
   return { device, service, files, create, load, unload, memory, close, row, saved, installedBytes, events };
 }
 
 describe('editor installations and the lifetime of a pinned chat', () => {
+  it('offers the largest model separately without evicting the one in use when the recommendation changes', async () => {
+    const { service, device, memory, create, files, row } = prepare([small, large, 'local-4b']);
+    memory.mockReturnValue({ total: 32 * 1024 ** 3, available: 12 * 1024 ** 3 });
+    expect((await service.status()).models.filter((m) => m.precision === 'q6').map((item) => item.target)).toEqual([
+      'local-2b',
+      'local-0.8b',
+      'local-4b'
+    ]);
+    expect((await service.status()).recommended).toBe('local-4b');
+    await service.sync(true, 'local-4b');
+    await vi.waitFor(() => expect(device.target).toBe('local-4b'));
+    memory.mockReturnValue({ total: 32 * 1024 ** 3, available: 5 * 1024 ** 3 });
+    expect(await service.status()).toMatchObject({ recommended: large, active: 'local-4b' });
+    expect((await row('local-4b')).phase).toBe('ready');
+    expect(create).toHaveBeenCalledOnce();
+    expect(files.install).not.toHaveBeenCalled();
+  });
+
   it('refreshes the recommendation without switching or downloading for a saved chat', async () => {
     const { service, device, files, memory, create, row, load } = prepare([large, small]);
     await service.sync(true, large, 'restore');
@@ -115,6 +135,79 @@ describe('editor installations and the lifetime of a pinned chat', () => {
     expect(device.target).toBe(large);
     expect((await row(small)).phase).toBe('installed');
     expect(create.mock.calls.map(([plan]) => plan.target)).toEqual([small, large, small, large]);
+    expect(files.install).not.toHaveBeenCalled();
+    await service.dispose();
+  });
+
+  it('installs another precision without switching, then rolls back a failed start and keeps both copies', async () => {
+    const { service, load, row, files, device, create, close, saved } = prepare([large]);
+    await service.sync(true, large);
+    await vi.waitFor(() => expect(device.target).toBe(large));
+    expect(await service.switchSize(large, 'q4')).toBe(false);
+    expect(await row(large, 'q4')).toBeUndefined();
+    expect(await row(large, 'q5')).toMatchObject({ phase: 'available' });
+    await service.act(large, 'download', 'q5');
+    await vi.waitFor(async () => expect(await row(large, 'q5')).toMatchObject({ phase: 'installed' }));
+    expect(await service.status()).toMatchObject({ active: large, activePrecision: 'q6' });
+    expect(create).toHaveBeenCalledTimes(1);
+    load.mockRejectedValueOnce(new Error('out of memory'));
+    expect(await service.switchSize(large, 'q5', 'compact')).toBe(false);
+    await vi.waitFor(async () =>
+      expect(await service.status()).toMatchObject({ active: large, activePrecision: 'q6', performance: 'auto' })
+    );
+    expect(await row(large, 'q5')).toMatchObject({ phase: 'error', canReload: true });
+    expect(await service.switchSize(large, 'q5', 'compact')).toBe(true);
+    await service.sync(true, large, 'activate', 'q5', 'compact');
+    expect(await service.status()).toMatchObject({ activePrecision: 'q5', performance: 'compact', resolvedPerformance: 'compact' });
+    expect(create.mock.calls.map(([p]) => [p.precision, p.buffers])).toEqual([
+      ['q6', 'balanced'],
+      ['q5', 'compact'],
+      ['q6', 'balanced'],
+      ['q5', 'compact']
+    ]);
+    expect(close).toHaveBeenCalledTimes(3);
+    expect(saved).toEqual(new Set([large, large + '-q5']));
+    await service.act(large, 'remove', 'q6');
+    expect(saved).toEqual(new Set([large + '-q5']));
+    expect(await row(large, 'q5')).toMatchObject({ phase: 'ready', inMemory: true });
+    expect(files.install).toHaveBeenCalledTimes(1);
+    await service.dispose();
+  });
+
+  it('changes buffer size with no network access, retaining standby and restoring a working choice on failure', async () => {
+    const { service, device, create, load, files, memory, row } = prepare([small], false);
+    await service.sync(true, small);
+    await vi.waitFor(() => expect(device.target).toBe(small));
+    expect(await service.switchSize(small, 'q6', 'fast')).toBe(true);
+    memory.mockReturnValue({ total: 8 * 1024 ** 3, available: 2 * 1024 ** 3 });
+    expect((await service.status()).resolvedPerformance).toBe('fast');
+    load.mockRejectedValueOnce(new Error('runtime failure'));
+    expect(await service.switchSize(small, 'q6', 'compact')).toBe(false);
+    await vi.waitFor(() => expect(device.target).toBe(small));
+    expect(await service.status()).toMatchObject({ performance: 'fast', resolvedPerformance: 'fast' });
+    await service.act(small, 'unload', 'q6');
+    expect(await service.switchSize(small, 'q6', 'auto')).toBe(true);
+    expect(create.mock.calls.map(([p]) => p.buffers)).toEqual(['balanced', 'fast', 'compact', 'fast', 'compact']);
+    expect(load.mock.calls.at(-1)?.[1]).toBe('restore');
+    expect((await row(small)).inMemory).toBeFalsy();
+    expect(files.install).not.toHaveBeenCalled();
+    await service.dispose();
+  });
+
+  it('respects a memory target for advice without switching a model or restarting unchanged buffers', async () => {
+    const { service, memory, device, create, files } = prepare([large]);
+    memory.mockReturnValue({ total: 32 * 1024 ** 3, available: 12 * 1024 ** 3 });
+    await service.sync(true, large);
+    await vi.waitFor(() => expect(device.target).toBe(large));
+    expect((await service.status()).recommended).toBe('local-4b');
+    expect(await service.switchSize(large, 'q6', 'auto', 4)).toBe(true);
+    await service.sync(true, large, 'activate', 'q6', 'auto', 4);
+    expect(await service.status()).toMatchObject({ memoryTarget: 4, active: large, recommended: large });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(await service.switchSize(large, 'q6', 'auto', 2)).toBe(true);
+    await service.sync(true, large, 'activate', 'q6', 'auto', 2);
+    expect(await service.status()).toMatchObject({ memoryTarget: 2, active: large, recommended: small, resolvedPerformance: 'compact' });
+    expect(create).toHaveBeenCalledTimes(2);
     expect(files.install).not.toHaveBeenCalled();
     await service.dispose();
   });

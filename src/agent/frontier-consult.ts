@@ -208,6 +208,11 @@ const ALONE = 'Carry on with your own judgment.';
 export async function runConsultFrontier(args: ConsultFrontierArgs, host: ConsultToolHost, callId: string): Promise<ToolOutcome> {
   if (!host.consultFrontier)
     return toolError('SCOPE_MISMATCH', `No frontier model can be consulted from this request. ${ALONE}`, { recoverable: false });
+  // A model sometimes fills an extra parallel call with an empty template.
+  // Reject it before resolving files, prompting the author or using a question.
+  const question = args.question.trim().normalize('NFKC');
+  if (!/[\p{L}\p{N}]/u.test(question) || /^(?:[<[({]\s*)?(?:placeholder|todo|question)(?:\s*[>\])}])?[.!?]*$/i.test(question))
+    return toolError('INVALID_ARGUMENT', 'Ask one specific design question. Skip the consultation if you already have what you need.');
   const paths = [...new Set(args.files ?? [])];
   let files: ConsultFile[] = [];
   if (paths.length) {
