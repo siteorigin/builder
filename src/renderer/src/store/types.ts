@@ -1,4 +1,5 @@
 /** The editor store's types: the dialogs, held edits, notices and requests its state is made of. Nothing here runs. */
+import type { LocalStudent } from '@shared/ai-students';
 import type { RecordTable } from '@shared/record-table';
 import type {
   BackupPasswordAsk,
@@ -62,6 +63,8 @@ export type Modal =
       tab?: string;
       provider?: ProviderId;
       focus?: 'developer-mode' | 'git-snapshots' | 'keyboard-shortcuts' | 'ai-features';
+      /** The offline editor's size to bring into view and focus, from Welcome's Offline editor row (#6979). */
+      editorModel?: LocalStudent;
     }
   | {
       kind: 'export';

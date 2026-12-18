@@ -219,6 +219,9 @@ export function SettingsModal() {
   const [viewed, setViewed] = useState<ProviderId | null>(modal?.kind === 'settings' && modal.provider ? modal.provider : null);
   // Asked to set one provider up (a chat's model menu): focus starts on its row, so the next Tab enters its setup.
   const [askedFor] = useState(viewed);
+  // Asked for one size of the offline editor (Welcome, #6979): kept until its row, which waits on main, has been shown.
+  const [revealModel, setRevealModel] = useState(modal?.kind === 'settings' ? (modal.editorModel ?? null) : null);
+  const modelRevealed = useCallback(() => setRevealModel(null), []);
   const [tab, setTab] = useState<string>(modal?.kind === 'settings' && modal.tab ? modal.tab : 'general');
   const [showKey, setShowKey] = useState(false);
   const [keys, setKeys] = useState<Record<ProviderId, string>>({ siteorigin: '', openai: '', anthropic: '', local: '' });
@@ -2255,7 +2258,7 @@ export function SettingsModal() {
                   </div>
                   {aiOn && (
                     <>
-                      <EditorModels status={editorModels} />
+                      <EditorModels status={editorModels} reveal={revealModel} onRevealed={modelRevealed} />
                       {/* Nothing set up yet, there is no model to choose: the providers come first (#3772). The list
                           keeps its place either way, so connecting one leaves its open setup where it is. */}
                       {!firstVisit && (

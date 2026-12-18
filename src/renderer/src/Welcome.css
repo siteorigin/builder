@@ -146,6 +146,38 @@
   .welcome-side .welcome-action .welcome-new {
     flex: none;
   }
+  /* Offline editor says where its downloads stand, and the next step, on lines of their own under its name (#6979). */
+  .welcome-side .welcome-offline {
+    flex: none;
+    align-items: flex-start;
+    padding-block: 7px;
+  }
+  .welcome-side .welcome-offline .ico {
+    margin-top: 1px;
+  }
+  .welcome-offline-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .welcome-offline-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .welcome-side .welcome-action.welcome-offline .kbd {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+  }
+  .welcome-side .welcome-offline .sub {
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
   /* Shortcuts are hints, set the way menus set them: the keys alone in the quiet ink, on the rows' right edge. Spelled
      out (Ctrl+Shift+N, on Windows and Linux) they are untracked, so they share the name's line in the narrow rail. */
   .welcome-side .welcome-action .kbd {

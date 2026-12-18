@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Download, Pause, Play, RotateCw, Trash2 } from 'lucide-react';
 import type { EditorModelAction, EditorModelInfo, EditorModelStatus } from '@shared/editor-models';
 import { localStudentBase, localStudentName, STUDIO_ONE, type LocalStudent } from '@shared/ai-students';
@@ -20,7 +20,7 @@ function engine(info: EditorModelInfo, status: EditorModelStatus) {
   return status.platform === 'win32-x64' ? 'Vulkan or CPU' : 'CPU';
 }
 
-function describe(info: EditorModelInfo, status: EditorModelStatus, chosen: boolean) {
+function describe(info: EditorModelInfo, status: EditorModelStatus, selected: boolean, chosen: boolean) {
   const { phase, target, received, bytes } = info;
   switch (phase) {
     case 'downloading':
@@ -34,7 +34,8 @@ function describe(info: EditorModelInfo, status: EditorModelStatus, chosen: bool
       if (!info.inMemory) return chosen ? 'Default for new chats. Loads on your next request.' : 'Loads on your next request.';
       return chosen ? 'Default for new chats' : 'Ready on this computer';
     case 'installed':
-      return chosen ? 'Start the model to use it for new chats' : 'Downloaded';
+      if (chosen) return 'Start the model to use it for new chats';
+      return selected ? 'Downloaded. Start the model to edit offline.' : 'Downloaded. To edit with it, choose Use for new chats.';
     case 'update':
       return 'Update to use this model with this version of Studio';
     case 'error':
@@ -44,12 +45,35 @@ function describe(info: EditorModelInfo, status: EditorModelStatus, chosen: bool
   }
 }
 
-export function EditorModels({ status }: { status: EditorModelStatus | null }) {
+export function EditorModels({
+  status,
+  reveal = null,
+  onRevealed
+}: {
+  status: EditorModelStatus | null;
+  /** The size to bring into view and focus once its row is here. Asked once: `onRevealed` withdraws it. */
+  reveal?: LocalStudent | null;
+  onRevealed?: () => void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
   const ai = useStore((s) => s.settings?.ai);
   const offline = useOffline();
   const [pending, setPending] = useState<LocalStudent | null>(null);
   const inChat = useStore((s) => !!s.runStatus || Object.keys(s.aiRuns ?? {}).length > 0);
   const saving = useStore((s) => s.settingsSaving > 0);
+  const here = !!status && !!ai?.enabled;
+  useEffect(() => {
+    if (!reveal || !here) return;
+    const row = list.current?.querySelector<HTMLElement>(`[data-editor-model="${reveal}"]`);
+    // Settings starts on the section's tab while the models are read. Focus moved on from there is the author's.
+    const at = document.activeElement;
+    if (row && (!at || at === document.body || at.id === 'settings-tab-ai')) {
+      row.scrollIntoView({ block: 'center' });
+      // The row, not its button: the button can be off, and changes with the download.
+      row.focus({ preventScroll: true });
+    }
+    onRevealed?.();
+  }, [reveal, here, onRevealed]);
   if (!status || !ai?.enabled) return null;
   const busy = status.models.some((m) => m.phase === 'verifying' || m.phase === 'loading' || m.phase === 'downloading');
   const locked = !!pending || saving;
@@ -86,7 +110,7 @@ export function EditorModels({ status }: { status: EditorModelStatus | null }) {
       <h4 className="settings-group-title" id="editor-model-title">
         Offline editor
       </h4>
-      <div className="settings-group editor-models" role="group" aria-labelledby="editor-model-title">
+      <div ref={list} className="settings-group editor-models" role="group" aria-labelledby="editor-model-title">
         {status.unavailable ? (
           <p className="settings-row">{status.unavailable}</p>
         ) : (
@@ -120,9 +144,18 @@ export function EditorModels({ status }: { status: EditorModelStatus | null }) {
               const verb = paused ? 'Resume' : failed ? 'Repair' : update ? 'Update' : 'Download';
               const reload = failed && info.canReload && selected;
               const size = formatBytes(bytes);
-              const caption = describe(info, status, chosen);
+              const caption = describe(info, status, selected, chosen);
               return (
-                <div key={target} className="settings-row editor-model" data-editor-model={target} data-phase={phase}>
+                <div
+                  key={target}
+                  className="settings-row editor-model"
+                  data-editor-model={target}
+                  data-phase={phase}
+                  role="group"
+                  aria-label={name}
+                  aria-describedby={`editor-model-${target}-state`}
+                  tabIndex={-1}
+                >
                   <div className="editor-model-line">
                     <div className="editor-model-title">
                       <strong>{name}</strong>
@@ -138,7 +171,7 @@ export function EditorModels({ status }: { status: EditorModelStatus | null }) {
                   </div>
                   <div className="editor-model-line">
                     <div className="editor-model-copy">
-                      <p>{caption}</p>
+                      <p id={`editor-model-${target}-state`}>{caption}</p>
                       <small>6-bit {engine(info, status)}</small>
                     </div>
                     <div className="editor-model-buttons">
