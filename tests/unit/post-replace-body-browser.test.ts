@@ -13,8 +13,8 @@ import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { assetUsages } from '@pipeline/apply';
 import { run } from './fixtures/seo-site';
-// Imported only so a change to the writer reaches this test through the import graph (test:changed runs the tests a
-// branch's changes reach). The page bundles the writer for the browser below.
+// Imported only so a change to the writer reaches this test through the import graph, so test:changed names it
+// and the stabilize pass runs it. The page bundles the writer for the browser below.
 import '../../src/renderer/src/panels/PostWriter.tsx?raw';
 import '../../src/renderer/src/lib/post-dom.ts?raw';
 
@@ -41,14 +41,14 @@ const ENTRY = [
   "  flushSync(() => createRoot(document.getElementById('writer')).render(h('div', null, h(PostWriter, { hidden: false }), h(PostInspectorHost))));",
   '};',
   // Main's side of an edit and of History: each edit a step, Undo and Redo moving between them.
-  'window.past = []; window.future = [];',
+  'window.keys = []; window.past = []; window.future = [];',
   'const show = (state, s) => { const revision = s.revision + 1; useStore.setState({ snapshot: { ...s, state, revision, history: { canUndo: window.past.length > 0, canRedo: window.future.length > 0, entries: [] } } }); return revision; };',
   'window.edit = async (batch) => {',
   '  await new Promise((r) => setTimeout(r, 20));',
   '  const s = useStore.getState().snapshot;',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== s.revision) return { ok: false, revision: s.revision, error: { code: 'STALE_REVISION', message: 'Stale' } };",
   '  const r = applyOperations(s.state, batch.operations);',
-  '  window.past.push(s.state); window.future = [];',
+  '  window.past.push(s.state); window.keys.push(batch.coalesceKey); window.future = [];',
   '  return { ok: true, revision: show(r.state, s), results: r.results };',
   '};',
   'window.step = async (action) => {',
@@ -65,6 +65,7 @@ const ENTRY = [
 
 const BRIDGE = `
   const answers = {
+    'edit.plainText': () => Promise.resolve('Plain words'),
     'project.apply': (batch) => window.edit(batch),
     'project.undo': () => window.step('undo'),
     'project.redo': () => window.step('redo'),
@@ -128,7 +129,7 @@ describe.skipIf(!browserInstalled)('replacing a body that opens with a heading (
   let browser: Browser;
   let built: { script: string; styles: string };
   let page: Page;
-  let errors: string[];
+  let errors: string[] = [];
 
   async function open(body: RichText) {
     const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
@@ -152,6 +153,11 @@ describe.skipIf(!browserInstalled)('replacing a body that opens with a heading (
     );
     await page.locator('#writer .post-title-input').waitFor();
     await page.locator('#writer .post-body').focus();
+  }
+  /** Close the writer, with nothing thrown in it. */
+  async function close() {
+    await page?.context().close();
+    expect(errors).toEqual([]);
   }
   const saved = () => page.evaluate<RichText>('window.savedBody()');
   const blank = () => page.evaluate<boolean>(`document.querySelector('#writer .post-body').hasAttribute('data-empty')`);
@@ -184,8 +190,7 @@ describe.skipIf(!browserInstalled)('replacing a body that opens with a heading (
     await browser?.close();
   }, 60_000);
   afterEach(async () => {
-    await page?.context().close();
-    expect(errors).toEqual([]);
+    await close();
   });
 
   it('saves words typed over everything as a paragraph, and one Undo brings the body back', async () => {
@@ -205,7 +210,7 @@ describe.skipIf(!browserInstalled)('replacing a body that opens with a heading (
       await select(0, 0, 1, 8, backwards);
       await page.keyboard.type('They');
       await expect.poll(saved).toEqual([p('They with your customers.'), p('Then we draw.')]);
-      await page.context().close();
+      await close();
     }
   });
 
@@ -218,7 +223,8 @@ describe.skipIf(!browserInstalled)('replacing a body that opens with a heading (
     ];
     for (const last of ends)
       for (const first of [
-        { type: 'h3' as const, spans: [{ text: 'Bold', strong: true as const }, { text: ' start' }] },
+        { type: 'h4' as const, spans: [{ text: 'Bold', strong: true as const }, { text: ' start' }] },
+        { type: 'h3' as const, spans: [{ text: 'See ' }, { text: 'us', link: { type: 'url' as const, target: 'https://example.com/' } }] },
         { ...h2('Place'), id: 'place' }
       ]) {
         await open([first, p('Words'), last]);
@@ -226,7 +232,7 @@ describe.skipIf(!browserInstalled)('replacing a body that opens with a heading (
         await page.keyboard.type('New');
         await expect.poll(async () => (await saved()).map((b) => b.type)).toEqual(['p']);
         expect(await page.locator('#writer .post-body').textContent()).toBe('New');
-        await page.context().close();
+        await close();
       }
   });
 
@@ -237,13 +243,13 @@ describe.skipIf(!browserInstalled)('replacing a body that opens with a heading (
     await expect.poll(saved).toEqual([{ type: 'p', spans: [{ text: 'Pasted ' }, { text: 'words', strong: true }] }]);
     await page.keyboard.press('Meta+z');
     await expect.poll(saved).toEqual(ENTRY_BODY);
-    await page.context().close();
+    await close();
 
     await open(ENTRY_BODY);
     await selectAll();
     await paste('', 'Plain words');
     await expect.poll(saved).toEqual([p('Plain words')]);
-    await page.context().close();
+    await close();
 
     await open(ENTRY_BODY);
     await select(0, 0, 1, 8);
@@ -260,7 +266,7 @@ describe.skipIf(!browserInstalled)('replacing a body that opens with a heading (
     await ime.send('Input.insertText', { text: '日本' });
     await expect.poll(saved).toEqual([p('日本')]);
     expect(await page.locator('#writer .post-body').innerHTML()).toBe('<p>日本</p>');
-    await page.context().close();
+    await close();
 
     // Given up, what it replaced is gone all the same, and no heading is left.
     await open(ENTRY_BODY);
@@ -295,7 +301,7 @@ describe.skipIf(!browserInstalled)('replacing a body that opens with a heading (
           '<p><br></p>'
         ]);
         expect(await blank()).toBe(true);
-        await page.context().close();
+        await close();
       }
     await open(ENTRY_BODY);
     await selectAll();
@@ -310,7 +316,7 @@ describe.skipIf(!browserInstalled)('replacing a body that opens with a heading (
     await page.locator('#writer .post-body > h2').click({ clickCount: 3 });
     await page.keyboard.type('New title');
     await expect.poll(saved).toEqual([h2('New title'), ...ENTRY_BODY.slice(1)]);
-    await page.context().close();
+    await close();
 
     // Emptied first, and before a list, which the browser would put the new words in.
     const list = { type: 'ul' as const, items: [[{ text: 'One' }]] };
@@ -319,25 +325,115 @@ describe.skipIf(!browserInstalled)('replacing a body that opens with a heading (
     await page.keyboard.press('Delete');
     await page.keyboard.type('New title');
     await expect.poll(saved).toEqual([h2('New title'), list]);
-    await page.context().close();
+    await close();
 
     // One paragraph pasted over the same selection, made backwards.
     await open(ENTRY_BODY);
     await select(0, 0, 1, 0, true);
     await paste('<p>New title</p>', 'New title');
     await expect.poll(saved).toEqual([h2('New title'), ...ENTRY_BODY.slice(1)]);
-    await page.context().close();
+    await close();
 
     await open(ENTRY_BODY);
     await select(0, 0, 0, 15);
     await page.keyboard.type('New title');
     await expect.poll(saved).toEqual([h2('New title'), ...ENTRY_BODY.slice(1)]);
-    await page.context().close();
+    await close();
 
     // Partway into the heading, its first words stay, and so does the heading.
     await open(ENTRY_BODY);
     await select(0, 10, 2, 13);
     await page.keyboard.type('well');
     await expect.poll(saved).toEqual([h2('Listening well')]);
+  });
+
+  it('makes a paragraph of one pasted over the heading and part of the text, and of Paste and Match Style', async () => {
+    await open(ENTRY_BODY);
+    await select(0, 0, 1, 8);
+    await paste('<p>One</p>', 'One');
+    await expect.poll(saved).toEqual([p('One with your customers.'), p('Then we draw.')]);
+    await close();
+
+    await open(ENTRY_BODY);
+    await selectAll();
+    await page.keyboard.press('Meta+Shift+v');
+    await expect.poll(saved).toEqual([p('Plain words')]);
+  });
+
+  it('leaves no heading when Enter replaces the selection', async () => {
+    for (const key of ['Enter', 'Shift+Enter']) {
+      await open(ENTRY_BODY);
+      await selectAll();
+      await page.keyboard.press(key);
+      await page.keyboard.type('New');
+      await expect.poll(saved).toEqual([p(key === 'Enter' ? 'New' : '\nNew')]);
+      await close();
+    }
+  });
+
+  it('counts a rule or a table selected whole, and replaces a body that starts with a table (#6519)', async () => {
+    for (const body of [
+      [h2('Head'), { type: 'hr' as const }],
+      [table, p('Words')]
+    ] as RichText[]) {
+      await open(body);
+      await selectAll();
+      await page.keyboard.type('New');
+      await expect.poll(saved).toEqual([p('New')]);
+      await page.keyboard.press('Meta+z');
+      await expect.poll(saved).toEqual(body);
+      await close();
+    }
+  });
+
+  it('retypes a triple-clicked heading before a rule, and keeps the rule', async () => {
+    await open([h2('Head'), { type: 'hr' }, p('Words')]);
+    await page.locator('#writer .post-body > h2').click({ clickCount: 3 });
+    await page.keyboard.type('New');
+    await expect.poll(saved).toEqual([h2('New'), { type: 'hr' }, p('Words')]);
+  });
+
+  it('deletes only what is selected when that is not everything', async () => {
+    // To the end of the body, from inside its first paragraph.
+    await open([p('One two'), p('Three')]);
+    await select(0, 3, 1, 5);
+    await page.keyboard.press('Delete');
+    await expect.poll(saved).toEqual([p('One')]);
+    await close();
+
+    // From its start, with words left at its end.
+    await open(ENTRY_BODY);
+    await select(0, 0, 2, 5);
+    await page.keyboard.press('Delete');
+    await expect.poll(saved).toEqual([p('we draw.')]);
+    await close();
+
+    // A block of code's indentation is part of it.
+    await open([{ type: 'pre', spans: [{ text: '  foo' }] }, p('x')]);
+    await select(0, 2, 1, 1);
+    await page.keyboard.press('Delete');
+    expect(await page.locator('#writer .post-body > pre').count()).toBe(1);
+    await close();
+
+    // The words of a table's only cell: the table stays.
+    await open([p('x')]);
+    await page.evaluate(`document.querySelector('#writer .post-body').innerHTML = '<table><tbody><tr><td>Tide</td></tr></tbody></table>'`);
+    await select(0, 0, 0, 4);
+    await page.keyboard.press('Delete');
+    expect(await page.locator('#writer .post-body td').count()).toBe(1);
+  });
+
+  it('keeps what was typed before a replacement as an undo step of its own', async () => {
+    await open(ENTRY_BODY);
+    await select(0, 15, 0, 15);
+    await page.keyboard.type('!');
+    await expect.poll(async () => (await saved())[0]).toEqual(h2('Listening first!'));
+    await selectAll();
+    await page.keyboard.type('New');
+    await expect.poll(saved).toEqual([p('New')]);
+    // Saves with one key join as one step of the project's History.
+    const keys = await page.evaluate<string[]>('window.keys');
+    expect(keys.at(-1)).toBeTruthy();
+    expect(keys.at(-1)).not.toBe(keys[0]);
   });
 });

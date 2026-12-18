@@ -2397,14 +2397,18 @@ export function quoteEnter(root: HTMLElement): (() => boolean) | null {
   };
 }
 
-/** Whether nothing but spaces stands before the point in `within` (or after it, a break that holds its line open aside). */
+/**
+ * Whether nothing stands before the point in `within` (or after it, a break that holds its line open aside). Spaces there
+ * do not count, but in a block of code, where they are its indentation.
+ */
 function atEdge(within: Node, node: Node, offset: number, side: 'before' | 'after'): boolean {
+  const blank = (t: Node, data: string) => !data || (!t.parentElement?.closest('pre') && !/\S/.test(data));
   const none = (nodes: Node[]) =>
-    nodes.every((n, i) => (n.nodeType === Node.TEXT_NODE ? !/\S/.test((n as Text).data) : side === 'after' && !i && n.nodeName === 'BR'));
+    nodes.every((n, i) => (n.nodeType === Node.TEXT_NODE ? blank(n, (n as Text).data) : side === 'after' && !i && n.nodeName === 'BR'));
   const beside = (parent: Node, i: number) => [...parent.childNodes].slice(...(side === 'before' ? [0, i] : [i]));
   if (node.nodeType === Node.TEXT_NODE) {
     const { data } = node as Text;
-    if (/\S/.test(side === 'before' ? data.slice(0, offset) : data.slice(offset))) return false;
+    if (!blank(node, side === 'before' ? data.slice(0, offset) : data.slice(offset))) return false;
   } else if (!none(beside(node, offset))) return false;
   for (let n = node; n !== within; n = n.parentNode!) {
     const i = [...n.parentNode!.childNodes].indexOf(n as ChildNode);
@@ -2414,12 +2418,13 @@ function atEdge(within: Node, node: Node, offset: number, side: 'before' | 'afte
 }
 
 /**
- * Before a selection that covers a whole heading is replaced (#6921). One that runs on into the words of a later block
- * makes the heading a paragraph: the browser keeps the first block it deletes into, so the new words would take the style
+ * Before a selection that covers a whole heading is replaced (#6921). One that runs on into the words of a later block, or
+ * over a whole picture, table or rule, makes the heading a paragraph: the browser keeps the first block it deletes into, so the new words would take the style
  * of a heading that is gone. One that only reaches the start of the next block, as a triple click on the heading makes
  * it, ends with the heading instead: the browser would pull that block's words into it. Any other is left as it is.
+ * `before` runs just before the text changes.
  */
-export function readyHeading(root: HTMLElement): void {
+export function readyHeading(root: HTMLElement, before: () => void = () => {}): void {
   const doc = root.ownerDocument;
   const sel = doc.getSelection();
   if (!sel?.rangeCount || sel.isCollapsed) return;
@@ -2434,12 +2439,23 @@ export function readyHeading(root: HTMLElement): void {
   later.setStartAfter(heading);
   if (range.comparePoint(later.startContainer, later.startOffset) !== 0) return;
   later.setEnd(endContainer, endOffset);
-  if (!/\S/.test(later.toString())) {
+  const whole = [...root.children].some((el) => {
+    const held = doc.createRange();
+    held.selectNode(el);
+    return (
+      /^(HR|FIGURE|TABLE)$/.test(el.tagName) &&
+      later.comparePoint(held.startContainer, held.startOffset) === 0 &&
+      later.comparePoint(held.endContainer, held.endOffset) === 0
+    );
+  });
+  if (!whole && !/\S/.test(later.toString())) {
     const next = heading.nextElementSibling;
-    if (/\S/.test(heading.textContent ?? '') && next?.contains(endContainer) && atEdge(next, endContainer, endOffset, 'before'))
+    const reaches = later.collapsed || (!!next?.contains(endContainer) && atEdge(next, endContainer, endOffset, 'before'));
+    if (reaches && /\S/.test(heading.textContent ?? ''))
       sel.setBaseAndExtent(startContainer, startOffset, heading, heading.childNodes.length);
     return;
   }
+  before();
   const p = doc.createElement('p');
   const at = (node: Node, offset: number) => [node === heading ? p : node, offset] as const;
   const anchor = at(sel.anchorNode!, sel.anchorOffset);
@@ -2475,14 +2491,16 @@ function clearing(root: HTMLElement): (() => void) | null {
  * What a `beforeinput` event is about to do to the selection: a function that clears the writer when it deletes
  * everything (the writer cancels the event, runs it, and counts it as typed), else null, with a heading it covers made
  * ready (readyHeading). Words dragged are left to the browser, which still has to find them, and so is a correction, whose
- * words may not be the ones selected.
+ * words may not be the ones selected. `before` runs just before either changes the text, so the words typed until then are
+ * an undo step of their own.
  */
-export function replaceInput(root: HTMLElement, e: Pick<InputEvent, 'inputType' | 'isComposing'>): (() => void) | null {
+export function replaceInput(root: HTMLElement, e: Pick<InputEvent, 'inputType' | 'isComposing'>, before: () => void): (() => void) | null {
   const deletes = /^delete(?!ByDrag)/.test(e.inputType);
   if (e.isComposing || (!deletes && !/^insert(Text|Paragraph|LineBreak)$/.test(e.inputType))) return null;
   const clear = deletes ? clearing(root) : null;
-  if (!clear) readyHeading(root);
-  return clear;
+  if (clear) return () => (before(), clear());
+  readyHeading(root, before);
+  return null;
 }
 
 /** The code element `node` is in, within `root`, if it is in one. */

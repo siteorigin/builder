@@ -1388,8 +1388,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         commandRef.current(() => void shortcut());
         return;
       }
-      // Everything deleted leaves an empty paragraph, and words over a whole heading and more start one.
-      const clear = draft.isComposing || !el.isContentEditable ? null : replaceInput(el, e);
+      // Everything deleted leaves an empty paragraph, and words over a whole heading and more start one. What
+      // was typed before is a step of its own, so one Undo brings back the text as it was replaced.
+      const clear = draft.isComposing || !el.isContentEditable ? null : replaceInput(el, e, () => draft.newStep());
       if (clear) {
         e.preventDefault();
         clear();
@@ -4667,7 +4668,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                     }}
                     onCompositionStart={(e) => {
                       // The browser deletes what is selected once this has run, and puts the composed words there.
-                      if (e.currentTarget.isContentEditable) readyHeading(e.currentTarget);
+                      if (e.currentTarget.isContentEditable) readyHeading(e.currentTarget, () => draft.newStep());
                       composed.current = composingAfter(e.currentTarget) ?? composingInLink(e.currentTarget);
                       draft.compositionStart();
                     }}
