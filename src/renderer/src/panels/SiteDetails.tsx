@@ -2,7 +2,7 @@
  * Site details (#2894): the website's name, default search description, public address, language and direction, its
  * favicon and sharing image, and who publishes it. Shown in the Site settings workspace; every field saves on its own.
  */
-import { useCallback, useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import type { EntityKind, ProjectState, SiteIdentity } from '@shared/types';
 import { languageSelectorSets } from '@generator/index';
 import './SiteStyles.css';
@@ -12,6 +12,7 @@ import { editHeaderLogo, shownHeaderLogo } from '../lib/edit-header-logo';
 import { offeredRightTabs } from '../lib/right-rail';
 import { isRemoteShell } from '../lib/remote-session';
 import { openSiteStyles } from '../lib/actions';
+import { openEditorDestination } from '../lib/open-destination';
 import { Disclosure } from '../components/Disclosure';
 import { OptionSelect } from '../components/OptionSelect';
 import { ChoiceField, DraftInput, Field, SwitchRow, useLockedFields, type DraftHandle, type DraftProblem } from '../components/ui';
@@ -24,7 +25,15 @@ import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
 import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { inheritedSiteText, otherSiteLanguages, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
-import { clearedHoursIn, clearedHoursNote, clearingHoursNote, publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
+import {
+  clearedHoursIn,
+  clearedHoursNote,
+  clearingHoursNote,
+  ownContactLinks,
+  ownLinksNote,
+  publisherDetailNotes,
+  type BusinessDetail
+} from '@engine/business-details';
 import {
   ADDRESS_PARTS,
   BUSINESS_TYPES,
@@ -298,8 +307,28 @@ function IdentityFields({
   // Keyed by the project's opening: text one project refused never shows in the next.
   const key = (field: string) => `identity-${field}-${workspaceKey}`;
   // Where the sections, links and footer show each contact detail, which change with it (#1368).
-  const shown = publisherDetailNotes(state);
+  const shown = useMemo(() => publisherDetailNotes(state), [state]);
   const shownAt = (detail: BusinessDetail) => shown[detail];
+  // The call and email links that go to a number or address of their own, each with a way to it (#6856).
+  const ownLinks = useMemo(() => ownContactLinks(state), [state]);
+  const ownNote = (detail: 'telephone' | 'email') => {
+    const note = ownLinksNote(ownLinks, detail);
+    return (
+      note && (
+        <span className="field-hint-note">
+          {note.links.map(({ name, says, place }) => (
+            <Fragment key={JSON.stringify(place) + name}>
+              <button type="button" className="link-btn linked-text" onClick={() => openEditorDestination(place)}>
+                {name}
+              </button>{' '}
+              {says}{' '}
+            </Fragment>
+          ))}
+          {note.closing}
+        </span>
+      )
+    );
+  };
   // An hours field emptied and not saved yet, and the hours cleared earlier that pages still say (#6528).
   const [noPeriods, setNoPeriods] = useState(false);
   const [noNote, setNoNote] = useState(false);
@@ -448,7 +477,12 @@ function IdentityFields({
         key={key('telephone')}
         id="site-identity-telephone"
         label="Telephone"
-        hint="With the country code"
+        hint={
+          <>
+            With the country code
+            {ownNote('telephone')}
+          </>
+        }
         info={shownAt('telephone')}
         placeholder="+27 21 555 0134"
         value={identity.telephone}
@@ -460,6 +494,7 @@ function IdentityFields({
         key={key('email')}
         id="site-identity-email"
         label="Email"
+        hint={ownNote('email')}
         info={shownAt('email')}
         value={identity.email}
         check={(v) => refusalOf(checkEmail(v))}

@@ -44,6 +44,7 @@ const ENTRY = [
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', state }, pageId: state.site.homePageId, selection: null, leftTab: null, workspace: null, postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
   "  flushSync(() => root.render(h('div', null, h('div', { id: 'dock-panel-inspect' }, h(Inspector)), h(Centre))));",
   '};',
+  'window.chosen = () => { const s = useStore.getState(); return { pageId: s.pageId, nodeId: s.selection?.nodeId }; };',
   "window.where = () => { const s = useStore.getState(); const a = document.activeElement; return { leftTab: s.leftTab, group: s.siteSettingsGroup, toasts: s.toasts.map((t) => t.text), focused: a && a !== document.body ? a.id || a.closest('[id]')?.id || a.tagName : null }; };"
 ].join('\n');
 
@@ -315,6 +316,34 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
     expect(await tagline.textContent()).toBe('Shows the site’s description, so changing it in Site details changes this too.');
     await tagline.getByRole('button', { name: 'Site details' }).click();
     await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [], focused: 'site-description' });
+  });
+
+  it('goes from Telephone to the call button with its own number, and says so beside the field (#6856)', async () => {
+    const { s, pageId, nodeId } = contactDetails();
+    const node = s.pages[pageId].nodes[nodeId] as InstanceNode;
+    node.props.actionLabel = 'Call to book';
+    node.props.actionLink = { type: 'tel', target: '+27215550146' };
+    s.site.identity = { ...s.site.identity, telephone: '+27 21 555 0157' };
+    await page.evaluate(
+      ([st, pg]) =>
+        (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, {
+          pageId: pg,
+          leftTab: 'site',
+          workspace: 'site',
+          siteSettingsGroup: 'details'
+        }),
+      [s, pageId] as const
+    );
+    const telephone = page.locator('#site-identity-telephone');
+    await telephone.waitFor();
+    const hint = page.locator(`[id="${(await telephone.getAttribute('aria-describedby'))!.split(' ')[0]}"]`);
+    const title = s.pages[pageId].title;
+    expect(await hint.locator('.field-hint-note').textContent()).toBe(
+      `“Call to book” on “${title}” dials +27215550146. Changing Telephone here won’t change that link.`
+    );
+    await hint.getByRole('button', { name: `“Call to book” on “${title}”` }).click();
+    const selected = () => page.evaluate(() => (globalThis as unknown as { chosen: () => { pageId: string; nodeId?: string } }).chosen());
+    await expect.poll(selected).toEqual({ pageId, nodeId });
   });
 
   it('leaves the words plain where Site details is closed to the author, in Content mode', async () => {
