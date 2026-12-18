@@ -116,12 +116,38 @@ function collapseOf(el) {
   }
 }
 
+/** On a button with no link while it is selected itself: the editor's rings are drawn around it, not its dashes. */
+export const UNLINKED_SELECTED = 'data-so-unlinked-selected';
+/**
+ * Marks the buttons with no link that the selection's rings are drawn around: one selected itself, or one that is all a
+ * code placement shows. One inside a larger selection keeps its dashes. `els` are the selected elements, `boxes` theirs.
+ */
+function markUnlinked(els, boxes) {
+  const want = new Set();
+  els.forEach((el, i) => {
+    const own = ownBoxOf(el);
+    // Through the prototype: a form's control named "hasAttribute" would hide the form's own.
+    if (!Element.prototype.hasAttribute.call(own, 'data-so-unlinked')) return;
+    if (own !== el) {
+      // A code placement showing more beside the button: its rings are around all of it.
+      const a = boxes[i];
+      const b = rectOf(own, true);
+      if (!a || !b || a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height) return;
+    }
+    want.add(own);
+  });
+  // Any other element with the mark: the last selection's, or a copy made of a marked one (a duplicate's stand-in).
+  for (const el of document.querySelectorAll(`[${UNLINKED_SELECTED}]`)) if (!want.has(el)) el.removeAttribute(UNLINKED_SELECTED);
+  for (const el of want) if (!el.hasAttribute(UNLINKED_SELECTED)) el.setAttribute(UNLINKED_SELECTED, '');
+}
+
 export function sendRects() {
   const t0 = bridge.timeRects ? performance.now() : 0;
   const selEls = bridge.selected ? findAll(bridge.selected) : [];
   // Only what the page shows: a selection in a closed disclosure's body has no box, rather than one over what follows
   // the disclosure (#6423).
   const selBoxes = selEls.map((el) => rectOf(el, true));
+  markUnlinked(selEls, selBoxes);
   sampleSelection(selEls, selBoxes);
   const sel = selBoxes.filter(Boolean);
   // Each selected element with no size (an empty container, a wrapper with nothing in it) is reported where it sits,
