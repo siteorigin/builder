@@ -817,8 +817,8 @@ export class ExportCoordinator {
     full: boolean;
   } | null = null;
 
-  /** The way of publishing a read was last asked for because Site settings › Deployment changed (#6991). */
-  private modeAsked: boolean | null = null;
+  /** A read asked for because Site settings › Deployment changed (#6991), until it settles: asked once per switch. */
+  private modeReading: { session: ProjectSession; full: boolean } | null = null;
 
   private publishingRead: Promise<void> = Promise.resolve();
 
@@ -4333,9 +4333,10 @@ export class ExportCoordinator {
     const authored = asked ? await s.authoredDigest(this.authoredHashes) : null;
     authoring();
     if (this.context.session !== s) return;
-    // The records were written again while the files were read (a publish began sending, say): what was read is older
-    // than what is shown, so it is read again in place rather than shown; a few times, then by the next refresh.
-    if (writes !== this.publishWrites) {
+    // Published another way since the read began (#6991), or the records written again meanwhile (a publish began
+    // sending, say): what was read is older than what is shown, so it is read again in place rather than shown; a few
+    // times, then by the next refresh.
+    if (writes !== this.publishWrites || runsOnNode(s.state.site) !== full) {
       if (overtaken < 3) return this.readPublishingNow(s, overtaken + 1);
       return void this.publishingNext(s);
     }
@@ -4406,13 +4407,15 @@ export class ExportCoordinator {
     const known = this.publishState;
     if (!known || known.session !== s || s.readOnly) return;
     const full = runsOnNode(s.state.site);
-    if (full === known.full) {
-      this.modeAsked = null;
-      return;
-    }
-    if (this.modeAsked === full) return;
-    this.modeAsked = full;
-    void this.refreshPublishing(s);
+    if (full === known.full) return;
+    const asked = this.modeReading;
+    if (asked?.session === s && asked.full === full) return;
+    const reading = { session: s, full };
+    this.modeReading = reading;
+    // Settled, it is asked again by the next change while the way read still isn't this one (a read that failed, say).
+    void this.refreshPublishing(s).finally(() => {
+      if (this.modeReading === reading) this.modeReading = null;
+    });
   }
 
   /** Files of the open project may have changed: look at its publishing state, and its endpoints, once they have settled. */

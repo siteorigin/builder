@@ -147,13 +147,18 @@ describe.skipIf(!browserInstalled)('the hosted preview in Share (#6991)', { time
     expect(await p.getByTestId('share-hosted-preview-url').innerText()).toBe(PREVIEW);
     const said = await shown.innerText();
     expect(said).toMatch(/Published as a preview Nov 27, 2026, 3:30\s?PM\./u);
-    expect(said).toContain('your website isn’t live until you publish it');
+    expect(said).toContain('It has an address of its own, apart from your live site, which doesn’t show it.');
     expect(said).not.toContain('Vercel');
     // The published website still offers to publish: the preview is no live address.
     expect(await p.getByTestId('share-published').innerText()).toContain('publish your website');
     await shown.getByRole('button', { name: 'Copy preview address' }).click();
     await expect.poll(() => p.evaluate('window.__copied')).toEqual([PREVIEW]);
-    // Opening Share and copying asked the host for nothing: no publish, no preview made or published live.
+    // Closed and opened again from the toolbar: still offered. Opening Share and copying asked the host for nothing,
+    // no publish, no preview made or published live.
+    await p.keyboard.press('Escape');
+    await shown.waitFor({ state: 'detached' });
+    await p.locator('.share-btn').click();
+    await shown.waitFor();
     const calls = (await p.evaluate('window.__calls')) as string[];
     expect(calls.filter((c) => /hosting|publish|deploy|preview/i.test(c))).toEqual([]);
   });
@@ -165,28 +170,53 @@ describe.skipIf(!browserInstalled)('the hosted preview in Share (#6991)', { time
     expect(await published.innerText()).not.toContain(PREVIEW);
     const shown = section(p);
     expect(await p.getByTestId('share-hosted-preview-url').innerText()).toBe(PREVIEW);
-    expect(await shown.innerText()).toContain('your live site doesn’t show it until you publish the preview live');
+    expect(await shown.innerText()).toContain('apart from your live site');
     expect(await shown.innerText()).not.toContain(LIVE);
     await published.getByRole('button', { name: 'Copy published address' }).click();
     await shown.getByRole('button', { name: 'Copy preview address' }).click();
     await expect.poll(() => p.evaluate('window.__copied')).toEqual([LIVE, PREVIEW]);
   });
 
-  it('keeps Vercel’s warning that visitors may have to sign in', async () => {
+  it('keeps Vercel’s warning that visitors may have to sign in, said with Copy too, and only for Vercel', async () => {
     const p = await open(target({ provider: 'vercel', host: 'Vercel' }));
-    expect(await p.getByTestId('share-hosted-preview-vercel').innerText()).toContain('Vercel may ask visitors to sign in');
+    const warning = p.getByTestId('share-hosted-preview-vercel');
+    expect(await warning.innerText()).toContain('Vercel may ask visitors to sign in');
+    expect(await warning.innerText()).toContain('someone without a Vercel account');
+    const described = await section(p).getByRole('button', { name: 'Copy preview address' }).getAttribute('aria-describedby');
+    expect(described?.split(' ')).toContain(await warning.getAttribute('id'));
+    await setTarget(p, target({ provider: 'cloudflare', host: 'Cloudflare' }));
+    expect(await warning.count()).toBe(0);
   });
 
   it('follows a preview replaced, published live or discarded while Share is open, and says one on its way', async () => {
     const p = await open(target());
+    // A publish to the live site is no new preview.
+    await p.evaluate(`window.__store.setState({ hostingRun: { id: 'r0', opening: 'w1', busy: true } })`);
+    expect(await section(p).innerText()).not.toContain('A new preview is being published');
     // A new preview being published: the one kept is still offered, its replacement said.
     await p.evaluate(`window.__store.setState({ hostingRun: { id: 'r1', opening: 'w1', busy: true, preview: true } })`);
     expect(await section(p).innerText()).toContain('A new preview is being published');
+    await section(p).getByRole('button', { name: 'Copy preview address' }).click();
+    await section(p).getByRole('button', { name: 'Copied' }).waitFor();
     const next = 'https://dpl_3--bookshop.netlify.app/';
-    await p.evaluate(`window.__store.setState({ hostingRun: null })`);
+    await p.evaluate(`window.__store.setState({ hostingRun: { id: 'r1', opening: 'w1', busy: false, preview: true } })`);
     await setTarget(p, target({ preview: { url: next, createdAt: '2026-11-28T09:00:00.000Z' } }));
     expect(await p.getByTestId('share-hosted-preview-url').innerText()).toBe(next);
+    expect(await section(p).innerText()).toMatch(/Published as a preview Nov 28, 2026, 9:00\s?AM\./u);
     expect(await section(p).innerText()).not.toContain('A new preview is being published');
+    // The new address isn't said to be copied already, and Copy copies it.
+    await section(p).getByRole('button', { name: 'Copy preview address' }).click();
+    await expect.poll(() => p.evaluate('window.__copied')).toEqual([PREVIEW, next]);
+    // Discarded before anything went live: offered no more.
+    await setTarget(p, target({ preview: undefined }));
+    await section(p).waitFor({ state: 'detached' });
+    await setTarget(p, target({ preview: { url: next, createdAt: '2026-11-28T09:00:00.000Z' } }));
+    await section(p).waitFor();
+    // Another destination chosen, with none of its own: the old one isn't offered.
+    await setTarget(p, target({ bindingId: 'hb_2', site: 'bookshop-two', preview: undefined }));
+    await section(p).waitFor({ state: 'detached' });
+    await setTarget(p, target({ preview: { url: next, createdAt: '2026-11-28T09:00:00.000Z' } }));
+    await section(p).waitFor();
     // Published live: the live site has the address, the preview is gone.
     await setTarget(p, target({ state: 'live', url: LIVE, publishedAt: '2026-11-28T09:30:00.000Z', preview: undefined }));
     await section(p).waitFor({ state: 'detached' });

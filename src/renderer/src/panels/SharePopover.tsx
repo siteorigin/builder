@@ -538,12 +538,26 @@ function PublishedWebsite({ publish }: { publish: () => void }) {
 function HostedPreview() {
   const target = useStore((s) => s.snapshot?.publishStatus?.hostTarget);
   const replacing = useStore(previewingSite);
+  const preview = target?.preview;
+  if (!target || !preview) return null;
+  // Its own copy state for each preview: one copied, or one that couldn't be, says nothing of the next.
+  return <PreviewAddress key={preview.url} preview={preview} vercel={target.provider === 'vercel'} replacing={replacing} />;
+}
+
+function PreviewAddress({
+  preview,
+  vercel,
+  replacing
+}: {
+  preview: { url: string; createdAt: string };
+  vercel: boolean;
+  replacing: boolean;
+}) {
   const titleId = useId();
   const addressId = useId();
   const saidId = useId();
+  const signInId = useId();
   const [copied, copy] = useCopyAddress();
-  const preview = target?.preview;
-  if (!target || !preview) return null;
   const made = madeOn(preview.createdAt);
   return (
     <section className="share-published" aria-labelledby={titleId} data-testid="share-hosted-preview">
@@ -553,18 +567,20 @@ function HostedPreview() {
       </span>
       <p className="share-hint" id={saidId}>
         {made ? `Published as a preview ${made}. ` : ''}
-        {target.publishedAt
-          ? 'It has an address of its own: your live site doesn’t show it until you publish the preview live.'
-          : 'It has an address of its own: your website isn’t live until you publish it.'}
-        {' It keeps working after you close SiteOrigin Studio.'}
+        It has an address of its own, apart from your live site, which doesn’t show it. It keeps working after you close SiteOrigin Studio.
         {replacing ? ' A new preview is being published, with a new address once it is ready.' : ''}
       </p>
-      {target.provider === 'vercel' && (
-        <p className="share-hint" data-testid="share-hosted-preview-vercel">
+      {vercel && (
+        <p className="share-hint" id={signInId} data-testid="share-hosted-preview-vercel">
           {VERCEL_PREVIEW_SIGN_IN}
         </p>
       )}
-      <button type="button" className="btn btn-sm" aria-describedby={`${addressId} ${saidId}`} onClick={() => copy(preview.url)}>
+      <button
+        type="button"
+        className="btn btn-sm"
+        aria-describedby={`${addressId} ${saidId}${vercel ? ` ${signInId}` : ''}`}
+        onClick={() => copy(preview.url)}
+      >
         <Copy aria-hidden="true" /> {copied === 'yes' ? 'Copied' : 'Copy preview address'}
       </button>
       <CopiedAddress copied={copied} quietSuccess />

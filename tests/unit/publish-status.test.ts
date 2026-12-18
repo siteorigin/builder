@@ -92,6 +92,8 @@ describe('publishStatus', () => {
     expect(status(live, { host })?.hostTarget).toMatchObject({ state: 'live', url: 'https://books.example/', preview });
     const newer = record({ publishedAt: '2026-05-04T10:00:00.000Z' });
     expect(status(live, { host, git: newer })).toMatchObject({ by: 'git', hostTarget: { preview } });
+    // A Git repository published to since, before any publish live at the host: still offered.
+    expect(status(withPreview, { git: newer })).toMatchObject({ by: 'git', hostTarget: { state: 'never', preview } });
     // None kept: none said.
     expect(status(targets, {})?.hostTarget).not.toHaveProperty('preview');
   });

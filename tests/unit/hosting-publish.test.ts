@@ -7299,12 +7299,21 @@ describe('a preview before the live site (#3882)', () => {
   });
 
   it('tells the editor of the preview kept, for Share to offer its address, as it is made, replaced, discarded or published live (#6991)', async () => {
-    const { c, binding, host } = await previewing();
+    const { c, binding, host, sent } = await previewing();
     const shown = () => c.snapshot()!.publishStatus?.hostTarget;
+    // What the editor was told, not only what it would read: the last publish status sent to it.
+    const told = () =>
+      sent
+        .flatMap((m) => {
+          const [channel, payload] = m as [string, { fields?: { publishStatus?: { hostTarget?: { preview?: unknown } } } }];
+          return channel === 'project:changed' && payload.fields?.publishStatus ? [payload.fields.publishStatus] : [];
+        })
+        .at(-1)?.hostTarget?.preview;
     // Before anything is published live: the preview alone, with no live address.
     const first = await preview(c, binding.id, 'pv1');
     if (!first.ok || !('preview' in first)) throw new Error(JSON.stringify(first));
     expect(shown()).toMatchObject({ state: 'never', preview: { url: first.preview.url, createdAt: first.preview.createdAt } });
+    expect(told()).toEqual({ url: first.preview.url, createdAt: first.preview.createdAt });
     expect(shown()).not.toHaveProperty('url');
     // Replaced: only the new one is offered.
     const second = await preview(c, binding.id, 'pv2');
@@ -7318,6 +7327,7 @@ describe('a preview before the live site (#3882)', () => {
     // Discarded: offered no more.
     expect(await c.hostingDiscardPreview({ bindingId: binding.id, deployId: second.preview.deployId })).toMatchObject({ ok: true });
     expect(shown()).not.toHaveProperty('preview');
+    expect(told()).toBeUndefined();
     // Published live: used up, offered no more.
     const third = await preview(c, binding.id, 'pv3');
     if (!third.ok || !('preview' in third)) throw new Error(JSON.stringify(third));
@@ -7341,6 +7351,12 @@ describe('a preview before the live site (#3882)', () => {
     // A static site again: its target's preview is offered again, as it is still kept there.
     expect((await c.apply({ operations: [{ type: 'site.update', deployTarget: 'static' }] })).ok).toBe(true);
     await vi.waitFor(() => expect(c.snapshot()!.publishStatus?.hostTarget?.preview?.url).toBe(made.preview.url));
+    // Switched there and back before the read the first switch asked for lands: what that read found isn't kept.
+    expect((await c.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] })).ok).toBe(true);
+    expect((await c.apply({ operations: [{ type: 'site.update', deployTarget: 'static' }] })).ok).toBe(true);
+    await vi.waitFor(() => expect(c.snapshot()!.publishStatus?.hostTarget?.preview?.url).toBe(made.preview.url));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(c.snapshot()!.publishStatus?.hostTarget?.preview?.url).toBe(made.preview.url);
     // Another site chosen: the new target has none.
     const other = await c.hostingCreateSite('netlify', 'team_books', 'bookshop-two');
     if (!other.ok) throw new Error(other.message);
