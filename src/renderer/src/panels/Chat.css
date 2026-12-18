@@ -3749,8 +3749,11 @@
     gap: 6px 8px;
   }
   /* Setting AI up under a conversation (#6837): the strip's own edges inset it. Short of height, the strip scrolls rather
-     than push the message box out of the panel. */
-  .chat-connect.setting-up {
+     than push the message box out of the panel or take the last of the conversation. */
+  .chat.setting-up > .chat-body {
+    min-height: 72px;
+  }
+  .chat.setting-up > .chat-connect {
     flex: 0 1 auto;
     min-height: 96px;
     overflow-y: auto;

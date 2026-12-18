@@ -4,7 +4,7 @@
  * not set up opens Settings at its setup.
  * The real Chat panel and store run in a real browser over a fake preload bridge that records what it is asked.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
@@ -45,6 +45,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Chat } from ${src('renderer/src/panels/Chat')};`,
   `import { useStore, variationsKey } from ${src('renderer/src/store')};`,
+  `import { writePageWithAi } from ${src('renderer/src/lib/actions')};`,
   "const time = '2026-11-27T00:00:00.000Z';",
   'window.mount = (state, providers, provider) => {',
   "  const settings = { ai: { provider, models: { openai: 'gpt-a', anthropic: 'claude-a', local: '' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: true }, developerMode: false };",
@@ -57,7 +58,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  'window.so = { handoff: () => useStore.setState((s) => ({ chatDrafts: {}, chatFocus: { workspaceKey: "w", pageId: s.pageId, at: Date.now() } })), show: (id, messages) => useStore.setState({ conversation: { id, title: "Models", createdAt: time, messages } }), drafted: () => useStore.getState().chatDrafts.c_m, shots: (list) => useStore.setState({ chatScreenshots: { c_m: list } }), arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, variationsStage: () => useStore.getState().designVariations, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
+  'window.so = { patch: (p) => useStore.setState(p), write: () => { useStore.setState({ chatDrafts: {} }); writePageWithAi(useStore.getState().pageId); }, show: (id, messages) => useStore.setState({ conversation: { id, title: "Models", createdAt: time, messages } }), drafted: () => useStore.getState().chatDrafts.c_m, shots: (list) => useStore.setState({ chatScreenshots: { c_m: list } }), arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, variationsStage: () => useStore.getState().designVariations, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
 ].join('\n');
 
 /**
@@ -506,85 +507,176 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     const hasFocus = (el: Locator) => expect.poll(() => el.and(page.locator(':focus')).count()).toBe(1);
     const show = (id: string, messages: object[]) =>
       page.evaluate(([i, m]) => (globalThis as unknown as { so: { show(...a: unknown[]): void } }).so.show(i, m), [id, messages] as const);
-    /** Write with AI's message box, forced open with no provider, with a request typed in it. */
+    const unset = [free, hosted('openai', false), hosted('anthropic', false), local(false)];
+    const patch = (p: object) => page.evaluate((x) => (globalThis as unknown as { so: { patch(p: object): void } }).so.patch(x), p);
+    const setProviders = (list: ProviderStatus[]) => page.evaluate(`so.providers(${JSON.stringify(list)})`);
+    /** Write with AI with no provider: the message box it forces open, with a request typed in it. */
     const write = async (providers: ProviderStatus[], messages: object[] = []) => {
       await mount(providers, 'openai');
       await show('c_m', messages);
-      await page.evaluate('so.handoff()');
+      await page.evaluate('so.write()');
       await hasFocus(box());
       await box().fill(REQUEST);
     };
+    const pick = async (name: string) => {
+      await connect().click();
+      await choices().getByRole('menuitem', { name, exact: true }).click();
+      await expect.poll(() => choices().count()).toBe(0);
+    };
+    const FREE = 'Set up free SiteOrigin AI';
+    const OWN = 'Use your own key or local model';
 
-    for (const [where, messages] of [
-      ['an empty chat', []],
-      ['a conversation with messages', earlier]
+    for (const [where, messages, place] of [
+      ['an empty chat', [], '.chat-empty'],
+      ['a conversation with messages', earlier, '.chat-connect']
     ] as const)
       it(`offers the setup’s two choices, and keeps the draft through them, in ${where}`, async () => {
-        await write([free, hosted('openai', false), hosted('anthropic', false), local(false)], [...messages]);
+        await write(unset, [...messages]);
+        const setup = page.locator(place);
+        await setup.getByRole('button', { name: FREE, exact: true }).waitFor();
+        expect(await connect().getAttribute('aria-haspopup')).toBe('menu');
         await connect().click();
-        expect(await choices().getByRole('menuitem').allInnerTexts()).toEqual([
-          'Set up free SiteOrigin AI',
-          'Use your own key or local model'
-        ]);
-        expect(await modal()).toBeNull();
+        await expect.poll(() => choices().getByRole('menuitem').allInnerTexts()).toEqual([FREE, OWN]);
         // Escape leaves everything as it was.
         await page.keyboard.press('Escape');
         await hasFocus(connect());
         // The free choice is confirmed in the chat, after what it receives; Back returns to the button it came from.
-        await connect().click();
-        await choices().getByRole('menuitem', { name: 'Set up free SiteOrigin AI', exact: true }).click();
-        await hasFocus(confirmStep());
-        await page.getByText('SiteOrigin receives your messages.', { exact: true }).waitFor();
+        await pick(FREE);
+        await hasFocus(setup.getByRole('heading', { name: 'Use free SiteOrigin AI?', exact: true }));
+        await setup.getByText('SiteOrigin receives your messages.', { exact: true }).waitFor();
         expect(await box().inputValue()).toBe(REQUEST);
-        await page.getByRole('button', { name: 'Back', exact: true }).click();
+        await setup.getByRole('button', { name: 'Back', exact: true }).click();
         await hasFocus(connect());
         expect(await confirmStep().count()).toBe(0);
-        // Your own provider is as direct as it was.
-        await connect().click();
-        await choices().getByRole('menuitem', { name: 'Use your own key or local model', exact: true }).click();
-        expect(await modal()).toEqual({ kind: 'settings', tab: 'ai' });
         // From the keyboard, confirmed: the request waits in the box, and only Send sends it.
-        await connect().focus();
+        await page.keyboard.press('ArrowUp');
+        await hasFocus(choices().getByRole('menuitem', { name: OWN, exact: true }));
+        await page.keyboard.press('Escape');
+        await hasFocus(connect());
         await page.keyboard.press('ArrowDown');
-        await choices().waitFor();
-        await hasFocus(choices().getByRole('menuitem').first());
+        await hasFocus(choices().getByRole('menuitem', { name: FREE, exact: true }));
         await page.keyboard.press('Enter');
         await hasFocus(confirmStep());
-        await page.getByRole('button', { name: 'Use free SiteOrigin AI', exact: true }).click();
+        await setup.getByRole('button', { name: 'Use free SiteOrigin AI', exact: true }).click();
         await hasFocus(box());
+        expect(await confirmStep().count()).toBe(0);
+        await modelButton('Qwen 4 35B-A3B, SiteOrigin AI').waitFor();
         expect(await box().inputValue()).toBe(REQUEST);
+        expect(await modal()).toBeNull();
         for (const path of ['ai.send', 'ai.testProvider', 'app.setSettings']) expect(await calls(path)).toEqual([]);
         await page.getByRole('button', { name: 'Send', exact: true }).click();
         await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
         const [sent] = await calls('ai.send');
         expect(sent[0]).toBe(REQUEST);
+        // About this page, as an edit: only a question names its mode.
+        expect(sent[1]).toMatchObject({ scope: 'page' });
+        expect(sent[1]).not.toHaveProperty('mode', 'ask');
         expect(sent[3]).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a3b' });
       });
 
-    it('returns to the confirm step already open, and puts it away with the conversation', async () => {
-      await write([free, hosted('openai', false)]);
-      await page.getByRole('button', { name: 'Set up free SiteOrigin AI', exact: true }).click();
-      await box().focus();
-      await connect().click();
-      await choices().getByRole('menuitem', { name: 'Set up free SiteOrigin AI', exact: true }).click();
-      await hasFocus(confirmStep());
-      await show('c_other', []);
-      await expect.poll(() => confirmStep().count()).toBe(0);
-      expect(await page.evaluate('so.drafted()')).toBe(REQUEST);
+    it('goes to Settings in one step for your own provider', async () => {
+      await write(unset);
+      await pick(OWN);
+      expect(await modal()).toEqual({ kind: 'settings', tab: 'ai' });
+      expect(await confirmStep().count()).toBe(0);
+      expect(await box().inputValue()).toBe(REQUEST);
     });
 
-    it('opens Settings at once where the free tier isn’t offered, or another provider is set up', async () => {
-      for (const providers of [
-        [hosted('openai', false), hosted('anthropic', false)],
-        [free, hosted('openai', false), hosted('anthropic', true)]
-      ]) {
-        await write(providers);
+    it('offers the same setup under a conversation with no message box open', async () => {
+      await mount(unset, 'openai');
+      await show('c_m', earlier);
+      const strip = page.locator('.chat-connect');
+      await strip.getByRole('button', { name: FREE, exact: true }).click();
+      await hasFocus(confirmStep());
+      await strip.getByRole('button', { name: 'Back', exact: true }).click();
+      await hasFocus(strip.getByRole('button', { name: FREE, exact: true }));
+      await strip.getByRole('button', { name: OWN, exact: true }).click();
+      expect(await modal()).toEqual({ kind: 'settings', tab: 'ai' });
+    });
+
+    it('returns to the confirm step already open, and puts it away with the conversation', async () => {
+      for (const messages of [[], earlier]) {
+        await write(unset, messages);
+        await page.getByRole('button', { name: FREE, exact: true }).click();
+        await hasFocus(confirmStep());
+        await box().focus();
+        await pick(FREE);
+        await hasFocus(confirmStep());
+        // Back goes to the last control that asked for it.
+        await page.keyboard.press('Escape');
+        await hasFocus(connect());
+        await pick(FREE);
+        await hasFocus(confirmStep());
+        await show('c_other', messages);
+        await expect.poll(() => confirmStep().count()).toBe(0);
+        expect(await page.evaluate('so.drafted()')).toBe(REQUEST);
+        await context.close();
+      }
+    });
+
+    it('closes its menu once another provider is set up, and never confirms in a conversation opened since', async () => {
+      await write(unset);
+      await connect().click();
+      await choices().waitFor();
+      await setProviders([free, hosted('openai', false), hosted('anthropic', true), local(false)]);
+      await expect.poll(() => choices().count()).toBe(0);
+      await setProviders(unset);
+      // The conversation changes in the frame between the choice and its confirm step.
+      await connect().click();
+      await choices().waitFor();
+      await page.evaluate(() => {
+        const row = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+          (r) => r.textContent === 'Set up free SiteOrigin AI'
+        )!;
+        row.click();
+        (globalThis as unknown as { so: { show(...a: unknown[]): void } }).so.show('c_other', []);
+      });
+      await expect.poll(() => choices().count()).toBe(0);
+      await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+      expect(await confirmStep().count()).toBe(0);
+    });
+
+    it('opens Settings at once where the free tier isn’t offered, or there is another model to choose', async () => {
+      for (const [providers, heading, unloaded] of [
+        [[hosted('openai', false), hosted('anthropic', false)], 'Set up the AI assistant', false],
+        [[free, hosted('openai', false), hosted('anthropic', true)], 'Choose another model', false],
+        // This chat's model runs on this computer and isn't loaded.
+        [unset, 'Local model unavailable', true]
+      ] as const) {
+        await write([...providers]);
+        if (unloaded) await patch({ chatModels: { c_m: { provider: 'local', id: 'local-2b', onDevice: 'local-2b' } } });
+        await page.getByRole('heading', { name: heading, exact: true }).waitFor();
         expect(await connect().getAttribute('aria-haspopup')).toBeNull();
         await connect().click();
+        expect(await choices().count()).toBe(0);
         expect(await modal()).toEqual({ kind: 'settings', tab: 'ai' });
         expect(await box().inputValue()).toBe(REQUEST);
         await context.close();
       }
+    });
+
+    it('keeps the conversation, the box and the confirm step in a short panel', async () => {
+      await write(
+        [{ ...free, serviceCheck: { ok: false, cause: 'quota', message: 'Used up for now.' } }, hosted('openai', false)],
+        earlier
+      );
+      for (const file of ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'panels/Chat.css'])
+        await page.addStyleTag({ content: readFileSync(resolve('src/renderer/src', file), 'utf8') });
+      await page.addStyleTag({ content: 'body { margin: 0 } #root { width: 320px; height: 600px }' });
+      await box().fill(`${REQUEST}\n`.repeat(8));
+      await pick(FREE);
+      await hasFocus(confirmStep());
+      const size = async (css: string) => (await page.locator(css).boundingBox())!;
+      const [log, composer, strip] = [await size('.chat-log'), await size('.composer'), await size('.chat-connect')];
+      expect(log.height).toBeGreaterThanOrEqual(72);
+      expect(composer.y).toBeGreaterThanOrEqual(log.y + log.height);
+      expect(strip.y).toBeGreaterThanOrEqual(composer.y + composer.height);
+      expect(strip.y + strip.height).toBeLessThanOrEqual(600);
+      // What doesn't fit is scrolled to.
+      const use = page.getByRole('button', { name: 'Use free SiteOrigin AI', exact: true });
+      await use.scrollIntoViewIfNeeded();
+      const at = (await use.boundingBox())!;
+      expect(at.y + at.height).toBeLessThanOrEqual(strip.y + strip.height);
     });
   });
 

@@ -70,23 +70,30 @@ export function useModelMenu(chat: { state: ChatState; model: ChatModelState; re
   };
   /** Connect to send offers the setup's own two choices first (#6837), not only Settings, where a key is asked for. */
   const offersSetup = settingUp && !!freeTier;
+  const setupOffered = useRef(offersSetup);
+  setupOffered.current = offersSetup;
+  const setupItems = (el: HTMLElement): MenuItem[] => [
+    {
+      label: 'Set up free SiteOrigin AI',
+      icon: <Sparkles />,
+      // Its confirm step, in the setup above or under the conversation, a frame later, once the menu has let go of focus:
+      // for this conversation only, if it is still set up there. The draft stays, and nothing is sent.
+      onSelect: () => {
+        const { conversation, snapshot } = getState();
+        requestAnimationFrame(() => {
+          const now = getState();
+          if (!setupOffered.current || now.conversation?.id !== conversation?.id) return;
+          if (now.snapshot?.workspaceKey !== snapshot?.workspaceKey) return;
+          aiSetup.current?.confirmFree(el);
+        });
+      }
+    },
+    { label: 'Use your own key or local model', icon: <KeyRound />, onSelect: openSettings }
+  ];
   const connectToSend = (el: HTMLElement, focusLast = false) => {
     if (!offersSetup) return openSettings();
-    setupMenu.openAt(
-      el,
-      [
-        {
-          label: 'Set up free SiteOrigin AI',
-          icon: <Sparkles />,
-          // Its confirm step, in the setup above or under the conversation. The draft stays, and nothing is sent.
-          // A frame later, once the menu has let go of focus.
-          onSelect: () => requestAnimationFrame(() => aiSetup.current?.confirmFree(el))
-        },
-        { label: 'Use your own key or local model', icon: <KeyRound />, onSelect: openSettings }
-      ],
-      'Set up AI to send',
-      { focusLast, above: true }
-    );
+    // Read as it draws: with nothing to offer any more (a provider set up meanwhile), it closes.
+    setupMenu.openAt(el, () => (setupOffered.current ? setupItems(el) : []), 'Set up AI to send', { focusLast, above: true });
   };
   /** Make this conversation's model the one new chats start with. */
   const makeDefault = async (m: ChatModel, label: string) => {

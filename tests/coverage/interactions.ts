@@ -6784,6 +6784,11 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/unit/chat-model-menu-browser.test.ts',
         kind: 'unit',
+        step: 'opens Settings at once where the free tier isn’t offered, or there is another model to choose'
+      },
+      {
+        test: 'tests/unit/chat-model-menu-browser.test.ts',
+        kind: 'unit',
         step: 'offers the setup’s two choices, and keeps the draft through them'
       }
     ]

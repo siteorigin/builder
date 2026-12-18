@@ -115,7 +115,7 @@ export function Chat() {
   const { draftLink } = moves;
   const body = (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
-    <div className={`chat${asking ? ' asking' : ''}`} ref={chatRoot}>
+    <div className={`chat${asking ? ' asking' : ''}${settingUp && msgs.length > 0 ? ' setting-up' : ''}`} ref={chatRoot}>
       <ChatHead snap={snap} state={state} model={model} run={run} recipient={recipient} tree={tree} moves={moves} composer={composer} />
       <ChatLog
         snap={snap}
@@ -183,7 +183,7 @@ export function Chat() {
         </div>
       )}
       {!requestsUnavailable && !configured && !asking && msgs.length > 0 && (
-        <div className={`chat-connect${settingUp ? ' setting-up' : ''}`}>
+        <div className="chat-connect">
           {waitingForDevice ? (
             <>
               <span>{waitingForDevice}</span>
