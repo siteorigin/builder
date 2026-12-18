@@ -312,14 +312,31 @@ const inspRule = () =>
   });
 await showRight('inspect');
 const restColour = await inspRule();
-await win.locator('#dock-panel-inspect .panel-body.insp').evaluate((el) => el.scrollBy(0, 60));
+// Short enough to scroll, whatever the selection's fields.
+await win.locator('#dock-panel-inspect .panel-body.insp').evaluate((el) => {
+  el.style.maxHeight = '260px';
+  el.scrollBy(0, 60);
+});
 await pause(200);
 const scrolledColour = await inspRule();
-await win.locator('#dock-panel-inspect .panel-body.insp').evaluate((el) => (el.scrollTop = 0));
+console.log(
+  'inspect body',
+  JSON.stringify(
+    await win
+      .locator('#dock-panel-inspect .panel-body.insp')
+      .evaluate((el) => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight, marked: el.hasAttribute('data-scrolled') }))
+  )
+);
+await win.locator('#dock-panel-inspect .panel-body.insp').evaluate((el) => {
+  el.scrollTop = 0;
+});
 await pause(200);
 console.log('inspect scrolled', JSON.stringify({ restColour, scrolledColour, backColour: await inspRule() }));
 if (CHECK && (restColour === scrolledColour || (await inspRule()) !== restColour))
   failures.push('inspect: the selection head does not draw its edge only while the fields are scrolled');
+await win.locator('#dock-panel-inspect .panel-body.insp').evaluate((el) => {
+  el.style.maxHeight = '';
+});
 await showRight('styles');
 
 // A section of Site styles open, under its own head.
