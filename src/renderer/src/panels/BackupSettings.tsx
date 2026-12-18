@@ -120,14 +120,18 @@ export function BackupStatusLine({
 }) {
   if (status.checking) return null;
   const summary = backupSummary(status);
+  // Where they go, by the folder's name: the card beside the settings shows the folder itself, so only here.
+  const facts: BackupFact[] = status.automatic
+    ? [...summary.facts, { label: 'Backup folder', value: folderName(status.automatic.folder) }]
+    : summary.facts;
   return (
     <div className={`backup-status ${summary.tone}`} data-backup-tone={summary.tone}>
       <div className="backup-status-verdict">
         <BackupVerdict summary={summary} status={status} />
       </div>
-      {summary.facts.length > 0 && (
+      {facts.length > 0 && (
         <Facts className="backup-status-facts">
-          {summary.facts.map((f) => (
+          {facts.map((f) => (
             <span key={f.label} className={f.warn ? 'backup-fact-warn' : undefined}>
               {f.label}:{' '}
               <b>
@@ -495,8 +499,8 @@ function KeepNote({ auto }: { auto: AutomaticBackup }) {
   } else if (count === keep)
     note = keep === 1 ? 'Only the newest is kept, so each new backup replaces the one before it.' : `Each new backup removes the oldest, so the newest ${keep} are kept.`;
   else note = `No backup is removed until there are more than ${keep}.`;
-  // Kept past the number for the files the newest lacks, which no rule above removes.
-  if (spared && keep !== null && count >= keep) note += ` ${spared === 1 ? 'The backup' : 'The backups'} kept for the missing files ${spared === 1 ? 'stays' : 'stay'} as well.`;
+  // Kept past the number for the files the newest lacks, which the rule above doesn't say (the warning does, past it).
+  if (spared && count === keep) note += ` ${spared === 1 ? 'The backup' : 'The backups'} kept for the missing files ${spared === 1 ? 'stays' : 'stay'} as well.`;
   return (
     <div className="backup-keep-note" id="project-backup-keep-note" aria-live="polite">
       {warning && (
