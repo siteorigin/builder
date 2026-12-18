@@ -221,18 +221,22 @@ export function useInsertDrag(canvas: {
   // The page now shows a newer version: what a drag measured on it is measured again.
   useEffect(() => insertDrag.current?.remeasure(), [applied]);
   // Insert's click destination stays with the page as it moves inside its frame (#6828): while it shows, each report
-  // the page sends (as it scrolls, or a box in it moves) is heard, and once they stop for a moment it is measured again.
-  // Counted, so a page that comes back to where it was is measured again too; nothing is drawn again meanwhile.
+  // the page sends (as it scrolls, or a box in it moves) is heard, and it is measured again at most every 120ms while
+  // they keep coming and once after they stop, so a page that never stops reporting (a carousel running) still has it
+  // follow. Counted, so a page that comes back to where it was is measured again too; nothing is drawn again meanwhile.
   const lineOnly = !!treeDrop?.lineOnly;
   const [pageMoved, setPageMoved] = useState(0);
   useEffect(() => {
     if (!lineOnly) return;
     let t: ReturnType<typeof setTimeout> | undefined;
-    const settle = () => {
-      clearTimeout(t);
-      t = setTimeout(() => setPageMoved((n) => n + 1), 120);
+    const due = () => {
+      if (t !== undefined) return;
+      t = setTimeout(() => {
+        t = undefined;
+        setPageMoved((n) => n + 1);
+      }, 120);
     };
-    const stop = onPageReport(settle);
+    const stop = onPageReport(due);
     return () => {
       stop();
       clearTimeout(t);
