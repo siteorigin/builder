@@ -39,6 +39,9 @@ body{margin:0;padding:20px;font:16px/24px sans-serif}
 /* A stacking context around the label that its own z-index could not leave. */
 .stacked .label{transform:translateX(0)}
 .stacked .value{z-index:2}
+.faint .label{opacity:0}
+.inner{display:block;height:100%}
+.cover{position:absolute;inset:0}
 .over{position:relative;width:300px;margin-bottom:20px}
 .over a{position:absolute;inset:0}
 </style></head><body>
@@ -49,6 +52,8 @@ ${method('filled', 'Hidden label', '555 0199', { kind: 'filled' })}
 ${method('underlined', 'Fax', '555 0177', { kind: 'underlined' })}
 <div class="over">${code('below', '<span class="label" data-so-text="title">Other component</span>')}${code('above', '<a class="cover" data-so-text="more"></a>')}</div>
 <div class="over">${code('slotted', '<span class="label" data-so-text="title">Enclosing words</span><a data-so-ctx="page:p" data-so-node="button" class="button"></a>')}</div>
+<div class="over">${code('nested', '<span class="label" data-so-text="title">Nested words</span><div class="cover" data-so-text="wrap"><a data-so-ctx="page:p" data-so-node="inner" class="inner"></a></div>')}</div>
+${method('faint', 'Unseen label', '555 0155', { kind: 'faint' })}
 <script type="module" src="/bridge.js"></script></body></html>`;
 
 type Message = { type: string; payload: Record<string, unknown> };
@@ -79,7 +84,7 @@ const editing = () => frame.evaluate<string | null>(`document.querySelector('[co
 const selected = () => frame.evaluate<string>(`getSelection().toString()`);
 
 /** The pointer off every text, where each link has its whole box back. */
-const away = () => page.mouse.move(650, 480);
+const away = () => page.mouse.move(650, 780);
 /** Everything the bridge has sent so far, once it has all arrived: messages from one frame arrive in order. */
 async function flushed(): Promise<Message[]> {
   await page.evaluate(`window.seen = window.seen.filter((m) => m.type !== 'flushed')`);
@@ -104,7 +109,7 @@ async function editWord(node: string, field: 'label' | 'value', word: string, ed
 describe.skipIf(!browserInstalled)('editing marked text under another text’s link', () => {
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
-    page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+    page = await browser.newPage({ viewport: { width: 800, height: 900 } });
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
@@ -112,7 +117,7 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
       if (url.origin === HOST)
         return route.fulfill({
           contentType: 'text/html',
-          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>`
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:800px"></iframe></body>`
         });
       return route.abort();
     });
@@ -222,6 +227,9 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
   ])('keeps presses on the label in the label while it is edited (%s)', async (node, word, pressed) => {
     await editWord(node, 'label', word, 'e3');
     const p = await wordIn(at(node, 'label'), pressed);
+    // Off the label and back, so it is reached again while it is edited.
+    await away();
+    await expect.poll(() => hitAt(p)).toBe('value');
     await page.mouse.click(p.x, p.y);
     expect(await editing()).toBe('items.label#a');
     await page.mouse.dblclick(p.x, p.y);
@@ -242,9 +250,12 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
     await post('beginTextEdit', { desc: desc('phone', 'label'), editId: 'e5', hit: select.hit, rich: false });
     await expect.poll(editing).toBe('items.label#a');
     // The caret is in the word pressed, not at the end of the text.
-    const offset = await frame.evaluate<number>(`getSelection().anchorOffset`);
-    expect(offset).toBeGreaterThan('Phone '.length);
-    expect(offset).toBeLessThan('Phone number'.length);
+    const caret = await frame.evaluate<{ offset: number; x: number }>(
+      `(() => { const r = getSelection().getRangeAt(0); return { offset: r.startOffset, x: r.getBoundingClientRect().x }; })()`
+    );
+    expect(caret.offset).toBeGreaterThan('Phone '.length);
+    // Within a letter of where it was pressed.
+    expect(Math.abs(caret.x - p.x)).toBeLessThan(10);
     await frame.evaluate(`document.querySelector('${at('phone', 'value')}').firstChild.nodeValue = '555 0100'`);
   });
 
@@ -272,10 +283,56 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
     expect((await flushed()).some((m) => m.type === 'textCancel' || m.type === 'textCommit')).toBe(false);
   });
 
-  it('leaves a press with text that hides what is under it', async () => {
-    const p = await wordIn(at('filled', 'label'), 'Hidden');
+  it.each([
+    ['filled', 'Hidden'],
+    ['faint', 'Unseen']
+  ])('leaves a press with the text on top where the text under it does not show (%s)', async (node, word) => {
+    const p = await wordIn(at(node, 'label'), word);
     await page.mouse.dblclick(p.x, p.y);
-    await expect.poll(async () => (await lastOf('dblclick'))?.bind).toEqual(desc('filled', 'value'));
+    await expect.poll(async () => (await lastOf('dblclick'))?.bind).toEqual(desc(node, 'value'));
+  });
+
+  it('reaches the label again under a pointer that stayed put, over a value the page rendered again', async () => {
+    const p = await wordIn(at('phone', 'label'), 'Phone');
+    await page.mouse.move(p.x, p.y);
+    await expect.poll(() => hitAt(p)).toBe('label');
+    await frame.evaluate(`(() => { const v = document.querySelector('${at('phone', 'value')}'); v.replaceWith(v.cloneNode(true)); })()`);
+    await frame.evaluate(`document.querySelector('${at('phone', 'value')}').removeAttribute('style')`);
+    await expect.poll(() => hitAt(p)).toBe('label');
+  });
+
+  it('gives the value its pointer back where a drag from the label is let go, with no move after it', async () => {
+    await editWord('studio', 'label', 'Studio', 'e8');
+    await page.keyboard.press('End');
+    const from = await wordIn(at('studio', 'label'), 'Studio');
+    const to = await wordIn(at('studio', 'value'), 'Harbor');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 5 });
+    await page.mouse.up();
+    expect(await hitAt(to)).toBe('value');
+  });
+
+  it('keeps the label reached by the pointer through a question about another point of the page', async () => {
+    const p = await wordIn(at('phone', 'label'), 'Phone');
+    const other = await wordIn(at('studio', 'label'), 'Studio');
+    await page.mouse.move(p.x, p.y);
+    await post('pointAt', { requestId: 'q1', x: other.x, y: other.y, parts: true });
+    await expect.poll(async () => (await lastOf('pointed'))?.requestId).toBe('q1');
+    expect((await lastOf('pointed'))?.bind).toEqual(desc('studio', 'label'));
+    expect(await hitAt(p)).toBe('label');
+    expect(await hitAt(other)).toBe('value');
+  });
+
+  it('puts back a style of the page’s own on the value', async () => {
+    const value = `document.querySelector('${at('phone', 'value')}')`;
+    const p = await wordIn(at('phone', 'label'), 'Phone');
+    await frame.evaluate(`${value}.setAttribute('style', 'pointer-events: auto')`);
+    await page.mouse.move(p.x, p.y);
+    await expect.poll(() => hitAt(p)).toBe('label');
+    await away();
+    await expect.poll(() => frame.evaluate(`${value}.style.cssText`)).toBe('pointer-events: auto;');
+    await frame.evaluate(`${value}.removeAttribute('style')`);
   });
 
   it('leaves a press with another component, or content placed in a slot, laid over the text', async () => {
@@ -286,5 +343,9 @@ describe.skipIf(!browserInstalled)('editing marked text under another text’s l
     await page.mouse.click(enclosing.x, enclosing.y);
     await expect.poll(async () => ((await lastOf('select'))?.chain as unknown[])?.[0]).toMatchObject({ node: 'button' });
     expect((await lastOf('select'))?.bind).toBeUndefined();
+    // Placed inside marked text laid over another: still the placed element's, not the text under its wrapper.
+    const nested = await wordIn('[data-so-node="nested"] .label', 'Nested');
+    await page.mouse.click(nested.x, nested.y);
+    await expect.poll(async () => ((await lastOf('select'))?.chain as unknown[])?.[0]).toMatchObject({ node: 'inner' });
   });
 });

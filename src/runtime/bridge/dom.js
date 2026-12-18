@@ -368,7 +368,10 @@ function drawsIcon(el) {
   const drawn = (s) => s.content !== '""' || s.backgroundImage !== 'none' || s.backgroundColor !== 'rgba(0, 0, 0, 0)';
   return layers.length > 0 && layers.every(drawn);
 }
-/** Whether letters of `el` that show are laid out at (x, y): its lines' own boxes, never the room around them. */
+/**
+ * Whether letters of the marked text `el` that show are laid out at (x, y): its lines' own boxes, never the room around
+ * them, nor the letters of other text or content placed inside it.
+ */
 function lettersAt(el, x, y) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
@@ -376,8 +379,8 @@ function lettersAt(el, x, y) {
     if (!n.data.trim()) continue;
     range.selectNodeContents(n);
     for (const r of range.getClientRects())
-      if (x >= r.left && x < r.right && y >= r.top && y < r.bottom && getComputedStyle(n.parentElement).visibility === 'visible')
-        return true;
+      if (x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+        if (markedAt(n) === el && n.parentElement.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return true;
   }
   return false;
 }
@@ -413,7 +416,8 @@ export function endPassing() {
   if (!passing) return;
   const { over, value, priority, styled } = passing;
   passing = null;
-  if (over.style.getPropertyValue('pointer-events') !== 'none') return;
+  const now = [over.style.getPropertyValue('pointer-events'), over.style.getPropertyPriority('pointer-events')];
+  if (now[0] !== 'none' || now[1] !== 'important') return;
   if (value) over.style.setProperty('pointer-events', value, priority);
   else over.style.removeProperty('pointer-events');
   if (!styled && !over.getAttribute('style')) over.removeAttribute('style');
@@ -427,7 +431,8 @@ export function endPassing() {
  */
 export function reachCovered(target, x, y) {
   if (passing) {
-    if (passing.over.isConnected && CONTAINS.call(passing.under, target) && lettersAt(passing.under, x, y)) return target;
+    const { over, under } = passing;
+    if (over.isConnected && markedAt(target) === under && lettersAt(under, x, y) && !lettersAt(over, x, y)) return target;
     endPassing();
     target = document.elementFromPoint(x, y) ?? target;
   }
@@ -444,9 +449,35 @@ export function reachCovered(target, x, y) {
   };
   style.setProperty('pointer-events', 'none', 'important');
   const hit = document.elementFromPoint(x, y);
-  if (hit && CONTAINS.call(under, hit)) return hit;
+  if (hit && markedAt(hit) === under) return hit;
   endPassing();
   return target;
+}
+/** Where the pointer was last, with no button held, and what it was on; null while one is, and off the page. */
+let pointer = null;
+/**
+ * The pointer is at `e` in Edit: what it is on there (reachCovered). Not with a button held: words dragged over keep to
+ * the text the drag began in, until it is let go. The browser looks once for a move and the `mouseover` it sends before
+ * it, so what that one found, with the pointer let through or given back, is what the move is on.
+ */
+export function followPointer(e) {
+  const { clientX: x, clientY: y } = e;
+  const told = e.type === 'mousemove' && pointer && pointer.x === x && pointer.y === y && pointer.on.isConnected;
+  const from = told ? pointer.on : e.target;
+  if (e.buttons) pointer = null;
+  else pointer = { x, y, on: reachCovered(from, x, y) };
+  return pointer ? pointer.on : e.target;
+}
+/** What is under a pointer that stayed put, found again: the page moved under it, or another point was asked about. */
+export function reachAgain() {
+  if (!pointer || bridge.mode !== 'edit') return;
+  const target = document.elementFromPoint(pointer.x, pointer.y);
+  if (target) pointer.on = reachCovered(target, pointer.x, pointer.y);
+}
+/** The pointer left the page. */
+export function pointerLeft() {
+  pointer = null;
+  endPassing();
 }
 /**
  * What a pointer event in Edit is on (see layerOwner and frameAt). A click with no pointer (Enter or Space on a

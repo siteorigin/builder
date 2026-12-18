@@ -17,6 +17,7 @@ import {
   layoutItem,
   ownOrder,
   plainText,
+  reachAgain,
   reachCovered,
   rectOf,
   sameDesc,
@@ -567,7 +568,8 @@ export function installCommands() {
             const at = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y) : null;
             // A pick and a comment pin reach text another text's link is laid over, as the pointer does in Edit.
             const asPick = m.payload.parts === true;
-            const hit = at ? frameAt(asPick || m.payload.pin === true ? reachCovered(at, x, y) : at, x, y) : null;
+            const reaches = asPick || m.payload.pin === true;
+            const hit = at ? frameAt(reaches ? reachCovered(at, x, y) : at, x, y) : null;
             // What a drag is over: a picture under a card's stretched title link is what is there, its elements included. A
             // pick and a comment pin keep to what was hit.
             const under = hit && !asPick && m.payload.pin !== true && !pictureAround(hit) ? pictureUnder(hit, x, y) : null;
@@ -597,7 +599,11 @@ export function installCommands() {
             const els = [];
             const chain = target ? chainFrom(target, asPick, els) : [];
             const word = asPick && hit ? textAt(x, y) : null;
-            endPassing();
+            // Only for this point: the pointer, if it is on the page, has its own text again.
+            if (reaches) {
+              endPassing();
+              reachAgain();
+            }
             const bind = asPick && hit ? textBindAt(hit) : null;
             // The copy of the marked text pressed: the innermost one the point is in, where a copy sits inside another.
             const copies = bind ? findAll(bind) : [];

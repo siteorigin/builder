@@ -6,12 +6,13 @@ import { bridge } from './state.js';
 import {
   chainFrom,
   commandHeld,
-  endPassing,
   eventTarget,
+  followPointer,
   frameAt,
   pinChain,
   pointedAt,
-  reachCovered,
+  pointerLeft,
+  reachAgain,
   sameDesc,
   send,
   textBindAt,
@@ -59,9 +60,8 @@ export function installEditMode() {
     'mousemove',
     (e) => {
       if (bridge.mode !== 'edit') return;
-      // Text covered by another text's link is reached before it is pressed, while text is edited too. Not with a button
-      // held: words dragged over keep to the text the drag began in.
-      const target = e.buttons ? e.target : reachCovered(e.target, e.clientX, e.clientY);
+      // Text covered by another text's link is reached before it is pressed, while text is edited too.
+      const target = followPointer(e);
       if (bridge.editing) return;
       // Report what is under the pointer; the editor decides what that hover means (what a click would
       // select) and sends it back with `track`, which is what gets outlined. While the pointer stays on the
@@ -83,10 +83,22 @@ export function installEditMode() {
     },
     true
   );
-  // Scrolled away from under the pointer: what is there now is found afresh, at the move the browser makes for it.
-  document.addEventListener('scroll', endPassing, { capture: true, passive: true });
+  // So it is where the pointer stayed put: let go after a drag, over text the page rendered again under it (the browser
+  // tells of the element now there, with no move), or over a page that scrolled.
+  for (const t of ['mouseup', 'mouseover']) document.addEventListener(t, (e) => void (bridge.mode === 'edit' && followPointer(e)), true);
+  let scrolled = 0;
+  document.addEventListener(
+    'scroll',
+    () => {
+      scrolled ||= requestAnimationFrame(() => {
+        scrolled = 0;
+        reachAgain();
+      });
+    },
+    { capture: true, passive: true }
+  );
   document.documentElement.addEventListener('mouseleave', () => {
-    endPassing();
+    pointerLeft();
     bridge.pointerAt = null;
     bridge.pointerEl = null;
     bridge.hovered = null;
