@@ -152,6 +152,11 @@ export interface LiveAiTurn {
   request: string;
   reply: string;
   status: RunStatus | null;
+  /**
+   * While it works (#6942): how long it had when this was sent. A length of time, never the host's clock, which the
+   * guest's need not agree with.
+   */
+  workingMs?: number;
   activities: LiveAiActivity[];
   question: LiveAiQuestion | null;
   result: LiveAiResult | null;
@@ -466,6 +471,7 @@ export function readAiTurnEvent(value: unknown): LiveAiTurnEvent | null {
   )
     return null;
   if ((t.ask !== undefined && t.ask !== true) || (t.widened !== undefined && t.widened !== true)) return null;
+  if (t.workingMs !== undefined && !(Number.isSafeInteger(t.workingMs) && (t.workingMs as number) >= 0)) return null;
   let about: LiveAiAbout | undefined;
   if (t.about !== undefined) {
     const a = t.about;
@@ -595,6 +601,7 @@ export function readAiTurnEvent(value: unknown): LiveAiTurnEvent | null {
       request: t.request,
       reply: t.reply,
       status: t.status as RunStatus | null,
+      ...(typeof t.workingMs === 'number' ? { workingMs: t.workingMs } : {}),
       activities,
       question,
       result

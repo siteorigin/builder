@@ -245,7 +245,7 @@ interface Join {
   /** What the last join on the current socket ran into, for the close that follows. */
   refusal: 'resume' | 'full' | null;
   /** This guest's requests to the host's AI (#769): what the host allows, the requests made, and the one running. */
-  ai: { access: LiveAiAccess; turns: LiveAiTurn[]; activeRunId: string | null };
+  ai: { access: LiveAiAccess; turns: LiveAiTurn[]; activeRunId: string | null; workingSince?: number };
   /** What this guest's own Undo and Redo would take in the host's project, as the host last said (#4648). */
   history: LiveHistoryState;
   calls: Map<string, PendingCall>;
@@ -1505,7 +1505,10 @@ export class LiveGuestManager {
     const turn = event.turn;
     const next = at >= 0 ? turns.map((t, i) => (i === at ? turn : t)) : [...turns, turn].slice(-REMOTE_AI_TURNS);
     const activeRunId = turn.result ? (join.ai.activeRunId === turn.runId ? null : join.ai.activeRunId) : turn.runId;
-    this.setAi(join, { ...join.ai, turns: next, activeRunId });
+    // Its working time, from this computer's clock (#6942): the last request's is never carried to another's.
+    let workingSince = activeRunId === join.ai.activeRunId ? join.ai.workingSince : undefined;
+    if (turn.runId === activeRunId) workingSince = turn.workingMs === undefined ? undefined : Date.now() - turn.workingMs;
+    this.setAi(join, { access: join.ai.access, turns: next, activeRunId, ...(workingSince === undefined ? {} : { workingSince }) });
   }
 
   /**
@@ -1520,7 +1523,8 @@ export class LiveGuestManager {
   }
 
   private aiState(join: Join): RemoteAi {
-    return { joinId: join.joinId, access: join.ai.access, turns: join.ai.turns, activeRunId: join.ai.activeRunId };
+    const { access, turns, activeRunId, workingSince } = join.ai;
+    return { joinId: join.joinId, access, turns, activeRunId, ...(workingSince === undefined ? {} : { workingSince }) };
   }
 
   private setAi(join: Join, ai: Join['ai']): void {

@@ -1,6 +1,7 @@
 import { CircleHelp, Square } from 'lucide-react';
 import { getState, openRunThread, stopAiRun, setState } from '../../store';
 import { Spinner } from '../../components/ui';
+import { RunWorkingFor } from '../../components/WorkingFor';
 import { Tooltip } from '../../components/Tooltip';
 import { runPhase } from '../../lib/savestate';
 import type { AiAtWork } from './useAiAtWork';
@@ -54,6 +55,7 @@ export function AiAtWorkCard(canvas: { ai: AiAtWork; bars: CanvasBars }) {
                 <span className="canvas-notice-more">You can look around.</span>
               </>
             )}
+            <RunWorkingFor runId={activeRunId} />
           </span>
           {runStatus !== 'stopping' && (
             <span className="canvas-notice-actions">

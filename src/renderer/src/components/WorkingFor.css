@@ -1,0 +1,10 @@
+@layer components {
+  /* How long the run has worked (#6942): quieter than what it is doing, on its own line under it. */
+  .run-elapsed {
+    display: block;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    color: var(--text-2);
+  }
+}

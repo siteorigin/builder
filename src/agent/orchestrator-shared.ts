@@ -777,6 +777,12 @@ export interface ActiveRun {
   mode: ChatMode;
   abort: AbortController;
   status: RunStatus;
+  /**
+   * How long it had worked when it last paused (#6942), and, while it works, the time that work counts from: waiting its
+   * turn or for the author's answer is not work, and nor is stopping. Kept by setStatus.
+   */
+  workedMs?: number;
+  workingSince?: number;
   /** The question waiting for an answer; an answer or Stop takes it, so it is settled exactly once. */
   pendingQuestion: PendingQuestion | null;
   /**

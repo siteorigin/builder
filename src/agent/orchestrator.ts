@@ -325,12 +325,17 @@ export class Orchestrator extends ConversationStore {
 
   private setStatus(run: ActiveRun, status: RunStatus) {
     run.status = status;
+    if (status === 'queued' || status === 'awaiting-input' || status === 'stopping') {
+      if (run.workingSince !== undefined) run.workedMs = Date.now() - run.workingSince;
+      run.workingSince = undefined;
+    } else run.workingSince ??= Date.now() - (run.workedMs ?? 0);
     this.deps.emit({
       runId: run.id,
       conversationId: run.conversationId,
       kind: 'status',
       status,
       mode: run.mode,
+      ...(run.workingSince !== undefined ? { workingSince: run.workingSince } : {}),
       ...(this.saveable(run) ? { saveable: true } : {}),
       ...(run.capturing ? { capturing: true } : {}),
       ...(status === 'queued' && run.position !== undefined ? { position: run.position } : {}),

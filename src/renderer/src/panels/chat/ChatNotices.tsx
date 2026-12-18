@@ -17,6 +17,7 @@ import type { ModelMenu } from './useModelMenu';
 import type { AnswersAndFiles } from './answersAndFiles';
 import type { ChatQueueActions } from './useChatQueue';
 import type { ConversationMoves } from './useConversationMoves';
+import { RunWorkingFor } from '../../components/WorkingFor';
 
 /**
  * What stands between the log and the message box: the run strips, warnings, a request waiting to be sent and the
@@ -64,14 +65,18 @@ export function ChatNotices(chat: {
               <Spinner key={anyRunStatus === 'stopping' ? 'stopping' : 'working'} decorative />
             )}
           </span>
-          <span className="run-phase" role="status">
-            {anyRunStatus === 'awaiting-input'
-              ? reviewing && !asksRun
-                ? 'The AI is waiting on the review that is open'
-                : 'The AI needs your answer in another conversation'
-              : anyRunStatus === 'stopping'
-                ? 'Stopping in another conversation'
-                : 'Working in another conversation'}
+          <span className="run-phase">
+            {/* The status alone is said: the working time beside it changes by itself (#6942). */}
+            <span role="status">
+              {anyRunStatus === 'awaiting-input'
+                ? reviewing && !asksRun
+                  ? 'The AI is waiting on the review that is open'
+                  : 'The AI needs your answer in another conversation'
+                : anyRunStatus === 'stopping'
+                  ? 'Stopping in another conversation'
+                  : 'Working in another conversation'}
+            </span>
+            <RunWorkingFor runId={anyRunId} />
           </span>
           <span className="run-actions">
             {/* Not while the form-routing review is open over the chat: that question is answered there (#1322). */}

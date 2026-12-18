@@ -469,6 +469,8 @@ interface Delegated {
   request: string;
   message: ChatMessage | null;
   status: RunStatus | null;
+  /** While it works (#6942): what its working time counts from, as its last status said. */
+  workingSince?: number;
   /** The reply's text as the guest was last sent it. */
   sentReply: string;
   /**
@@ -2508,6 +2510,7 @@ export class LiveHostManager {
     }
     if (e.kind === 'status' && e.status) {
       mine.status = e.status;
+      mine.workingSince = e.workingSince;
       // How it ended goes with its last message, which says what it did: never a bare ending before it.
       if (LIVE_AI_TERMINAL.includes(e.status)) return;
     }
@@ -2529,7 +2532,15 @@ export class LiveHostManager {
   private sendTurnEvent(run: Run, guestId: string, payload: LiveAiTurnEvent): boolean {
     const conn = run.conn;
     if (run.phase !== 'active' || conn?.stage !== 'host') return false;
-    return this.sendOn(conn, { type: 'rpc:event', event: 'ai:turn', guestId, payload });
+    return this.sendOn(conn, { type: 'rpc:event', event: 'ai:turn', guestId, payload: this.timed(run, payload) });
+  }
+
+  /** A turn as it is sent, with how long its request has worked as of now (#6942), a resent one included. */
+  private timed(run: Run, payload: LiveAiTurnEvent): LiveAiTurnEvent {
+    const mine = run.delegated;
+    if (payload.kind !== 'turn' || payload.turn.result || mine?.runId !== payload.turn.runId || mine.workingSince === undefined)
+      return payload;
+    return { kind: 'turn', turn: { ...payload.turn, workingMs: Math.max(0, Date.now() - mine.workingSince) } };
   }
 
   /** The guest's request as it stands now, its reply as far as is safe to send (reply). Kept to send again. */

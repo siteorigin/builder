@@ -121,6 +121,7 @@ function trackedRuns(s: Omit<RunFields, 'aiRuns' | 'runSaveable' | 'runCapturing
       status: s.runStatus,
       mode: s.runMode === 'ask' ? 'ask' : 'edit',
       conversationId: s.runConversationId ?? '',
+      ...(s.aiRuns?.[id]?.workingSince !== undefined ? { workingSince: s.aiRuns[id].workingSince } : {}),
       ...(s.runSaveable ? { saveable: true } : {}),
       ...(s.runCapturing ? { capturing: true } : {})
     }
@@ -241,6 +242,7 @@ export function applyAiEvent(e: AiEvent) {
         status: e.status!,
         mode: ask ? 'ask' : 'edit',
         conversationId: detached ? '' : e.conversationId,
+        ...(e.workingSince !== undefined ? { workingSince: e.workingSince } : {}),
         ...(!ask && e.status === 'awaiting-input' && e.saveable ? { saveable: true } : {}),
         ...(!ask && e.capturing ? { capturing: true } : {}),
         ...(e.status === 'queued' && typeof e.position === 'number' ? { position: e.position } : {}),
@@ -434,6 +436,7 @@ const sameRun = (a: RunState | undefined, b: RunState) =>
   !!a &&
   a.status === b.status &&
   a.position === b.position &&
+  a.workingSince === b.workingSince &&
   a.mode === b.mode &&
   a.conversationId === b.conversationId &&
   !!a.saveable === !!b.saveable &&

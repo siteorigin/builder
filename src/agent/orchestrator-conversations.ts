@@ -824,6 +824,7 @@ export abstract class ConversationStore {
         conversationId: run.transcript.opening === this.opening ? run.transcript.conv.id : '',
         ...(this.saveable(run) ? { saveable: true } : {}),
         ...(run.capturing ? { capturing: true } : {}),
+        ...(run.workingSince !== undefined ? { workingSince: run.workingSince } : {}),
         ...(!run.dispatched && run.position !== undefined ? { position: run.position } : {}),
         ...(run.target ? { target: run.target } : {})
       }));

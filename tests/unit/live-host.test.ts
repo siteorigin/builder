@@ -1922,6 +1922,25 @@ describe('the host’s AI for collaborators (#769)', () => {
       });
   });
 
+  it('tells the guest how long its request has worked as of each send, a resent turn included (#6942)', async () => {
+    const { h, socket } = await running();
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const workingMs = () => (aiEvents(socket, 'ai:turn').at(-1)!.payload as { turn: { workingMs?: number } }).turn.workingMs;
+      h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '') }));
+      h.manager.aiEvent(event('run-1', { kind: 'status', status: 'running', mode: 'edit', workingSince: now - 45_000 }));
+      expect(workingMs()).toBe(45_000);
+      now += 60_000;
+      h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Bigger now.') }));
+      expect(workingMs()).toBe(105_000);
+      h.manager.aiEvent(event('run-1', { kind: 'status', status: 'awaiting-input', mode: 'edit' }));
+      expect(workingMs()).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('runs an allowed collaborator’s request in the host’s AI, tells only that guest, and counts it against its limit', async () => {
     const { h, socket, run, sent } = await running({ turnLimit: 2 });
     expect(sent).toMatchObject({

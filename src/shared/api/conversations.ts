@@ -120,6 +120,11 @@ export interface RunState {
   conversationId: string;
   saveable?: boolean;
   capturing?: boolean;
+  /**
+   * While it works (#6942): the time its work counts from, so `Date.now()` less this is how long it has worked, waits for
+   * the author's answer and for its turn left out. Absent while it waits, or once it is stopping.
+   */
+  workingSince?: number;
   /** While `queued` (#5169): its place among the requests waiting, from 1 (the next to go in the lines it waits in). */
   position?: number;
   /**
@@ -206,6 +211,8 @@ export interface AiEvent {
   saveable?: boolean;
   /** With a status: the request is capturing the client review edition it asked for, its changes kept (#1984), so Stop undoes nothing. */
   capturing?: boolean;
+  /** With a status: while the request works, what its working time counts from (RunState.workingSince). */
+  workingSince?: number;
   /** With a `queued` status (#5169): its place among the requests waiting (see RunState). */
   position?: number;
   /** With a status: the request edits a variation's own draft (RunState.target, #5176), never the project. */
