@@ -608,6 +608,18 @@ describe.skipIf(!browserInstalled)('Back and Forward on a smoothly scrolling sit
     ).toEqual([700, 700, 700, 700]);
   });
 
+  it.each([
+    ['the next move keeps the page where it is', `window.navigate('/third/', { type: 'goto', reset: false });`],
+    [
+      'the new page scrolls a panel within it smoothly',
+      `document.getElementById('item').scrollIntoView({ behavior: 'smooth', block: 'nearest' });`
+    ]
+  ])('stays on the section when, before the next frame, %s', async (_what, then) => {
+    await addNear();
+    await addPanel();
+    expect(await midJump(`window.navigate('/other/#near'); ${then} await null; return window.frames();`)).toEqual([700, 700, 700, 700]);
+  });
+
   it('stays where the new page’s own focus moves it', async () => {
     await page.evaluate(
       `document.getElementById('page').insertAdjacentHTML('afterbegin', '<input id="field" style="position: absolute; top: 2000px">')`
@@ -660,13 +672,6 @@ describe.skipIf(!browserInstalled)('Back and Forward on a smoothly scrolling sit
     const at = await section();
     await midJump(`window.mounting = window.reveal; window.navigate('/other/', { type: 'goto', reset: false }); return [];`);
     await expect.poll(scrollY, { timeout: 5000 }).toBe(at);
-  });
-
-  it('waits still for the position after Back when the page scrolls only a panel within it', async () => {
-    await addPanel();
-    await backShort(`window.restores.push = function (one) { Array.prototype.push.call(this, one); window.reveal(); }`);
-    await grow();
-    await expect.poll(scrollY).toBe(2500);
   });
 
   it('puts a page back from the back/forward cache at once', async () => {

@@ -1836,19 +1836,17 @@ function restore(...args) {
 
 /**
  * Every element's scrollIntoView while a link's move is held, which SvelteKit puts a section of another page in place
- * with: the browser's own, whose position after a stopped jump is put back as restore's is. One that moves only a
- * scroller within the page leaves the page's own scroll alone.
+ * with: the browser's own, whose position after a stopped jump is put back as restore's is. One that has not moved the
+ * page, such as one for a panel within it, changes nothing else.
  */
 function into(...args) {
 	const left = scrollX;
 	const top = scrollY;
 	nativeInto.apply(this, args);
-	const held = holds.size > 0;
-	const instant = held ? args[0]?.behavior !== 'smooth' : args[0]?.behavior === 'instant';
-	if (instant && scrollX === left && scrollY === top) return;
-	const pending = correction !== 0;
+	if (scrollX === left && scrollY === top) return;
+	const due = holds.size > 0 || correction !== 0;
 	cancelCorrection();
-	if (instant && stopped && (held || pending)) correct();
+	if (stopped && due) correct();
 	else putBack();
 }
 
@@ -1874,16 +1872,16 @@ function hold(stop = true) {
 		style.setProperty('scroll-behavior', 'auto', 'important');
 		// Only in place of the window's own: a stand-in some other code has put there is left as it is.
 		if (window.scrollTo === native) window.scrollTo = restore;
-		if (!stop && Element.prototype.scrollIntoView === nativeInto) Element.prototype.scrollIntoView = into;
 		stopped = moving;
 		if (stop && stopped) native.call(window, { left: scrollX, top: scrollY, behavior: 'instant' });
 	}
-	// A newer hold owns the page: the frame an earlier one left to put its position back would undo where this one
-	// puts it (a section's scrollIntoView never passes through restore). The stopped jump's last step may still be
-	// to come.
+	if (!stop && Element.prototype.scrollIntoView === nativeInto) Element.prototype.scrollIntoView = into;
+	// A newer hold owns the page: the frame an earlier one left to put its position back would undo where this one puts
+	// it. A link's leaves it until SvelteKit scrolls, as its move may keep the page where the earlier one put it. The
+	// stopped jump's last step may still be to come.
 	if (correction) {
 		stopped = true;
-		cancelCorrection();
+		if (stop) cancelCorrection();
 	}
 	const key = {};
 	holds.add(key);
