@@ -2540,6 +2540,163 @@ describe('collection layouts (#2305)', () => {
     expect(headingWarnings(applyOperations(skip.s, headingLevelOps(row.heading, 2)!).state)).toEqual([]);
   });
 
+  /** A layout of these containers in turn, each with its headings and the condition it shows on. */
+  function conditional(...parts: Array<{ on?: Pick<GraphNode, 'when' | 'unless'>; headings: TextNode[] }>) {
+    const { s, layout } = team();
+    layout.rootIds = parts.map((_, i) => `n_part${i}`);
+    layout.nodes = {};
+    parts.forEach(({ on, headings }, i) => {
+      layout.nodes[`n_part${i}`] = {
+        id: `n_part${i}`,
+        kind: 'element',
+        tag: 'div',
+        children: headings.map((h) => h.id),
+        ...on
+      } as GraphNode;
+      for (const h of headings) layout.nodes[h.id] = h;
+    });
+    return s;
+  }
+  const ROLE = { $entry: 'field.role' };
+  const flagged = (s: ProjectState) => headingWarnings(s).map((d) => [d.code, d.nodeId]);
+
+  it('counts no two Heading 1s together that a condition on one entry field keeps apart (#6919)', () => {
+    const a = () => heading('n_a', 'h1', 'With a role');
+    const b = () => heading('n_b', 'h1', 'Without one');
+    // On the containers around them, as a layout opening one way or the other has them.
+    const apart = conditional({ on: { when: ROLE }, headings: [a()] }, { on: { unless: ROLE }, headings: [b()] });
+    expect(headingWarnings(apart)).toEqual([]);
+    expect(pageOutline(apart, template).rows.map((r) => [r.heading.nodeId, !!r.title, !!r.extraTitle])).toEqual([
+      ['n_a', true, false],
+      ['n_b', true, false]
+    ]);
+    // On the headings themselves, and one on each.
+    expect(
+      headingWarnings(
+        conditional({
+          headings: [
+            { ...a(), when: ROLE },
+            { ...b(), unless: ROLE }
+          ]
+        })
+      )
+    ).toEqual([]);
+    expect(headingWarnings(conditional({ on: { unless: ROLE }, headings: [a()] }, { headings: [{ ...b(), when: ROLE }] }))).toEqual([]);
+    // Two values of one field, and a value against every other.
+    const is = (eq: string) => ({ when: { ref: ROLE, eq } });
+    expect(headingWarnings(conditional({ on: is('a'), headings: [a()] }, { on: is('b'), headings: [b()] }))).toEqual([]);
+    expect(
+      headingWarnings(conditional({ on: is('a'), headings: [a()] }, { on: { unless: { ref: ROLE, eq: 'a' } }, headings: [b()] }))
+    ).toEqual([]);
+  });
+
+  it('still reports Heading 1s that one entry can show together (#6919)', () => {
+    const a = () => heading('n_a', 'h1', 'First');
+    const b = () => heading('n_b', 'h1', 'Second');
+    const both = [['HEADING_MULTIPLE_H1', 'n_b']];
+    expect(flagged(conditional({ headings: [a()] }, { headings: [b()] }))).toEqual(both);
+    expect(flagged(conditional({ on: { when: ROLE }, headings: [a()] }, { headings: [b()] }))).toEqual(both);
+    expect(flagged(conditional({ on: { when: ROLE }, headings: [a()] }, { on: { when: ROLE }, headings: [b()] }))).toEqual(both);
+    expect(
+      flagged(conditional({ on: { when: ROLE }, headings: [a()] }, { on: { unless: { $entry: 'publishedAt' } }, headings: [b()] }))
+    ).toEqual(both);
+    expect(
+      flagged(
+        conditional(
+          { on: { unless: { ref: ROLE, eq: 'a' } }, headings: [a()] },
+          { on: { unless: { ref: ROLE, eq: 'b' } }, headings: [b()] }
+        )
+      )
+    ).toEqual(both);
+  });
+
+  it('names only the Heading 1s shown with another, and offers no change that leaves an entry without one (#6919)', () => {
+    const a = heading('n_a', 'h1', 'With a role');
+    const b = heading('n_b', 'h1', 'Without one');
+    const again = heading('n_again', 'h1', 'Again');
+    const s = conditional({ on: { when: ROLE }, headings: [a, again] }, { on: { unless: ROLE }, headings: [b] });
+    expect(flagged(s)).toEqual([['HEADING_MULTIPLE_H1', 'n_again']]);
+    expect(headingWarnings(s)[0].message).toContain('2 headings are Heading 1s (“With a role” and “Again”)');
+    expect(pageOutline(s, template).rows.find((r) => r.heading.nodeId === 'n_again')).toMatchObject({ extraTitle: true, fix: 2 });
+
+    // Shown beside a Heading 1 only some entries have: without it, the others would have none.
+    const only = conditional(
+      { on: { when: ROLE }, headings: [heading('n_a', 'h1', 'With a role')] },
+      { headings: [heading('n_b', 'h1', 'Always')] }
+    );
+    const row = pageOutline(only, template).rows.find((r) => r.heading.nodeId === 'n_b')!;
+    expect(row).toMatchObject({ extraTitle: true, onlyForEntries: true });
+    expect(row.fix).toBeUndefined();
+  });
+
+  it('reads the same in a placed design given the entry’s field, and in its slots (#6919)', () => {
+    const { s, layout } = team();
+    const given = { $prop: 'role' };
+    const box = (id: string, on: object, children: string[]) => ({ id, kind: 'element', tag: 'div', children, ...on }) as GraphNode;
+    const properties = { role: { type: 'string', label: 'Role', default: '' } } as ComponentDefinition['properties'];
+    const slots = { body: { label: 'Body' } } as never;
+    const place = (def: ComponentDefinition, content?: TextNode) => {
+      layout.rootIds = ['n_placed'];
+      layout.nodes = {
+        n_placed: {
+          id: 'n_placed',
+          kind: 'instance',
+          definitionId: def.id,
+          props: { role: ROLE },
+          variants: {},
+          overrides: {},
+          slots: content ? { body: [content.id] } : {}
+        } as unknown as GraphNode,
+        ...(content ? { [content.id]: content } : {})
+      };
+      return flagged(s);
+    };
+    const either = [
+      box('root', {}, ['with', 'without']),
+      box('with', { when: given }, ['a']),
+      box('without', { unless: given }, ['b']),
+      heading('a', 'h1', 'With a role')
+    ];
+    expect(place(projectDef(s, 'either', properties, [...either, heading('b', 'h1', 'Without one')]))).toEqual([]);
+    // The slot's content beside the design's own heading, apart from it and then not.
+    const slot = { id: 'b', kind: 'slot', slot: 'body' } as GraphNode;
+    const title = heading('n_title', 'h1', 'In the slot');
+    expect(place(projectDef(s, 'slotted', properties, [...either, slot], { slots }), title)).toEqual([]);
+    const beside = [...either, slot].map((n) => (n.id === 'without' ? box('without', { when: given }, ['b']) : n));
+    expect(place(projectDef(s, 'beside', properties, beside, { slots }), title).map(([code]) => code)).toEqual(['HEADING_MULTIPLE_H1']);
+    // One slot in either branch shows its content once; in two that show together, twice.
+    const twice = (on: object) => [
+      box('root', {}, ['with', 'other']),
+      box('with', { when: given }, ['a']),
+      box('other', on, ['b']),
+      { ...slot, id: 'a' } as GraphNode,
+      slot
+    ];
+    expect(place(projectDef(s, 'moved', properties, twice({ unless: given }), { slots }), title)).toEqual([]);
+    expect(place(projectDef(s, 'doubled', properties, twice({ when: given }), { slots }), title)).toEqual([
+      ['HEADING_MULTIPLE_H1', 'n_title']
+    ]);
+  });
+
+  it('judges a level against the heading shown before it, not one a condition keeps apart (#6919)', () => {
+    const between = conditional(
+      { on: { unless: ROLE }, headings: [heading('n_title', 'h1', 'Without one'), heading('n_section', 'h2', 'Section')] },
+      { on: { when: ROLE }, headings: [heading('n_a', 'h1', 'With a role')] },
+      { on: { unless: ROLE }, headings: [heading('n_b', 'h3', 'Follows the section')] }
+    );
+    expect(headingWarnings(between)).toEqual([]);
+    // The title apart from it: the level follows on from the title it does show with.
+    const s = conditional(
+      { on: { when: ROLE }, headings: [heading('n_a', 'h1', 'With a role')] },
+      { on: { unless: ROLE }, headings: [heading('n_b', 'h1', 'Without one'), heading('n_c', 'h2', 'Section')] },
+      { on: { when: ROLE }, headings: [heading('n_d', 'h3', 'Skips')] }
+    );
+    expect(flagged(s)).toEqual([['HEADING_LEVEL_SKIP', 'n_d']]);
+    expect(pageOutline(s, template).rows.find((r) => r.heading.nodeId === 'n_d')!.skip).toMatchObject({ after: 1, suggest: 2 });
+    (s.collections.team.settings.template!.nodes.n_d as TextNode).tag = 'h2';
+    expect(flagged(s)).toEqual([]);
+  });
+
   it('judges no level across the entry’s own text, whose headings each entry decides', () => {
     const { s, layout, reading } = team();
     addTo(layout, reading, heading('n_more', 'h3', 'More from the team'));

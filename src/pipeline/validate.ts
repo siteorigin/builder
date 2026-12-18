@@ -3258,7 +3258,7 @@ function outlineDiagnostics(
   }
   if (review.extraTitles) {
     // The Heading 1s shown where another is: at a size with one title only, a Heading 1 is that size's title.
-    const titles = review.titles.map((i) => outline[i]).filter((h) => (h.sizes ?? SCREEN_SIZES).some((z) => review.overlaps.includes(z)));
+    const titles = review.clashing.map((i) => outline[i]);
     const names = listed([...new Set(titles.map(headingName))]);
     const flagged = outline[review.extra[0] ?? review.titles[0]];
     // Named by size wherever the titles involved show at different sizes, even when together they overlap at every size:

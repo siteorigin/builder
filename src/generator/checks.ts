@@ -132,6 +132,7 @@ import { checkMap, isMapContract, mapFieldNotes, readMap } from '@shared/map';
 import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { isAudioContract } from '@shared/audio';
 import { derived } from './cache';
+import { entryConditions, type EntryCondition } from './entry-conditions';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
 import { connectedListItems, keptBack, type LoopRows } from './collection-loops';
 import { selectedVariants, selectedVariantStyles, startingVariants } from '@shared/variants';
@@ -156,7 +157,7 @@ export {
   partHeadings,
   renderedTag,
   reviewHeadings,
-  titleWeight,
+  showTogether,
   type HeadingLevelSource,
   type HeadingReview,
   type HeadingTextSource,
@@ -220,6 +221,8 @@ export interface Scope {
    * slot in that design and their items). The content belongs to the frame that supplied it; this is where it shows.
    */
   shownIn?: { instances: string[]; repeats: string[]; path: string[] };
+  /** In a collection's layout (Visit.entryValues): what the node walked, and everything around it, asks of the entry to show. */
+  conditions?: readonly EntryCondition[];
 }
 
 export function evaluate(v: unknown, scope: Scope): unknown {
@@ -311,8 +314,8 @@ export interface Visit {
     ownId: string | undefined,
     def: ComponentDefinition | undefined
   ) => void;
-  /** Content of the slot named (as in `Scope.slots`) is shown again, by another slot of the same name. */
-  again?: (slot: string) => void;
+  /** Content of the slot named (as in `Scope.slots`) is shown again, by another slot of the same name, in this scope. */
+  again?: (slot: string, scope: Scope) => void;
   /** An image node about to render; `inDef` when it is a component definition's node rather than the tree's own. */
   image?: (n: GraphNode & { kind: 'image' }, scope: Scope, reportId: string, inDef: boolean) => void;
   /**
@@ -651,6 +654,12 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
     if (!shows && !frame.scope.keptHidden) frame = { ...frame, scope: { ...frame.scope, keptHidden: true } };
     if (frame.def && !frame.scope.unrowed && n.kind === 'element' && n.collapseEmpty && !childRenders(state, frame, n, new Set())) return;
     if (visit.prune?.(n, frame.scope, frame.reportId ?? n.id, frame.def)) return;
+    if (visit.entryValues && (n.when || n.unless)) {
+      const { scope } = frame;
+      const asked = entryConditions(n, !!frame.def, (ref) => evaluate(ref, scope));
+      if (asked.length)
+        frame = { ...frame, origin: frame.origin ?? frame, scope: { ...scope, conditions: [...(scope.conditions ?? []), ...asked] } };
+    }
     active.add(key);
     const reportId = frame.reportId ?? n.id;
     const page = !frame.def;
@@ -721,7 +730,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         // Named by the supplying frame and the item it renders for: rows of one list copy one frame, each its own slot.
         const slot = JSON.stringify([from.frame.n, from.owner, n.slot, from.frame.scope.path ?? []]);
         if (walked.has(k)) {
-          visit.again?.(slot);
+          visit.again?.(slot, frame.scope);
           break;
         }
         slotsWalked.set(supplier, walked.add(k));
@@ -740,6 +749,8 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const keptHidden = from.frame.scope.keptHidden || frame.scope.keptHidden;
         // Handed on into code, it is shown as that code likes, however the supplier shows it.
         const codeSlot = from.frame.scope.codeSlot || frame.scope.codeSlot;
+        // It shows only where both what supplies it and the design around the slot do.
+        const conditions = [...new Set([...(from.frame.scope.conditions ?? []), ...(frame.scope.conditions ?? [])])];
         const target = {
           ...from.frame,
           origin: supplier,
@@ -749,7 +760,8 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
             slots,
             ...(shownIn ? { shownIn } : {}),
             ...(keptHidden ? { keptHidden } : {}),
-            ...(codeSlot ? { codeSlot } : {})
+            ...(codeSlot ? { codeSlot } : {}),
+            ...(conditions.length ? { conditions } : {})
           }
         };
         for (const c of slotChildren({ slots: from.content }, n.slot)) walk(target, c);
@@ -793,6 +805,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
             multiple: frame.scope.multiple,
             slots: frame.scope.slots,
             codeSlot: frame.scope.codeSlot,
+            conditions: frame.scope.conditions,
             ...(frame.scope.keptHidden ? { keptHidden: true } : {})
           };
           const where = frame.def

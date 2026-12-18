@@ -13,6 +13,7 @@ import { entryFieldLabel } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { rendersAsShipped, shippedAsIs } from '@engine/shipped-copy';
+import { canShowTogether, type EntryCondition } from './entry-conditions';
 import { isMenuSection, menuSection } from './menu-section';
 import { isScheduleSection, scheduleSection } from './schedule-section';
 import { bundledOutline, headingInMarkdownOnly, itemHeadingTag, shownWhenChosen } from './shipped-outlines';
@@ -92,6 +93,8 @@ export interface OutlineHeading {
    * hide it at more sizes. Such a heading is never taken as a size's only remaining title when another is changed.
    */
   sizesUnsure?: boolean;
+  /** In a collection's layout: what it asks of an entry to show on its page. Absent when it shows on every entry's. */
+  conditions?: readonly EntryCondition[];
 }
 
 const levelOf = (tag: unknown) => (typeof tag === 'string' && HEADING.test(tag) ? Number(tag[1]) : 0);
@@ -359,6 +362,7 @@ function headingsIn(
     if (!h.sizesUnsure && sizes.length < SIZES.length) h.sizes = [...sizes];
     // Slot content a design shows inside a list renders once per item; a code component's is taken as shown once.
     if (scope.multiple && !scope.codeSlot) h.repeated = true;
+    if (scope.conditions?.length) h.conditions = scope.conditions;
     for (const slot of scope.slots ?? []) {
       const list = bySlot.get(slot);
       if (list) list.push(h);
@@ -416,8 +420,13 @@ function headingsIn(
         around.pop();
         if (hiding.pop()) hidden--;
       },
-      again: (slot) => {
-        for (const h of bySlot.get(slot) ?? []) h.repeated = true;
+      again: (slot, scope) => {
+        for (const h of bySlot.get(slot) ?? []) {
+          // Two slots an entry's value keeps apart show it once, in one or the other.
+          if (canShowTogether(h.conditions, scope.conditions)) h.repeated = true;
+          // Either slot may show it: what the first asks of the entry no longer says when it shows.
+          delete h.conditions;
+        }
       },
       node: (n, scope, reportId, inDef) => {
         if (!inDef) return;
@@ -729,6 +738,8 @@ export interface HeadingReview {
    * shown more than once. A subset of `titles`.
    */
   extra: number[];
+  /** The Heading 1s involved where there are more than one: those in `extra`, and those they show with. A subset of `titles`. */
+  clashing: number[];
   /** More Heading 1s than one at some size: a heading rendered more than once counts each time. */
   extraTitles: boolean;
   /** The sizes that have more than one Heading 1, in size order. */
@@ -746,13 +757,14 @@ export interface HeadingReview {
 /** The sizes a heading of the outline shows at. */
 export const headingSizes = (h: OutlineHeading): readonly ScreenSize[] => h.sizes ?? SIZES;
 
-/** How many titles each heading counts as: a heading rendered more than once counts twice, as any second title does. */
-export const titleWeight = (h: OutlineHeading) => (h.repeated ? 2 : 1);
+/** Whether two headings of an outline can show on one page: not where conditions on an entry's value keep them apart. */
+export const showTogether = (a: OutlineHeading, b: OutlineHeading) => canShowTogether(a.conditions, b.conditions);
 
 /**
  * Review a page's outline the way a screen reader's heading list presents it, at each screen size: one Heading 1 as
  * the page's title, and each heading at most one level below the one before it. A page that shows one hero on phones
- * and another elsewhere has one title at every size. Only the page's own headings count: the shared header and footer
+ * and another elsewhere has one title at every size, and so has a collection's layout that shows one Heading 1 for
+ * entries with a value and another for those without. Only the page's own headings count: the shared header and footer
  * are the same on every page, so they neither give a page its title nor leave a gap in its outline.
  */
 export function reviewHeadings(
@@ -763,33 +775,30 @@ export function reviewHeadings(
 ): HeadingReview {
   const own = outline.map((h, index) => ({ h, index })).filter(({ h }) => h.owner.kind !== 'shell');
   const titles = own.filter(({ h }) => h.level === 1).map(({ index }) => index);
-  // The titles each size shows so far, the website's own first.
-  const count = new Map<ScreenSize, number>(SIZES.map((z) => [z, opts.titled ? 1 : 0]));
-  const extra: number[] = [];
-  for (const i of titles) {
-    const h = outline[i];
-    const sizes = headingSizes(h);
-    if (h.repeated || sizes.some((z) => count.get(z)! > 0)) extra.push(i);
-    for (const z of sizes) count.set(z, count.get(z)! + titleWeight(h));
-  }
-  const overlaps = SIZES.filter((z) => count.get(z)! > 1);
-  const titleGaps = SIZES.filter((z) => count.get(z) === 0);
+  const at = (i: number, z: ScreenSize) => headingSizes(outline[i]).includes(z);
+  // Whether a Heading 1 shows at a size beside another: the website's own, itself again, or one of `others`.
+  const beside = (i: number, z: ScreenSize, others: number[]) =>
+    at(i, z) && (!!opts.titled || !!outline[i].repeated || others.some((j) => j !== i && at(j, z) && showTogether(outline[i], outline[j])));
+  const extra = titles.filter((i, k) => SIZES.some((z) => beside(i, z, titles.slice(0, k))));
+  const clashing = titles.filter((i) => SIZES.some((z) => beside(i, z, titles)));
+  const overlaps = SIZES.filter((z) => titles.some((i) => beside(i, z, titles)));
+  const titleGaps = opts.titled ? [] : SIZES.filter((z) => !titles.some((i) => at(i, z)));
   const skips: HeadingReview['skips'] = [];
   // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
-  let after = opts.titled ? 1 : 0;
-  let at = -1;
-  for (const { h, index } of own) {
-    const unknown = (opts.breaks ?? []).some((b) => b > at && b <= index);
+  own.forEach(({ h, index }, k) => {
+    // The heading before it that a page showing it can show.
+    const before = own.slice(0, k).findLast((o) => showTogether(o.h, h));
+    const after = before?.h.level ?? (opts.titled ? 1 : 0);
+    const unknown = (opts.breaks ?? []).some((b) => b > (before?.index ?? -1) && b <= index);
     if (after && !unknown && h.level > after + 1) skips.push({ index, after, suggest: after + 1 });
-    after = h.level;
-    at = index;
-  }
+  });
   // Code whose headings cannot be read may hold the title, at the sizes it shows at (every size, when not said).
   const unread = opts.uninspectedAt ?? (uninspected ? SIZES : []);
   const missing = hasContent && !opts.titled ? titleGaps.filter((z) => !unread.includes(z)) : [];
   return {
     titles,
     extra,
+    clashing,
     extraTitles: overlaps.length > 0,
     overlaps,
     missingTitle: missing.length > 0,
