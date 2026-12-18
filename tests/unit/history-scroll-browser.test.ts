@@ -25,7 +25,9 @@ const SVELTE = 'export function onMount(fn) { window.unmounts.push(fn()); }';
 const NAVIGATION = 'export function onNavigate(fn) { window.onNavigates.push(fn); }';
 /**
  * The router. A link to a section of the page is left to the browser, which follows it (smoothly); the entry it
- * makes is then stamped with an index. A move to the other page is a pushState. A traversal to the other page waits
+ * makes is then stamped with an index. A move to the other page is a pushState, every onNavigate callback, the page
+ * put in place, and a plain scrollTo(0, 0), or scrollIntoView() of the section its address names, as SvelteKit's
+ * restore_scroll does, logged with the page's position and scroll-behavior just after, before `complete` settles. A traversal to the other page waits
  * for window.release(ok) before the page is put in place, as a page loading would; release(false) cancels it before
  * onNavigate, release('abort') ends it after onNavigate, as a newer navigation would, and release('strand') stops
  * after onNavigate without settling, as SvelteKit does when another onNavigate callback throws.
@@ -38,6 +40,7 @@ let index = 1;
 history.scrollRestoration = 'manual';
 history.replaceState({ [KEY]: { historyIndex: index } }, '', location.href);
 window.restores = [];
+window.links = [];
 window.onNavigates = [];
 window.unmounts = [];
 const draw = () => (document.getElementById('page').dataset.page = location.pathname);
@@ -56,10 +59,19 @@ document.addEventListener('click', (event) => {
     return;
   }
   event.preventDefault();
-  for (const fn of window.onNavigates) fn({ type: 'link', complete: Promise.resolve() });
-  history.pushState({ [KEY]: { historyIndex: ++index } }, '', a.href);
+  const from = new URL(location.href);
+  const to = new URL(a.href);
+  let fulfil;
+  const complete = new Promise((f) => (fulfil = f));
+  history.pushState({ [KEY]: { historyIndex: ++index } }, '', to.href);
+  for (const fn of window.onNavigates) fn({ type: 'link', from: { url: from }, to: { url: to }, willUnload: false, complete });
   draw();
-  scrollTo({ top: 0, behavior: 'instant' });
+  // As SvelteKit's restore_scroll: the section the address names, else the top, with the page's own scroll-behavior.
+  const section = to.hash && document.getElementById(to.hash.slice(1));
+  if (section) section.scrollIntoView();
+  else scrollTo(0, 0);
+  window.links.push({ to: to.pathname + to.hash, at: Math.round(scrollY), behavior: getComputedStyle(document.documentElement).scrollBehavior });
+  fulfil();
 });
 window.startRouter = () => {
   addEventListener('popstate', async (event) => {
@@ -102,7 +114,7 @@ const PAGE = `<!doctype html><html><head><meta name="viewport" content="width=de
 <script>${ROUTER}</script>
 <script type="module">import { keepHistoryScroll } from '/history-scroll.js'; keepHistoryScroll(); startRouter(); window.started = true;</script>
 </head><body><main id="page" data-page="/">
-<div style="height: 400px"><a id="to-section" href="#hours">Opening hours</a> <a id="to-other" href="/other/">Another page</a></div>
+<div style="height: 400px"><a id="to-section" href="#hours">Opening hours</a> <a id="to-other" href="/other/">Another page</a> <a id="to-other-section" href="/other/#hours">Hours on another page</a> <a id="to-third-section" href="/third/#hours">Hours on a third page</a></div>
 <div class="tall"></div><h2 id="hours">Opening hours</h2><div class="tall"></div>
 </main></body></html>`;
 
@@ -450,6 +462,99 @@ describe.skipIf(!browserInstalled)('Back and Forward on a smoothly scrolling sit
     expect(await inlineStyle()).toBe('');
   });
 
+  it('shows another page a link leads to at its top at once, not sliding up from where the old one was left', async () => {
+    await scrollTo(3000);
+    await page.evaluate("document.getElementById('to-other').click()");
+    expect(await page.evaluate('window.links')).toEqual([{ to: '/other/', at: 0, behavior: 'auto' }]);
+    expect(await frames()).toEqual([0, 0, 0, 0]);
+    // Nothing is held once the page is in place: jumps to a section are smooth again.
+    expect(await inlineStyle()).toBe('');
+    expect(await scrollBehavior()).toBe('smooth');
+    expect(await page.evaluate<boolean>('window.scrollTo.toString().includes("[native code]")')).toBe(true);
+  });
+
+  it('lands a link to a section of another page on that section at once', async () => {
+    await scrollTo(200);
+    await page.evaluate("document.getElementById('to-other-section').click()");
+    const hours = await page.evaluate<number>("Math.round(document.getElementById('hours').getBoundingClientRect().top + scrollY)");
+    expect(hours).toBeGreaterThan(6000);
+    expect(await page.evaluate('window.links')).toEqual([{ to: '/other/#hours', at: hours, behavior: 'auto' }]);
+    expect(await frames()).toEqual([hours, hours, hours, hours]);
+    expect(await inlineStyle()).toBe('');
+    expect(await page.evaluate<boolean>('window.scrollTo.toString().includes("[native code]")')).toBe(true);
+  });
+
+  it('shows another page at its top at once when a link is followed while a jump is still scrolling', async () => {
+    await page.evaluate(`new Promise((resolve) => {
+      const on = () => {
+        if (scrollY < 1500) return;
+        removeEventListener('scroll', on);
+        document.getElementById('to-other').click();
+        resolve();
+      };
+      addEventListener('scroll', on);
+      document.getElementById('to-section').click();
+    })`);
+    expect((await page.evaluate<Array<{ at: number }>>('window.links'))[0].at).toBe(0);
+    // The stopped jump's last step, in the next frame, is put back.
+    expect(await frames()).toEqual([0, 0, 0, 0]);
+  });
+
+  it('lands a link to a section of another page on that section when it is followed while a jump is still scrolling', async () => {
+    await page.evaluate(`new Promise((resolve) => {
+      const on = () => {
+        if (scrollY < 1500) return;
+        removeEventListener('scroll', on);
+        document.getElementById('to-other-section').click();
+        resolve();
+      };
+      addEventListener('scroll', on);
+      document.getElementById('to-section').click();
+    })`);
+    const hours = await page.evaluate<number>("Math.round(document.getElementById('hours').getBoundingClientRect().top + scrollY)");
+    expect((await page.evaluate<Array<{ at: number }>>('window.links'))[0].at).toBe(hours);
+    expect(await frames()).toEqual([hours, hours, hours, hours]);
+  });
+
+  it('lands a link to a section of another page there when it follows one to another page before the next frame', async () => {
+    // The first link stops a jump, so the frame after it puts its top back; the second, in the same task, owns the page.
+    await page.evaluate(`new Promise((resolve) => {
+      const on = () => {
+        if (scrollY < 1500) return;
+        removeEventListener('scroll', on);
+        document.getElementById('to-other').click();
+        document.getElementById('to-third-section').click();
+        resolve();
+      };
+      addEventListener('scroll', on);
+      document.getElementById('to-section').click();
+    })`);
+    const hours = await page.evaluate<number>("Math.round(document.getElementById('hours').getBoundingClientRect().top + scrollY)");
+    expect((await page.evaluate<Array<{ to: string; at: number; behavior: string }>>('window.links'))[1]).toEqual({
+      to: '/third/#hours',
+      at: hours,
+      behavior: 'auto'
+    });
+    expect(await frames()).toEqual([hours, hours, hours, hours]);
+  });
+
+  it.each([
+    ['a goto to the page’s own address with another query (a filter)', "'/?q=rooms', {}", ''],
+    ['a goto to a section of the page', "'/#hours', {}", ''],
+    ['a shallow goto, which keeps the page', "'/other/', { shallow: true }", ''],
+    ['a link that leaves the site', "'https://elsewhere.test/', { type: 'link', willUnload: true }", ''],
+    ['a goto to another page, which it holds', "'/other/', {}", 'scroll-behavior: auto !important;']
+  ])('holds the page’s scrolling only for a move to another page: %s', async (_what, args, held) => {
+    // Heard, never settled: a hold would still stand.
+    const style = await page.evaluate<string>(`((href, extra) => {
+      const url = new URL(location.href);
+      const to = new URL(href, location.href);
+      for (const fn of window.onNavigates) fn({ type: 'goto', from: { url }, to: { url: to }, willUnload: false, shallow: false, ...extra, complete: new Promise(() => {}) });
+      return document.documentElement.style.cssText;
+    })(${args})`);
+    expect(style).toBe(held);
+  });
+
   it('puts a page back from the back/forward cache at once', async () => {
     await scrollTo(1800);
     await jump();
@@ -524,11 +629,10 @@ window.navigate = async (href, { type = 'link', shallow = false, hold } = {}) =>
   await Promise.all(window.onNavigates.map((fn) => fn({ type, from: { url: from }, to: { url: to }, willUnload: false, shallow, complete })));
   const move = { to: to.pathname, held: Math.round(performance.now() - began) };
   window.moves.push(move);
-  if (!shallow) {
-    draw(to.pathname);
-    scrollTo({ top: 0, behavior: 'instant' });
-  }
+  if (!shallow) draw(to.pathname);
   if (latest !== mine) return reject(new Error('navigation aborted'));
+  // As SvelteKit's restore_scroll, once this is still the latest move, with the page's own scroll-behavior.
+  if (!shallow) scrollTo(0, 0);
   if (hold) await hold;
   fulfil();
 };
