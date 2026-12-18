@@ -31,6 +31,7 @@ import {
   rebuildCheck,
   roomToFix,
   stillToDo,
+  stoppedEarly,
   unfinishedPages
 } from './orchestrator-checks';
 import {
@@ -626,6 +627,25 @@ async function finishUnchanged(
   const committed = await completeRun(attempt, noted ? `AI: ${turnName(attempt.finalText, withoutCode(userMsg.text))}` : 'AI (no changes)');
   const kept: { changes?: Array<{ label: string }>; canUndo?: boolean } =
     committed && noted ? { changes: noteChangeLabels(noteStage.changes()).map((label) => ({ label })), canUndo: true } : {};
+  // Asked to stop and keep as its notes were being kept (#6943): they are, and what was to come after them is not done.
+  if (kept.canUndo && run.keep.signal.aborted) {
+    msg.text = '';
+    return ended(
+      finish(
+        attempt,
+        'partial',
+        'This request was stopped before it finished. Its note changes are kept, and you can undo them in one step. Reply "continue" to carry on.',
+        {
+          usage: attempt.usage,
+          ...kept,
+          checks: [...attempt.inspections.checks(session.state), ...unfinished.map(stillToDo), stoppedEarly],
+          incomplete: true,
+          unfinished: unfinishedPages(attempt),
+          pendingLinks: macros.pendingLinks
+        }
+      )
+    );
+  }
   msg.text = attempt.finalText;
   if (versionsQueued.size) versionsNotSaved(attempt, 'this request made no changes. Ask for it again to save the site as it is.');
   // An edition of the site as it is would not show the change the reply describes.
