@@ -766,6 +766,41 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     30_000
   );
 
+  it('rings the form a real test sends from, says what it holds by counts and names only, and sends nothing from it once hidden (#6852)', async () => {
+    await withPreview(async ({ frame, field, service, results, sent, toFrame, formId, preview }) => {
+      await preview();
+      const id = await formId();
+      const marked = async () => (await sent('formMarked')).at(-1);
+      await toFrame('formMark', { id, show: true });
+      await expect
+        .poll(marked)
+        .toEqual({ id, shown: true, inView: expect.any(Boolean), fields: 3, answered: 0, missing: ['Name', 'Email', 'Message'] });
+      // The ring is the editor's own: a host of its own, hidden from assistive technology, taking no pointer.
+      const host = `(() => { const h = document.getElementById('so-form-mark-test'); return h && [h.getAttribute('aria-hidden'), h.style.pointerEvents]; })()`;
+      expect(await frame.evaluate(host)).toEqual(['true', 'none']);
+      // What the form holds is said by counts and the required fields still empty, never by the answers.
+      await field('Name').fill('Ada Lovelace');
+      await expect.poll(marked).toMatchObject({ answered: 1, missing: ['Email', 'Message'] });
+      await field('Email').fill('ada@example.com');
+      await field('Message').fill('A rehearsal enquiry');
+      await expect.poll(marked).toMatchObject({ answered: 3, missing: [] });
+      expect(JSON.stringify(await sent('formMarked'))).not.toMatch(/Ada|rehearsal/);
+
+      // Hidden on the page while it keeps its place in the layout (an inactive tab's panel): no longer shown, and a real
+      // test confirmed for it sends nothing, since the author could not see the answers it would send.
+      await frame.evaluate(`document.querySelector('form.so-form__form').style.visibility = 'hidden'`);
+      await expect.poll(marked).toMatchObject({ shown: false });
+      await toFrame('formLiveTest', { id, target: ENDPOINT, requestId: 'hidden' });
+      await expect.poll(results).toEqual([{ requestId: 'hidden', kind: 'live', result: 'unavailable' }]);
+      await frame.waitForTimeout(200);
+      expect(service.requests).toHaveLength(0);
+
+      // Taken off the page when the editor is done with it.
+      await toFrame('formMark', { id: '' });
+      await expect.poll(() => frame.evaluate(host)).toBeNull();
+    });
+  }, 30_000);
+
   it('tests the form the author confirmed when two forms send to the same service (review)', async () => {
     await withPreview(async ({ frame, service, results, resultIds, toFrame, formId, mount, preview }) => {
       await mount({ heading: 'Book a visit' });

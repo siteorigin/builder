@@ -88,6 +88,24 @@ export interface FormMarked {
   missing: string[];
 }
 
+/**
+ * Where the panel shows a send the page reports (#6852). A practice send made while a real test is on its way goes
+ * beside the test's status, never in its place, and so does its reply when the test settles first: `overlapping` is
+ * the form of a practice send begun beside a test and not yet answered. A real test's report takes the last send's
+ * place and leaves the one beside it; any other send, or none, takes the place of both. Each field left undefined
+ * keeps what is shown.
+ */
+export function placeSend(
+  send: FormSend | null,
+  liveBusy: boolean,
+  overlapping: string | null
+): { last?: FormSend | null; aside?: FormSend | null; overlapping: string | null } {
+  if (send?.kind === 'practice' && (liveBusy || overlapping === send.id))
+    return { aside: send, overlapping: send.result === 'sending' ? send.id : null };
+  if (send?.kind === 'live') return { last: send, overlapping };
+  return { last: send, aside: null, overlapping: null };
+}
+
 /** The bridge's report on a ringed form, or null when it is not one. */
 export function formMarkedOf(p: Record<string, unknown>): FormMarked | null {
   const id = str(p.id, 100);

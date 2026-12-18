@@ -1,15 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addressPieces,
+  fillNote,
   formDestinationNote,
+  formMarkedOf,
   formName,
+  formRoute,
   formSendNote,
   formSendOf,
   formsOf,
+  nameRun,
+  placeSend,
   practiceSentNote,
   publishedDestination,
   sendSettled,
   shortDestination,
   testDestination,
+  untestedWhy,
+  type FormMarked,
+  type FormSend,
   type PreviewForm
 } from '../../src/renderer/src/lib/form-practice';
 
@@ -117,15 +126,15 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
 
   it('says what a live test did, with what the service answered', () => {
     const live = { id: FORM.id, kind: 'live' as const, destination: FORM.destination };
-    expect(formSendNote({ ...live, result: 'sending' })).toBe('Sending one real test message to formspree.io/f/mknqwzrb…');
+    expect(formSendNote({ ...live, result: 'sending' })).toBe('One message, on its way to formspree.io/f/mknqwzrb…');
     expect(formSendNote({ ...live, result: 'sent', status: 200 })).toBe(
-      'Real test sent to formspree.io/f/mknqwzrb. Check the service to see the message arrived.'
+      'Sent to formspree.io/f/mknqwzrb. Check the service to see the message arrived.'
     );
     expect(formSendNote({ ...live, result: 'refused', status: 422 })).toBe(
-      'Real test sent to formspree.io/f/mknqwzrb, but the service refused it (status 422). Check the form’s settings with the service.'
+      'Sent to formspree.io/f/mknqwzrb, but the service refused it (status 422). Check the form’s settings with the service.'
     );
     expect(formSendNote({ ...live, result: 'sent', status: 200, redirected: 'https://inbox.test/m/1' })).toBe(
-      'Real test sent to formspree.io/f/mknqwzrb, which passed it on to inbox.test/m/1. Check the service to see the message arrived.'
+      'Sent to formspree.io/f/mknqwzrb, which passed it on to inbox.test/m/1. Check the service to see the message arrived.'
     );
     expect(formSendNote({ ...live, result: 'unreadable' })).toBe(
       'The real test to formspree.io/f/mknqwzrb got no reply the editor could read. The message may still have arrived: check the service before you test again.'
@@ -139,14 +148,14 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
     expect(formSendNote({ id: FORM.id, kind: 'live', result: 'not-sent' })).toBe('Nothing was sent: the form did not send its message.');
     // On a page with several forms, the report says which one it was.
     expect(formSendNote({ ...live, result: 'sent', status: 200 }, FORM, '“Send us a message”')).toBe(
-      'Real test from “Send us a message” sent to formspree.io/f/mknqwzrb. Check the service to see the message arrived.'
+      'Sent from “Send us a message” to formspree.io/f/mknqwzrb. Check the service to see the message arrived.'
     );
     expect(formSendNote({ id: FORM.id, kind: 'live', result: 'invalid' }, FORM, 'The form in the footer')).toBe(
       'Nothing was sent: the form in the footer has answers missing or not valid. Correct them and test again.'
     );
     // Without a destination of its own, the report falls back to the form's.
     expect(formSendNote({ id: FORM.id, kind: 'live', result: 'sending' }, FORM)).toBe(
-      'Sending one real test message to formspree.io/f/mknqwzrb…'
+      'One message, on its way to formspree.io/f/mknqwzrb…'
     );
   });
 
@@ -202,10 +211,10 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
       expect(testDestination(OWN.destination)).toBe('127.0.0.1:54658/api/waitlist');
       const live = { id: OWN.id, kind: 'live' as const, destination: OWN.destination };
       expect(formSendNote({ ...live, result: 'sending' }, OWN, undefined, site)).toBe(
-        'Sending one real test message to this site’s /api/waitlist in Preview…'
+        'One message, on its way to this site’s /api/waitlist in Preview…'
       );
       expect(formSendNote({ ...live, result: 'sent', status: 303, redirected: `${PREVIEW}/thanks/` }, OWN, undefined, site)).toBe(
-        'Real test sent to this site’s /api/waitlist in Preview, which passed it on to this site’s /thanks/ in Preview. Check the service to see the message arrived.'
+        'Sent to this site’s /api/waitlist in Preview, which passed it on to this site’s /thanks/ in Preview. Check the service to see the message arrived.'
       );
       // A service that passes a test back to the site, and a report about a form no longer on the page.
       expect(
@@ -216,7 +225,7 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
           site
         )
       ).toBe(
-        'Real test sent to formspree.io/f/mknqwzrb, which passed it on to this site’s /thanks/ in Preview. Check the service to see the message arrived.'
+        'Sent to formspree.io/f/mknqwzrb, which passed it on to this site’s /thanks/ in Preview. Check the service to see the message arrived.'
       );
       expect(formSendNote({ ...live, result: 'unreadable' }, undefined, undefined, site)).toBe(
         'The real test to this site’s /api/waitlist in Preview got no reply the editor could read. The message may still have arrived: check the service before you test again.'
@@ -252,5 +261,112 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
       expect(practiceSentNote([OWN, code], PREVIEW, true)).toBe(REAL);
       expect(practiceSentNote([code, FORM], PREVIEW, true)).toBe(REAL);
     });
+  });
+});
+
+describe('the form a real test sends from, as the panel and the page say it (#6852)', () => {
+  const MARKED: FormMarked = { id: FORM.id, shown: true, inView: true, fields: 4, answered: 0, missing: [] };
+
+  it('reads the page’s report on the ringed form, and nothing that is not one', () => {
+    expect(formMarkedOf({ id: FORM.id, shown: true, inView: false, fields: 4, answered: 2, missing: ['Email', '', 3, ' '] })).toEqual({
+      id: FORM.id,
+      shown: true,
+      inView: false,
+      fields: 4,
+      answered: 2,
+      missing: ['Email']
+    });
+    expect(formMarkedOf({ id: FORM.id, gone: true })).toEqual({ id: FORM.id, gone: true, shown: false, inView: false, fields: 0, answered: 0, missing: [] });
+    expect(formMarkedOf({ shown: true })).toBeNull();
+    // More answers than fields, or counts that are not counts, never say more than the form holds.
+    expect(formMarkedOf({ id: 'x', fields: 2, answered: 9 })?.answered).toBe(2);
+    expect(formMarkedOf({ id: 'x', fields: -1, answered: 1.5 })).toMatchObject({ fields: 0, answered: 0 });
+    expect(formMarkedOf({ id: 'x', missing: Array.from({ length: 20 }, (_, i) => `Field ${i}`) })?.missing).toHaveLength(8);
+  });
+
+  it('says what the form holds by counts and required names, never its answers', () => {
+    expect(nameRun(['Name'])).toBe('Name');
+    expect(nameRun(['Name', 'Email', 'Message'])).toBe('Name, Email and Message');
+    expect(fillNote({ ...MARKED, fields: 0 })).toEqual({ text: 'This form has no fields to fill in.', short: false });
+    expect(fillNote({ ...MARKED, missing: ['Name', 'Email', 'Message'] })).toEqual({
+      text: 'None filled in yet. Name, Email and Message are required.',
+      short: true
+    });
+    expect(fillNote(MARKED)).toEqual({ text: 'None filled in yet.', short: false });
+    expect(fillNote({ ...MARKED, answered: 4 })).toEqual({ text: 'All 4 filled in.', short: false });
+    expect(fillNote({ ...MARKED, fields: 1, answered: 1 })).toEqual({ text: 'Filled in.', short: false });
+    expect(fillNote({ ...MARKED, answered: 3 })).toEqual({ text: '3 of 4 filled in. Only optional fields are blank.', short: false });
+    expect(fillNote({ ...MARKED, answered: 2, missing: ['Project details'] })).toEqual({
+      text: '2 of 4 filled in. Project details is required.',
+      short: true
+    });
+    // Every field answered, yet a required box in a group is unticked: that is what it says, not that all is filled in.
+    expect(fillNote({ ...MARKED, answered: 4, missing: ['I agree to the terms'] })).toEqual({ text: 'I agree to the terms is required.', short: true });
+    // A sentence starts with a capital, unless the name has one of its own inside it.
+    expect(fillNote({ ...MARKED, answered: 1, missing: ['email'] }).text).toBe('1 of 4 filled in. Email is required.');
+    expect(fillNote({ ...MARKED, answered: 1, missing: ['iPhone model'] }).text).toBe('1 of 4 filled in. iPhone model is required.');
+  });
+
+  it('keeps a practice send made during a real test beside it, whichever answers first', () => {
+    const practice = (result: FormSend['result']): FormSend => ({ id: 'other', kind: 'practice', result });
+    const live = (result: FormSend['result']): FormSend => ({ id: FORM.id, kind: 'live', result, destination: FORM.destination });
+    // While the test is on its way, a practice send goes beside it and the test keeps its place.
+    let place = placeSend(practice('sending'), true, null);
+    expect(place).toEqual({ aside: practice('sending'), overlapping: 'other' });
+    expect(place.last).toBeUndefined();
+    // The test answers first: its verdict takes the last send's place, and the practice send stays beside it.
+    place = placeSend(live('sent'), false, place.overlapping);
+    expect(place).toEqual({ last: live('sent'), overlapping: 'other' });
+    expect(place.aside).toBeUndefined();
+    // The practice reply that lands after it goes beside the verdict too, never over it.
+    place = placeSend(practice('success'), false, place.overlapping);
+    expect(place).toEqual({ aside: practice('success'), overlapping: null });
+    expect(place.last).toBeUndefined();
+    // The next practice send of its own takes the place of both.
+    expect(placeSend(practice('sending'), false, null)).toEqual({ last: practice('sending'), aside: null, overlapping: null });
+    // A practice reply that lands while the test is still on its way stays beside it.
+    expect(placeSend(practice('error'), true, 'other')).toEqual({ aside: practice('error'), overlapping: null });
+    // A send from another form, once the test has settled, is a send of its own.
+    expect(placeSend({ ...practice('success'), id: 'third' }, false, 'other')).toEqual({
+      last: { ...practice('success'), id: 'third' },
+      aside: null,
+      overlapping: null
+    });
+    // Clearing (a new test, a new page) clears both.
+    expect(placeSend(null, true, 'other')).toEqual({ last: null, aside: null, overlapping: null });
+  });
+
+  it('says a practice send beside a real test sent nothing, not the test', () => {
+    const send: FormSend = { id: FORM.id, kind: 'practice', result: 'success' };
+    expect(formSendNote(send, FORM, undefined, undefined, true)).toBe('The form showed its success message. This practice send sent nothing.');
+    expect(formSendNote({ ...send, result: 'sending' }, FORM, '“Send us a message”', undefined, true)).toBe(
+      '“Send us a message” is answering in the page. This practice send sends nothing.'
+    );
+    // On a page with several forms, a practice send still in the page says which form is answering.
+    expect(formSendNote({ ...send, result: 'sending' }, FORM, '“Send us a message”')).toBe(
+      '“Send us a message” is answering in the page. Nothing is being sent.'
+    );
+  });
+
+  it('breaks an address only after its separators, and says where each form sends', () => {
+    expect(addressPieces('forms.harbour-lane.test/f/design-consultations?source=contact-page')).toEqual([
+      'forms.',
+      'harbour-lane.',
+      'test/',
+      'f/',
+      'design-consultations?',
+      'source=',
+      'contact-page'
+    ]);
+    expect(formRoute(FORM)).toEqual({ address: 'formspree.io/f/mknqwzrb', text: '' });
+    expect(formRoute({ ...FORM, service: 'netlify', destination: '' })).toEqual({
+      text: 'Netlify Forms, once the site is deployed on Netlify. Test delivery there.'
+    });
+    expect(formRoute({ ...FORM, service: 'none', destination: '' })).toEqual({
+      text: 'Not connected to a form service yet. Choose one in its settings.'
+    });
+    expect(untestedWhy({ ...FORM, service: 'none', live: false })).toBe('not connected');
+    expect(untestedWhy({ ...FORM, service: 'netlify', live: false })).toBe('test on Netlify');
+    expect(untestedWhy({ ...FORM, live: false })).toBe('not testable from the editor');
   });
 });

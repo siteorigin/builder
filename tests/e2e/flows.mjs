@@ -1395,7 +1395,7 @@ await practicePanel.getByRole('button', { name: /Send a real test/ }).click();
 await eventually(async () => {
   const text = await practicePanel.innerText();
   assert.ok(
-    text.includes('Send one real test message?') && text.includes('go to forms.e2e.test/f/rehearsal'),
+    text.includes('Send one real test message?') && /Sends to\s+forms\.e2e\.test\/f\/rehearsal/.test(text),
     `the live test names where it sends before it sends: ${text}`
   );
 });
@@ -1408,7 +1408,7 @@ assert.ok(delivered[0].body.includes('A rehearsal enquiry'), 'the live test send
 await eventually(async () =>
   assert.equal(
     await practiceNote(),
-    'Real test sent to forms.e2e.test/f/rehearsal. Check the service to see the message arrived.',
+    'Sent to forms.e2e.test/f/rehearsal. Check the service to see the message arrived.',
     'Preview reports what the service answered'
   )
 );

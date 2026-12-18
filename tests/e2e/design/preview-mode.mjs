@@ -253,10 +253,10 @@ await shot('form-on-page', shows(panel), { themes: LIGHT, area: 'all' });
 
 // Practice sends, reported as the page reports them.
 await bridge('formResult', { id: 'capture', kind: 'practice', result: 'success' });
-await shot('form-practice-sent', () => text(panel.locator('[role="status"]'), /showed its success message/), { themes: LIGHT });
+await shot('form-practice-sent', () => text(panel.locator('.form-practice-said'), /showed its success message/), { themes: LIGHT });
 await panel.getByRole('radio', { name: 'Error', exact: true }).click();
 await bridge('formResult', { id: 'capture', kind: 'practice', result: 'error' });
-await shot('form-practice-error', () => text(panel.locator('[role="status"]'), /showed its error message/));
+await shot('form-practice-error', () => text(panel.locator('.form-practice-said'), /showed its error message/));
 await panel.getByRole('radio', { name: 'Success', exact: true }).click();
 await pause(200);
 
@@ -283,20 +283,20 @@ async function liveResult(result, extra = {}) {
   await bridge('formResult', { id: sent.id, requestId: sent.requestId, kind: 'live', result, destination: sent.target, ...extra });
 }
 await liveResult('sending');
-await shot('form-live-sending', () => text(panel.locator('[role="status"]'), /Sending one real test message/), { themes: LIGHT });
+await shot('form-live-sending', () => text(panel.locator('.form-practice-said'), /on its way to/), { themes: LIGHT });
 const settle = await (await page()).evaluate(() => window.__captureLive.at(-1));
 await bridge('formResult', { id: settle.id, requestId: settle.requestId, kind: 'live', result: 'not-sent' });
 await pause(300);
 await liveResult('sent', { status: 200 });
-await shot('form-live-sent', () => text(panel.locator('[role="status"]'), /Check the service to see the message arrived/));
+await shot('form-live-sent', () => text(panel.locator('.form-practice-said'), /Check the service to see the message arrived/));
 await liveResult('refused', { status: 422 });
-await shot('form-live-refused', () => text(panel.locator('[role="status"]'), /status 422/), { themes: LIGHT });
+await shot('form-live-refused', () => text(panel.locator('.form-practice-said'), /status 422/), { themes: LIGHT });
 await liveResult('unreadable');
-await shot('form-live-unreadable', () => text(panel.locator('[role="status"]'), /no reply the editor could read/), { themes: LIGHT });
+await shot('form-live-unreadable', () => text(panel.locator('.form-practice-said'), /no reply the editor could read/), { themes: LIGHT });
 
 // A page problem and the panel together: three bars stacked. Arriving on the page clears the last send's note.
 await bridge('navigated', { path: await (await page()).evaluate(() => location.pathname) });
-await eventually(async () => assert.equal((await panel.locator('[role="status"]').innerText()).trim(), ''), 8000);
+await eventually(async () => assert.equal((await panel.locator('.form-practice-said').innerText()).trim(), ''), 8000);
 await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")' });
 await shot(
   'form-with-problem',

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { FormMarked, FormSend, PracticeResult, PreviewForm } from '../../lib/form-practice';
+import { placeSend, type FormMarked, type FormSend, type PracticeResult, type PreviewForm } from '../../lib/form-practice';
 import type { CanvasSite } from './useCanvasSite';
 import type { FrameSession } from './useFrameSession';
 
@@ -28,21 +28,12 @@ export function usePracticeForms(canvas: { site: CanvasSite; frame: FrameSession
     liveRequestRef.current = id;
     setLiveRequestState(id);
   };
-  /**
-   * The last send, as the page reports it. A practice send while a real test is on its way goes beside it, and so does
-   * its reply if the test settles first. A send of its own, or none, takes the place of both.
-   */
+  /** The last send, as the page reports it, or beside a real test's (`placeSend`). */
   const setLastSend = (send: FormSend | null) => {
-    if (send?.kind === 'practice' && (liveRequestRef.current || overlapping.current === send.id)) {
-      overlapping.current = send.result === 'sending' ? send.id : null;
-      setPracticeAside(send);
-      return;
-    }
-    if (send?.kind !== 'live') {
-      overlapping.current = null;
-      setPracticeAside(null);
-    }
-    setLastSendState(send);
+    const place = placeSend(send, !!liveRequestRef.current, overlapping.current);
+    overlapping.current = place.overlapping;
+    if (place.aside !== undefined) setPracticeAside(place.aside);
+    if (place.last !== undefined) setLastSendState(place.last);
   };
   // A practice send's result is about its form: once the page no longer lists that form, it describes nothing shown,
   // and must not read as the result of a form that took its place (#6852). A real test's result names where it went,
