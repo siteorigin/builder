@@ -1,8 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { treeFor } from '@shared/model';
 import { slotOverviews } from '../../lib/slot-overview';
 import { type OwnerRef, refKey } from '@shared/types';
-import { getState, toast } from '../../store';
+import { getState, toast, useOverlay } from '../../store';
 import { insertOps, insertRole, whereText, type InsertAt } from '@shared/insert-at';
 import {
   dropRefusal,
@@ -16,6 +16,7 @@ import {
   treeListSpec
 } from '../../lib/insert-drop';
 import { setInsertDropTarget, type InsertDrag } from '../../lib/insert-drag';
+import { onPageReport } from '../../lib/page-reports';
 import { insertHere } from '../../lib/actions';
 import { quietFocus } from '../../components/Tooltip';
 import { offeredAt, resolvePoint, type AddPoint, type QuickItem } from '../../lib/inline-insert';
@@ -39,7 +40,7 @@ export function useInsertDrag(canvas: {
   dropping: CanvasDrop;
 }) {
   const { view, mode, snapshot, definitionMode, selection, loadedPacks, frameReady, viewport } = canvas.site;
-  const { session, canvasRef, applied, measureWaiters } = canvas.frame;
+  const { session, canvasRef, applied, measureWaiters, scrollRef } = canvas.frame;
   const { measureDescs, listDescs, shownFrame } = canvas.measures;
   const { dragging, insertDrag, assetDrag, resizeDrag, setAdding, adding, choosing, treeDrop, setTreeMark } = canvas.drops;
   const { pageBehind } = canvas.load;
@@ -71,9 +72,12 @@ export function useInsertDrag(canvas: {
       return false;
     const st = snap.state;
     const owner: OwnerRef = s.templateMode ? templateOwner(s.templateMode) : { kind: 'page', id: s.pageId };
-    const role = insertRole(st, drag.spec);
-    const own = incomingOrder(st, drag.spec);
-    const dest = insertDestination(st, owner, role, own, (at) => insertOps(at, drag.spec, role));
+    const saved = drag.saved;
+    const role = saved ? saved.role : insertRole(st, drag.spec);
+    // A saved component's root order is read only as it is imported: it is planned at the default, as most are.
+    const own = saved ? 0 : incomingOrder(st, drag.spec);
+    // A saved component's design is read as it is imported: the place is checked by its role, and the import itself.
+    const dest = insertDestination(st, owner, role, own, (at) => (saved ? [] : insertOps(at, drag.spec, role)));
     if (!dest.specs.length) return false;
     startCanvasDrop<InsertAt>(
       {
@@ -99,7 +103,7 @@ export function useInsertDrag(canvas: {
           );
         },
         // Planned on the project as the drag found it (see insertHere).
-        drop: (at) => void insertHere(drag.spec, drag.name, role, at, snap, drag.tile),
+        drop: (at) => (saved ? saved.drop(at, snap) : void insertHere(drag.spec, drag.name, role, at, snap, drag.tile)),
         refuse: (why) => toast(`${drag.name} wasn’t added: ${why}`, 'info'),
         unanswered: () =>
           toast(
@@ -216,6 +220,31 @@ export function useInsertDrag(canvas: {
   ]);
   // The page now shows a newer version: what a drag measured on it is measured again.
   useEffect(() => insertDrag.current?.remeasure(), [applied]);
+  // Insert's click destination stays with the page as it moves inside its frame (#6828): while it shows, each report
+  // the page sends (as it scrolls, or a box in it moves) is heard, and it is measured again at most every 120ms while
+  // they keep coming and once after they stop, so a page that never stops reporting (a carousel running) still has it
+  // follow. Counted, so a page that comes back to where it was is measured again too; nothing is drawn again meanwhile.
+  const lineOnly = !!treeDrop?.lineOnly;
+  const [pageMoved, setPageMoved] = useState(0);
+  useEffect(() => {
+    if (!lineOnly) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const due = () => {
+      if (t !== undefined) return;
+      t = setTimeout(() => {
+        t = undefined;
+        setPageMoved((n) => n + 1);
+      }, 120);
+    };
+    const stop = onPageReport(due);
+    return () => {
+      stop();
+      clearTimeout(t);
+    };
+  }, [lineOnly]);
+  const emptyTop = useOverlay((o) =>
+    treeDrop?.lineOnly && treeDrop.parentId === null && o.empty ? Math.max(o.empty.top, o.empty.headerBottom) : null
+  );
   // The place a drag over Layers points at, measured on the page where it shows (#4655), again when the page shows a
   // newer version or another width; an answer for a place it no longer points at draws nothing.
   useEffect(() => {
@@ -237,13 +266,29 @@ export function useInsertDrag(canvas: {
       const orders = new Set(movers.map((m) => movedOrder(st, treeDrop.owner, m, measured.get(m) ?? null)));
       const own = movers.length ? (orders.size === 1 ? [...orders][0] : null) : treeDrop.own === undefined ? 0 : treeDrop.own;
       const m = list ? markFor(list, treeDrop.before, treeDrop.skip, own) : null;
-      setTreeMark(m && { for: treeDrop, outline: m.outline, line: treeDrop.refused ? null : m.line, clip: shownFrame()?.clip ?? null });
+      let line = treeDrop.refused ? null : (m?.line ?? null);
+      // Insert's click destination on a blank page (#6828): no section to measure a gap by, so the first one's place is
+      // the top of the page.
+      if (!line && treeDrop.lineOnly && !treeDrop.refused && treeDrop.parentId === null && !spec.childIds.length) {
+        // Where the page's <main> starts, under a shared header that reaches over it.
+        line = { x: 0, y: emptyTop ?? 0, width: viewport, height: 3 };
+      }
+      const outline = treeDrop.lineOnly && line ? null : (m?.outline ?? null);
+      setTreeMark(m || line ? { for: treeDrop, outline, line, clip: shownFrame()?.clip ?? null } : null);
     });
     return () => {
       live = false;
       for (const id of requests) measureWaiters.current.delete(id);
     };
-  }, [treeDrop, applied, viewport, mode, frameReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [treeDrop, applied, viewport, mode, frameReady, pageMoved, emptyTop]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The marks sit on the page and scroll with it; the part of the page shown, which clips them, is taken again.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!treeDrop || !el) return;
+    const shown = () => setTreeMark((t) => t && { ...t, clip: shownFrame()?.clip ?? null });
+    el.addEventListener('scroll', shown, { passive: true });
+    return () => el.removeEventListener('scroll', shown);
+  }, [treeDrop]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return { openAdd, closeAdd, chooseAdd };
 }

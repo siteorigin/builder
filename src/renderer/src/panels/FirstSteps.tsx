@@ -18,7 +18,7 @@ import { getState, saveLocal, setState, toast, useStore } from '../store';
 import { openSection } from '../components/ui';
 import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
 import { openEditorDestination } from '../lib/open-destination';
-import { openInsertSearch } from '../lib/insert-focus';
+import { openInsertOn } from '../lib/insert-focus';
 import { contentMode } from '../lib/content-mode';
 import { shownFirstSteps } from '../lib/first-steps-shown';
 import { useMadeDark } from '../lib/first-steps-made-dark';
@@ -209,7 +209,7 @@ function go(id: FirstStepId) {
     // page's own Add a section does. A read-only project takes no new section, and only opens the page.
     backToEdit();
     selectPage(snap.state.site.homePageId, null);
-    if (!snap.readOnly) openInsertSearch();
+    if (!snap.readOnly) openInsertOn('sections');
     return;
   }
   if (id === 'style') return openColors();

@@ -22,17 +22,40 @@ describe('Insert panel column layouts', () => {
   });
 });
 
-describe('Insert panel order and destination line', () => {
+describe('Insert panel layout (#6828)', () => {
   const src = readFileSync('src/renderer/src/panels/InsertPanel.tsx', 'utf8');
-  it('lists ready-made sections before the column layouts', () => {
-    const sections = src.indexOf('{[...groups.entries()].map(([group, list], gi)');
+  it('lists the column layouts before the basic elements, under Elements', () => {
+    const elementsTab = src.indexOf(") : tab === 'sections' ? (");
     const columns = src.search(/elementGroup\(\s*'columns',\s*COLUMN_LAYOUTS/);
-    expect(sections).toBeGreaterThan(0);
-    expect(columns).toBeGreaterThan(sections);
+    const basics = src.search(/elementGroup\(\s*'basics',/);
+    expect(elementsTab).toBeGreaterThan(0);
+    expect(columns).toBeGreaterThan(elementsTab);
+    expect(basics).toBeGreaterThan(columns);
   });
-  it('stacks the Next destination over two rows so it is not cut mid-word', () => {
-    expect(src).toContain('<Placement verb={line.verb} target={line.target} stacked />');
-    expect(css).toMatch(/\.insert-where \.rl\.stacked \{\s*flex-direction: column;/);
+  it('shows one section picture to a row, its name on one line', () => {
+    expect(src).not.toContain('cols={narrow ? 1 : 2}');
+    expect(css).toMatch(
+      /^\s*\.insert-tile\.section \.insert-label strong \{\s*overflow: hidden;\s*text-overflow: ellipsis;\s*white-space: nowrap;\s*\}/m
+    );
+  });
+  it('has no Variants toggle, Import menu or destination strip', () => {
+    for (const gone of ['insert-variants', 'insert-import', 'insert-where', 'insert-jump']) {
+      expect(src).not.toContain(gone);
+      expect(css).not.toContain(gone);
+    }
+  });
+  it('keeps one 14px edge, 12px between parts and 8px under a heading, with its one line under the tabs', () => {
+    // Search and the category menu keep the list's scrollbar gutter, so they end where its tiles do.
+    expect(css).toMatch(
+      /\.insert-edge \{[^}]*overflow: hidden;\s*scrollbar-gutter: stable;\s*scrollbar-width: thin;\s*padding: 3px 14px;\s*margin-block: -3px 9px;/
+    );
+    expect(css).toMatch(/\.insert-body \{[^}]*scrollbar-gutter: stable;/);
+    expect(css).not.toMatch(/margin-inline: 14px 25px/);
+    expect(css).toMatch(/\.insert-tabs \{[^}]*border-bottom: 1px solid var\(--border\);/);
+    expect(css).toMatch(/\.insert-group \+ \.insert-group \{\s*margin-top: 12px;\s*\}/);
+    expect(css).toMatch(/\.insert-head \{[^}]*margin: 0 0 8px;\s*padding: 0 14px;/);
+    expect(css).toMatch(/\.panel-head\.insert-title \{\s*border-bottom: 0;/);
+    expect(css).not.toMatch(/\.insert-body \{[^}]*border-top/);
   });
 });
 

@@ -123,7 +123,7 @@ import { LucideIcon } from '../components/InsertIcon';
 const NAME_MAX = 60;
 /** The longest description a component can have. */
 const DESCRIPTION_MAX = 300;
-const WHERE_NAMES_SHOW = 'Shown in Insert under Your components.';
+const WHERE_NAMES_SHOW = 'Shown in Components under Your components.';
 /** The note under a name field: where the name shows, until it reaches the limit. */
 const nameHint = (name: string, hint: string) => (name.length >= NAME_MAX ? `Names can be up to ${NAME_MAX} characters.` : hint);
 
@@ -2267,7 +2267,7 @@ export function RenameComponentModal({ definitionId }: { definitionId: string })
             }
           />
           <p id="rename-component-desc" className="confirm-lead">
-            The new name shows in Insert and on every placement. Its design and content stay as they are.
+            The new name shows in Components and on every placement. Its design and content stay as they are.
           </p>
           <Subject id="rename-component-subject" icon={<Component />} name={shown.name} note={reach} />
           <Field
@@ -2380,7 +2380,7 @@ export function RenameSavedModal({ entry }: { entry: { id: string; digest: strin
         <Subject id="rename-saved-subject" icon={<Library />} name={entry.name} note="In your personal library" />
         <Field
           label="Component name"
-          hint={nameHint(name, 'Shown in Insert under Saved across projects.')}
+          hint={nameHint(name, 'Shown in Components under Saved across projects.')}
           error={nameError}
           extra={<Count length={name.length} max={NAME_MAX} />}
         >

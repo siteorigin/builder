@@ -7,6 +7,7 @@
 import type { InsertSpec } from '@shared/insert-search';
 import type { InsertAt, InsertRole } from '@shared/insert-at';
 import type { PlaceCheck } from './insert-drop';
+import type { ProjectSnapshot } from '@shared/api';
 
 /** What is being dragged: what it inserts, and its name ("Gallery", "Centered hero (Dark)"). */
 export interface InsertDrag {
@@ -14,6 +15,12 @@ export interface InsertDrag {
   name: string;
   /** The tile pressed, which keeps focus through the drag (see claimForInsert). */
   tile?: unknown;
+  /**
+   * A component from the personal library, dragged from its Components card (#6828): not in the project until it is
+   * dropped, so the drag places it by its role alone and the drop hands the place to `drop`, which imports and places it
+   * as one change. `spec` is then unused.
+   */
+  saved?: { role: InsertRole; drop: (at: InsertAt, planned: ProjectSnapshot) => void };
 }
 
 /** Where the drag is in the window, and the pointer that is dragging it. */
@@ -77,3 +84,34 @@ export const setInsertDragging = (on: boolean) => {
   active = on;
 };
 export const insertDragging = (): boolean => active;
+
+/** How far, in pixels, a pressed tile or card moves before it is dragged rather than clicked. */
+export const DRAG_START = 5;
+
+/**
+ * Watch a press for a drag: once the pointer that pressed moves DRAG_START pixels, `start` is asked to begin one from
+ * where it is now (beginInsertDrag, say), and the watch ends. Releasing first, cancelling, or the window losing focus
+ * ends it too: the press stays a click. Only the primary button of a mouse or pen starts one.
+ */
+export function watchPress(
+  e: { button: number; isPrimary: boolean; pointerType: string; clientX: number; clientY: number; pointerId: number },
+  start: (at: At) => void
+): void {
+  if (e.button !== 0 || !e.isPrimary || e.pointerType === 'touch') return;
+  const from = { x: e.clientX, y: e.clientY, pointer: e.pointerId };
+  const stop = () => {
+    window.removeEventListener('pointermove', move, true);
+    window.removeEventListener('pointerup', stop, true);
+    window.removeEventListener('pointercancel', stop, true);
+    window.removeEventListener('blur', stop);
+  };
+  const move = (ev: PointerEvent) => {
+    if (ev.pointerId !== from.pointer || Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < DRAG_START) return;
+    stop();
+    start({ x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId });
+  };
+  window.addEventListener('pointermove', move, true);
+  window.addEventListener('pointerup', stop, true);
+  window.addEventListener('pointercancel', stop, true);
+  window.addEventListener('blur', stop);
+}

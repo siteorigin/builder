@@ -25,8 +25,10 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
   type ReactNode
 } from 'react';
 import {
@@ -39,6 +41,7 @@ import {
   Component,
   Copy,
   CornerDownRight,
+  Download,
   Ellipsis,
   Eye,
   FileCode2,
@@ -55,6 +58,7 @@ import {
   Sparkles,
   SquareDashed,
   Trash2,
+  Upload,
   X
 } from 'lucide-react';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
@@ -67,7 +71,7 @@ import { createComponentTarget } from '@shared/model';
 import { api, commitOps, getState, setState, toast, undoAction, useStore, type State } from '../store';
 import { copiedHere, copyComponent } from '../lib/clipboard';
 import { useMenu, type MenuItem } from '../components/ui';
-import { componentLibrary, type InstalledEntry, type LibraryEntry } from '../lib/component-library';
+import { componentLibrary, type InstalledEntry, type LibraryEntry, type SavedEntry } from '../lib/component-library';
 import {
   badgeOf,
   cardCopy,
@@ -84,13 +88,25 @@ import {
   type ComponentsSection
 } from '../lib/components-view';
 import { canDuplicate } from '../lib/duplicate-component';
-import { removeFromLibrary, saveToLibrary } from '../lib/saved-components';
-import { openInsertSearchFor } from '../lib/insert-focus';
+import {
+  carriesAcross,
+  exportComponentFile,
+  exportSavedFile,
+  importComponentFile,
+  insertSaved,
+  insertSavedAt,
+  removeFromLibrary,
+  saveToLibrary,
+  updateInLibrary
+} from '../lib/saved-components';
+import type { SavedComponent } from '@shared/api';
+import { addWithNotice } from '../lib/insert-notice';
+import { beginInsertDrag, watchPress, type InsertDrag } from '../lib/insert-drag';
 import { codeParents, overviewPlaces, showOverviewPlace, type OverviewPlace } from '../lib/component-overview';
-import { askAiAboutComponent, currentOwner, liveGroup, openComponentStudio } from '../lib/actions';
+import { askAiAboutComponent, currentOwner, insert, liveGroup, openComponentStudio } from '../lib/actions';
 import { editWithAiOffered, shellRole } from '../lib/remote-session';
 import { useSavedLibrary } from '../lib/use-saved-library';
-import { componentPreviewShown, openComponentEntry, pickedEntry } from '../lib/component-open';
+import { closeComponentPreview, componentPreviewShown, openComponentEntry, pickedEntry } from '../lib/component-open';
 import { structuralLockWhy } from '../lib/locks';
 import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
 import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
@@ -327,7 +343,14 @@ export function ComponentsPanel() {
   const aiOn = useStore(aiFeaturesOn);
   const noProvider = useStore((s) => shellRole(s) === null && aiUnconnected(s.providers, s.settings?.ai.provider));
   const askOn = useStore(editWithAiOffered);
-  const { saved } = useSavedLibrary(open);
+  // A live session's viewer adds nothing to the page.
+  const viewer = useStore((s) => shellRole(s) === 'viewer');
+  const { saved, library: savedLibrary } = useSavedLibrary(open);
+  // Whether the personal library has been read for this project: until then an empty one isn't known to be empty.
+  const savedKnown = !!savedLibrary && savedLibrary.opening === snap?.workspaceKey;
+  // One insert from a card at a time; and a press on a card that became a drag onto the page opens nothing on release.
+  const adding = useRef(false);
+  const dragged = useRef(false);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<ComponentsFilter>('all');
   const searchRef = useRef<HTMLInputElement>(null);
@@ -470,6 +493,89 @@ export function ComponentsPanel() {
   const readOnly = !!snap.readOnly;
   // A live session's guest browses the host's components and changes none of them.
   const guest = !definitionActionsOffered(snap);
+  /**
+   * Whether a card is added to the page from here (#6828): the site's own components and the personal library's, code
+   * ones only in Developer mode, never by a live session's viewer nor while the project is read-only. A saved one comes
+   * into the project as it is added, which a guest leaves to the host.
+   */
+  const insertable = (entry: LibraryEntry) =>
+    !readOnly &&
+    !viewer &&
+    (entry.source === 'own' ? dev || entry.kind === 'managed' : entry.source === 'saved' ? !guest && (dev || !entry.saved.code) : false);
+  /** Add a card's component where Insert puts one now (beside or after what is selected), selected and said with an Undo.
+   *  A theme component's preview over the page goes first, so the page shows it arriving. */
+  const insertCard = (entry: LibraryEntry, tile?: HTMLElement) => {
+    if (adding.current || !insertable(entry)) return;
+    let run: Parameters<typeof addWithNotice>[1];
+    if (entry.source === 'saved') {
+      const one = entry.saved;
+      run = (landed) => insertSaved(one, tile, landed);
+    } else if (entry.source === 'own') {
+      const def = entry.def;
+      run = (landed) => insert({ definitionId: def.id }, def.name, tile, false, landed);
+    } else return;
+    adding.current = true;
+    closeComponentPreview();
+    void addWithNotice(entry.name, run).finally(() => (adding.current = false));
+  };
+  /** A saved card's drag: placed by its role, and imported where it is dropped, planned on the project the drag began on. */
+  const savedDrag = (entry: SavedEntry, tile: HTMLElement): InsertDrag => {
+    const one = entry.saved;
+    return {
+      spec: {},
+      name: entry.name,
+      tile,
+      saved: {
+        role: one.role,
+        drop: (place, planned) => {
+          adding.current = true;
+          void addWithNotice(entry.name, (landed) => insertSavedAt(one, place, tile, landed, planned)).finally(
+            () => (adding.current = false)
+          );
+        }
+      }
+    };
+  };
+  /** A press on a card that can be added (or its Insert) that moves is dragged onto the page, as an Insert tile is. A
+   *  saved one is imported and placed where it is dropped, as one change. */
+  const dragCard = (entry: LibraryEntry) => {
+    // What the drag carries, worked out from the card's kind before the press, where it is still known.
+    const carry =
+      entry.source === 'own'
+        ? (tile: HTMLElement): InsertDrag => ({ spec: { definitionId: entry.def.id }, name: entry.def.name, tile })
+        : entry.source === 'saved'
+          ? (tile: HTMLElement) => savedDrag(entry, tile)
+          : null;
+    return carry && insertable(entry)
+      ? {
+          onPointerDown: (e: PointerEvent<HTMLElement>) => {
+            const tile = e.currentTarget;
+            watchPress(e, (at) => {
+              if (adding.current) return;
+              const drag = carry(tile);
+              // The page under a theme component's preview is the one it goes on: shown before it is aimed at.
+              closeComponentPreview();
+              if (!beginInsertDrag(drag, at)) return;
+              dragged.current = true;
+              window.getSelection()?.removeAllRanges();
+            });
+          },
+          onDragStart: (e: DragEvent<HTMLElement>) => e.preventDefault()
+        }
+      : {};
+  };
+  /** Whether a click ends a drag onto the page: then it does nothing more. A keyboard's click never does. */
+  const endsDrag = (e: MouseEvent<HTMLElement>) => {
+    if (e.detail === 0) return false;
+    const was = dragged.current;
+    dragged.current = false;
+    return was;
+  };
+  // A saved one's own copy in this project, as the project has it now (#2205): what Update in library takes from.
+  const updateFrom = (one: SavedComponent) => {
+    const source = one.source ? getState().snapshot?.state.components[one.source] : undefined;
+    return carriesAcross(source) && (dev || source.kind !== 'code') ? source : undefined;
+  };
   const theme = findSiteTheme(st);
   const updateCount = updates?.available.length ?? 0;
   const matched = groups.reduce((n, g) => n + g.rows.length, 0);
@@ -517,6 +623,16 @@ export function ComponentsPanel() {
         )}
       </div>
       {aiOn && noProvider && <p className="muted cmp-empty-note">{NO_PROVIDER_NOTE}</p>}
+    </div>
+  );
+
+  // The personal library, with nothing kept in it yet: how a component is kept for every project.
+  const savedEmpty = (
+    <div className="cmp-empty" data-empty="saved">
+      <p>
+        <b>Keep a component for every project.</b> Choose <b>Save to personal library</b> in its menu, and it appears here in every project
+        you open.
+      </p>
     </div>
   );
 
@@ -606,6 +722,9 @@ export function ComponentsPanel() {
     if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
     toast(`Deleted ${def.name}`, 'info', undoAction(r));
   };
+  /** Insert, in a card's menu, for a card that can be added to the page. */
+  const insertItem = (entry: LibraryEntry): MenuItem[] =>
+    insertable(entry) ? [{ label: 'Insert', icon: <Plus />, hint: 'Beside what is selected', onSelect: () => insertCard(entry) }] : [];
   const duplicate = (def: ComponentDefinition) =>
     setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } });
   // A card's menu manages it where it is: opening it and Edit with AI, then what it can become (renamed, duplicated, an
@@ -626,9 +745,11 @@ export function ComponentsPanel() {
           disabled: readOnly,
           onSelect: () => setState({ modal: { kind: 'rename-component', definitionId: def.id } })
         },
+        ...insertItem(entry),
         ...(canDuplicate(def, dev) ? [{ label: 'Duplicate…', icon: <Copy />, disabled: readOnly, onSelect: () => duplicate(def) }] : []),
         ...copy,
         { label: 'Save to personal library', icon: <BookmarkPlus />, hint: 'For every project', onSelect: () => void saveToLibrary(def) },
+        { label: 'Export component…', icon: <Download />, hint: 'As a file', onSelect: () => void exportComponentFile(def) },
         { separator: true },
         {
           id: 'delete',
@@ -672,21 +793,34 @@ export function ComponentsPanel() {
         ...copy
       ];
     }
-    // A saved one: Insert places it (the tab only lists it, and Insert lists a code one only in Developer mode), and the
-    // library is managed here too.
+    // A saved one: added to the page from here (a code one only in Developer mode), and the library is managed here too.
     if (entry.source !== 'saved') return [head, ...copy];
     const one = entry.saved;
+    const update = updateFrom(one);
     return [
       head,
-      ...(!one.code || dev
-        ? [{ label: 'Find in Insert', icon: <Search />, onSelect: () => openInsertSearchFor(entry.name, `saved:${one.id}`) }]
-        : []),
+      ...insertItem(entry),
       {
         label: 'Rename…',
         icon: <Pencil />,
         hint: 'In your library',
         onSelect: () => setState({ modal: { kind: 'rename-saved', id: one.id, digest: one.digest, name: one.name } })
       },
+      ...(update
+        ? [
+            {
+              label: 'Update in library',
+              icon: <RefreshCw />,
+              hint: `From this project’s ${update.name}`,
+              // Checked again when chosen: the component may have been deleted, or turned into code, since the menu opened.
+              onSelect: () => {
+                const now = updateFrom(one);
+                if (now) void updateInLibrary(one, now.id);
+              }
+            }
+          ]
+        : []),
+      { label: 'Export component…', icon: <Download />, hint: 'As a file', onSelect: () => void exportSavedFile(one) },
       ...copy,
       { separator: true },
       {
@@ -805,7 +939,8 @@ export function ComponentsPanel() {
         : null;
     const copy = cardCopy(entry, versions);
     // The room the actions take at the end of the card's last line while they show: each button 24px and a 2px gap.
-    const acts = guest ? 0 : editable ? 3 : 2;
+    const adds = insertable(entry);
+    const acts = (guest ? 0 : editable ? 3 : 2) + (adds ? 1 : 0);
     const style = acts ? ({ '--cmp-acts': `${acts * 26 + 2}px` } as CSSProperties) : undefined;
     // Whether what this card opens is showing now, said on it, so the one open reads apart from the one chosen.
     const shownNow =
@@ -848,7 +983,8 @@ export function ComponentsPanel() {
               aria-label={[entry.name, from && `from ${from}`, shownNow, badge?.label, reach, edited].filter(Boolean).join(', ')}
               aria-describedby={guest ? undefined : keysId}
               onFocus={() => setStopAt(null)}
-              onClick={() => openCard(entry)}
+              {...dragCard(entry)}
+              onClick={(e) => !endsDrag(e) && openCard(entry)}
             >
               <span className="insert-lib-pic">
                 <CardThumb entry={entry} st={st} active={open} guest={guest} />
@@ -894,9 +1030,30 @@ export function ComponentsPanel() {
               context menu key opens the same menu. They show under the pointer, while one of them has the keyboard or
               its menu is open, and always where there is no pointer to hover; a card chosen or focused keeps its
               words whole. A guest has none of the three (#3472). */}
-          {!guest && (
+          {(!guest || adds) && (
             <span className="cmp-acts">
-              {editable && (
+              {/* Insert (#6828): adds it where Insert puts one now, or dragged, wherever it is dropped on the page. Reached
+                  by Tab from the card that takes Tab, as Edit with AI is. */}
+              {adds && (
+                <Tooltip side="right" label={`Insert ${entry.name}`} state="Beside what is selected, or drag it onto the page">
+                  <button
+                    type="button"
+                    className="icon-btn sm cmp-insert"
+                    aria-label={`Insert ${entry.name}`}
+                    data-cmp-insert={entry.key}
+                    tabIndex={entry.key === tabStop ? 0 : -1}
+                    {...dragCard(entry)}
+                    onClick={(e) => {
+                      if (endsDrag(e)) return;
+                      select(entry);
+                      insertCard(entry, e.currentTarget);
+                    }}
+                  >
+                    <Plus aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              )}
+              {!guest && editable && (
                 <Tooltip
                   side="right"
                   label={`Edit ${editable.name} with AI`}
@@ -919,50 +1076,54 @@ export function ComponentsPanel() {
                   </button>
                 </Tooltip>
               )}
-              <Tooltip
-                side="right"
-                label={copy.kind === 'choose' ? 'Copy…' : 'Copy'}
-                keys={copy.kind === 'refused' ? undefined : '⌘C'}
-                state={
-                  copy.kind === 'refused'
-                    ? copy.reason
-                    : copy.kind === 'choose'
-                      ? 'The theme’s original, or your version'
-                      : 'Then paste it on any page'
-                }
-              >
-                <button
-                  type="button"
-                  className="icon-btn sm cmp-copy"
-                  tabIndex={-1}
-                  aria-label={`Copy ${entry.name}`}
-                  aria-disabled={copy.kind === 'refused' || undefined}
-                  {...(copy.kind === 'choose' ? menu.triggerProps(`copy-${entry.key}`) : {})}
-                  onClick={(e) => {
-                    select(entry);
-                    // A copy at once leaves the keyboard on the card; a choice opens a menu, which hands it back there.
-                    if (copy.kind !== 'choose') cardOf(e.currentTarget).focus();
-                    if (copy.kind !== 'refused') copyCard(entry, e.currentTarget);
-                  }}
+              {!guest && (
+                <Tooltip
+                  side="right"
+                  label={copy.kind === 'choose' ? 'Copy…' : 'Copy'}
+                  keys={copy.kind === 'refused' ? undefined : '⌘C'}
+                  state={
+                    copy.kind === 'refused'
+                      ? copy.reason
+                      : copy.kind === 'choose'
+                        ? 'The theme’s original, or your version'
+                        : 'Then paste it on any page'
+                  }
                 >
-                  <ClipboardCopy />
-                </button>
-              </Tooltip>
-              <Tooltip side="right" label="More" keys="⇧F10">
-                <button
-                  type="button"
-                  className="icon-btn sm cmp-more"
-                  tabIndex={-1}
-                  {...menu.triggerProps(`more-${entry.key}`)}
-                  aria-label={`More for ${entry.name}`}
-                  onClick={(e) => (
-                    select(entry),
-                    menu.openAt(e.currentTarget, cardMenu(entry), entry.name, { returnTo: cardOf(e.currentTarget) })
-                  )}
-                >
-                  <Ellipsis />
-                </button>
-              </Tooltip>
+                  <button
+                    type="button"
+                    className="icon-btn sm cmp-copy"
+                    tabIndex={-1}
+                    aria-label={`Copy ${entry.name}`}
+                    aria-disabled={copy.kind === 'refused' || undefined}
+                    {...(copy.kind === 'choose' ? menu.triggerProps(`copy-${entry.key}`) : {})}
+                    onClick={(e) => {
+                      select(entry);
+                      // A copy at once leaves the keyboard on the card; a choice opens a menu, which hands it back there.
+                      if (copy.kind !== 'choose') cardOf(e.currentTarget).focus();
+                      if (copy.kind !== 'refused') copyCard(entry, e.currentTarget);
+                    }}
+                  >
+                    <ClipboardCopy />
+                  </button>
+                </Tooltip>
+              )}
+              {!guest && (
+                <Tooltip side="right" label="More" keys="⇧F10">
+                  <button
+                    type="button"
+                    className="icon-btn sm cmp-more"
+                    tabIndex={-1}
+                    {...menu.triggerProps(`more-${entry.key}`)}
+                    aria-label={`More for ${entry.name}`}
+                    onClick={(e) => (
+                      select(entry),
+                      menu.openAt(e.currentTarget, cardMenu(entry), entry.name, { returnTo: cardOf(e.currentTarget) })
+                    )}
+                  >
+                    <Ellipsis />
+                  </button>
+                </Tooltip>
+              )}
             </span>
           )}
         </div>
@@ -1115,8 +1276,10 @@ export function ComponentsPanel() {
           <div className="cmp-empty-actions">{newCodeButton}</div>
         </div>
       );
-    // A group the site has nothing in is left out, except Your components, which offers to make one.
+    // A group the site has nothing in is left out, except Your components, which offers to make one, and the personal
+    // library, which says how to keep one for every project.
     if (g.id === 'own' && noOwn) return narrowed ? null : section(g, ownEmpty);
+    if (g.id === 'saved' && !g.total && !guest) return narrowed || !savedKnown ? null : section(g, savedEmpty);
     if (!g.rows.length) return null;
     if (g.id === 'theme') return section(g, themeBody(g), themeSource);
     return section(g, list(g.label, g.rows));
@@ -1124,7 +1287,12 @@ export function ComponentsPanel() {
   // A group's heading stays at the top of the list while its cards scroll under it, with how many it shows: all of
   // them, or how many of how many while the search or a filter narrows it. The theme's also names the theme.
   const section = (g: ComponentsGroup, body: ReactNode, sub?: ReactNode) => {
-    const shown = g.id === 'own' && !g.rows.length ? null : g.rows.length === g.total ? `${g.total}` : `${g.rows.length} of ${g.total}`;
+    const shown =
+      (g.id === 'own' || g.id === 'saved') && !g.rows.length
+        ? null
+        : g.rows.length === g.total
+          ? `${g.total}`
+          : `${g.rows.length} of ${g.total}`;
     return (
       <section key={g.id} className="cmp-group" data-group={g.id} aria-labelledby={`cmp-group-${g.id}`}>
         <div className="cmp-group-head" ref={sub ? keepHeadRoom : undefined}>
@@ -1160,7 +1328,9 @@ export function ComponentsPanel() {
   // Which of two components of one name it holds, as Copy's choice said it: the author's edited copy, or the theme's.
   const copiedWhich = copiedNote ? sameNameWhich(copiedNote.definitionId, copiedNote.label, versions, library) : null;
   return (
-    <div className="components-panel">
+    // Every press starts afresh: a drag released over the page gives its card no click, so what it left is cleared here
+    // rather than swallowing the next click on another card.
+    <div className="components-panel" onPointerDownCapture={() => (dragged.current = false)}>
       <div className="panel-head">
         <h3>Components</h3>
         {/* Two ways to make one, side by side: described for the AI to build, or started blank. Both open Create component. */}
@@ -1195,6 +1365,20 @@ export function ComponentsPanel() {
               onClick={newComponent}
             >
               <Plus aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
+        {!guest && (
+          <Tooltip label="Import component" state={readOnly ? 'Not while the project is read-only' : 'From a component file'}>
+            <button
+              type="button"
+              className="icon-btn sm cmp-new"
+              aria-label="Import component"
+              data-cmp-import
+              disabled={readOnly}
+              onClick={() => void importComponentFile()}
+            >
+              <Upload aria-hidden="true" />
             </button>
           </Tooltip>
         )}

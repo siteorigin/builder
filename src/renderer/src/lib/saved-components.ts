@@ -1,8 +1,15 @@
 /**
- * The personal component library (#372) and component files, from any menu that offers them: Insert's Your components,
+ * The personal component library (#372) and component files, from any menu that offers them: the Components panel,
  * the Inspector's component menu, and the canvas's and Layers' context menus all save, export and insert the same way.
  */
-import type { ComponentExportResult, SavedComponent, SavedInsertResult, SaveToLibraryResult } from '@shared/api';
+import type {
+  ComponentExportResult,
+  ComponentImportResult,
+  ProjectSnapshot,
+  SavedComponent,
+  SavedInsertResult,
+  SaveToLibraryResult
+} from '@shared/api';
 import type { ComponentDefinition, ElementRef, ProjectState } from '@shared/types';
 import { api, getState, setState, shownAt, toast, undoAction } from '../store';
 import { placedPanel } from './right-rail';
@@ -10,7 +17,7 @@ import { insertionPoint } from './actions';
 import { markArrival } from './arrival';
 import { claimForInsert } from './clip-keys';
 import { treeFor } from '@shared/model';
-import { specPlace } from '@shared/insert-at';
+import { specPlace, type InsertAt } from '@shared/insert-at';
 
 /** The personal library changed: Insert lists it again. */
 export const libraryChanged = () => setState({ libraryVersion: getState().libraryVersion + 1 });
@@ -80,6 +87,29 @@ export async function exportSavedFile(entry: Pick<SavedComponent, 'id' | 'digest
   else if (r.message) toast(r.message, r.changed ? 'info' : 'error');
 }
 
+/**
+ * Import a component from a package file into this project (the chooser and the reading happen in the app), said with
+ * an Undo. One this project has already, the same as the file's, adds nothing to take back (#3468).
+ */
+export async function importComponentFile(): Promise<void> {
+  const workspaceKey = getState().snapshot?.workspaceKey;
+  const r: ComponentImportResult = await api.project
+    .importComponent()
+    .catch((e: Error) => ({ ok: false, message: `The component couldn’t be imported: ${e.message}` }));
+  if (!r.ok) {
+    if (r.message) toast(r.message, 'error');
+    return;
+  }
+  const said = r.reused
+    ? `${r.name ?? 'The component'} is already in this project.`
+    : `${r.updated ? 'Updated' : 'Imported'} ${r.name ?? 'the component'}.`;
+  toast(
+    [said, ...(r.notes ?? [])].join(' '),
+    'info',
+    workspaceKey && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey }) : undefined
+  );
+}
+
 /** A package file another project can import: the chooser and the writing happen in the app. */
 export async function exportComponentFile(def: Pick<ComponentDefinition, 'id' | 'name'>): Promise<void> {
   const r: ComponentExportResult = await api.project
@@ -129,12 +159,34 @@ async function restoreToLibrary(entry: Pick<SavedComponent, 'id' | 'digest' | 'n
  * inserted into somewhere else. Selected, with the arrival cue, once the page shows it, unless the author has moved on
  * meanwhile. Resolves to the history entry it made, for an Undo beside it.
  */
-export async function insertSaved(entry: SavedComponent, tile?: unknown): Promise<string | undefined> {
+export async function insertSaved(
+  entry: SavedComponent,
+  tile?: unknown,
+  selected?: (ref: ElementRef, called: string) => void
+): Promise<string | undefined> {
   const start = getState();
   const snap = start.snapshot;
   // Its design is read once it is imported: until then it is a block, which goes beside a selected paragraph or span
   // container rather than into it, as its Insert tile says (see specPlace).
   const at = snap ? specPlace(snap.state, insertionPoint(entry.role, start.selection, snap, undefined, start.slotTarget), {}) : null;
+  return insertSavedAt(entry, at, tile, selected);
+}
+
+/**
+ * Insert a saved component at `at` (where insertSaved puts it, or where it was dropped on the page, #6828) as
+ * insertSaved does. `planned`: the project the place was worked out on (a drag's, from when it began), so a project
+ * changed since is refused rather than inserted into another gap; the project as it is now otherwise. `selected`: told
+ * the node selected and the name it went in under, once it is.
+ */
+export async function insertSavedAt(
+  entry: SavedComponent,
+  at: InsertAt | null,
+  tile?: unknown,
+  selected?: (ref: ElementRef, called: string) => void,
+  planned?: ProjectSnapshot
+): Promise<string | undefined> {
+  const start = getState();
+  const snap = planned ?? start.snapshot;
   if (!snap || !at) return;
   const place = {
     owner: at.owner,
@@ -183,5 +235,6 @@ export async function insertSaved(entry: SavedComponent, tile?: unknown): Promis
   if (now.mode === 'edit') markArrival(ref);
   setState({ selection: ref, ...placedPanel(now) });
   claimForInsert(tile, ref);
+  selected?.(ref, r.name ?? entry.name);
   return r.entryId;
 }

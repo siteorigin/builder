@@ -9,7 +9,7 @@ import { findParent } from '@engine/tree';
 import { treeFor } from '@shared/model';
 import { forLabel, refTo } from '../../lib/edit-label';
 import { insertHere, insertionPoint } from '../../lib/actions';
-import { openInsertSearch } from '../../lib/insert-focus';
+import { openInsertOn } from '../../lib/insert-focus';
 import { contentMode } from '../../lib/content-mode';
 import { tagSelectOptions } from '../../lib/tag-options';
 import { applyOps, getState, setState, useStore } from '../../store';
@@ -143,7 +143,7 @@ export function useAddInside(owner: OwnerRef, node: GraphNode): boolean {
 
 export function AddInsideButton() {
   return (
-    <button type="button" className="btn btn-sm insp-inline-btn" onClick={openInsertSearch}>
+    <button type="button" className="btn btn-sm insp-inline-btn" onClick={() => openInsertOn('elements')}>
       <Plus /> Add element
     </button>
   );

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
 import {
   ClipboardPaste,
+  CodeXml,
   Eye,
   FileDown,
   FileText,
@@ -166,10 +167,13 @@ function recordCollections(state: ProjectState): { id: string; name: string }[] 
 /** At most this many collections are offered as buttons; more, and Content is where one is chosen. */
 const OFFERED = 3;
 
-/** The narrower tools Import lists, each an action opened where it lives (#5458). */
-const TOOLS: { tool: ImportTool | 'webflow-paste'; name: string; where: string; icon: ReactNode }[] = [
+/** The narrower tools Import lists, each an action opened where it lives (#5458): `where`, the panel it opens in, or
+ *  none for a dialog of its own (a Webflow section or HTML pasted, #6828). */
+type Tool = ImportTool | 'webflow-paste' | 'html-paste';
+const TOOLS: { tool: Tool; name: string; where?: string; icon: ReactNode }[] = [
   { tool: 'figma', name: 'Import a Figma frame', where: 'Insert', icon: <Frame aria-hidden="true" /> },
-  { tool: 'webflow-paste', name: 'Paste a Webflow section', where: 'Insert', icon: <ClipboardPaste aria-hidden="true" /> },
+  { tool: 'webflow-paste', name: 'Paste a Webflow section', icon: <ClipboardPaste aria-hidden="true" /> },
+  { tool: 'html-paste', name: 'Paste HTML', icon: <CodeXml aria-hidden="true" /> },
   { tool: 'tokens', name: 'Import design tokens', where: 'Site styles', icon: <Palette aria-hidden="true" /> },
   { tool: 'picture-url', name: 'Import pictures by address', where: 'Assets', icon: <ImageDown aria-hidden="true" /> }
 ];
@@ -397,9 +401,10 @@ export function ImportDialog({
     setState({ modal: { kind: 'source-settings', collectionId, opening, ...(draft ? { draft } : {}) }, pendingConnect: null });
   };
   /** One of the narrower tools, where it lives: Import gives way to it. */
-  const openTool = (tool: ImportTool | 'webflow-paste') => {
+  const openTool = (tool: Tool) => {
     if (busy.current || !still()) return;
     if (tool === 'webflow-paste') setState({ modal: { kind: 'webflow-paste', opener: opener.current } });
+    else if (tool === 'html-paste') setState({ modal: { kind: 'webflow-paste', source: 'html', opener: opener.current } });
     else openImportTool(tool);
   };
 
@@ -888,7 +893,7 @@ export function ImportDialog({
                     >
                       {t.icon}
                       <span className="import-tool-name">{t.name}…</span>
-                      <span className="import-tool-where">in {t.where}</span>
+                      {t.where && <span className="import-tool-where">in {t.where}</span>}
                     </button>
                   </li>
                 ))}

@@ -162,10 +162,10 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
       const st = (globalThis as unknown as Win).view();
       return st.pages[st.site.homePageId].rootIds.length;
     });
-  /** Import from Figma, from Insert's Import menu beside search. */
+  /** Import from Figma, as File > Import… and the command menu ask for it (#6828): Insert opens the dialog. */
+  let seq = 0;
   const chooseFigma = async () => {
-    await page.locator('#dock-panel-insert').getByRole('button', { name: 'Import', exact: true }).click();
-    await page.getByRole('menuitem', { name: /^Import from Figma/ }).click();
+    await page.evaluate(`window.store.setState({ toolRequest: { tool: 'figma', opening: 'w', seq: ${++seq} } })`);
   };
   const open = async () => {
     await page.evaluate((state) => (globalThis as unknown as Win).show(state), s as unknown);

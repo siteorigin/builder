@@ -121,6 +121,23 @@ export function treeListSpec(state: ProjectState, owner: OwnerRef, parentId: str
   return list ? { parentId, childIds: [...list.ids], depth: 0 } : null;
 }
 
+/**
+ * The place a click in Insert would put something (`at`, see insertPlan), as the page marks a place (#6828): its list,
+ * and the layer it goes before (null: the list's end), drawn by its line alone. Null when its list can't be read.
+ */
+export function insertSpot(
+  state: ProjectState,
+  at: InsertAt | null,
+  own: number | null = 0
+): { owner: OwnerRef; parentId: string | null; slot?: string; before: string | null; own: number | null; lineOnly: true } | null {
+  if (!at) return null;
+  const list = treeListSpec(state, at.owner, at.parentId, at.slot);
+  if (!list) return null;
+  const before = at.index === undefined ? null : (list.childIds[at.index] ?? null);
+  // `own`: the CSS order what is added comes with (incomingOrder), which moves it among ordered siblings as it lands.
+  return { owner: at.owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), before, own, lineOnly: true };
+}
+
 /** What a set of lists needs measured: each list's holder and each child, once each, by node ID, and each empty slot's
  *  placeholder, by its slotKey. */
 export function measureIds(specs: ListSpec[]): string[] {

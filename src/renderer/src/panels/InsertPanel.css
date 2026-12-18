@@ -13,40 +13,6 @@
     flex: 1;
     min-height: 0;
   }
-  /* Line the field up with the tiles, whose column stops at the body's scrollbar gutter. */
-  .insert-search.search {
-    margin-inline-end: 21px;
-  }
-  /* Search, with the Import menu beside it, lined up with the palette's right edge. */
-  .insert-search-row {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-block-end: 6px;
-    margin-inline-end: 21px;
-  }
-  .insert-search-row > .insert-search.search {
-    flex: 1 1 0;
-    min-width: 0;
-    margin-block-end: 0;
-    margin-inline-end: 0;
-  }
-  .insert-search-row .insert-import {
-    flex: none;
-    color: var(--text-2);
-  }
-  .insert-search-row .insert-import svg {
-    width: 13px;
-    height: 13px;
-  }
-  /* A narrow sidebar keeps Import whole as an icon (named by aria-label and tooltip), as it does the header's actions. */
-  .insert-panel.narrow .insert-search-row .insert-import {
-    width: 28px;
-    padding: 0;
-  }
-  .insert-panel.narrow .insert-search-row .insert-import .lbl {
-    display: none;
-  }
   .insert-search .input:not(:placeholder-shown) {
     padding-inline-end: 30px;
   }
@@ -64,58 +30,6 @@
   }
   .insert-search .insert-clear:hover {
     color: var(--text);
-  }
-  /* Whose sections and blocks the palette shows (#3797), under search and lined up with it. */
-  .insert-theme {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-block: 0 6px;
-    margin-inline: 10px 21px;
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--text-2);
-  }
-  .insert-theme > span {
-    flex: none;
-  }
-  .insert-theme .select {
-    flex: 1 1 0;
-    width: 0;
-    min-width: 0;
-    text-overflow: ellipsis;
-  }
-  .insert-panel .panel-head .insert-jump {
-    flex: none;
-    color: var(--text-2);
-  }
-  .insert-panel .panel-head .insert-jump svg {
-    width: 13px;
-    height: 13px;
-  }
-  .insert-panel .panel-head .insert-variants {
-    flex: none;
-    color: var(--text-2);
-  }
-  .insert-panel .panel-head .insert-variants svg {
-    width: 13px;
-    height: 13px;
-  }
-  /* A narrow sidebar keeps both header actions whole as icons (named by aria-label and tooltip). */
-  .insert-panel.narrow .panel-head :is(.insert-variants, .insert-jump) .lbl {
-    display: none;
-  }
-  /* The quiet ink is for rest: pointed at, pressed or open, an action takes the full ink (above the primitive's layer). */
-  :is(.insert-jump, .insert-variants, .insert-import, .insert-lib-new, .insert-more):is(
-    :hover,
-    [aria-pressed='true'],
-    [aria-expanded='true']
-  ) {
-    color: var(--text);
-  }
-  .insert-panel.narrow .panel-head :is(.insert-variants, .insert-jump) {
-    width: 28px;
-    padding: 0;
   }
   /* A section's thumbnail, drawn from its real implementation when the theme pack was built: the top of the section at desktop width. */
   .insert-shot {
@@ -156,188 +70,64 @@
   .insert-tile.section > .insert-label {
     padding-inline: 6px;
   }
-  /* The destination strip: a fixed height, so the list never moves when its wording changes. Normally one line of up
-     to two rows (what goes where); after an insert, the confirmation with its Undo above the next destination. */
-  .insert-where {
+  /* Title, search, the two tabs and, on Sections, the category menu, then the list (#6828). One 14px edge on both sides,
+     12px between the parts, 8px between a heading and its list, and one line in the whole panel: under the tabs. */
+  .side-panel .insert-panel .panel-head.insert-title {
+    border-bottom: 0;
+    margin-bottom: 0;
+    padding-inline: 14px;
+  }
+  /* The list keeps a gutter for its thin scrollbar, as wide as the scrollbar when one takes room and none when
+     scrollbars overlay it. The edge around search and the category menu keeps the same gutter, so all of them end where
+     the tiles do. The 3px around the field is room for its focus ring, which the gutter's overflow would otherwise clip. */
+  .insert-edge {
+    flex: none;
+    overflow: hidden;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    padding: 3px 14px;
+    margin-block: -3px 9px;
+  }
+  .insert-category-edge {
+    margin-block: 9px -3px;
+  }
+  .insert-panel .search.insert-search {
+    margin: 0;
+    padding-inline: 0;
+  }
+  .insert-tabs {
     display: flex;
-    flex-direction: column;
-    justify-content: center;
+    flex: none;
     gap: 2px;
-    height: 66px;
-    margin-block: 0 8px;
-    margin-inline: 10px 21px;
-    padding-block: 4px;
-    padding-inline: 10px 6px;
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
+    padding-inline: 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .insert-tabs .tab {
+    height: 32px;
+  }
+  .insert-category.select {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    text-overflow: ellipsis;
+  }
+  .insert-body {
+    padding-block: 12px;
+    scrollbar-gutter: stable;
+  }
+  .insert-empty {
+    margin: 0 14px;
     font-size: 12px;
     line-height: 16px;
     color: var(--text-2);
   }
-  .insert-where-done,
-  .insert-where-next {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-  }
-  .insert-where .txt {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-  .insert-where svg {
-    width: 13px;
-    height: 13px;
-    flex: none;
-    color: var(--accent-text);
-  }
-  /* The highlighted search result's line adds it, as Enter does: it answers the pointer like the result it names. */
-  .insert-where-next.go {
-    width: calc(100% + 12px);
-    margin: -2px -6px;
-    padding: 2px 6px;
-    border: 0;
-    border-radius: var(--r-xs);
-    background: transparent;
-    font: inherit;
-    color: inherit;
-    text-align: start;
-  }
-  .insert-where-next.go:hover {
-    background: var(--hover);
-    color: var(--text);
-  }
-  .insert-where-next.refused svg {
-    color: var(--text-2);
-  }
-  .insert-where b {
-    color: var(--text);
-    font-weight: 600;
-  }
-  .insert-where .kbd {
-    flex: none;
-    color: var(--text-2);
-  }
-  /* A narrow strip spends its width on the place: Enter is still named by the highlighted row's tooltip. */
-  .insert-panel.narrow .insert-where .kbd {
-    display: none;
-  }
-  .insert-where.added {
-    background: var(--accent-soft);
-  }
-  /* Nothing to say (a search with no results): the strip keeps its height and drops its fill, so the list never moves
-     and the card below speaks alone. */
-  .insert-where.blank {
-    background: transparent;
-  }
-  .insert-where.added .txt {
-    -webkit-line-clamp: 1;
-  }
-  /* An item's line: the item on one row, its placement on the other. A placement row keeps its relation whole and
-     shortens the place's name if it must; the full sentence is in the title and the tile's description. */
-  .insert-where .txt.split {
-    display: flex;
-    flex-direction: column;
-  }
-  .insert-where .nm,
-  .insert-where .rl {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* Why it goes beside the selected section rather than inside it: a third row, which the strip's height has room for. */
-  .insert-where .why {
-    display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .insert-where .rl {
-    display: flex;
-    gap: 0.3em;
-  }
-  .insert-where .rl:has(.tgt) .rel {
-    max-width: 75%;
-  }
-  /* The next destination stacks its relation over its place, so each gets the row's full width. */
-  .insert-where .rl.stacked {
-    flex-direction: column;
-    gap: 0;
-  }
-  .insert-where .rl.stacked:has(.tgt) .rel {
-    max-width: none;
-  }
-  .insert-where .rl .rel {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .insert-where .rl .tgt {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .insert-where-done {
-    color: var(--text);
-    animation: insert-added 200ms ease-out;
-  }
-  .insert-where .insert-where-done .txt {
-    display: block;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .insert-where .insert-undo {
-    flex: none;
-    height: 24px;
-    padding: 0 7px;
-    gap: 4px;
-    color: var(--accent-text);
-  }
-  .insert-panel.narrow .insert-where .insert-undo {
-    width: 24px;
-    padding: 0;
-  }
-  .insert-panel.narrow .insert-where .insert-undo .lbl {
-    display: none;
-  }
-  .insert-where .insert-undo svg {
-    width: 13px;
-    height: 13px;
-    color: inherit;
-  }
-  .insert-where .insert-undo:hover {
-    background: var(--raised);
-  }
-  @keyframes insert-added {
-    from {
-      opacity: 0.4;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .insert-where-done {
-      animation: none;
-    }
-  }
-  .insert-body {
-    padding-top: 2px;
-    border-top: 1px solid transparent;
-    scrollbar-gutter: stable;
-  }
+  /* Scrolled under the tabs or the category menu, the palette draws its top edge (#6827) without moving a pixel; at rest
+     the rule under the tabs is the panel's one line. */
   .insert-body[data-scrolled] {
-    border-top-color: var(--border);
+    box-shadow: inset 0 1px 0 var(--border);
   }
-  /* The search and destination line are pinned outside this scroll area, so a focused tile only needs a little room. */
+  /* The search is pinned outside this scroll area, so a focused tile only needs a little room. */
   .insert-body.panel-body :is(button) {
     scroll-margin-top: 10px;
     scroll-margin-bottom: 10px;
@@ -362,15 +152,15 @@
   .insert-more[aria-expanded='true'] svg {
     transform: rotate(180deg);
   }
-  .insert-group {
-    padding: 0 0 4px;
+  .insert-group + .insert-group {
+    margin-top: 12px;
   }
   .insert-head {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 0;
-    padding: 12px 14px 6px;
+    margin: 0 0 8px;
+    padding: 0 14px;
     font-size: 12px;
     font-weight: 600;
     color: var(--text-2);
@@ -414,7 +204,11 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 6px;
-    padding: 0 10px 8px;
+    padding: 0 14px;
+  }
+  /* One section picture to a row, a little further apart than the compact tiles. */
+  .insert-grid.pictures {
+    gap: 8px;
   }
   .insert-row,
   .insert-cell {
@@ -495,26 +289,12 @@
     flex: 1;
     min-width: 0;
   }
-  /* A pictured tile reserves two lines for its name (12/16), so every row of a group steps by the same height; a
-     longer name is cut at two lines and its tooltip gives it whole. */
-  .insert-tile.section .insert-label {
-    flex-direction: column;
-    min-height: 32px;
-  }
+  /* One picture to a row, with its name on one line under it (12/16): a longer name is cut short and its tooltip gives
+     it whole. */
   .insert-tile.section .insert-label strong {
-    flex: none;
     overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-  /* The theme's own look among its options in Variants: a small badge after its name, on the caption's line. */
-  .insert-default-mark {
-    display: inline-flex;
-    height: 16px;
-    padding: 0 5px;
-    font-size: 10px;
-    vertical-align: 1px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   /* The add badge shows on the tile under the pointer or keyboard (clicking adds it), and turns to a check on the tile
      just added while its confirmation shows. It sits on the tile's corner, clear of the thumbnail and the name. */

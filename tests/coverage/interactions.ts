@@ -3167,8 +3167,7 @@ export const INTERACTIONS: Interaction[] = [
       'item:context-menu:Create component…',
       'item:Inspector:Create component…',
       'command:newcomponent',
-      'panel:Insert › Create component',
-      'item:Insert:Create component'
+      'panel:Components › New component'
     ],
     outcome:
       'A blank component opens for design without Developer mode and one Undo removes it. A section made into a component from Layers retains its content when copied. Build with AI can create and place a component with an editable heading and a slot. One Undo removes both the component and its placement.',
@@ -3200,7 +3199,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Change a component everywhere it is placed',
     start: 'Business site, a placed component selected',
-    routes: ['item:Inspector:Edit everywhere…', 'item:Insert:Edit everywhere', 'toolbar:Done editing'],
+    routes: ['item:Inspector:Edit everywhere…', 'toolbar:Done editing'],
     outcome: 'The canvas, Layers and the Inspector agree on the design being edited; a change reaches every placement',
     scenario: 'Business starter · none',
     proof: [
@@ -3214,7 +3213,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Work on a component on its own, with sample content and variants',
     start: 'Blank site with a project component no page places',
-    routes: ['item:Insert:Open in Component Studio', 'command:studio:*', 'toolbar:Done editing'],
+    routes: ['panel:Components › Open in Component Studio', 'command:studio:*', 'toolbar:Done editing'],
     outcome:
       'The component opens alone in the isolated preview; variant options, sample content and width change only the preview; a click picks its own part, styled there with Undo and Redo; its placement role is chosen in one undoable step; Done goes back to the page',
     scenario: 'Blank starter · none',
@@ -3236,14 +3235,12 @@ export const INTERACTIONS: Interaction[] = [
     id: 'components.library',
     area: 'components',
     intent: 'See where my components are used, rename them, and delete the unused ones',
-    start: 'Blank site with project components, Insert › Your components',
+    start: 'Blank site with project components, Components › Your components',
     routes: [
-      'item:Insert:Rename',
-      'item:Insert:*, *',
-      'item:Insert:Delete component',
-      'item:Insert:Delete component…',
-      'panel:Insert › Your components',
-      'item:Insert:<data>'
+      'item:Components:Rename…',
+      'item:Components:Delete component',
+      'item:Components:Delete component…',
+      'panel:Components › Your components'
     ],
     outcome:
       'Each tile says how often it is used and shows a thumbnail redrawn when its style or the brand changes; its menu lists and shows each placement; deleting a used one reviews where it is used instead; an unused one is deleted and Undo brings it back',
@@ -3332,7 +3329,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Copy a component itself and paste a fresh placement of it on another page',
     start: 'Business site with a project component, Insert › Your components or the Inspector of a placed one',
-    routes: ['item:Insert:Copy component', 'inspector:Component › Copy component', 'key:v', 'item:CopyPaste:<data>'],
+    routes: ['item:Components:Copy', 'inspector:Component › Copy component', 'key:v', 'item:CopyPaste:<data>'],
     outcome:
       'Paste adds one placement of the same definition where Insert would put it, the menus name it ("Paste Services grid"), the definition count stays the same, a theme component pastes as the installed original, and one Undo takes it back',
     scenario: 'Business starter · none',
@@ -3353,7 +3350,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Paste a component copied in one project into another project',
     start:
       'Blank project with a project component that places another, copied from Insert › Your components, then closed for a second project',
-    routes: ['item:Insert:Copy component', 'key:v', 'item:CopyPaste:<data>'],
+    routes: ['item:Components:Copy', 'key:v', 'item:CopyPaste:<data>'],
     outcome:
       'Paste lands the component with what it places, its styles and pictures, as one change the Inspector calls imported; an identical one already there is placed again, a changed one is kept beside it as "Pricing card 2", and one Undo takes each back',
     scenario: 'Blank starter · none',
@@ -3424,7 +3421,7 @@ export const INTERACTIONS: Interaction[] = [
       'item:Components:Delete component',
       'item:Components:Make an editable copy…',
       'item:Components:Review theme updates…',
-      'item:Components:Find in Insert',
+      'item:Components:Insert',
       'item:Components:Remove from personal library'
     ],
     outcome:
@@ -3555,20 +3552,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Use a component I made in another project, or send it as a file',
     start: 'Project A with a component, then project B',
     routes: [
-      'item:Insert:Save to personal library',
       'item:Inspector:Save to personal library',
       'item:context-menu:Save to personal library',
       'item:Layers:Save to personal library',
-      'panel:Insert › Saved across projects',
-      'item:Insert:Insert here',
-      'item:Insert:Remove from library',
-      'item:Insert:Update in library',
-      'item:Insert:Export component…',
+      'panel:Components › Saved across projects',
+      'item:Components:Update in library',
+      'item:Components:Export component…',
       'item:Inspector:Export component…',
       'item:context-menu:Export component…',
       'item:Layers:Export component…',
-      'panel:Insert › Import component…',
-      'item:Insert:Import component…'
+      'panel:Components › Import component'
     ],
     outcome:
       'Saved from project A, it shows under Saved across projects in B, where one click imports and places it as one change; saved code shows only in Developer mode and asks first; each saved row shows the picture taken when it was saved, can be renamed, exported as a file, or updated from the project it came from without inserting it; Remove from library leaves the copies; Export component… writes a file through the save chooser and Import component… brings one in without placing it',
@@ -3754,10 +3747,9 @@ export const INTERACTIONS: Interaction[] = [
     id: 'code.create',
     area: 'code',
     intent: 'Write a component in code',
-    start: 'Blank site, Developer mode on, Insert showing',
+    start: 'Blank site, Developer mode on, Components showing',
     routes: [
-      'panel:Insert › New code component',
-      'item:Insert:New code component',
+      'panel:Components › New code component',
       'command:newcode',
       'dialog:Code component › Properties',
       'item:PropSchemaEditor:<data>',
@@ -3807,7 +3799,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'code',
     intent: 'Change the source of a code component, or turn a visual one into code',
     start: 'Blank site with a placed code component, Developer mode on',
-    routes: ['item:Inspector:Edit code', 'item:Insert:Edit code', 'inspector:Component › Edit code', 'item:Inspector:Convert to code'],
+    routes: ['item:Inspector:Edit code', 'inspector:Component › Edit code', 'item:Inspector:Convert to code'],
     outcome:
       'The source editor saves an edited schema; a schema changed under unsaved rows is not overwritten; a rename is saved only onto the project it was made against; Convert to code makes a code component whose properties stay editable',
     scenario: 'Blank starter · none; unit fixtures',
@@ -7083,10 +7075,6 @@ export const INTERACTIONS: Interaction[] = [
       'command:import:*',
       'command:import:figma',
       'command:import:webflow-paste',
-      // Insert's Import menu: a Figma frame, a Webflow section or HTML markup where a section goes.
-      'item:Insert:Import from Figma',
-      'item:Insert:Paste from Webflow',
-      'item:Insert:Paste HTML',
       'command:import:tokens',
       'item:Toolbar:Import…'
     ],
@@ -7337,7 +7325,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Build tabs or a drawer into a component, with a state the visitor switches',
     start: 'Blank site, a project component with two buttons and two panels, in Component Studio',
-    routes: ['item:Insert:Open in Component Studio', 'inspector:Component › UI state', 'toolbar:Preview state'],
+    routes: ['panel:Components › Open in Component Studio', 'inspector:Component › UI state', 'toolbar:Preview state'],
     outcome:
       'The Inspector declares a Billing choice; each button switches it and each panel shows for its option; the studio toolbar previews a state so its hidden panel can be picked and styled without saving; every change undoes cleanly; a local model builds working tabs in one call, which work in the visitor preview and one Undo takes back',
     scenario: 'Blank starter · scripted model server',

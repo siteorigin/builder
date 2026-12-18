@@ -446,6 +446,9 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await expect.poll(() => page.locator('.cmp-card', { hasText: 'Promo' }).getAttribute('aria-pressed')).toBe('true');
+    // Insert (#6828) first, then Edit with AI.
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Insert Promo');
     await page.keyboard.press('Tab');
     expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Edit Promo with AI');
     await expect.poll(() => page.evaluate('getComputedStyle(document.activeElement).opacity')).toBe('1');
@@ -496,7 +499,8 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await load(createStarterState('business', 'Acme', false), { saved: [] });
     const empty = page.locator('.cmp-group[data-group="own"] .cmp-empty');
     await expect.poll(() => empty.isVisible()).toBe(true);
-    expect(await groupNames()).toEqual(['Your components', 'Header and footer', 'Theme components']);
+    // The empty personal library says how to keep a component for every project (#6828).
+    expect(await groupNames()).toEqual(['Your components', 'Header and footer', 'Saved across projects', 'Theme components']);
     // Build with AI opens Create component to build one with the AI; New component opens it to start blank.
     await empty.getByRole('button', { name: 'Build with AI' }).click();
     expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'new-component', build: true });
@@ -630,11 +634,14 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
       const code = places('Promo').getByRole('button', { name: 'Used by Badge', exact: true });
       expect(await code.getAttribute('aria-description')).toBe('Show Badge in this list');
       expect(await code.getAttribute('aria-disabled')).toBeNull();
-      // The selected card's row holds the card, the host's Edit with AI (#3471), Copy and More (#3473), and its places:
-      // nothing else to act on.
+      // The selected card's row holds the card, Insert (#6828) for all but a viewer, the host's Edit with AI (#3471),
+      // Copy and More (#3473), and its places: nothing else to act on.
       const row = page.locator('.cmp-row', { has: promoCard() });
       expect(await row.locator('.cmp-ai').count()).toBe(guest ? 0 : 1);
-      expect(await row.getByRole('button').count()).toBe((guest ? 1 : 4) + (await places('Promo').getByRole('button').count()));
+      expect(await row.locator('.cmp-insert').count()).toBe(guest === 'viewer' ? 0 : 1);
+      expect(await row.getByRole('button').count()).toBe(
+        (guest === 'viewer' ? 1 : guest ? 2 : 5) + (await places('Promo').getByRole('button').count())
+      );
       expect(await places('Promo').getByRole('button').count()).toBe(3);
       if (guest) {
         // Still reached from the keyboard, to hear why.
@@ -858,7 +865,9 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     'gives a %s no Copy and no card menu: ⌘C, Enter, a click and the context menu copy and open nothing (#3472)',
     async (guest) => {
       await load(withComponents(), { guest, saved: [] });
-      expect(await page.locator('.cmp-acts').count()).toBe(0);
+      expect(await page.locator('.cmp-copy, .cmp-more, .cmp-ai').count()).toBe(0);
+      // A collaborator still adds the site's own components to the page, as Insert let them (#6828); a viewer adds nothing.
+      expect((await page.locator('.cmp-insert').count()) > 0).toBe(guest === 'collaborator');
       const promo = card('Promo').locator('.cmp-card');
       await promo.focus();
       await page.keyboard.press('ControlOrMeta+c');

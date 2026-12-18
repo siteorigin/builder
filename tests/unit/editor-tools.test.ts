@@ -718,7 +718,7 @@ describe('A question about syncing and custom code is grounded in what an export
     );
     expect(system).toMatch(/`src\/routes\/` and `src\/lib\/siteorigin\/`[^.]*generated/);
     expect(system).toMatch(/generated comment|start with a comment/);
-    expect(system).toMatch(/`src\/lib\/siteorigin\/custom\/`,? \(?(made with )?New code component in Insert/);
+    expect(system).toMatch(/`src\/lib\/siteorigin\/custom\/`,? \(?(made with )?New code component in (the )?Components( panel)?/);
     expect(system).toMatch(
       /`src\/routes\/api\/`[^;]*API endpoints in Site settings|`src\/routes\/api\/`, made in Site settings under API endpoints/
     );
