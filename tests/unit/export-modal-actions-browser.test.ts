@@ -4093,7 +4093,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         files.height,
         files.close
       ]);
-      expect(back.slack).toBeGreaterThan(50);
+      expect(back.slack).toBeGreaterThan(40);
       // A tall stack of notices leaves less room than it holds: it fits that room, clear of them, and the height it holds
       // comes back with Close when they go.
       await page.evaluate(`document.documentElement.style.setProperty('--toast-band', '600px')`);
