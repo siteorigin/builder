@@ -2713,8 +2713,8 @@
     gap: 6px;
     min-height: 0;
     overflow-y: auto;
-    margin-right: -6px;
-    padding-right: 6px;
+    margin-inline-end: -6px;
+    padding-inline-end: 6px;
     scrollbar-width: thin;
   }
   .post-picker-detail > .field,

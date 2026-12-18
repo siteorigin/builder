@@ -201,11 +201,8 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
 
   const body = () => page.locator('#writer .post-body');
   const dialog = () => page.getByRole('dialog', { name: 'Add picture', exact: true });
-  // The picture the dialog has chosen, as its preview column names it (#6782).
-  const chosenAs = (name: string) =>
-    dialog().locator(
-      `.post-picker-detail:has(> .post-picker-detail-label:text-is("Chosen")) .post-picker-detail-name > :first-child:text-is("${name}")`
-    );
+  // The picture the dialog has chosen: its option is the selected one, whichever the preview beside it shows (#6782).
+  const chosenAs = (name: string) => dialog().getByRole('option', { name, exact: true, selected: true });
   /** Runs `name` of the page's side of the test (BRIDGE's `t`). */
   const t = <R = unknown>(name: string, ...args: unknown[]): Promise<R> =>
     page.evaluate(([name, args]) => (globalThis as unknown as { t: Record<string, (...a: unknown[]) => unknown> }).t[name](...args), [

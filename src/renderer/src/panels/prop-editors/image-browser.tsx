@@ -256,9 +256,7 @@ export function ImageBrowser({
           ) : (
             <div className="insp-fit-empty">No picture here yet.</div>
           )}
-          <p className="insp-fit-name" title={shownTry ? nameOf(shownTry) : undefined}>
-            {shownTry ? nameOf(shownTry) : ''}
-          </p>
+          <p className="insp-fit-name">{shownTry ? nameOf(shownTry) : ''}</p>
           <p className="insp-fit-note">{shownTry ? fitNote(shownTry, frame, true, focus) : ''}</p>
           {/* Kept from opening, so trying a picture moves nothing: the one there now, as the frame shows it, to compare. */}
           <div className={`insp-fit-now${trying && current ? '' : ' idle'}`}>
@@ -267,9 +265,7 @@ export function ImageBrowser({
                 <FramedThumb asset={current} devUrl={devUrl} frame={frame} focus={focus} />
                 <span className="insp-fit-now-text">
                   <span className="insp-fit-now-label">Now</span>
-                  <span className="insp-fit-now-name" title={keep}>
-                    {keep}
-                  </span>
+                  <span className="insp-fit-now-name">{keep}</span>
                 </span>
               </>
             )}

@@ -5171,7 +5171,7 @@ function PicturePicker({
           <>
             <PictureFit asset={big} devUrl={devUrl} frame={null} />
             <p className="post-picker-detail-name">
-              <span title={nameOf(big.id)}>{nameOf(big.id)}</span>
+              <span>{nameOf(big.id)}</span>
               {big.width && big.height ? <span className="post-picker-detail-size">{`${big.width} × ${big.height} pixels`}</span> : null}
             </p>
             <p className="post-picker-detail-note">{tall ? TALL_NOTE : fitNote(big, null, false)}</p>
