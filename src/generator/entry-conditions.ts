@@ -2,7 +2,15 @@
  * The conditions on an entry's values that what a collection's layout shows depends on, and whether two things showing
  * under such conditions can show on one entry's page together.
  */
-import { conditionRef, isComparison, isEntryBinding, type Condition, type ConditionValue, type GraphNode } from '@shared/types';
+import {
+  conditionRef,
+  isComparison,
+  isEntryBinding,
+  type Condition,
+  type ConditionValue,
+  type GraphNode,
+  type PropSchema
+} from '@shared/types';
 import { entryValuePresent } from '@shared/entry-fields';
 
 /** One thing an entry's value must be for a node to show: there, not there, one value, or any other than it. */
@@ -11,32 +19,47 @@ export interface EntryCondition {
   key: string;
   test: 'present' | 'absent' | 'is' | 'not';
   value?: ConditionValue;
+  /** The field is a yes/no one, always holding one or the other: every condition on it is then that it is one of them. */
+  yesNo?: boolean;
 }
 
-/** "Not yes" is "no": only a yes/no value is compared with one, and it always holds one or the other. */
-const settled = (c: EntryCondition): EntryCondition =>
-  c.test === 'not' && typeof c.value === 'boolean' ? { ...c, test: 'is', value: !c.value } : c;
+/** What an entry's field holds, by the name a binding reads it by, as the collection declares it. */
+export type EntryFieldType = (field: string) => PropSchema['type'] | undefined;
+
+const settled = (c: EntryCondition): EntryCondition => {
+  if (!c.yesNo) return c;
+  if (c.test === 'present' || c.test === 'absent') return { ...c, test: 'is', value: c.test === 'present' };
+  return c.test === 'not' && typeof c.value === 'boolean' ? { ...c, test: 'is', value: !c.value } : c;
+};
 
 const OPPOSITE = { present: 'absent', absent: 'present', is: 'not', not: 'is' } as const;
 const opposite = (c: EntryCondition): EntryCondition => settled({ ...c, test: OPPOSITE[c.test] });
 
 /**
- * What a node's own `when` and `unless` ask of the entry. `read` gives what a condition's binding reads: itself on the
- * layout (`inDesign` false), or the entry's field given to the property a placed design's condition tests.
+ * What a node's own `when` and `unless` ask of the entry. `read` gives what a condition's binding reads: nothing more
+ * on the layout (`inDesign` false), or the entry's field given to the property a placed design's condition tests.
  */
-export function entryConditions(n: GraphNode, inDesign: boolean, read: (ref: unknown) => unknown): EntryCondition[] {
+export function entryConditions(
+  n: GraphNode,
+  inDesign: boolean,
+  read: (ref: unknown) => unknown,
+  typeOf: EntryFieldType
+): EntryCondition[] {
   const of = (c: Condition | undefined, negate: boolean): EntryCondition[] => {
     const ref = c && conditionRef(c);
     const from = isEntryBinding(ref) ? ref : read(ref);
     if (!isEntryBinding(from)) return [];
-    // A placed section is given a value as readers see it, which may be there where the stored one counts as none.
-    const key = `${inDesign ? 'given' : 'stored'}:${from.$entry}`;
+    const type = typeOf(from.$entry);
+    // A placed section is given a value as readers see it, which may differ from the stored one, or be there where that
+    // counts as none (a zero). Words are there in both or in neither.
+    const given = inDesign && (isComparison(c) || type !== 'string');
+    const on = { key: `${given ? 'given' : 'stored'}:${from.$entry}`, ...(type === 'boolean' && !inDesign ? { yesNo: true } : {}) };
     const own: EntryCondition = !isComparison(c)
-      ? { key, test: 'present' }
+      ? { ...on, test: 'present' }
       : 'eq' in c
-        ? { key, test: 'is', value: c.eq }
-        : settled({ key, test: 'not', value: c.ne });
-    return [negate ? opposite(own) : own];
+        ? { ...on, test: 'is', value: c.eq }
+        : { ...on, test: 'not', value: c.ne };
+    return [negate ? opposite(own) : settled(own)];
   };
   return [...of(n.when, false), ...of(n.unless, true)];
 }
@@ -51,17 +74,28 @@ function contradict(a: EntryCondition, b: EntryCondition): boolean {
   return a.value !== 0 && entryValuePresent(a.value) !== (b.test === 'present');
 }
 
-/** Whether one entry's page can show both of two things showing under these conditions. */
-export const canShowTogether = (a: readonly EntryCondition[] = [], b: readonly EntryCondition[] = []): boolean =>
-  !a.some((x) => b.some((y) => contradict(x, y)));
+/** Whether one entry's page can show both of two things showing under these conditions, which either may never meet itself. */
+export function canShowTogether(a: readonly EntryCondition[] = [], b: readonly EntryCondition[] = []): boolean {
+  const all = [...a, ...b];
+  return !all.some((x, i) => all.slice(i + 1).some((y) => contradict(x, y)));
+}
+
+/** How many ways canLeaveNone tries before it takes it that some entry may be left with none. */
+const TRIES = 5000;
 
 /**
- * Whether some entry that shows one of `gone` shows none of `rest`, each given as the conditions it shows under: without
- * any, it always shows.
+ * Whether some entry that shows one of `gone` may show none of `rest`, each given as the conditions it shows under:
+ * without any, it always shows.
  */
 export function canLeaveNone(gone: ReadonlyArray<readonly EntryCondition[]>, rest: ReadonlyArray<readonly EntryCondition[]>): boolean {
+  if (rest.some((r) => !r.length)) return false;
+  // Headings showing under the same conditions are one case; those with the fewest ways to fail are settled first.
+  const cases = [...new Map(rest.map((r) => [JSON.stringify(r), r])).values()].sort((a, b) => a.length - b.length);
+  let tries = 0;
   // Each of the rest is kept from showing by one of its conditions failing, none of which may contradict another.
   const without = (held: readonly EntryCondition[], i: number): boolean =>
-    i === rest.length || rest[i].some((c) => canShowTogether(held, [opposite(c)]) && without([...held, opposite(c)], i + 1));
-  return gone.some((g) => canShowTogether(g, g) && without(g, 0));
+    i === cases.length ||
+    ++tries > TRIES ||
+    cases[i].some((c) => !held.some((x) => contradict(x, opposite(c))) && without([...held, opposite(c)], i + 1));
+  return gone.some((g) => canShowTogether(g) && without(g, 0));
 }

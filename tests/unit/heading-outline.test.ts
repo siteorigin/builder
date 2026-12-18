@@ -41,6 +41,7 @@ import {
 } from '@shared/outline';
 import { removeRendered, serverHtml } from './generated-site';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
+import { keepHint } from '../../src/renderer/src/panels/OutlinePanel';
 import { diagnosticHandoff } from '@shared/seoHandoff';
 
 const { managed } = FOUNDATION_AUTHOR;
@@ -2369,7 +2370,11 @@ describe('collection layouts (#2305)', () => {
         singularName: 'Team member',
         hasBody: true,
         pages: { detail: true, archive: true },
-        fields: { role: { type: 'string', label: 'Role' } }
+        fields: {
+          role: { type: 'string', label: 'Role' },
+          team: { type: 'string', label: 'Team' },
+          lead: { type: 'boolean', label: 'Lead' }
+        }
       },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: { role: 'Architect' } }
     ]).state;
@@ -2610,13 +2615,49 @@ describe('collection layouts (#2305)', () => {
     ).toEqual(both);
   });
 
+  it('reads a yes/no field as one or the other, and a heading no entry can show as none (#6919)', () => {
+    const a = () => heading('n_a', 'h1', 'First');
+    const b = () => heading('n_b', 'h1', 'Second');
+    const LEAD = { $entry: 'field.lead' };
+    const TEAM = { $entry: 'field.team' };
+    const on = (x: object, y: object) => flagged(conditional({ on: x, headings: [a()] }, { on: y, headings: [b()] }));
+    const both = [['HEADING_MULTIPLE_H1', 'n_b']];
+    expect(on({ when: LEAD }, { when: { ref: LEAD, ne: true } })).toEqual([]);
+    expect(on({ when: { ref: LEAD, ne: false } }, { when: { ref: LEAD, ne: true } })).toEqual([]);
+    // Words compared with yes by hand are never yes: both show.
+    expect(on({ when: ROLE }, { when: { ref: ROLE, ne: true } })).toEqual(both);
+    // Two fields one entry can fill in, and a value that is there beside one that is.
+    expect(on({ when: ROLE }, { when: TEAM })).toEqual(both);
+    expect(on({ when: ROLE }, { when: { ref: ROLE, eq: 'a' } })).toEqual(both);
+    expect(on({ unless: ROLE }, { when: { ref: ROLE, eq: 'a' } })).toEqual([]);
+    // Inside a container it never shows with.
+    expect(flagged(conditional({ on: { when: ROLE }, headings: [{ ...a(), unless: ROLE }] }, { headings: [b()] }))).toEqual([]);
+  });
+
+  it('weighs a Heading 1’s removal quickly however many ways its layout can show (#6919)', () => {
+    const part = (id: string, on: object) => ({ on, headings: [heading(id, 'h1', id)] });
+    const field = (name: string) => ({ $entry: `field.${name}` });
+    const many = Array.from({ length: 24 }, (_, i) => part(`n_m${i}`, { when: field(`c${i}`), unless: field(`d${i}`) }));
+    const s = conditional(
+      part('n_a', { when: field('a') }),
+      part('n_b', { when: field('b') }),
+      ...many,
+      part('n_last', { when: field('a') }),
+      part('n_not', { unless: field('a') })
+    );
+    const started = performance.now();
+    const found = pageOutline(s, template).rows;
+    expect(performance.now() - started).toBeLessThan(3000);
+    expect(found.find((r) => r.heading.nodeId === 'n_b')!.extraTitle).toBe(true);
+  });
+
   it('names only the Heading 1s shown with another, and offers no change that leaves an entry without one (#6919)', () => {
     const a = heading('n_a', 'h1', 'With a role');
     const b = heading('n_b', 'h1', 'Without one');
     const again = heading('n_again', 'h1', 'Again');
     const s = conditional({ on: { when: ROLE }, headings: [a, again] }, { on: { unless: ROLE }, headings: [b] });
     expect(flagged(s)).toEqual([['HEADING_MULTIPLE_H1', 'n_again']]);
-    expect(headingWarnings(s)[0].message).toContain('2 headings are Heading 1s (“With a role” and “Again”)');
+    expect(headingWarnings(s)[0].message).toContain('more than one Heading 1 can show on one entry’s page (“With a role” and “Again”)');
     expect(pageOutline(s, template).rows.find((r) => r.heading.nodeId === 'n_again')).toMatchObject({ extraTitle: true, fix: 2 });
 
     // Shown beside a Heading 1 only some entries have: without it, the others would have none.
@@ -2627,6 +2668,9 @@ describe('collection layouts (#2305)', () => {
     const row = pageOutline(only, template).rows.find((r) => r.heading.nodeId === 'n_b')!;
     expect(row).toMatchObject({ extraTitle: true, onlyForEntries: true });
     expect(row.fix).toBeUndefined();
+    expect(keepHint(row, row.onlyTitleAt!)).toBe(
+      'A lower level could leave some entries without a Heading 1, so keep it Heading 1. Check in Preview which heading titles each entry’s page.'
+    );
   });
 
   it('reads the same in a placed design given the entry’s field, and in its slots (#6919)', () => {
@@ -2635,19 +2679,20 @@ describe('collection layouts (#2305)', () => {
     const box = (id: string, on: object, children: string[]) => ({ id, kind: 'element', tag: 'div', children, ...on }) as GraphNode;
     const properties = { role: { type: 'string', label: 'Role', default: '' } } as ComponentDefinition['properties'];
     const slots = { body: { label: 'Body' } } as never;
-    const place = (def: ComponentDefinition, content?: TextNode) => {
-      layout.rootIds = ['n_placed'];
+    const place = (def: ComponentDefinition, content?: TextNode, beside?: TextNode) => {
+      layout.rootIds = ['n_placed', ...(beside ? [beside.id] : [])];
       layout.nodes = {
         n_placed: {
           id: 'n_placed',
           kind: 'instance',
           definitionId: def.id,
-          props: { role: ROLE },
+          props: { role: ROLE, ...(Object.hasOwn(def.properties, 'team') ? { team: { $entry: 'field.team' } } : {}) },
           variants: {},
           overrides: {},
           slots: content ? { body: [content.id] } : {}
         } as unknown as GraphNode,
-        ...(content ? { [content.id]: content } : {})
+        ...(content ? { [content.id]: content } : {}),
+        ...(beside ? { [beside.id]: beside } : {})
       };
       return flagged(s);
     };
@@ -2658,6 +2703,16 @@ describe('collection layouts (#2305)', () => {
       heading('a', 'h1', 'With a role')
     ];
     expect(place(projectDef(s, 'either', properties, [...either, heading('b', 'h1', 'Without one')]))).toEqual([]);
+    // A heading of the layout itself, apart from the design's by the same field.
+    const one = projectDef(
+      s,
+      'one',
+      properties,
+      [heading('a', 'h1', 'With a role')].map((h) => ({ ...h, when: given }))
+    );
+    const own = heading('n_own', 'h1', 'The layout’s own');
+    expect(place(one, undefined, { ...own, unless: ROLE })).toEqual([]);
+    expect(place(one, undefined, own)).toEqual([['HEADING_MULTIPLE_H1', 'n_own']]);
     // The slot's content beside the design's own heading, apart from it and then not.
     const slot = { id: 'b', kind: 'slot', slot: 'body' } as GraphNode;
     const title = heading('n_title', 'h1', 'In the slot');
@@ -2673,9 +2728,59 @@ describe('collection layouts (#2305)', () => {
       slot
     ];
     expect(place(projectDef(s, 'moved', properties, twice({ unless: given }), { slots }), title)).toEqual([]);
+    // Shown by either, it shows beside a heading only one of them is apart from.
+    const moved = s.components.moved;
+    expect(place(moved, title, { ...own, unless: ROLE })).toEqual([['HEADING_MULTIPLE_H1', 'n_own']]);
+    // What both ask still keeps it apart.
+    const gated = [box('gate', { when: { $prop: 'team' } }, ['root']), ...twice({ unless: given })];
+    const withTeam = projectDef(s, 'gated', { ...properties, team: { type: 'string', label: 'Team', default: '' } }, gated, { slots });
+    expect(place(withTeam, title, { ...own, unless: { $entry: 'field.team' } })).toEqual([]);
     expect(place(projectDef(s, 'doubled', properties, twice({ when: given }), { slots }), title)).toEqual([
       ['HEADING_MULTIPLE_H1', 'n_title']
     ]);
+  });
+
+  it('lists what each item of a design’s list shows in a slot, also inside a condition (#6919)', () => {
+    const { s, layout } = team();
+    const list = { type: 'list', label: 'Items', fields: { label: { type: 'string', label: 'Label', default: '' } }, default: [] };
+    projectDef(s, 'frame', {}, [{ id: 'root', kind: 'slot', slot: 'body' } as GraphNode], { slots: { body: { label: 'Body' } } as never });
+    const rowsOf = (on: object) => {
+      projectDef(
+        s,
+        'listing',
+        { role: { type: 'string', label: 'Role', default: '' }, items: list } as unknown as ComponentDefinition['properties'],
+        [
+          { id: 'root', kind: 'element', tag: 'div', children: ['loop'], ...on } as GraphNode,
+          { id: 'loop', kind: 'repeat', list: { $prop: 'items' }, children: ['inner'] } as GraphNode,
+          {
+            id: 'inner',
+            kind: 'instance',
+            definitionId: 'frame',
+            props: {},
+            variants: {},
+            overrides: {},
+            slots: { body: ['label'] }
+          } as unknown as GraphNode,
+          { id: 'label', kind: 'text', tag: 'h2', text: { $item: 'label' } } as GraphNode
+        ]
+      );
+      const items = ['One', 'Two'].map((label) => ({ id: label, label }));
+      layout.rootIds = ['n_placed'];
+      layout.nodes = {
+        n_placed: {
+          id: 'n_placed',
+          kind: 'instance',
+          definitionId: 'listing',
+          props: { role: ROLE, items },
+          variants: {},
+          overrides: {},
+          slots: {}
+        } as unknown as GraphNode
+      };
+      return pageOutline(s, template).rows.map((r) => r.heading.text);
+    };
+    expect(rowsOf({})).toEqual(['One', 'Two']);
+    expect(rowsOf({ when: { $prop: 'role' } })).toEqual(['One', 'Two']);
   });
 
   it('judges a level against the heading shown before it, not one a condition keeps apart (#6919)', () => {
@@ -2691,6 +2796,10 @@ describe('collection layouts (#2305)', () => {
       { on: { unless: ROLE }, headings: [heading('n_b', 'h1', 'Without one'), heading('n_c', 'h2', 'Section')] },
       { on: { when: ROLE }, headings: [heading('n_d', 'h3', 'Skips')] }
     );
+    // At a size the title it follows is hidden, nothing before it there is skipped from, whatever the others show.
+    (s.collections.team.settings.template!.nodes.n_a as TextNode).styles = { phone: { hidden: true } };
+    expect(pageOutline(s, template).rows.find((r) => r.heading.nodeId === 'n_d')!.skip!.at).toEqual(['tablet', 'desktop', 'wide']);
+    delete s.collections.team.settings.template!.nodes.n_a.styles;
     expect(flagged(s)).toEqual([['HEADING_LEVEL_SKIP', 'n_d']]);
     expect(pageOutline(s, template).rows.find((r) => r.heading.nodeId === 'n_d')!.skip).toMatchObject({ after: 1, suggest: 2 });
     (s.collections.team.settings.template!.nodes.n_d as TextNode).tag = 'h2';

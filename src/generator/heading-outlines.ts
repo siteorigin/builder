@@ -9,7 +9,7 @@ import { propBindingSchema } from '@shared/bindings';
 import { codeTakesBlocks } from '@shared/component-props';
 import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isContainerScope, isEntryBinding, isStateRef } from '@shared/types';
 import { isTextBlock, toRichText, type RichText } from '@shared/richtext';
-import { entryFieldLabel } from '@shared/entry-fields';
+import { entryFieldLabel, entryFieldSchema } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { rendersAsShipped, shippedAsIs } from '@engine/shipped-copy';
@@ -383,12 +383,16 @@ function headingsIn(
     showing = [[...SIZES]];
     around = [];
     walking = tree;
+    const collection = Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id] : undefined;
     walkRendered(state, tree, {
       // Every first-party theme's sections that render exactly as a release ships them, through the designs their
       // release's outline makes for their markup, as the Markdown copies read them (#6331). Other code stays unread.
       outline: (def) => bundledOutline(state, def),
       // A collection's layout shows each entry's values in the sections it places: a heading given the entry's title.
-      entryValues: owner.kind === 'template' || owner.kind === 'archive',
+      entryValues:
+        owner.kind === 'template' || owner.kind === 'archive'
+          ? (field) => (collection ? entryFieldSchema(collection, field)?.type : undefined)
+          : undefined,
       // In the design read for a shipped section (not a stored definition): a part hidden at every size, by itself, a
       // part around it or its placement's styles for those parts, and a tab's panel other than the one open at first.
       prune: (n, scope, _reportId, def) => {
@@ -424,8 +428,8 @@ function headingsIn(
         for (const h of bySlot.get(slot) ?? []) {
           // Two slots an entry's value keeps apart show it once, in one or the other.
           if (canShowTogether(h.conditions, scope.conditions)) h.repeated = true;
-          // Either slot may show it: what the first asks of the entry no longer says when it shows.
-          delete h.conditions;
+          // Either slot may show it: only what both ask of the entry still says when it shows.
+          h.conditions = h.conditions?.filter((c) => scope.conditions?.includes(c));
         }
       },
       node: (n, scope, reportId, inDef) => {
@@ -786,8 +790,10 @@ export function reviewHeadings(
   const skips: HeadingReview['skips'] = [];
   // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
   own.forEach(({ h, index }, k) => {
-    // The heading before it that a page showing it can show.
-    const before = own.slice(0, k).findLast((o) => showTogether(o.h, h));
+    // The nearest heading before it that a page showing it can show, one only some of those pages have taken as shown.
+    let j = k - 1;
+    while (j >= 0 && !showTogether(own[j].h, h)) j--;
+    const before = j >= 0 ? own[j] : undefined;
     const after = before?.h.level ?? (opts.titled ? 1 : 0);
     const unknown = (opts.breaks ?? []).some((b) => b > (before?.index ?? -1) && b <= index);
     if (after && !unknown && h.level > after + 1) skips.push({ index, after, suggest: after + 1 });

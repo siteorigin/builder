@@ -132,7 +132,7 @@ import { checkMap, isMapContract, mapFieldNotes, readMap } from '@shared/map';
 import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { isAudioContract } from '@shared/audio';
 import { derived } from './cache';
-import { entryConditions, type EntryCondition } from './entry-conditions';
+import { entryConditions, type EntryCondition, type EntryFieldType } from './entry-conditions';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
 import { connectedListItems, keptBack, type LoopRows } from './collection-loops';
 import { selectedVariants, selectedVariantStyles, startingVariants } from '@shared/variants';
@@ -364,9 +364,9 @@ export interface Visit {
   /**
    * Walk a collection's layout as filled in by an entry: words a placement binds to an entry's field are that binding,
    * which shows as any words do, so the text given them renders and names its field. Without it they are empty, and
-   * what shows only with them is left out.
+   * what shows only with them is left out. Given as what each of the entry's fields holds.
    */
-  entryValues?: boolean;
+  entryValues?: EntryFieldType;
 }
 
 /** Where the walk is: the tree being read and, inside a component, the placement that put it there. */
@@ -656,9 +656,8 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
     if (visit.prune?.(n, frame.scope, frame.reportId ?? n.id, frame.def)) return;
     if (visit.entryValues && (n.when || n.unless)) {
       const { scope } = frame;
-      const asked = entryConditions(n, !!frame.def, (ref) => evaluate(ref, scope));
-      if (asked.length)
-        frame = { ...frame, origin: frame.origin ?? frame, scope: { ...scope, conditions: [...(scope.conditions ?? []), ...asked] } };
+      const asked = entryConditions(n, !!frame.def, (ref) => evaluate(ref, scope), visit.entryValues);
+      if (asked.length) frame = { ...frame, scope: { ...scope, conditions: [...(scope.conditions ?? []), ...asked] } };
     }
     active.add(key);
     const reportId = frame.reportId ?? n.id;
