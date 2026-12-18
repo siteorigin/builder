@@ -1007,8 +1007,47 @@
     padding-inline-end: 4px;
     font-size: 12px;
   }
+  /* The way from an open line to its settings by keyboard (#6844): out of sight until it has focus, then over the
+     line's name and summary. */
+  .style-layer-head {
+    position: relative;
+  }
+  .style-layer-skip:not(:focus-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    border: 0;
+  }
+  .style-layer-skip:focus-visible {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 50%;
+    inset-inline-start: 28px;
+    translate: 0 -50%;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  /* Under it, the line's name and summary step out of sight, so no end of a long summary shows beside it. */
+  .style-layer-head:has(> .style-layer-skip:focus-visible) .style-layer-text {
+    visibility: hidden;
+  }
   .style-layer.is-open > .style-layer-head {
     background: var(--accent-soft);
+    /* On the tint, a pressed toggle's ring (a hidden layer's eye) takes the tinted edge, which keeps 3:1 against it. */
+    --border-control: var(--border-control-tinted);
   }
   .style-layer:first-child > .style-layer-head {
     border-start-start-radius: inherit;
@@ -1255,53 +1294,211 @@
     font-size: 12px;
     color: var(--text-2);
   }
-  /* A transform stack (#4600): the filter's layer list, each layer's axes a text field over a slider, and a scale's
-     link between X and Y at the end of its axes. */
+  /* A transform stack (#4600, #6844): read as a sequence, as background layers are (#5952). It takes the row's whole
+     width under its name (the .style-layers rule above): the order it applies in, said once; the stack's perspective;
+     one numbered line a layer, its name over what it does; and the open layer's axes under the stack. */
+  /* Its notes (what shows through, the order it applies in, what perspective does) read as the Inspector's other
+     notes do, one size and colour, close together. */
+  .style-transform > .style-custom-hint + .style-custom-hint {
+    margin-top: -4px;
+  }
   .style-transform-perspective {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    font-size: 12px;
-  }
-  .style-transform-axes {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-  }
-  .style-transform-axis {
     display: flex;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
   }
-  .style-transform-range-tip {
-    display: block;
+
+  /* A layer's place in the order, where a background layer has its thumbnail. */
+  .style-transform-step {
+    flex: none;
+    display: grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 3px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .style-transform .style-layer-toggle {
+    gap: 8px;
+  }
+  .style-transform .style-layer-kind {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .style-transform-hidden {
+    height: 16px;
+    padding: 0 5px;
+  }
+  /* A hidden layer says so on its line: its name and what it does step back, its controls stay as they are. */
+  .style-transform .style-layer.is-hidden .style-layer-kind,
+  .style-transform .style-layer.is-hidden .style-layer-summary {
+    color: var(--text-3);
+  }
+  .style-transform .style-layer.is-hidden .style-transform-step {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    color: var(--text-3);
+  }
+  .style-transform-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     min-width: 0;
   }
-  .style-transform-range {
-    width: 100%;
-    margin: 0;
-    accent-color: var(--accent);
+  .style-transform-detail-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 24px;
   }
+  .style-transform-detail-head > .style-layer-detail-title {
+    flex: 1;
+    min-width: 0;
+  }
+  .style-transform-place {
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  /* An axis on one line: its name (which drags it), its text, and its slider taking the rest. */
+  .style-transform-axis {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 2px;
+    min-width: 0;
+  }
+  .style-transform-axis > .style-piece {
+    flex: 0 0 auto;
+  }
+  .style-transform-axis > .style-piece > .style-piece-name {
+    flex-basis: 14px;
+  }
+  .style-transform-axis > .style-piece > .input {
+    flex: none;
+    width: 84px;
+  }
+  .style-transform-perspective .style-transform-axis > .style-piece > .style-piece-name {
+    flex-basis: 72px;
+  }
+  .style-transform-range-tip {
+    display: block;
+    flex: 1 1 60px;
+    min-width: 48px;
+  }
+  /* An expression the slider can't read takes the line's room; its slider stays, off, beside it. */
+  .style-transform-axis.is-expression > .style-piece {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .style-transform-axis.is-expression > .style-piece > .input {
+    flex: 1;
+    width: auto;
+  }
+  .style-transform-axis.is-expression > .style-transform-range-tip {
+    flex: 0 0 48px;
+  }
+  .style-transform-axis > .style-custom-error {
+    flex: 1 0 100%;
+  }
+  /* Drawn as the entry range is (Inspector.css): a 4px rail with the 3:1 control edge, its filled part in the accent,
+     and a ringed thumb, quieter than the browser's own and easier to see the ends of. */
+  .style-transform-range {
+    display: block;
+    width: 100%;
+    height: 22px;
+    margin: 0;
+    background: transparent;
+    appearance: none;
+    --rail: var(--accent);
+    /* Where the fill starts and ends, measured to the thumb's centre (7px in from each end at the ends). */
+    --from: calc(7px + (100% - 14px) * var(--lo, 0));
+    --to: calc(7px + (100% - 14px) * var(--hi, 0));
+  }
+  /* Where the axis does nothing, when that is inside the rail (0 on a turn or a shift, 1 on a scale): a short mark
+     across it, so which way and how far reads even where the thumb covers the fill. */
+  .style-transform-range.has-rest {
+    background: linear-gradient(var(--border-control), var(--border-control)) no-repeat;
+    /* Taller than the thumb, so it shows above and below it at a small turn either way. */
+    background-size: 2px 20px;
+    background-position: calc(7px + (100% - 14px) * var(--rest) - 1px) center;
+  }
+  .style-transform-range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(
+      to right,
+      var(--border-control) var(--from),
+      var(--rail) var(--from) var(--to),
+      var(--border-control) var(--to)
+    );
+  }
+  .style-transform-range::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border: 2px solid var(--rail);
+    border-radius: 50%;
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    appearance: none;
+  }
+  .style-transform-range:focus-visible {
+    outline: none;
+  }
+  .style-transform-range:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  /* A hidden layer's sliders, and a stack showing through from elsewhere: neutral, still 3:1, still working. */
+  .style-transform-detail.is-hidden .style-transform-range,
+  .style-transform.is-inherited .style-transform-range {
+    --rail: var(--text-3);
+  }
+  /* Off for an expression: drawn as unavailable, never faded. */
   .style-transform-range:disabled {
-    opacity: 0.4;
+    --rail: var(--disabled-ink);
+  }
+  .style-transform-range:disabled::-webkit-slider-runnable-track {
+    background: var(--disabled-fill);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .style-transform-range:disabled::-webkit-slider-thumb {
+    visibility: hidden;
   }
   .style-transform-link {
-    align-self: flex-end;
+    flex: none;
   }
-  /* An origin (#4600): a 3×3 pad of the box's corners, edges and middle beside its Left and Top. */
+  .style-transform-add {
+    width: 100%;
+  }
+  /* An origin (#4600): a 3×3 pad of the box's corners, edges and middle beside its Left and Top. It takes the row's
+     whole width under its name, as the stack above it does (#6844), so each target is 24px and each number has room. */
+  .style-row:has(> .style-control > .style-origin) > :is(.style-control, .style-source) {
+    grid-column: 1 / -1;
+  }
+  .style-row:has(> .style-control > .style-origin) {
+    margin-bottom: 6px;
+  }
   .style-origin {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
+    /* With the 34px names below, Left and Top start on the quick fields' column (116px in). */
+    gap: 12px;
     flex: 1;
     min-width: 0;
   }
   .style-origin-pad {
     display: grid;
-    grid-template-columns: repeat(3, 20px);
-    grid-template-rows: repeat(3, 20px);
+    grid-template-columns: repeat(3, 24px);
+    grid-template-rows: repeat(3, 24px);
     flex: none;
     border: 1px solid var(--border-control);
     border-radius: 4px;
@@ -1323,8 +1520,8 @@
     background: var(--text-2);
   }
   .style-origin-dot.is-on > span {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
     background: var(--accent);
   }
   .style-origin-dot.is-on.is-inherited > span {
@@ -1339,8 +1536,16 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    flex: 1;
+    flex: 0 1 auto;
     min-width: 0;
+    padding-block-start: 6px;
+  }
+  .style-origin-fields > .style-piece > .style-piece-name {
+    flex-basis: 34px;
+  }
+  .style-origin-fields > .style-piece > .input {
+    flex: none;
+    width: 64px;
   }
   /* An easing (#4524): the row names it beside its curve, and opens a popover of presets beside a graph to drag. */
   .style-easing {
