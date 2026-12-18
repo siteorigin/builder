@@ -2882,6 +2882,9 @@ describe('collection layouts (#2305)', () => {
     delete (layout.nodes.n_more as TextNode).when;
     box.when = { $entry: 'title' };
     expect(headingWarnings(s)).toEqual([]);
+    // Shown only for one title, it is still only some entries' text.
+    box.when = { ref: { $entry: 'title' }, eq: 'Ana Ruiz' } as GraphNode['when'];
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_more']]);
   });
 
   it('takes a break check no quick answer settles as covering the step, and weighs breaks only where a step skips (#7023)', () => {
@@ -2900,9 +2903,9 @@ describe('collection layouts (#2305)', () => {
     const breaks = [...pairs, ...ways].map((conditions) => ({ at: 1, conditions }));
     expect(reviewHeadings([h('n_a', 1), h('n_b', 3)], true, false, { breaks }).skips).toEqual([]);
     // One break only some entries show still leaves the step to judge.
-    expect(reviewHeadings([h('n_a', 1), h('n_b', 3)], true, false, { breaks: [{ at: 1, conditions: [is('c0', 'present')] }] }).skips).toEqual([
-      { index: 1, after: 1, suggest: 2 }
-    ]);
+    expect(
+      reviewHeadings([h('n_a', 1), h('n_b', 3)], true, false, { breaks: [{ at: 1, conditions: [is('c0', 'present')] }] }).skips
+    ).toEqual([{ index: 1, after: 1, suggest: 2 }]);
     // Many headings after the same breaks, each for entries of another kind: none that steps one level down is
     // weighed, and those that skip are weighed within a bound on the whole review.
     const kinds = (level: number) =>
@@ -2913,6 +2916,9 @@ describe('collection layouts (#2305)', () => {
       expect(performance.now() - started).toBeLessThan(500);
       expect(review.skips).toEqual([]);
     }
+    // Once the review's tries are spent, a skip with no break between is still judged.
+    const outline = [h('n_a', 1), ...kinds(3), h('n_last', 5, [{ key: 'stored:kind', test: 'is', value: 'k399' }])];
+    expect(reviewHeadings(outline, true, false, { breaks }).skips).toEqual([{ index: 401, after: 3, suggest: 4 }]);
   });
 
   it('judges no level across an index’s list of entries, whose cards each entry fills', () => {

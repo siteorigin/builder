@@ -818,6 +818,17 @@ export function reviewHeadings(
   const titleGaps = opts.titled ? [] : SIZES.filter((z) => !titles.some((i) => at(i, z)));
   const skips: HeadingReview['skips'] = [];
   // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
+  const breaks = [...(opts.breaks ?? [])].sort((a, b) => a.at - b.at);
+  // The first break at or after an index of the outline.
+  const from = (index: number) => {
+    let lo = 0;
+    for (let hi = breaks.length; lo < hi;) {
+      const mid = (lo + hi) >> 1;
+      if (breaks[mid].at < index) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
   // Whether an entry showing both headings of a step may show none of the breaks between, asked once for each such
   // question, all of them sharing a few questions' tries: one not settled within them is taken as covered, as a step
   // across breaks always was before entries' conditions were weighed.
@@ -831,11 +842,21 @@ export function reviewHeadings(
     const after = before?.h.level ?? (opts.titled ? 1 : 0);
     if (!after || h.level <= after + 1) return;
     // Unknown for the entries that show a break between: judged where an entry showing both may show none of them.
-    const between = (opts.breaks ?? []).filter((b) => b.at > (before?.index ?? -1) && b.at <= index).map((b) => b.conditions ?? []);
-    if (between.length) {
+    const first = from((before?.index ?? -1) + 1);
+    const last = from(index + 1);
+    if (first < last) {
       const both = [...(before?.h.conditions ?? []), ...(h.conditions ?? [])];
-      const key = JSON.stringify([both, between]);
-      if (!leftNone.has(key)) leftNone.set(key, canLeaveNone([both], between, { unsure: false, budget }));
+      const key = `${first} ${last} ${JSON.stringify(both)}`;
+      if (!leftNone.has(key))
+        leftNone.set(
+          key,
+          budget.left > 0 &&
+            canLeaveNone(
+              [both],
+              breaks.slice(first, last).map((b) => b.conditions ?? []),
+              { unsure: false, budget }
+            )
+        );
       if (!leftNone.get(key)) return;
     }
     skips.push({ index, after, suggest: after + 1 });

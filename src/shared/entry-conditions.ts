@@ -79,7 +79,7 @@ export const TRIES = 5000;
 export interface LeaveNoneLimits {
   /** The answer once the ways to try run out: by default, that some entry may be left with none. */
   unsure?: boolean;
-  /** The tries left, taken one at a time by every question asked with it. By default, TRIES for the one question. */
+  /** Tries shared by every question asked with it, each taking one; a question still stops at TRIES of its own. */
   budget?: { left: number };
 }
 
@@ -93,20 +93,26 @@ const always = (c: EntryCondition) => c.test === 'present' && c.key.slice(c.key.
 export function canLeaveNone(
   gone: ReadonlyArray<readonly EntryCondition[]>,
   rest: ReadonlyArray<readonly EntryCondition[]>,
-  { unsure = true, budget = { left: TRIES } }: LeaveNoneLimits = {}
+  { unsure = true, budget }: LeaveNoneLimits = {}
 ): boolean {
   if (rest.some((r) => r.every(always))) return false;
   // Headings showing under the same conditions are one case; those with the fewest ways to fail are settled first.
   const cases = [...new Map(rest.map((r) => [JSON.stringify(r), r.filter((c) => !always(c))])).values()].sort(
     (a, b) => a.length - b.length
   );
+  let tries = 0;
+  let out = false;
   // Each of the rest is kept from showing by one of its conditions failing, none of which may contradict another. Once
-  // the tries run out, every way not yet tried gives the caller's answer.
+  // the tries run out, nothing more is tried.
   const without = (held: readonly EntryCondition[], i: number): boolean => {
     if (i === cases.length) return true;
-    if (budget.left <= 0) return unsure;
-    budget.left--;
-    return cases[i].some((c) => !held.some((x) => contradict(x, opposite(c))) && without([...held, opposite(c)], i + 1));
+    if (tries >= TRIES || (budget && budget.left <= 0)) {
+      out = true;
+      return false;
+    }
+    tries++;
+    if (budget) budget.left--;
+    return cases[i].some((c) => !out && !held.some((x) => contradict(x, opposite(c))) && without([...held, opposite(c)], i + 1));
   };
-  return gone.some((g) => canShowTogether(g) && without(g, 0));
+  return gone.some((g) => !out && canShowTogether(g) && without(g, 0)) || (out && unsure);
 }
