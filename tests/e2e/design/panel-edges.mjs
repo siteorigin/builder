@@ -96,6 +96,13 @@ async function measure(rootSelector, listSelector) {
           })
         : [];
       // Content's collection head is two rows by design: the way back, then the collection's name.
+      // Nothing on the title row runs past the panel's inner edges.
+      const spills = head
+        ? [...head.children].filter(shown).some((c) => {
+            const r = c.getBoundingClientRect();
+            return r.left < inner.left - 0.5 || r.right > inner.right + 0.5;
+          })
+        : false;
       const wrapped = !head?.classList.contains('posts-head') && centres.length > 1 && Math.max(...centres) - Math.min(...centres) > 8;
       const list = listSelector ? [...root.querySelectorAll(listSelector)].filter(shown) : [];
       const listTop = list.length ? list[0].getBoundingClientRect().top : box.top + 230;
@@ -174,6 +181,7 @@ async function measure(rootSelector, listSelector) {
             }
           : null,
         wrapped,
+        spills,
         fields,
         tab: tabText
           ? { text: tab.textContent.trim().slice(0, 16), label: edges(tabText).left, box: edges(tab.getBoundingClientRect()) }
@@ -192,6 +200,7 @@ function check(name, m) {
   if (!m.title) failures.push(`${name}: no title`);
   if (m.title && m.title.size !== '15px') failures.push(`${name}: title is ${m.title.size}`);
   if (m.title && !near(m.title.left)) failures.push(`${name}: title starts at ${m.title.left}`);
+  if (m.spills) failures.push(`${name}: something on the title row runs past the panel`);
   if (m.wrapped && !name.startsWith('assets-200')) failures.push(`${name}: the title row wraps`);
   if (m.lines.length > 1) failures.push(`${name}: ${m.lines.length} lines at the top (${m.lines.map((l) => `${l.el}@${l.y}`).join(', ')})`);
   // Insert's own layout, its search row and tiles, is #6828's. The right column's views put no fields above their content
@@ -281,6 +290,11 @@ await leftPanels('default');
 await showLeft('pages');
 await frame.locator('h1').first().click();
 await pause(600);
+async function showRight(id) {
+  const button = win.locator(`.rail-right [data-rail="${id}"]`);
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  await win.locator(`#dock-panel-${id}`).waitFor();
+}
 for (const [id, rows] of [
   ['inspect', '.insp-head'],
   ['styles', '#dock-panel-styles li']
@@ -290,6 +304,24 @@ for (const [id, rows] of [
   await win.locator(`#dock-panel-${id}`).waitFor();
   await capture(`${id}`, `#dock-panel-${id}`, rows, '#editor-dock');
 }
+// The Inspector scrolled: the selection's head draws its edge over the fields under it, and drops it back at the top.
+const inspRule = () =>
+  win.evaluate(() => {
+    const body = document.querySelector('#dock-panel-inspect .panel-body.insp');
+    return getComputedStyle(body.querySelector('.insp-head')).borderBottomColor;
+  });
+await showRight('inspect');
+const restColour = await inspRule();
+await win.locator('#dock-panel-inspect .panel-body.insp').evaluate((el) => el.scrollBy(0, 60));
+await pause(200);
+const scrolledColour = await inspRule();
+await win.locator('#dock-panel-inspect .panel-body.insp').evaluate((el) => (el.scrollTop = 0));
+await pause(200);
+console.log('inspect scrolled', JSON.stringify({ restColour, scrolledColour, backColour: await inspRule() }));
+if (CHECK && (restColour === scrolledColour || (await inspRule()) !== restColour))
+  failures.push('inspect: the selection head does not draw its edge only while the fields are scrolled');
+await showRight('styles');
+
 // A section of Site styles open, under its own head.
 await win.locator('#dock-panel-styles #site-styles-row-tok-basics').click();
 await win.locator('#dock-panel-styles #site-styles-section-tok-basics').waitFor();
