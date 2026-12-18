@@ -185,6 +185,12 @@
     font-weight: 500;
     white-space: nowrap;
   }
+  /* More style options shows its dots alone, so it is a square of the row's height with the dots in the middle. */
+  .style-scope-more {
+    justify-content: center;
+    width: 28px;
+    padding-inline: 0;
+  }
   .style-scope-menu > svg:first-child {
     width: 15px;
     height: 15px;
