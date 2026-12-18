@@ -212,7 +212,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to
           .filter((e) => e.value === '/ar/')
           .map((e) => ({ dir: e.getAttribute('dir'), runs: getComputedStyle(e).direction }))
       );
-    expect(address).toEqual([{ dir: null, runs: 'ltr' }]);
+    expect(address).toEqual([{ dir: 'ltr', runs: 'ltr' }]);
     // The English home page's title is English, left to right.
     expect(await marks(title(await show(null, home)))).toEqual({ lang: 'en', dir: 'ltr', runs: 'ltr' });
     // A page in the site's language runs the way the site chose.
