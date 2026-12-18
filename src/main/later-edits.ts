@@ -168,7 +168,7 @@ const TAKEN = 'taken:';
 
 /** A print without what only follows from the rest of it and the day: what tells whether two prints are of the same project. */
 export const websiteParts = (print: WebsitePrint): WebsitePrint =>
-  Object.fromEntries(Object.entries(print).filter(([key]) => !key.startsWith(TAKEN)));
+  Object.fromEntries(Object.entries(print).flatMap(([key, { held: _held, ...part }]) => (key.startsWith(TAKEN) ? [] : [[key, part]])));
 
 const ENDPOINT = 'endpoint:';
 

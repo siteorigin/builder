@@ -7,6 +7,7 @@ import './PublishedChangesList.css';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PublishedChanges } from '@shared/api';
 import { findEntry, isScheduledEntry } from '@shared/collections';
+import { holdingMode } from '@shared/site-visibility';
 import { changedParts, removalSummary, type ChangedPartTarget } from '../lib/published-changes';
 import { openTaskTarget } from '../lib/project-tasks';
 import { openSiteSettings } from '../lib/site-settings';
@@ -115,7 +116,7 @@ export function PublishedChangesList({
   if (!parts.length) return null;
   const shown = all ? parts : parts.slice(0, SHOWN);
   const more = parts.length - shown.length;
-  const removals = removalSummary(parts, changes.wasHeld);
+  const removals = removalSummary(parts, changes.wasHeld, state && holdingMode(state.site));
   return (
     <section
       ref={section}

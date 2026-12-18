@@ -1,4 +1,5 @@
 import type { PublishedChanges, PublishStatus } from '@shared/api';
+import { SITE_VISIBILITY_LABELS, type HoldingMode } from '@shared/site-visibility';
 import { listOf } from './list-of';
 
 /** Where a changed part leads in the editor: a page, a post, Site settings (or a redirect there) or Site styles; or nowhere. */
@@ -118,11 +119,12 @@ const REMOVALS = [
 
 /**
  * How many pages and posts the next publish takes off the live site, and why, said above the list so none waits behind
- * its cutoff (#6976). Null with none, or when the last publish delivered only the holding page (`wasHeld`): visitors
- * never had them.
+ * its cutoff (#6976); or that all of them go, the site being in Coming soon or Maintenance now (`holding`). Null with
+ * none, or when the last publish delivered only the holding page (`wasHeld`): visitors never had them.
  */
-export function removalSummary(parts: readonly ChangedPart[], wasHeld?: boolean): string | null {
+export function removalSummary(parts: readonly ChangedPart[], wasHeld?: boolean, holding?: HoldingMode | null): string | null {
   if (wasHeld) return null;
+  if (holding) return `Publishing replaces every page and post on the live site with the ${SITE_VISIBILITY_LABELS[holding]} page.`;
   const counted = REMOVALS.flatMap(([change, word]) =>
     (['page', 'post'] as const).flatMap((noun) => {
       const prefix = noun === 'page' ? 'page:' : 'entry:';
