@@ -13,7 +13,7 @@ import { entryFieldLabel, entryFieldSchema } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { rendersAsShipped, shippedAsIs } from '@engine/shipped-copy';
-import { canShowTogether, type EntryCondition } from '@shared/entry-conditions';
+import { canLeaveNone, canShowTogether, type EntryCondition } from '@shared/entry-conditions';
 import { isMenuSection, menuSection } from './menu-section';
 import { isScheduleSection, scheduleSection } from './schedule-section';
 import { bundledOutline, headingInMarkdownOnly, itemHeadingTag, shownWhenChosen } from './shipped-outlines';
@@ -145,7 +145,7 @@ function collectHeadings(
   state: ProjectState,
   pageId: string,
   shell: boolean
-): { outline: OutlineHeading[]; uninspected: boolean; uninspectedAt: ScreenSize[]; breaks: number[] } {
+): { outline: OutlineHeading[]; uninspected: boolean; uninspectedAt: ScreenSize[]; breaks: HeadingBreak[] } {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   if (!page) return { outline: [], uninspected: false, uninspectedAt: [], breaks: [] };
   const trees: Array<[OwnerRef, NodeTree]> = [[{ kind: 'page', id: page.id }, page]];
@@ -315,13 +315,23 @@ function located(
 function headingsIn(
   state: ProjectState,
   trees: Array<[OwnerRef, NodeTree]>
-): { outline: OutlineHeading[]; uninspected: boolean; uninspectedAt: ScreenSize[]; breaks: number[] } {
+): { outline: OutlineHeading[]; uninspected: boolean; uninspectedAt: ScreenSize[]; breaks: HeadingBreak[] } {
   const out: OutlineHeading[] = [];
   let uninspected = false;
   // The sizes that code whose headings cannot be read shows at: a title may be among them there.
   const uninspectedAt = new Set<ScreenSize>();
   // Where an entry's own text shows, in a collection's layout: its headings are the entry's, so before them is not known.
-  const breaks: number[] = [];
+  const breaks: HeadingBreak[] = [];
+  // `own`: the entry's field a break shows. A condition on that field leaves it a break for every entry: one without
+  // the text has no headings of its own there, and was never judged across it.
+  const brk = (scope: Scope | undefined, own?: string) => {
+    const conditions = scope?.conditions?.filter((c) => !own || c.key.slice(c.key.indexOf(':') + 1) !== own);
+    const b: HeadingBreak = { at: out.length, ...(conditions?.length ? { conditions } : {}) };
+    breaks.push(b);
+    for (const slot of scope?.slots ?? []) breaksBySlot.set(slot, [...(breaksBySlot.get(slot) ?? []), b]);
+  };
+  // The breaks shown through each slot, which a slot shown again shows there too.
+  const breaksBySlot = new Map<string, HeadingBreak[]>();
   // The headings shown through each slot: a slot shown again (by a second slot of that name) repeats them.
   const bySlot = new Map<string, OutlineHeading[]>();
   let showing: ScreenSize[][] = [];
@@ -402,9 +412,9 @@ function headingsIn(
         if (list && (!Array.isArray(items) || !scope.item || items[0]?.id !== scope.item.id)) return true;
         return hiddenInDesignEverywhere(def, n.id, scope);
       },
-      enter: (n) => {
+      enter: (n, scope) => {
         // A collection loop the walk does not list (an index's cards): its headings are each entry's, so before them is not known.
-        if (n.kind === 'repeat' && mayShowHeadings(tree, n)) breaks.push(out.length);
+        if (n.kind === 'repeat' && mayShowHeadings(tree, n)) brk(scope);
         const off = ownVisibility(state, n).hiddenAt;
         const outer = showing[showing.length - 1];
         const sizes = outer.filter((z) => !off.includes(z));
@@ -425,11 +435,19 @@ function headingsIn(
         if (hiding.pop()) hidden--;
       },
       again: (slot, scope) => {
+        // Two slots ask the same of an entry in conditions of their own: alike when they test the field alike.
+        const asked = (c: EntryCondition) => !!scope.conditions?.some((x) => x.key === c.key && x.test === c.test && x.value === c.value);
         for (const h of bySlot.get(slot) ?? []) {
           // Two slots an entry's value keeps apart show it once, in one or the other.
           if (canShowTogether(h.conditions, scope.conditions)) h.repeated = true;
           // Either slot may show it: only what both ask of the entry still says when it shows.
-          h.conditions = h.conditions?.filter((c) => scope.conditions?.includes(c));
+          h.conditions = h.conditions?.filter(asked);
+        }
+        // A break, likewise, is there for an entry either slot shows it to.
+        for (const b of breaksBySlot.get(slot) ?? []) {
+          const kept = b.conditions?.filter(asked);
+          if (kept?.length) b.conditions = kept;
+          else delete b.conditions;
         }
       },
       node: (n, scope, reportId, inDef) => {
@@ -480,7 +498,8 @@ function headingsIn(
             );
           if (flat) return;
           // An entry's own text, shown here or given to the section showing it.
-          if (isEntryBinding(v) || (isEntryBinding(n.text) && !Array.isArray(v) && typeof v !== 'string')) breaks.push(out.length);
+          if (isEntryBinding(v)) brk(scope, v.$entry);
+          else if (isEntryBinding(n.text) && !Array.isArray(v) && typeof v !== 'string') brk(scope, n.text.$entry);
           const blocks = Array.isArray(v) || typeof v === 'string' ? toRichText(v) : [];
           const store = richTextStore(state, tree, n, scope, reportId, inDef, blocks);
           blocks.forEach((block, i) => {
@@ -553,7 +572,7 @@ function headingsIn(
           // At the sizes it shows at, or every size where what hides it there cannot all be read.
           // At every size: a hide on its placement reaches only the element the code gives the placement's class.
           for (const z of SIZES) uninspectedAt.add(z);
-          breaks.push(out.length);
+          brk(scope);
         };
         if (!which && !isMenuSection(def) && !isScheduleSection(def)) unread();
         const heading = (text: unknown, level: number, extra: Partial<OutlineHeading> = {}) => {
@@ -758,6 +777,16 @@ export interface HeadingReview {
   titled?: boolean;
 }
 
+/**
+ * Where headings the review cannot read show in an outline (an entry's own text, a list of entries, unread code): a
+ * level is not judged across one. `at` is the index of the heading after it; `conditions`, in a collection's layout,
+ * what it asks of an entry to show, absent when it shows on every entry's page.
+ */
+export interface HeadingBreak {
+  at: number;
+  conditions?: readonly EntryCondition[];
+}
+
 /** The sizes a heading of the outline shows at. */
 export const headingSizes = (h: OutlineHeading): readonly ScreenSize[] => h.sizes ?? SIZES;
 
@@ -775,7 +804,7 @@ export function reviewHeadings(
   outline: OutlineHeading[],
   hasContent: boolean,
   uninspected = false,
-  opts: { titled?: boolean; breaks?: number[]; uninspectedAt?: readonly ScreenSize[] } = {}
+  opts: { titled?: boolean; breaks?: readonly HeadingBreak[]; uninspectedAt?: readonly ScreenSize[] } = {}
 ): HeadingReview {
   const own = outline.map((h, index) => ({ h, index })).filter(({ h }) => h.owner.kind !== 'shell');
   const titles = own.filter(({ h }) => h.level === 1).map(({ index }) => index);
@@ -795,7 +824,14 @@ export function reviewHeadings(
     while (j >= 0 && !showTogether(own[j].h, h)) j--;
     const before = j >= 0 ? own[j] : undefined;
     const after = before?.h.level ?? (opts.titled ? 1 : 0);
-    const unknown = (opts.breaks ?? []).some((b) => b > (before?.index ?? -1) && b <= index);
+    // Unknown for the entries that show a break between: judged where an entry showing both may show none of them.
+    const between = (opts.breaks ?? []).filter((b) => b.at > (before?.index ?? -1) && b.at <= index);
+    const unknown =
+      between.length > 0 &&
+      !canLeaveNone(
+        [[...(before?.h.conditions ?? []), ...(h.conditions ?? [])]],
+        between.map((b) => b.conditions ?? [])
+      );
     if (after && !unknown && h.level > after + 1) skips.push({ index, after, suggest: after + 1 });
   });
   // Code whose headings cannot be read may hold the title, at the sizes it shows at (every size, when not said).
