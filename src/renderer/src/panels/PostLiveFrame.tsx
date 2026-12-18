@@ -1,6 +1,7 @@
 /**
  * Live writing (#5505): the post on its own page, as the site shows it, in a frame of the writer's own, with its title,
- * excerpt and text typed where the layout shows them and its featured image changed from where it shows. The page's
+ * excerpt and text typed where the layout shows them, its featured image changed from where it shows, and its other
+ * fields found in its details from where they show (#6932). The page's
  * own inline editor does the typing (runtime/bridge/inline-text.js); what it hands back goes to the writer, which saves
  * it as it saves what is typed in Write (lib/post-live). The frame measures for the editor rather than drawing the
  * canvas (MEASURING_SESSION_PREFIX), so it never holds the preview server back, and structure is never edited here:
@@ -32,7 +33,8 @@ import {
   liveFieldNodes,
   richWords,
   setLiveEditing,
-  type LiveField
+  type LiveField,
+  type LivePress
 } from '../lib/post-live';
 
 /** What the writer does with the page's edits: each says which field, and what the page handed back. */
@@ -68,6 +70,13 @@ export interface LiveWriting {
   ended: (field: LiveField, reason?: 'too-large' | 'reload', before?: RichText) => void;
   /** The featured image was pressed: the writer offers its picker. */
   picture: () => void;
+  /** One of the entry's other fields was pressed (#6932), by its name: the writer brings it forward in the entry's details. */
+  detail: (name: string) => void;
+  /**
+   * The post's page was pressed, anywhere: anything the writer was still bringing forward for an earlier press is given
+   * up, so it never takes the keyboard from the page, nor leaves Live for a press another has followed.
+   */
+  pressed: () => void;
   /** Enter or Escape ended an edit on the page, which kept the keyboard: the writer takes it back. */
   leftByKey: () => void;
 }
@@ -154,6 +163,8 @@ export const PostLiveFrame = forwardRef<
   const gate = useMemo(() => createPageGate(() => getState().snapshot?.revision ?? 0), []);
   /** Presses held to be taken again, cleared as the frame goes. */
   const retries = useRef(new Set<ReturnType<typeof setTimeout>>());
+  /** Counts the presses on a field of the page: one held to be taken again is dropped once another follows it. */
+  const presses = useRef(0);
   // Read at each message, so a message is handled with what the writer has now.
   const latest = useRef({ collection, entry, writing, route });
   latest.current = { collection, entry, writing, route };
@@ -301,28 +312,42 @@ export const PostLiveFrame = forwardRef<
     settle();
   };
 
-  /** Begin typing where the page was pressed, when that is a field Live writes; the picture offers the writer's picker. */
-  const begin = (chain: unknown, hit: unknown, tries = 0) => {
+  /**
+   * Begin typing where the page was pressed, when that is a field Live writes; the picture offers the writer's picker,
+   * and another field of the entry's is brought forward in its details.
+   */
+  const begin = (chain: unknown, hit: unknown, tries = 0, held?: { seq: number; at: LivePress }) => {
     if (!Array.isArray(chain) || chain.length > 200) return;
     const { collection: c, entry: e, writing: w } = latest.current;
     // Another post's page shows the same layout's elements: a press there must never write this post.
     if (!onRoute.current) return;
+    // A press held to be taken again that another press has followed is the page's past: dropped.
+    const seq = held?.seq ?? ++presses.current;
+    if (seq !== presses.current) return;
     const at = liveFieldAt(c, chain);
+    // Held, and its element shows another field now (its layout changed meanwhile): not what was pressed, so dropped.
+    if (held && (at?.field !== held.at.field || at?.detail !== held.at.detail)) return;
+    // As it lands, even if it waits for the page: what the writer still brings forward for an earlier press is given up.
+    if (!held) w.pressed();
     if (!at) return;
     if (at.field === 'featuredImage') return w.picture();
-    const why = w.refuse(at.field);
-    if (why) return w.refused(at.field, why);
+    if (at.field !== undefined) {
+      const why = w.refuse(at.field);
+      if (why) return w.refused(at.field, why);
+    }
     // The page is behind the project, or the field's last change is still saving: taken again in a moment. The page
-    // answers a press it has moved past with nothing to edit.
-    if (gate.behind() || w.busy(at.field)) {
+    // answers a press it has moved past with nothing to edit. Another field of the entry's is found as the page shows
+    // it too: an element bound since to another field still shows the one it had.
+    if (gate.behind() || (at.field !== undefined && w.busy(at.field))) {
       if (tries >= RETRIES) return;
       const t = setTimeout(() => {
         retries.current.delete(t);
-        begin(chain, hit, tries + 1);
+        begin(chain, hit, tries + 1, { seq, at });
       }, RETRY_MS);
       retries.current.add(t);
       return;
     }
+    if (at.detail !== undefined) return w.detail(at.detail);
     const editId = Math.random().toString(36).slice(2);
     edits.current.set(editId, {
       field: at.field,

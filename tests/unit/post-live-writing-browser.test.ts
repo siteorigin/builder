@@ -217,21 +217,46 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-/** A blog with Post 1 open, a line of text in it, its page made from the theme's article layout. */
+/**
+ * A blog with Post 1 open, a line of text in it, its page made from the theme's article layout, which also shows three
+ * fields of the collection's own (#6932): words, rich text and a picture.
+ */
 function site(): ProjectState {
-  return run(
-    createStarterState('business', 'Riverside Studio', false),
-    { type: 'collection.create', collectionId: 'posts' },
-    {
-      type: 'entry.create',
-      collectionId: 'posts',
-      entryId: 'en_one',
-      title: 'Post 1',
-      publishedAt: '2027-03-02',
-      body: [{ type: 'p', spans: [{ text: 'The first post.' }] }]
-    }
+  const s = structuredClone(
+    run(
+      createStarterState('business', 'Riverside Studio', false),
+      { type: 'collection.create', collectionId: 'posts' },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_one',
+        title: 'Post 1',
+        publishedAt: '2027-03-02',
+        body: [{ type: 'p', spans: [{ text: 'The first post.' }] }]
+      }
+    )
   );
+  const settings = s.collections.posts.settings;
+  settings.fields = {
+    ...settings.fields,
+    scope: { type: 'string', label: 'Scope' },
+    story: { type: 'richtext', label: 'Story' },
+    photo: { type: 'image', label: 'Photo' }
+  } as unknown as typeof settings.fields;
+  const template = settings.template!;
+  for (const [id, node] of Object.entries(OWN_FIELD_NODES)) {
+    template.nodes[id] = node as never;
+    template.rootIds.push(id);
+  }
+  return s;
 }
+
+/** The layout's elements showing the collection's own fields, by node ID. */
+const OWN_FIELD_NODES = {
+  'own-scope': { id: 'own-scope', kind: 'text', tag: 'p', text: { $entry: 'field.scope' } },
+  'own-story': { id: 'own-story', kind: 'text', tag: 'div', rich: true, text: { $entry: 'field.story' } },
+  'own-photo': { id: 'own-photo', kind: 'image', image: { $entry: 'field.photo' } }
+};
 
 const para = (text: string) => [{ tag: 'p', children: [text] }];
 
@@ -678,6 +703,159 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     await fake('press', 'shell:header', nodeOf('title'));
     await page.waitForTimeout(200);
     expect(await frameGot()).not.toContain('beginTextEdit');
+  });
+
+  describe('the entry’s other fields (#6932)', () => {
+    const focusedField = () =>
+      page.evaluate<string | null>(`(() => {
+        const at = document.activeElement;
+        const wrap = at?.closest('[data-entry-value]');
+        return wrap ? wrap.getAttribute('data-entry-value') + ' ' + at.tagName.toLowerCase() : null;
+      })()`);
+    /** Whether the element is in the window's view, not only drawn somewhere below it. */
+    const inView = (selector: string) =>
+      page.evaluate<boolean>(`(() => {
+        const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return r.bottom > 0 && r.top < innerHeight;
+      })()`);
+    const detailsHead = () => page.locator('[data-section="post-details"] .section-head');
+    const strip = () => page.getByTestId('post-live-note');
+
+    it('brings a field pressed on the page forward in the details: opened, focused and named in the strip', async () => {
+      await page.evaluate(() => (globalThis as unknown as { mountInspector(): void }).mountInspector());
+      await goLive();
+      await page.evaluate(`window.so.set({ dockOpen: false, rightTab: 'inspect' })`);
+      await detailsHead().waitFor({ state: 'attached' });
+      expect(await detailsHead().getAttribute('aria-expanded')).toBe('false');
+      await fake('press', ctx, 'own-scope');
+      await expect.poll(focusedField).toBe('scope textarea');
+      expect(await detailsHead().getAttribute('aria-expanded')).toBe('true');
+      expect(await so('dock')).toBe(true);
+      await expect.poll(() => strip().textContent()).toContain('Scope is in Post details, beside the page.');
+      // Rich text lands in its words, past its formatting; a picture on its Choose button, its picker not opened.
+      await fake('press', ctx, 'own-story');
+      await expect.poll(focusedField).toBe('story textarea');
+      await expect.poll(() => strip().textContent()).toContain('Story is in Post details');
+      await fake('press', ctx, 'own-photo');
+      await expect.poll(focusedField).toBe('photo button');
+      expect(await page.evaluate<string | null>(`document.activeElement?.getAttribute('aria-expanded')`)).toBe('false');
+      // Open already, it stays open.
+      await fake('press', ctx, 'own-scope');
+      await expect.poll(focusedField).toBe('scope textarea');
+      expect(await detailsHead().getAttribute('aria-expanded')).toBe('true');
+      // Pressed elsewhere on the page, the strip no longer names it.
+      await fake('press', ctx, 'not-a-field');
+      await expect.poll(() => strip().textContent()).not.toContain('Scope is in');
+      await fake('press', ctx, 'own-scope');
+      await expect.poll(() => strip().textContent()).toContain('Scope is in Post details');
+      // Nothing is typed on the page for them, and a field Live writes is still typed in there, the strip saying so.
+      expect(await frameGot()).not.toContain('beginTextEdit');
+      await pressText();
+      await expect.poll(() => strip().textContent()).toContain('Typing in the text.');
+      // Once that edit ends, the strip no longer names the field pressed before it.
+      await fake('escape');
+      await expect.poll(() => strip().textContent()).toContain('Live writing.');
+      expect(await strip().textContent()).not.toContain('Scope');
+    });
+
+    it('shows a field this person can’t change without focusing it', async () => {
+      await page.evaluate(() => (globalThis as unknown as { mountInspector(): void }).mountInspector());
+      await goLive();
+      await page.evaluate(`window.so.set({ snapshot: { ...window.so.snapshot(), readOnly: { reason: 'Read only.' } } })`);
+      await fake('press', ctx, 'own-scope');
+      await expect.poll(() => detailsHead().getAttribute('aria-expanded')).toBe('true');
+      await page.waitForTimeout(200);
+      expect(await focusedField()).toBeNull();
+      expect(await page.locator('[data-entry-value="scope"]').isVisible()).toBe(true);
+      await expect.poll(() => inView('[data-entry-value="scope"]')).toBe(true);
+    });
+
+    it('leaves the caret on the page when a field Live writes is pressed before the details are drawn', async () => {
+      await goLive();
+      await fake('press', ctx, 'own-scope');
+      await pressText();
+      await page.evaluate(() => (globalThis as unknown as { mountInspector(): void }).mountInspector());
+      await page.waitForTimeout(300);
+      expect(await focusedField()).toBeNull();
+      expect(await detailsHead().getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('shows a record’s field in its own form in Write, Live’s page handed back first', async () => {
+      // The same collection, made a record's: its fields are its form under its name, in Write.
+      await page.evaluate(`(() => {
+        const snap = window.so.snapshot();
+        const posts = snap.state.collections.posts;
+        const state = { ...snap.state, collections: { ...snap.state.collections, posts: { ...posts, settings: { ...posts.settings, kind: 'structured' } } } };
+        window.so.set({ snapshot: { ...snap, state } });
+      })()`);
+      await goLive();
+      // A title being typed on the page: handed back and saved before Write opens.
+      await fake('press', ctx, nodeOf('title'));
+      await expect.poll(opened).not.toBeNull();
+      await fake('checkpoint', 'Renamed on the page');
+      await fake('press', ctx, 'own-scope');
+      await expect.poll(focusedField).toBe('scope textarea');
+      expect((await so<{ title: string }>('entry')).title).toBe('Renamed on the page');
+      expect(await toggle().getAttribute('aria-checked')).toBe('false');
+      expect(await page.locator('#writer .post-scroll').isVisible()).toBe(true);
+      // Pressed again while the page was still handing back what was typed there: Live stays.
+      await toggle().click();
+      await expect.poll(async () => (await frameGot()).includes('mode')).toBe(true);
+      await fake('show', nodeOf('title'), 'Renamed on the page');
+      await fake('press', ctx, nodeOf('title'));
+      await expect.poll(opened).not.toBeNull();
+      await fake('checkpoint', 'Renamed again');
+      await live().evaluate(() => ((globalThis as unknown as { deaf: boolean }).deaf = true));
+      await fake('press', ctx, 'own-scope');
+      await expect.poll(async () => (await frameGot()).includes('commitTextEdit')).toBe(true);
+      await fake('press', ctx, 'not-a-field');
+      await fake('end');
+      await expect.poll(async () => (await so<{ title: string }>('entry')).title).toBe('Renamed again');
+      await page.waitForTimeout(300);
+      expect(await toggle().getAttribute('aria-checked')).toBe('true');
+      expect(await focusedField()).toBeNull();
+    });
+
+    it('waits for a page behind the project, and drops that press once the page is pressed again', async () => {
+      await page.evaluate(() => (globalThis as unknown as { mountInspector(): void }).mountInspector());
+      await goLive();
+      await detailsHead().waitFor({ state: 'attached' });
+      /** A title saved from the page, which the page has not said it shows yet. */
+      const rename = async (title: string) => {
+        await fake('show', nodeOf('title'), (await so<{ title: string }>('entry')).title);
+        await fake('press', ctx, nodeOf('title'));
+        await expect.poll(opened).not.toBeNull();
+        await fake('words', title);
+        await fake('end');
+        await expect.poll(async () => (await so<{ title: string }>('entry')).title).toBe(title);
+      };
+      await rename('Changed');
+      await fake('press', ctx, 'own-scope');
+      await page.waitForTimeout(200);
+      expect(await detailsHead().getAttribute('aria-expanded')).toBe('false');
+      await fake('applied', await so<number>('revision'));
+      await expect.poll(focusedField).toBe('scope textarea');
+      await detailsHead().click();
+      await expect.poll(() => detailsHead().getAttribute('aria-expanded')).toBe('false');
+      // Pressed again elsewhere on the page while it waited: the press it waited with is not taken.
+      await rename('Changed again');
+      await fake('press', ctx, 'own-scope');
+      await fake('press', ctx, 'not-a-field');
+      await fake('applied', await so<number>('revision'));
+      await page.waitForTimeout(400);
+      expect(await detailsHead().getAttribute('aria-expanded')).toBe('false');
+      expect(await focusedField()).toBeNull();
+    });
+
+    it('brings nothing forward from a page the site’s own code went to instead of the post’s', async () => {
+      await page.evaluate(() => (globalThis as unknown as { mountInspector(): void }).mountInspector());
+      await goLive();
+      await fake('navigated', '/somewhere-else');
+      await fake('press', ctx, 'own-scope');
+      await page.waitForTimeout(300);
+      expect(await detailsHead().getAttribute('aria-expanded')).toBe('false');
+      expect(await strip().textContent()).not.toContain('Scope');
+    });
   });
 
   it('the live strip’s Post details link opens the details group and focuses the first missing field', async () => {

@@ -17,6 +17,7 @@ import {
   liveComparable,
   liveAddressesMoved,
   liveExcerptProblem,
+  liveDetailNodes,
   liveFieldAt,
   liveFieldNodes,
   liveHiddenFields,
@@ -102,6 +103,77 @@ describe('the fields Live writes in a layout', () => {
     expect(liveFieldAt(c, [{ ctx: 'shell:header', node: titleId, items: '' }])).toBeNull();
     expect(liveFieldAt(c, [{ ctx: layoutCtx('other'), node: titleId, items: '' }])).toBeNull();
     expect(liveFieldAt(c, [null, 'x', 3])).toBeNull();
+  });
+});
+
+describe('the entry’s other fields a layout shows (#6932)', () => {
+  /** The blog with fields of its own, a layout showing them, and the fields Live writes beside them. */
+  function service(): Collection {
+    const c = blog().collections.posts;
+    const own = withLayout(c, {
+      title: text('title', { $entry: 'title' }),
+      scope: text('scope', { $entry: 'field.scope' }),
+      story: text('story', { $entry: 'field.story' }, true),
+      photo: { id: 'photo', kind: 'image', image: { $entry: 'field.photo' } } as unknown as GraphNode,
+      crew: text('crew', { $entry: 'field.crew.links' }, true),
+      cta: { id: 'cta', kind: 'link', label: { $entry: 'field.scope' } } as unknown as GraphNode,
+      gone: text('gone', { $entry: 'field.removed' }),
+      rows: text('rows', { $entry: 'field.scope', fields: { a: 'b' } }),
+      author: text('author', { $entry: 'author' }),
+      literal: text('literal', 'Scope' as never)
+    });
+    return {
+      ...own,
+      settings: {
+        ...own.settings,
+        fields: {
+          scope: { type: 'string', label: 'Scope' },
+          story: { type: 'richtext', label: 'Story' },
+          photo: { type: 'image', label: 'Photo' },
+          crew: { type: 'reference', label: 'Crew', collection: 'posts', multiple: true }
+        } as never
+      }
+    };
+  }
+
+  it('are the layout’s own texts and pictures bound whole to a field the collection declares', () => {
+    expect([...liveDetailNodes(service())].sort()).toEqual([
+      ['crew', 'crew'],
+      ['cta', 'scope'],
+      ['photo', 'photo'],
+      ['scope', 'scope'],
+      ['story', 'story']
+    ]);
+    // Never one Live writes in place.
+    expect(liveFieldNodes(service()).get('title')).toBe('title');
+    expect(liveDetailNodes(service()).has('title')).toBe(false);
+  });
+
+  it('is found from the innermost element a press names that is the layout’s own, never a list row or a placement', () => {
+    const c = service();
+    const ctx = layoutCtx('posts');
+    const at = (...chain: unknown[]) => liveFieldAt(c, chain)?.detail ?? null;
+    expect(at({ ctx: 'component:x', node: 'n1', items: '' }, { ctx, node: 'story', items: '' }, { ctx, node: 'root', items: '' })).toBe(
+      'story'
+    );
+    expect(liveFieldAt(c, [{ ctx, node: 'photo', items: '' }])).toEqual({ detail: 'photo' });
+    // The innermost of the two wins, whichever kind it is.
+    expect(at({ ctx, node: 'scope', items: '' }, { ctx, node: 'title', items: '' })).toBe('scope');
+    expect(
+      liveFieldAt(c, [
+        { ctx, node: 'title', items: '' },
+        { ctx, node: 'scope', items: '' }
+      ])?.field
+    ).toBe('title');
+    expect(at({ ctx, node: 'scope', items: 'en_winter' })).toBeNull();
+    expect(at({ ctx: `${ctx}|placement`, node: 'scope', items: '' })).toBeNull();
+    expect(at({ ctx, node: 'scope', items: '', part: 'x' })).toBeNull();
+    expect(liveFieldAt(c, [{ ctx, node: 'scope', items: '', bind: 'x' }])).toBeNull();
+    expect(liveFieldAt(c, [{ ctx, node: 'scope', items: 'en_winter' }])).toBeNull();
+    expect(at({ ctx, node: 'cta', items: '' })).toBe('scope');
+    expect(at({ ctx, node: 'scope', items: '', slot: 'x' })).toBeNull();
+    expect(at({ ctx: layoutCtx('other'), node: 'scope', items: '' })).toBeNull();
+    expect(at({ ctx, node: 'gone', items: '' }, { ctx, node: 'rows', items: '' })).toBeNull();
   });
 });
 
