@@ -318,9 +318,9 @@ function between(a, b, parent, kids, side, out) {
     out.push(...collapsed.reasons);
     return;
   }
-  // Two items placed on one line of a grid have no gap between them.
-  const line = (n) => (isGrid(s) && n.nodeType === 1 ? getComputedStyle(n)[upright ? 'gridRowStart' : 'gridColumnStart'] : 'auto');
-  const gap = line(a.node) !== 'auto' && line(a.node) === line(b.node) ? 0 : gapOf(parent, s, upright);
+  // Two items each placed on a line of a grid may share its cell, with no gap between them; one it places itself never does.
+  const placed = (n) => isGrid(s) && n.nodeType === 1 && getComputedStyle(n)[upright ? 'gridRowStart' : 'gridColumnStart'] !== 'auto';
+  const gap = placed(a.node) && placed(b.node) ? 0 : gapOf(parent, s, upright);
   if (gap === null) return other();
   const own = [
     [a.node, side],
@@ -356,10 +356,12 @@ function nearest(kids, a, box, side, parent) {
   const [start, end] = upright ? ['left', 'right'] : ['top', 'bottom'];
   const size = upright ? 'height' : 'width';
   const s = getComputedStyle(parent);
-  // Two boxes set in lines of text (inline boxes, runs of text) or floated may be side by side: a block is under or over either.
-  const block = (n) => n.nodeType === 1 && !/^inline/.test(getComputedStyle(n).display) && getComputedStyle(n).float === 'none';
-  const follows = (n) =>
-    isFlex(s) ? isColumn(s) === upright && s.flexWrap === 'nowrap' : upright && !isGrid(s) && (block(a.node) || block(n));
+  // Two boxes set in lines of text (inline boxes, runs of text) may be side by side, as a floated one and any other: a
+  // block is under or over the rest.
+  const block = (n) => n.nodeType === 1 && !/^inline/.test(getComputedStyle(n).display);
+  const floated = (n) => n.nodeType === 1 && getComputedStyle(n).float !== 'none';
+  const stacked = (n) => upright && !isGrid(s) && !floated(a.node) && !floated(n) && (block(a.node) || block(n));
+  const follows = (n) => (isFlex(s) ? isColumn(s) === upright && s.flexWrap === 'nowrap' : stacked(n));
   let found = null;
   for (const k of kids) {
     if (k.node === a.node) continue;
