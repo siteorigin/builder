@@ -755,8 +755,10 @@ function openingModalsClosed(): { modal?: null } {
     kind === 'import-site' ||
     kind === 'handover' ||
     kind === 'history' ||
-    // Delete pages, whose pages were chosen in one opening (#4654).
+    // Delete pages, whose pages were chosen in one opening (#4654), and Delete page, whose page was (#6940): another
+    // opening can hold a page of the same ID, a copy's.
     kind === 'delete-pages' ||
+    kind === 'delete-page' ||
     // Make draft, asked about a page of one opening (#6500).
     kind === 'draft-page' ||
     // Write suggested alt text, whose run is one opening's and ends with it (#4266).

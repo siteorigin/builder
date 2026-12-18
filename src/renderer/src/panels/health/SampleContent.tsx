@@ -1,15 +1,31 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode
+} from 'react';
 import { FileText, Newspaper, PanelBottom, PanelTop, Settings, SquarePen } from 'lucide-react';
 import type { Diagnostic } from '@shared/api';
 import { keptSampleKey, samplePlace } from '@pipeline/sample-content';
-import { getState, keepSampleContent, setState, useStore, type SampleSpot } from '../../store';
+import { commitOps, getState, keepSampleContent, setState, shownAt, useStore, type SampleSpot } from '../../store';
 import type { ProjectState } from '@shared/types';
 import { aiHandoffOffered, viewRole } from '../../lib/remote-session';
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget, sampleFieldDestination } from '../../lib/destinations';
 import { openEditorDestination } from '../../lib/open-destination';
 import { listOf } from '../../lib/list-of';
+import { contentMode } from '../../lib/content-mode';
+import { afterLanding } from '../../lib/pending';
+import { ASKED_FOR, requestDraft, sampleRetired } from '../../lib/page-settings';
+import { draftableSampleEntries, draftedPageText, retirablePage, sampleEntriesDraft, untouchedStarterPage } from '../../lib/sample-retire';
 import { sampleInventory, splitQuotedName, type SampleArea, type SampleItem } from '../../lib/sample-review';
-import { inSentence } from '@shared/collections';
+import { entryNounLower, inSentence } from '@shared/collections';
+import { pluralNoun } from '@shared/content';
 import { diagnosticHandoff } from '@shared/seoHandoff';
 import { AiHandoffButton } from '../../components/AiHandoff';
 import { DisclosureMark, ignoreHeldKey } from '../../components/ui';
@@ -114,11 +130,56 @@ const quote = (words: string) =>
   }”`;
 
 /**
+ * Places whose retirement has been asked for and not answered yet (#6940), by project and place: asked once, from the
+ * click until the project shows the change (or ASKED_FOR has passed), however often Project health closes and opens
+ * meanwhile.
+ */
+const asking = new Set<string>();
+/** Each Sample content drawn, to draw its places' buttons again as one is asked for or answered, the one that asked gone or not. */
+const askingSeen = new Set<() => void>();
+let askingAt = 0;
+const askingChanged = () => {
+  askingAt++;
+  askingSeen.forEach((seen) => seen());
+};
+const seeAsking = (seen: () => void) => {
+  askingSeen.add(seen);
+  return () => void askingSeen.delete(seen);
+};
+
+/** A retirement under way in Sample content (#6940): see SampleContent's `retired`. */
+type RetireHandOff = { opening: string; keys: Set<string>; area: string; placeIndex: number; text?: string };
+
+/** Focus let go of: nowhere, or caught by Project health's summary, where the dialog puts it once its control goes. */
+const dropped = (el: Element | null) => !el || el === document.body || !el.isConnected || el.classList.contains('health-summary');
+
+/**
+ * Once a retirement (#6940) has left nothing in the sample review: focus on the footer's Undo of it (the receipt saying
+ * `text`, when given) as soon as it is offered, while Project health is open on the project it was made in and focus is
+ * let go of, or still on `from` (where the dialog put it as it opened). The reply can come a moment after the findings.
+ */
+export function focusRetireUndo(opening: string, text?: string, from?: Element | null): void {
+  const until = Date.now() + 3000;
+  const wait = () => {
+    const s = getState();
+    const at = document.activeElement;
+    if (s.modal?.kind !== 'health' || s.snapshot?.workspaceKey !== opening || (!dropped(at) && (!from || at !== from))) return;
+    const said = s.healthRuleReceipt?.workspaceKey === opening && (!text || s.healthRuleReceipt.text === text);
+    const undo = said ? document.querySelector<HTMLElement>('.health-receipt .health-receipt-undo') : null;
+    if (undo) undo.focus();
+    else if (Date.now() < until) requestAnimationFrame(wait);
+  };
+  requestAnimationFrame(wait);
+}
+
+/**
  * The sample content the website still shows (pipeline/sample-content.ts): words and photos that came with the starter or
  * a section's design. It is the author's to replace or keep, not a fault, so it is listed apart from what needs fixing,
  * after it and flat on the panel. By place (a page, the shared header or footer, Site settings), folded to its name and
  * count once there are many, then by section; each item named in short with what it still shows, the way to its field,
  * and Keep as is. A place's items, or all of them, are kept at once; the dialog's footer offers Undo for the last keep.
+ * A page the business has no use for is deleted or made a draft from its place, and a collection's sample entries are
+ * moved to drafts from theirs (#6940), each as one step the footer offers back.
  */
 export function SampleContent({
   samples,
@@ -147,6 +208,8 @@ export function SampleContent({
   const role = useStore(viewRole);
   const offersAi = useStore(aiHandoffOffered);
   const keeps = !readOnly && !role;
+  // Content mode (#2403) keeps how the site is arranged: no page is deleted or made a draft, so none is offered here.
+  const arranges = useStore((s) => !contentMode(s.snapshot));
   // A copy editor (#1318) replaces words and pictures while the host has not paused it.
   const copyEditing = useStore((s) => !!s.snapshot?.readOnly?.copyOnly && !s.snapshot.readOnly.copyOnly.paused);
   const areas = useMemo(() => sampleInventory(state, samples), [state, samples]);
@@ -194,7 +257,7 @@ export function SampleContent({
     () => new Set(review ? review.open : total <= SAMPLES_OPEN_UP_TO || areas.length === 1 ? areas.map((a) => a.key) : []),
     [review, total, areas]
   );
-  const remember = (next: { open?: string[]; at?: (SampleSpot & { placeIndex?: number }) | null }) => {
+  const remember = (next: { open?: string[]; at?: (SampleSpot & { placeIndex?: number; retired?: true }) | null }) => {
     const was = getState().sampleReview;
     const now = was?.workspaceKey === workspaceKey ? was : { workspaceKey, open: [...open], at: null };
     setState({ sampleReview: { ...now, ...next } });
@@ -245,7 +308,8 @@ export function SampleContent({
   };
   // Where focus goes once a kept item's row is gone: the item that takes its place, the one before it, or its place.
   const refocus = useRef<{ area: string; index: number } | null>(null);
-  const keys = samples.map(keptSampleKey).join('\n');
+  const sampleKeys = samples.map(keptSampleKey);
+  const keys = sampleKeys.join('\n');
   useEffect(() => {
     const at = refocus.current;
     const active = document.activeElement;
@@ -271,6 +335,12 @@ export function SampleContent({
     const at = to ?? review?.at;
     if (!at) return false;
     let area = areas.find((a) => a.key === at.area);
+    // A place retired from a dialog (#6940) is passed over once, on the way back: landed on for now while it is still
+    // listed (its findings come a moment after the change), and handed on once they have gone.
+    if (!to && review?.at?.retired) {
+      remember({ at: { ...review.at, retired: undefined } });
+      if (area && review.at.placeIndex !== undefined) handOff(area, review.at.placeIndex, undefined, getState().healthRuleReceipt?.text);
+    }
     if (!area && !to) {
       // Its place has nothing left (the last of it was rewritten): the place that took its row, or the last one.
       const placeIndex = review?.at?.placeIndex;
@@ -416,6 +486,240 @@ export function SampleContent({
       `Listed ${said} again.`
     );
   };
+  /**
+   * A retirement under way (#6940): the findings it takes out of the review, where they are listed and that place's
+   * row, so focus carries on once they have gone (whenever the project says so, before or after its reply): at the
+   * place's first item left, or the place that takes its row. Only while focus is still on that place, or let go of;
+   * the author moving elsewhere meanwhile ends it. `text`: what the footer says of it once it is made.
+   */
+  const retired = useRef<RetireHandOff | null>(null);
+  const handOff = (
+    a: SampleArea,
+    placeIndex: number,
+    keys = a.sections.flatMap((sec) => sec.items.map((it) => keptSampleKey(it.d))),
+    text?: string
+  ): RetireHandOff =>
+    (retired.current = { opening: workspaceKey, keys: new Set(keys), area: a.key, placeIndex, ...(text ? { text } : {}) });
+  // Places of this project whose retirement is asked for and not answered yet (see `asking`), drawn held meanwhile.
+  useSyncExternalStore(seeAsking, () => askingAt);
+  const held = (key: string) => asking.has(`${workspaceKey}\n${key}`);
+  const ask = (key: string) => {
+    if (held(key)) return false;
+    asking.add(`${workspaceKey}\n${key}`);
+    askingChanged();
+    return true;
+  };
+  const answered = (key: string, opening = workspaceKey) => {
+    if (asking.delete(`${opening}\n${key}`)) askingChanged();
+  };
+  /** A retirement asked for takes over from where a keep before it was still to send focus; a keep after it, never. */
+  const takeOver = () => {
+    placeFocus.current = null;
+    refocus.current = null;
+  };
+  // The author moving focus to anything but the place (or to where the dialog catches focus let go of) ends it.
+  useEffect(() => {
+    const moved = (e: FocusEvent) => {
+      const r = retired.current;
+      const to = e.target instanceof Element ? e.target : null;
+      if (!r || dropped(to) || landing.current?.area === r.area) return;
+      if (!listRef.current?.querySelector(`[data-area="${CSS.escape(r.area)}"]`)?.contains(to)) retired.current = null;
+    };
+    document.addEventListener('focusin', moved);
+    return () => document.removeEventListener('focusin', moved);
+  }, []);
+  useEffect(() => {
+    const r = retired.current;
+    if (!r) return;
+    const list = listRef.current;
+    const place = list?.querySelector<HTMLElement>(`[data-area="${CSS.escape(r.area)}"]`);
+    const active = document.activeElement;
+    // A landing on its way to the place (resume, on the way back from a dialog) counts as on it.
+    const ours = dropped(active) || !!place?.contains(active) || landing.current?.area === r.area;
+    if (!ours || r.opening !== workspaceKey) return void (retired.current = null);
+    if (sampleKeys.some((k) => r.keys.has(k))) return;
+    // The place, with items of its own left, or the one that takes its row: drawn first when it is past those listed.
+    const stays = areas.some((a) => a.key === r.area);
+    const next = stays ? r.area : areas[Math.min(r.placeIndex, areas.length - 1)]?.key;
+    const to = next ? list?.querySelector<HTMLElement>(`[data-area="${CSS.escape(next)}"]`) : null;
+    if (next && !to && areas.findIndex((a) => a.key === next) >= placesShown) return reach(next, 0);
+    retired.current = null;
+    const target = !to
+      ? document.getElementById(headId)
+      : ((stays ? to.querySelector<HTMLElement>('.sample-keep') : null) ?? to.querySelector<HTMLElement>('.sample-area-toggle'));
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest' });
+  }, [keys, placesShown, workspaceKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Nothing left in the review: Sample content goes while Project health stays, and focus goes to the footer's Undo.
+  useEffect(
+    () => () => {
+      const r = retired.current;
+      if (!r) return;
+      retired.current = null;
+      focusRetireUndo(r.opening, r.text);
+    },
+    []
+  );
+  /**
+   * Deleting a page, or making it a draft, from its place (#6940), through the same review as Pages: the dialog asks
+   * what its links, menu items and old addresses do, and comes back here, carrying on at the next place. A draft that
+   * no link holds back is made at once, as in Pages, and said in the footer with its Undo.
+   */
+  const retirePage = (a: SampleArea, placeIndex: number, how: 'delete' | 'draft') => {
+    const page = a.pageId && Object.hasOwn(state.pages, a.pageId) ? state.pages[a.pageId] : null;
+    if (!page || held(a.key)) return;
+    takeOver();
+    remember({ at: { area: a.key, key: '', index: 0, place: true, placeIndex } });
+    if (how === 'delete') return setState({ modal: { kind: 'delete-page', pageId: page.id, back: 'samples' } });
+    // Made at once when no link holds it back; else its dialog takes over, and the way back hands on (resume).
+    const text = draftedPageText(page.title);
+    const opening = workspaceKey;
+    ask(a.key);
+    const mine = handOff(a, placeIndex, undefined, text);
+    requestDraft(page.id, `Make page ${page.title} a draft`, {
+      text,
+      answered: (made) => {
+        answered(a.key, opening);
+        if (!made && retired.current === mine) retired.current = null;
+      }
+    });
+  };
+  /**
+   * Moving the sample entries a collection's place lists to drafts, in one step (#6940): those still the starter's and
+   * on the website once any field being written has landed, in the project as it is then. The footer says which pages
+   * still lead to the collection, with the step's Undo.
+   */
+  const moveEntries = (a: SampleArea, placeIndex: number) => {
+    const collectionId = a.collectionId;
+    if (!collectionId || !ask(a.key)) return;
+    const listed = a.sections.flatMap((sec) => sec.items.map((it) => it.d));
+    const opening = workspaceKey;
+    takeOver();
+    afterLanding(() => {
+      const s = getState();
+      const snap = s.snapshot;
+      if (!snap || snap.workspaceKey !== opening || !Object.hasOwn(snap.state.collections ?? {}, collectionId))
+        return void answered(a.key, opening);
+      const collection = snap.state.collections[collectionId];
+      // One kept as it is meanwhile stays where it is.
+      const kept = new Set(s.keptSampleContent);
+      const still = listed.filter((d) => !kept.has(keptSampleKey(d)));
+      const plan = sampleEntriesDraft(snap.state, collection, draftableSampleEntries(snap.state, collectionId, still));
+      if (!plan) return void answered(a.key, opening);
+      const moved = new Set(plan.ids);
+      const mine = handOff(
+        a,
+        placeIndex,
+        still
+          .filter((d) => {
+            const at = samplePlace(d);
+            return at?.kind === 'entry' && moved.has(at.entryId);
+          })
+          .map(keptSampleKey),
+        plan.text
+      );
+      void commitOps(plan.operations, plan.label, undefined, snap.revision).then(async (r) => {
+        if (r?.ok) {
+          sampleRetired(plan.text, r);
+          // Answered once the project shows it, so a second ask sees the entries drafts.
+          await shownAt(r.revision, r.workspaceKey, ASKED_FOR);
+        } else if (retired.current === mine) retired.current = null;
+        answered(a.key, opening);
+      });
+    });
+  };
+  /**
+   * What an open place can retire, read once for each state of the project, as a place first draws: whether its page is
+   * the starter's as a whole and can be retired, or how many of its collection's entries can be moved to drafts.
+   */
+  const retiring = useMemo(() => {
+    const read = new Map<string, { whole: boolean; retirable: boolean } | { entries: number } | null>();
+    return (a: SampleArea) => {
+      if (!read.has(a.key))
+        read.set(
+          a.key,
+          a.kind === 'page' && a.pageId
+            ? { whole: untouchedStarterPage(state, a.pageId), retirable: retirablePage(state, a.pageId) }
+            : a.kind === 'collection' && a.collectionId
+              ? {
+                  entries: draftableSampleEntries(
+                    state,
+                    a.collectionId,
+                    a.sections.flatMap((sec) => sec.items.map((it) => it.d))
+                  ).length
+                }
+              : null
+        );
+      return read.get(a.key)!;
+    };
+  }, [state, areas]);
+  /**
+   * A page's or a collection's way to retire what the starter put there, at the top of its open place (#6940), where
+   * Keep is offered. A page still the starter's as a whole says so wherever it is listed, Home and a read-only project too.
+   */
+  const retireBar = (a: SampleArea, placeIndex: number) => {
+    const can = retiring(a);
+    if (a.kind === 'page' && a.pageId) {
+      const whole = !!can && 'whole' in can && can.whole;
+      const acts = keeps && arranges && !!can && 'retirable' in can && can.retirable;
+      if (!whole && !acts) return null;
+      const name = `the ${placeName(a)}`;
+      return (
+        <div className="sample-retire">
+          <p className="sample-retire-note">
+            {whole &&
+              'Every section on this page and its search settings are still as the starter made them, so the whole page is sample content. '}
+            {acts && 'Taking a page out of the menu leaves it on the website.'}
+          </p>
+          {acts && (
+            <span className="sample-retire-actions">
+              <button
+                type="button"
+                className="btn btn-sm sample-retire-act"
+                aria-disabled={held(a.key) || undefined}
+                aria-label={`Make draft, ${name}`}
+                onClick={() => retirePage(a, placeIndex, 'draft')}
+                {...ignoreHeldKey}
+              >
+                Make draft
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm sample-retire-act"
+                aria-disabled={held(a.key) || undefined}
+                aria-label={`Delete page, ${name}`}
+                onClick={() => retirePage(a, placeIndex, 'delete')}
+                {...ignoreHeldKey}
+              >
+                Delete page…
+              </button>
+            </span>
+          )}
+        </div>
+      );
+    }
+    const n = keeps && can && 'entries' in can ? can.entries : 0;
+    if (!n || !a.collectionId || !Object.hasOwn(state.collections ?? {}, a.collectionId)) return null;
+    const noun = entryNounLower(state.collections[a.collectionId]);
+    const label = n === 1 ? `Move the ${noun} to drafts` : `Move ${n === a.count ? 'all ' : ''}${n} ${pluralNoun(noun)} to drafts`;
+    return (
+      <div className="sample-retire">
+        <p className="sample-retire-note">Drafts stay in Content and leave the website.</p>
+        <span className="sample-retire-actions">
+          <button
+            type="button"
+            className="btn btn-sm sample-retire-act"
+            aria-disabled={held(a.key) || undefined}
+            aria-label={`${label}, ${AREA_PHRASE[a.kind](placeName(a))}`}
+            onClick={() => moveEntries(a, placeIndex)}
+            {...ignoreHeldKey}
+          >
+            {label}
+          </button>
+        </span>
+      </div>
+    );
+  };
   const row = (item: SampleItem, place: SampleArea, placeIndex: number, index: number) => {
     const area = place.key;
     const at = { area, key: keptSampleKey(item.d), index, placeIndex };
@@ -546,11 +850,13 @@ export function SampleContent({
       from;
     if (
       own === from
-        ? !from.matches('.sample-area-toggle, .health-more .btn')
+        ? !from.matches('.sample-area-toggle, .sample-retire .btn, .health-more .btn')
         : !from.closest('.health-actions, .sample-more, .sample-keep-place')
     )
       return;
-    const stops = [...(listRef.current?.querySelectorAll<HTMLElement>('.sample-area-toggle, .health-row, .health-more .btn') ?? [])];
+    const stops = [
+      ...(listRef.current?.querySelectorAll<HTMLElement>('.sample-area-toggle, .sample-retire .btn, .health-row, .health-more .btn') ?? [])
+    ];
     const kind = ['sample-go', 'sample-ai', 'sample-keep'].find((c) => from.classList.contains(c));
     const body = own.closest('.sample-area-body');
     const step = e.key === 'ArrowDown' ? 1 : -1;
@@ -648,6 +954,7 @@ export function SampleContent({
               </div>
               {/* A folded place draws none of its items; an open one its first, and the rest on request. */}
               <div id={listId} className="sample-area-body" hidden={!shown}>
+                {shown && retireBar(a, ai)}
                 {shown &&
                   a.sections.map((sec) => {
                     if (index >= limit) return null;

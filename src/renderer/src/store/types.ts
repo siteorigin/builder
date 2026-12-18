@@ -123,12 +123,16 @@ export type Modal =
       /** The placement the author started from, chosen when the dialog opens. */ start?: { owner: OwnerRef; nodeId: string };
       workspaceKey?: string;
     }
-  /** `picked`: the only page chosen in Pages' Select mode, which ends once it is deleted. */
-  | { kind: 'delete-page'; pageId: string; picked?: true }
+  /**
+   * `picked`: the only page chosen in Pages' Select mode, which ends once it is deleted. `back`: asked from Project
+   * health's sample content (#6940), which it goes back to once deleted or kept.
+   */
+  | { kind: 'delete-page'; pageId: string; picked?: true; back?: 'samples' }
   // Pages chosen together in Pages' Select mode (#4654), in the opening they were chosen in.
   | { kind: 'delete-pages'; pageIds: string[]; opening: string }
-  // A page about to be made a draft while the website links to it (#6500): `label` names the step in History.
-  | { kind: 'draft-page'; pageId: string; label: string; opening: string }
+  // A page about to be made a draft while the website links to it (#6500): `label` names the step in History, and
+  // `back` says it was asked from Project health's sample content (#6940), which it goes back to.
+  | { kind: 'draft-page'; pageId: string; label: string; opening: string; back?: 'samples' }
   | { kind: 'set-home'; pageId: string }
   | { kind: 'add-translation'; pageId: string }
   | {

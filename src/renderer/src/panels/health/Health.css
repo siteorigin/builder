@@ -1804,6 +1804,29 @@
   .sample-area-head > .btn {
     flex: none;
   }
+  /* A page's or a collection's way to retire what the starter put there (#6940), above its sections: what it is, in
+     small muted type, then its actions, wrapping under it in a narrow dialog. */
+  .sample-retire {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sample-retire-note {
+    flex: 1 1 260px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .sample-retire-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   .sample-section + .sample-section {
     border-top: 1px solid var(--border);
   }
