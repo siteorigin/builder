@@ -179,7 +179,7 @@ await shot('primitive-rest', ['.style-row']);
 const groupToggles = panel.locator(':is(.style-group-toggle, .style-group-more)[aria-expanded="false"]');
 if (await groupToggles.count()) {
   await pickToken('Gap', 1).catch(() => console.log('primitive: no Gap control'));
-  await panel.locator('[data-group="motion"] .style-group-toggle').click();
+  await panel.locator('[data-group="motion"] :is(.style-group-toggle, .style-group-more)').click();
   await pause(400);
   // Effects: a transform and an animated change, which bring their refining rows with them.
   const typed = async (label, value) => {

@@ -111,7 +111,8 @@ describe.skipIf(!browserInstalled)('Style groups (#7024)', { timeout: 60_000 }, 
   const header = (g: string) => group(g).locator('.style-group-toggle');
   const more = (g: string) => group(g).locator('.style-group-more');
   const rows = (g: string) => group(g).locator('[data-prop]');
-  const props = (g: string) => rows(g).evaluateAll((els) => els.map((el) => el.getAttribute('data-prop')));
+  const props = (g: string) =>
+    page.evaluate<string[]>(`[...document.querySelectorAll('[data-group="${g}"] [data-prop]')].map((el) => el.getAttribute('data-prop'))`);
   /** The row holding focus. */
   const focusedRow = () => page.evaluate("document.activeElement?.closest('[data-prop]')?.getAttribute('data-prop') ?? null");
   /** The first row in `after` that was not in `before`. */
@@ -135,6 +136,8 @@ describe.skipIf(!browserInstalled)('Style groups (#7024)', { timeout: 60_000 }, 
       expect(await more(g).count()).toBe(0);
       expect(await header(g).textContent()).toBe(await group(g).getAttribute('aria-label'));
       expect(await header(g).getAttribute('aria-expanded')).toBe('false');
+      expect(await header(g).locator('svg').count()).toBe(1);
+      expect(await header(g).getAttribute('aria-controls')).toBe(await group(g).locator('.style-group-body').getAttribute('id'));
     }
   });
 
@@ -149,10 +152,6 @@ describe.skipIf(!browserInstalled)('Style groups (#7024)', { timeout: 60_000 }, 
     expect(await more('spacing').getAttribute('aria-expanded')).toBe('true');
     expect(await page.locator(`[id="${await more('spacing').getAttribute('aria-controls')}"] [data-prop]`).count()).toBe(all.length);
     expect(await focusedRow()).toBe(firstNew(rest, all));
-    // From the keyboard, it is scrolled into view.
-    const top = await page.evaluate<number>('document.activeElement.getBoundingClientRect().top');
-    expect(top).toBeGreaterThanOrEqual(0);
-    expect(top).toBeLessThan(500);
     await more('spacing').click();
     expect(await props('spacing')).toEqual(rest);
     expect(await more('spacing').textContent()).toBe('Show 6 more');
@@ -185,7 +184,7 @@ describe.skipIf(!browserInstalled)('Style groups (#7024)', { timeout: 60_000 }, 
       .getByRole('button', { name: /^Reset Opacity/ })
       .click();
     await expect.poll(() => header('appearance').count()).toBe(1);
-    expect(await header('appearance').evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    expect(await page.evaluate("document.activeElement.matches('[data-group=appearance] .style-group-toggle')")).toBe(true);
   });
 
   it('leaves sides and corners reached from their shorthand out of the count', async () => {
@@ -218,26 +217,73 @@ describe.skipIf(!browserInstalled)('Style groups (#7024)', { timeout: 60_000 }, 
     expect(await props('appearance')).toEqual(['mixBlendMode']);
   });
 
-  it('keeps the line under the pointer as rows open above it', async () => {
+  /** Scrolls the list so the line under Spacing sits `y` from the window's top. */
+  const placeLine = (y: number) =>
+    page.evaluate(`(() => {
+      const list = document.querySelector('#list');
+      list.scrollTop += document.querySelector('[data-group="spacing"] .style-group-more').getBoundingClientRect().top - ${y};
+    })()`);
+  const lineY = async () => (await more('spacing').boundingBox())!.y;
+
+  it('keeps the line under the pointer as rows open and close above it', async () => {
     await open();
-    await more('spacing').scrollIntoViewIfNeeded();
-    await page.locator('#list').evaluate((el) => (el.scrollTop += 120));
-    const before = (await more('spacing').boundingBox())!.y;
+    // Room above for the rows it adds, and the list scrolled past where its shorter self can be.
+    await page.evaluate("document.querySelector('#root').insertAdjacentHTML('beforebegin', '<div style=\"height: 400px\"></div>')");
+    await placeLine(440);
+    const before = await lineY();
+    expect(before).toBeCloseTo(440, 0);
     await more('spacing').click();
-    // The first row revealed takes focus even where it opened out of view, above the line.
-    expect(await focusedRow()).not.toBeNull();
-    expect(Math.abs((await more('spacing').boundingBox())!.y - before)).toBeLessThan(2);
+    await expect.poll(focusedRow).toBe('marginInlineStart');
+    expect(Math.abs((await lineY()) - before)).toBeLessThan(2);
     await more('spacing').click();
-    expect(Math.abs((await more('spacing').boundingBox())!.y - before)).toBeLessThan(2);
+    await expect.poll(() => more('spacing').textContent()).toBe('Show 6 more');
+    expect(Math.abs((await lineY()) - before)).toBeLessThan(2);
+  });
+
+  it('stays under the pointer when closing leaves the list shorter than where it was scrolled', async () => {
+    await open();
+    await placeLine(216);
+    const before = await lineY();
+    await more('spacing').click();
+    const scrolled = await page.evaluate<number>("document.querySelector('#list').scrollTop");
+    const line = await lineY();
+    await more('spacing').click();
+    await expect.poll(() => more('spacing').textContent()).toBe('Show 6 more');
+    // The list could not stay scrolled that far.
+    expect(scrolled).toBeGreaterThan(
+      await page.evaluate<number>("(() => { const l = document.querySelector('#list'); return l.scrollHeight - l.clientHeight; })()")
+    );
+    expect(Math.abs((await lineY()) - line)).toBeLessThan(2);
+    expect(before).toBeGreaterThan(0);
+  });
+
+  it('scrolls only as far as shows the first row it reveals, under the pinned sizes', async () => {
+    await open();
+    await placeLine(150);
+    await more('spacing').click();
+    await expect.poll(focusedRow).toBe('marginInlineStart');
+    const row = (await group('spacing').locator('[data-prop="marginInlineStart"]').boundingBox())!;
+    const pinned = (await page.locator('.style-scope').boundingBox())!;
+    expect(row.y - (pinned.y + pinned.height)).toBeCloseTo(8, 0);
+  });
+
+  it('leaves focus on the line when a row reset goes back behind it', async () => {
+    await open({ styles: { marginInlineStart: '10px' } });
+    expect(await props('spacing')).toContain('marginInlineStart');
+    await group('spacing').locator('[data-prop="marginInlineStart"] .reset-dot').click();
+    await expect.poll(() => props('spacing')).not.toContain('marginInlineStart');
+    await expect.poll(() => page.evaluate("document.activeElement.matches('[data-group=spacing] .style-group-more')")).toBe(true);
   });
 
   it("counts a code part's own variables as rows shown, beside the Layout actions button", async () => {
     await open({
-      variables: [['--gutter', { label: 'Gutter', kind: 'number', default: 4 }]],
+      variables: [['var:gutter', { css: '--gutter', kind: 'number', label: 'Gutter', min: 0, max: 12, step: 1, default: 4 }]],
       actions: [{ label: 'Make it a Row' }]
     });
     expect(await rows('layout').count()).toBe(0);
     expect(await header('layout').count()).toBe(0);
+    expect(await group('layout').locator('.style-variable').count()).toBe(1);
+    expect(await header('typography').count()).toBe(1);
     expect(await group('layout').locator('.style-group-head .style-group-title').count()).toBe(1);
     expect(await group('layout').getByRole('button', { name: 'Layout actions' }).count()).toBe(1);
     expect(await more('layout').textContent()).toMatch(/^Show \d+ more$/);

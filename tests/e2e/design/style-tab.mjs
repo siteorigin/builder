@@ -222,7 +222,7 @@ await pickToken('Gap', 1);
 await openStyle('prim-style');
 await shot('element-rest', ['.style-row.set', '.style-group-toggle', '.style-group-more']);
 // Effects: a transform and an animated change.
-await dock.locator('[data-group="motion"] .style-group-toggle').click();
+await dock.locator('[data-group="motion"] :is(.style-group-toggle, .style-group-more)').click();
 await pause(400);
 await typed('Scale', '1.05');
 await typed('Rotate', '-2');

@@ -1005,14 +1005,15 @@ export function StyleControls({
   const root = useRef<HTMLDivElement>(null);
   // Where keyboard focus goes once an action has removed the control that had it: the first of these
   // selectors that exists after the next update.
-  const pendingFocus = useRef<{ selectors: string[]; still: boolean } | null>(null);
+  const pendingFocus = useRef<{ selectors: string[]; least: boolean } | null>(null);
   useEffect(() => {
     const want = pendingFocus.current;
     if (!want || !root.current) return;
     for (const sel of want.selectors) {
       const el = root.current.querySelector<HTMLElement>(sel);
       if (el) {
-        el.focus({ preventScroll: want.still });
+        el.focus({ preventScroll: want.least });
+        if (want.least) uncover(el);
         break;
       }
     }
@@ -1021,9 +1022,18 @@ export function StyleControls({
   const focusNext = (...selectors: string[]) => {
     if (root.current?.contains(document.activeElement)) pendingFocus.current = { selectors, still: false };
   };
-  // The same without scrolling the control into view, where the list must hold still under the pointer.
-  const focusStill = (selector: string) => {
-    if (root.current?.contains(document.activeElement)) pendingFocus.current = { selectors: [selector], still: true };
+  // The same, where the list is to move no further than shows the control's row: focus alone would centre it.
+  const focusNear = (selector: string) => {
+    if (root.current?.contains(document.activeElement)) pendingFocus.current = { selectors: [selector], least: true };
+  };
+  // Scrolls up to a row above the top of the list's view, which the sizes and states stay pinned over.
+  const uncover = (el: Element) => {
+    const at = el.closest('.style-row') ?? el;
+    const box = scroller(at);
+    if (!box) return;
+    const pinned = root.current?.querySelector('.style-scope')?.getBoundingClientRect().bottom ?? 0;
+    const over = Math.max(box.getBoundingClientRect().top, pinned) + 8 - at.getBoundingClientRect().top;
+    if (over > 0) box.scrollTop -= over;
   };
   // What must stay where it is on screen through the next update (#6836): a side or corner reset or cleared lists the
   // others that follow, some above it, and a pair's summary lists or tucks them above itself; the list scrolls by as
@@ -2809,11 +2819,11 @@ export function StyleControls({
             className="style-pair-toggle style-group-more"
             aria-expanded={expanded}
             aria-controls={bodyId}
-            onClick={(e) => {
-              // The line stays under the pointer as rows come and go above it. The first row it shows takes focus, so
-              // Tab goes on through what was opened; from the keyboard, the list scrolls to it.
+            onClick={() => {
+              // The line stays under the pointer as rows come and go above it, as far as the first row it shows stays
+              // in view: that row takes focus, so Tab goes on through what was opened.
               keepPlace(`[data-group="${g}"] .style-group-more`);
-              if (!expanded) (e.detail === 0 ? focusNext : focusStill)(firstRevealed());
+              if (!expanded) focusNear(firstRevealed());
               toggle(g);
             }}
           >
