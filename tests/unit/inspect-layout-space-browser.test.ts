@@ -404,11 +404,11 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
       <div style="display:flex;flex-direction:column;gap:20px;height:200px;overflow:auto"><div ${so('s1')} style="height:40px;flex:none">1</div><div style="height:40px;flex:none;position:sticky;top:100px">2</div><div style="height:600px;flex:none">3</div></div>
       <div style="display:flex"><div ${so('o1')} style="width:100px">1</div><div ${so('o2')} style="width:100px;margin-left:-30px">2</div></div>
       <section style="text-align:right"><p ${so('lead')} style="width:240px;margin:0 auto 0 0">Lead</p><a ${so('cta')} href="/contact" style="display:inline-block;width:120px">Contact</a></section>
-      <article><img alt="" src="data:," width="160" height="100" style="float:right;margin-top:80px"><p ${so('p1')} style="width:240px;height:100px;margin:0">1</p><p ${so('p2')} style="width:240px;margin:16px 0 0">2</p></article>
+      <article><img ${so('pic')} alt="" src="data:," width="160" height="100" style="float:right;margin-top:80px"><p ${so('p1')} style="width:240px;height:100px;margin:0">1</p><p ${so('p2')} style="width:240px;margin:16px 0 0">2</p></article>
       <div style="display:grid;height:100px;row-gap:20px;grid-template-areas:'card'"><div ${so('cell')} style="grid-area:card;align-self:start;height:40px">1</div><div style="grid-area:1/1;align-self:end;height:40px">2</div></div>`),
-      ['calc', 'half', 'i1', 'g1', 's1', 'o1', 'lead', 'cell', 'cta', 'p1'].map((n) => at(n))
+      ['calc', 'half', 'i1', 'g1', 's1', 'o1', 'lead', 'cell', 'cta', 'p1', 'pic'].map((n) => at(n))
     );
-    const [calc, half, i1, g1, s1, o1, lead, cell, cta, p1] = r.targets.map((_, i) => layoutOf(r, i));
+    const [calc, half, i1, g1, s1, o1, lead, cell, cta, p1, pic] = r.targets.map((_, i) => layoutOf(r, i));
     expect(reasons(calc.below)).toEqual([['other', 'div', 400]]);
     expect(half.below!.from![0]).toMatchObject({ px: 120, cause: 'min-height' });
     // Not the box beside it on its line.
@@ -421,8 +421,27 @@ describe.skipIf(!existsSync(chromium.executablePath()))('what sizes and spaces a
     expect(cta.above).toMatchObject({ desc: at('lead') });
     // Not the picture floated beside both paragraphs.
     expect(p1.below).toMatchObject({ desc: at('p2'), space: 16 });
+    expect(pic.above?.desc).not.toBe(at('p1'));
     expect(reasons(s1.below)).toEqual([['other', 'div', 60]]);
     expect(o1.right).toMatchObject({ desc: at('o2'), space: -30, from: [{ px: -30, cause: 'margin-left', by: 'neighbor' }] });
+  });
+
+  it('finds a block under the float it clears, though neither is over the other', async () => {
+    const pic = (name: string, css: string) => `<img ${so(name)} alt="" src="data:," width="160" height="100" style="${css}">`;
+    const r = await inspect(
+      shell(`
+      <article style="width:1000px"><h2 ${so('h')} style="margin:0">Heading</h2>${pic('f1', 'float:right')}<div ${so('c1')} style="clear:both;width:240px">Cleared</div></article>
+      <article style="width:1000px"><h2 style="margin:0">Heading</h2>${pic('f2', 'float:right;margin-bottom:12px')}<div ${so('c2')} style="clear:inline-end;width:240px">Cleared</div></article>
+      <article style="width:1000px;display:flow-root"><h2 ${so('h3')} style="margin:0">Heading</h2>${pic('f3', 'float:right')}<div ${so('c3')} style="clear:left;width:240px">Beside</div></article>`),
+      ['c1', 'f1', 'c2', 'c3'].map((n) => at(n))
+    );
+    const [c1, f1, c2, c3] = r.targets.map((_, i) => layoutOf(r, i));
+    expect(c1.above).toMatchObject({ desc: at('f1'), space: 0 });
+    expect(f1.below).toMatchObject({ desc: at('c1'), space: 0 });
+    // The margins around a float are not followed, so nothing is blamed for the space.
+    expect(c2.above).toMatchObject({ desc: at('f2'), space: 12, from: [{ px: 12, cause: 'other' }] });
+    // One that clears the other side is beside the picture, under the heading.
+    expect(c3.above).toMatchObject({ desc: at('h3'), space: 0 });
   });
 
   it('makes no guess at margins it cannot follow, and says when it did not look', async () => {

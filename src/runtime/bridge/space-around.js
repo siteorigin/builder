@@ -344,6 +344,17 @@ function between(a, b, parent, kids, side, out) {
   out.push({ px: left, by: parent, cause: along ? 'alignment' : 'other' });
 }
 
+/** Whether `n` is a block kept under `float`, a floated box before it in the same container (styled `s`), by its `clear`. */
+function clears(n, float, s) {
+  if (n.nodeType !== 1 || float.nodeType !== 1) return false;
+  const own = getComputedStyle(n);
+  const physical = (v) => (/^inline-/.test(v) ? ((v === 'inline-start') === (s.direction === 'ltr') ? 'left' : 'right') : v);
+  const side = physical(getComputedStyle(float).float);
+  if (side === 'none' || own.clear === 'none' || /^inline/.test(own.display)) return false;
+  if (own.clear !== 'both' && physical(own.clear) !== side) return false;
+  return !!(float.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
+}
+
 const crosses = (a, b, start, end) => Math.min(a[end], b[end]) - Math.max(a[start], b[start]) > 1;
 /**
  * The box nearest `a` on `side` among the `kids` of `parent`. Where they are laid out one after another that way (a flex
@@ -361,7 +372,8 @@ function nearest(kids, a, box, side, parent) {
   const block = (n) => n.nodeType === 1 && !/^inline/.test(getComputedStyle(n).display);
   const floated = (n) => n.nodeType === 1 && getComputedStyle(n).float !== 'none';
   const stacked = (n) => upright && !isGrid(s) && !floated(a.node) && !floated(n) && (block(a.node) || block(n));
-  const follows = (n) => (isFlex(s) ? isColumn(s) === upright && s.flexWrap === 'nowrap' : stacked(n));
+  const under = (n) => upright && !isGrid(s) && (clears(a.node, n, s) || clears(n, a.node, s));
+  const follows = (n) => (isFlex(s) ? isColumn(s) === upright && s.flexWrap === 'nowrap' : stacked(n) || under(n));
   let found = null;
   for (const k of kids) {
     if (k.node === a.node) continue;
