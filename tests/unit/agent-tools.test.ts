@@ -450,8 +450,34 @@ describe('upsert_page_with_sections', () => {
     for (const part of ['header', 'footer'] as const) {
       const rows = shellLinks(session.state, part);
       expect(rows.map((l) => l.label)).toEqual(['Home', 'Prices']);
-      expect(rows[0].link).toEqual({ type: 'page', target: session.state.site.homePageId });
+      expect(rows.map((l) => l.link)).toEqual([
+        { type: 'page', target: session.state.site.homePageId },
+        { type: 'page', target: pageAt(session.state, '/prices/')!.id }
+      ]);
     }
+  });
+
+  it('makes a page whose menu cannot hold Home’s name, or shows links from somewhere else (#6866)', async () => {
+    const page = (slug: string, title: string) =>
+      call(slug, 'upsert_page_with_sections', {
+        slug,
+        title,
+        addToHeaderNav: true,
+        addToFooterNav: true,
+        sections: [{ componentId: 'intro.page', props: { heading: title } }]
+      });
+    const { session, run } = await setup([() => [page('prices', 'Prices')], () => finish()], {}, 'blank', (s) => {
+      s.pages[s.site.homePageId].navLabel = 'Welcome aboard';
+      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+      const rows = s.components[footer.definitionId].properties.links as unknown as { fields: { label: { maxLength?: number } } };
+      rows.fields.label.maxLength = 8;
+      const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
+      header.listSources = { links: { collectionId: 'posts' } } as unknown as InstanceNode['listSources'];
+    });
+    await run('Add a prices page');
+    expect(pageAt(session.state, '/prices/')).toBeDefined();
+    expect(shellLinks(session.state, 'footer').map((l) => l.label)).toEqual(['Prices']);
+    expect(shellLinks(session.state, 'header')).toEqual([]);
   });
 
   it('puts a child page’s header link in a submenu of a full top level, and leaves a top-level page out (#1931)', async () => {

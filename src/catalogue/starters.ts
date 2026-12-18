@@ -187,7 +187,9 @@ export function createStarterState(
     const links = (part: 'header' | 'footer') => {
       const schema = shellComponent(s, part)?.properties.links;
       // A theme whose menu must hold a link gets the only one there is.
-      return schema?.type === 'list' && (schema.min ?? 0) > 0 ? [{ id: 'i1', label: 'Home', link: pageLink(home) }] : [];
+      return schema?.type === 'list' && (schema.required || (schema.min ?? 0) > 0)
+        ? [{ id: 'i1', label: 'Home', link: pageLink(home) }]
+        : [];
     };
     if (shellComponent(s, 'header')) s.site.shell.header = tree(inst(s, 'shell.header', { siteName, links: links('header') }));
     if (shellComponent(s, 'footer'))

@@ -1346,7 +1346,7 @@ export const PagesPanel = memo(function PagesPanel() {
     joinFooter && footerOf && footerRoom && homeLinkFirst(st, footerOf.schema, footerRoom.links, newIn) && 'footer links'
   ].filter((w): w is string => !!w);
   const homeNote = withHome.length
-    ? `The ${withHome.join(' and ')} ${withHome.length > 1 || withHome[0] === 'footer links' ? 'are' : 'is'} empty, so a link to ${st.pages[homeId].title} goes in first.`
+    ? `The ${withHome.join(' and ')} ${withHome.length > 1 || withHome[0] === 'footer links' ? 'are' : 'is'} empty, so a link to ${st.pages[homeId].title} joins too.`
     : null;
   /** A menu checkbox changed by the author: the header menu's, or the footer links'. */
   const chooseMenu = (menu: 'header' | 'footer', on: boolean) => {

@@ -74,6 +74,8 @@ describe('a kit without covers', () => {
     install({ rootIds: [], nodes: {} });
     expect(draw('journal')).toContain(EMPTY);
     expect(draw('blank')).toContain(EMPTY);
+    // Its one page has no menu to itself (#6866).
+    expect(draw('blank')).not.toContain('Home');
     // A card's one picture is then of a page the kit fills; the pages drawn together still show Home as it is.
     install({ rootIds: [], nodes: {} }, {}, [{ key: 'about', title: 'About', route: '/about/', tree: elements }]);
     expect(draw('journal')).not.toContain(EMPTY);

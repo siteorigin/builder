@@ -158,7 +158,7 @@ function menuRow(
   }
 }
 
-/** Home's row for a menu with no links yet that a new page or a collection's index joins (see homeLinkFirst); none when its rows can't hold it. */
+/** Home's row for a menu with no links yet that a new page or a collection's index joins (see homeLinkFirst). */
 function homeRow(
   state: ProjectState,
   schema: NonNullable<ReturnType<typeof shellMenu>>['schema'],

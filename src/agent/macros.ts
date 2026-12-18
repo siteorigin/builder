@@ -39,7 +39,7 @@ import { applyOperation } from '@pipeline/apply';
 import { definitionPack } from '@engine/install';
 import { sameValue } from '@engine/restore';
 import { homeIsOnlyPage, homeLinkFirst } from '@engine/home-link';
-import { anchorCapable, anchorsInUse, displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
+import { anchorCapable, anchorsInUse, displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu, shellMenuRoom } from '@engine/tree';
 import { sectionLinkShape, sectionLinkUses } from '@engine/page-links';
 import { lockedAt, lockedInside } from '@engine/locks';
 import { definitionRole } from '@engine/insert-role';
@@ -751,7 +751,8 @@ function navOps(
   isNew: boolean
 ): { ops: EditOperation[]; status: 'added' | 'present' | 'locked' | 'full' | 'unavailable' | 'only_page' } {
   const menu = shellLinks(state, shell, pageId);
-  if (!menu) return { ops: [], status: 'unavailable' };
+  // A list filled from somewhere else shows no link put in it.
+  if (!menu || !shellMenuRoom(state, shell, pageLanguage(state.site, state.pages[pageId]))) return { ops: [], status: 'unavailable' };
   if (menu.items.some((i) => (i.link as LinkValue | undefined)?.type === 'page' && (i.link as LinkValue).target === pageId))
     return { ops: [], status: 'present' };
   // A menu its author locked (#2404) takes no link, however much room it has: the lock is the reason to give.

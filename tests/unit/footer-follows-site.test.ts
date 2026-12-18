@@ -45,6 +45,12 @@ describe('pages and collections added to the site menus', () => {
     s = made.state;
     expect(labels(s, 'header')).toEqual(['Home', 'About', 'Contact', 'Blog']);
     expect(labels(s, 'footer')).toEqual(['Home', 'About', 'Contact', 'Blog']);
+    for (const part of ['header', 'footer'] as const)
+      expect(
+        links(s, part)
+          .map((l) => l.link.target)
+          .slice(0, 2)
+      ).toEqual([s.site.homePageId, about.results[0].pageId]);
     const row = links(s, 'footer')[1];
     expect(row.link).toEqual({ type: 'page', target: about.results[0].pageId });
     expect(row.sub).not.toBe(true);
@@ -60,6 +66,7 @@ describe('pages and collections added to the site menus', () => {
     for (const part of ['header', 'footer'] as const) {
       expect(labels(blog, part)).toEqual(['Home', 'Blog']);
       expect(links(blog, part)[0]).toMatchObject(home);
+      expect(links(blog, part)[1].link).toEqual({ type: 'collection', target: 'posts' });
     }
     const terms = run(s, { type: 'page.create', title: 'Terms', addToFooter: true });
     expect(labels(terms, 'footer')).toEqual(['Home', 'Terms']);
@@ -85,6 +92,16 @@ describe('pages and collections added to the site menus', () => {
     // A link the author put there keeps the menu theirs.
     const booking = setFooterLinks(s, [{ label: 'Book', link: { type: 'url', target: 'https://example.com/book' } }]);
     expect(labels(run(booking, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'footer')).toEqual(['Book', 'Prices']);
+    // A menu whose rows can't hold Home's name takes the new page's link alone.
+    const short = structuredClone(run(s, { type: 'page.update', pageId: s.site.homePageId, navLabel: 'Welcome aboard' }));
+    const rows = short.components[footer(short).definitionId].properties.links as unknown as { fields: { label: { maxLength?: number } } };
+    rows.fields.label.maxLength = 8;
+    expect(labels(run(short, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'footer')).toEqual(['Prices']);
+    // A header that shows one link at its top level.
+    const bar = structuredClone(s);
+    const header = bar.site.shell.header.nodes[bar.site.shell.header.rootIds[0]] as InstanceNode;
+    (bar.components[header.definitionId].properties.links as { maxTopLevel?: number }).maxTopLevel = 1;
+    expect(labels(run(bar, { type: 'page.create', title: 'Prices', addToNavigation: true }), 'header')).toEqual(['Prices']);
     // A menu with room for one link takes the new page's.
     const small = structuredClone(s);
     const menu = small.components[footer(small).definitionId].properties.links as { max?: number };
