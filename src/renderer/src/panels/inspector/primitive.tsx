@@ -477,6 +477,7 @@ export function PrimitiveInspector({
             layerInfo={presets?.info}
             inheritedFrom={presets ? 'a style preset' : undefined}
             allowed={styleSetFor(node)}
+            textElement={node.kind === 'text'}
             gridChild={isGridChild(state, selection, scope)}
             gridAreas={gridAreasAround(state, selection, scope)}
             gridParent={gridAround(state, selection)}

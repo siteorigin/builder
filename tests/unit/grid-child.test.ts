@@ -6,7 +6,7 @@ import { CONTAINER_SCOPES } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateSiteCss } from '@generator/index';
-import { STYLE_PROPS, STYLE_PROP_MAP, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
+import { STYLE_PROPS, STYLE_PROP_MAP, isStateStyleProp, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
 import {
   GRID_CHILD_PROPS,
   designGridRef,
@@ -15,6 +15,7 @@ import {
   isGridChild,
   isOrderedChild,
   styleRowGroups,
+  withTextColor,
   withChildProps
 } from '../../src/renderer/src/lib/grid-child';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
@@ -593,6 +594,43 @@ describe('the Inspector’s style rows for a grid item', () => {
     ]);
     expect(layout(rows(text, false, ['rowSpan']))).toEqual(['rowSpan']);
     expect(layout(rows(text, true))).toEqual(['gridArea', 'columnStart', 'columnSpan', 'rowSpan']);
+  });
+
+  it('shows Text color with a text element’s type rows, and leaves the rest of Appearance tucked', () => {
+    const props = withTextColor(styleSetFor({ kind: 'text' })!.map((id) => STYLE_PROP_MAP[id]));
+    const groups = styleRowGroups(props, { relevant: () => true, setAnywhere: () => false });
+    expect(groups.find((g) => g.g === 'typography')!.visible.map((p) => p.id)).toEqual([
+      'textStyle',
+      'fontFamily',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'letterSpacing',
+      'textAlign',
+      'color'
+    ]);
+    // Opened, it is still beside Alignment, ahead of the rows the group tucks.
+    const type = groups.find((g) => g.g === 'typography')!.rel.map((p) => p.id);
+    expect(type.indexOf('color')).toBe(type.indexOf('textAlign') + 1);
+    const appearance = groups.find((g) => g.g === 'appearance')!;
+    expect(appearance.visible).toEqual([]);
+    expect(appearance.rel.map((p) => p.id)).not.toContain('color');
+  });
+
+  it('keeps Text color with the type rows in a state, which lists no Alignment', () => {
+    for (const state of ['hover', 'active'] as const) {
+      const props = withTextColor(
+        styleSetFor({ kind: 'text' })!
+          .filter((id) => isStateStyleProp(id, state))
+          .map((id) => STYLE_PROP_MAP[id])
+      );
+      const groups = styleRowGroups(props, { relevant: () => true, setAnywhere: () => false });
+      expect(groups[0].g, state).toBe('typography');
+      expect(
+        groups[0].visible.map((p) => p.id),
+        state
+      ).toContain('color');
+    }
   });
 
   it('tucks and shows every other row as it would outside a grid', () => {
