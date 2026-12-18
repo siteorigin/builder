@@ -251,6 +251,7 @@ const live = create<State>((set) => ({
   definitionMode: null,
   templateMode: null,
   variantStyle: null,
+  variantStyleLeft: null,
   conversation: null,
   aiRuns: {},
   aiRunEnds: {},

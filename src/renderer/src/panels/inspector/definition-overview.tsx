@@ -164,7 +164,7 @@ function StudioOverview({ state, def }: { state: ProjectState; def: ComponentDef
               >
                 {Object.entries(a.options).map(([id, o]) => (
                   <option key={id} value={id}>
-                    {(o.label || id) + (id === a.default ? ' (default)' : '')}
+                    {(o.label || id) + (id === a.default ? ' (starts here)' : '')}
                   </option>
                 ))}
               </select>

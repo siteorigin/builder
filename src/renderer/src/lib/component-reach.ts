@@ -2,8 +2,12 @@
  * What the Inspector says of a placed component that is not a page's alone (#2147): where else its shared design
  * shows, so a placement on one page never reads as page-only, and what to do with one that has no settings to fill in.
  */
-import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
-import { placesOf } from '@engine/tree';
+import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState, ResponsiveStyles, StyleScope } from '@shared/types';
+import { styleScopeKey } from '@shared/types';
+import { instancesOf, placesOf } from '@engine/tree';
+import { axesOf, selectedVariants } from '@shared/variants';
+import { SPACING_PAIRS } from '@shared/styles';
+import { SCOPE_LABELS, SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
 import { dependentsOf } from '@engine/definitions';
 import { hasStorefront, templateKindOf } from '@engine/storefront-templates';
 import { siteEntries } from '@shared/collections';
@@ -31,6 +35,185 @@ export const everyPlacement = (n: number, lead = false) =>
 
 /** The same count where an action's words leave "placements" out: "Switch both and edit", "Switch all 3 to a copy…". */
 export const everyCount = (n: number) => (n === 2 ? 'both' : `all ${n}`);
+
+/** One option of one of a component's choices, as the Style section styles it (component-contract's StyleTarget). */
+type Look = { axis: string; variant: string };
+
+/**
+ * How many of a component's placements show one option of a choice (#6873): those that chose it, and those that never
+ * chose on that choice while it is the one placements start on. A choice a placement takes from a property of the
+ * design it sits in is not counted, since what it shows differs from one placement of that design to the next.
+ */
+export function placementsShowing(st: ProjectState, def: Pick<ComponentDefinition, 'id' | 'variantAxes'>, look: Look): number {
+  return instancesOf(st, def.id).filter((p) => selectedVariants(def, p.node.variants)[look.axis] === look.variant).length;
+}
+
+/**
+ * The placements that take a choice from a property or the UI state of the design they sit in: any of them may show
+ * any of its options, so they are counted apart, as "maybe", never as showing none.
+ */
+export function placementsChoosing(st: ProjectState, def: Pick<ComponentDefinition, 'id' | 'variantAxes'>, axis: string): number {
+  return instancesOf(st, def.id).filter((p) => typeof selectedVariants(def, p.node.variants)[axis] !== 'string').length;
+}
+
+/** How many placements show a look (`showing`), how many may (`maybe`), out of all of them (`of`). */
+export function lookReach(st: ProjectState, def: Pick<ComponentDefinition, 'id' | 'variantAxes'>, look: Look) {
+  return {
+    showing: placementsShowing(st, def, look),
+    maybe: placementsChoosing(st, def, look.axis),
+    of: instancesOf(st, def.id).length
+  };
+}
+
+/**
+ * An option's name where the author reads which look is styled: "Ink", or "Default spacing" when another choice has an
+ * option of the same name, so two Defaults never read as one.
+ */
+export function lookName(def: Pick<ComponentDefinition, 'variantAxes'>, look: Look): string {
+  const axes = axesOf(def);
+  const axis = axes.find(([id]) => id === look.axis)?.[1];
+  const label = axis?.options[look.variant]?.label ?? look.variant;
+  const shared = axes.some(
+    ([id, a]) => id !== look.axis && Object.values(a.options).some((o) => o.label.trim().toLowerCase() === label.trim().toLowerCase())
+  );
+  return shared && axis ? `${label} ${axis.label.toLowerCase()}` : label;
+}
+
+/**
+ * The placements a look's style changes reach, as a phrase after "reach": "1 of 2 placements", "both placements",
+ * "1 placement", "no placement yet", or with placements a property chooses for, "1 of 3 placements, and maybe 1 more".
+ */
+export function placementsReached(showing: number, of: number, maybe = 0): string {
+  const outOf = (n: number) => `${n}\u00a0of\u00a0${of} placements`;
+  if (maybe) return showing ? `${outOf(showing)}, and maybe ${maybe}\u00a0more` : `maybe ${outOf(maybe)}`;
+  if (!showing) return 'no placement yet';
+  if (showing === of) return of === 1 ? '1 placement' : everyPlacement(of);
+  return outOf(showing);
+}
+
+/**
+ * The placements a style change to one property misses (#6873), as the row under the property says it: the options
+ * that override it (`who`), the placements they do it on (`on`), whether that is the whole story, every size of each
+ * with no placement keeping its own and none uncertain (`whole`), and the row's words (`text`).
+ */
+export type KeptOn = { who: string[]; on: string; whole: boolean; text: string };
+
+/**
+ * Who a style change to one node of a design reaches in fact (#6873), property by property, at the size being edited.
+ * Among the placements the change is for (those showing `look`, or every placement for the base design), a placement
+ * misses it where its own changes set the property, or where a later choice's option it shows does: at every size, or
+ * only at the sizes that option sets it at. Each placement is named by the option that wins at every size, the latest
+ * one, else by the options that set it at some sizes. A placement whose later choice a property makes may miss it
+ * too, and is counted apart as "maybe" with what is known kept. Where a property chooses the look itself for some
+ * placements, the words never call the known ones all of them ("the only", "both"). Interaction states and container
+ * widths are left out, rather than guessed at.
+ */
+export function styleKeptOn(
+  st: ProjectState,
+  def: ComponentDefinition,
+  nodeId: string,
+  look: Look | null
+): ((prop: string, scope: StyleScope) => KeptOn | undefined) | undefined {
+  const axes = axesOf(def);
+  const later = axes.slice(look ? axes.findIndex(([axis]) => axis === look.axis) + 1 : 0);
+  const places = instancesOf(st, def.id).map((p) => ({ node: p.node as InstanceNode, chosen: selectedVariants(def, p.node.variants) }));
+  const reached = look ? places.filter((p) => p.chosen[look.axis] === look.variant) : places;
+  if (!reached.length) return undefined;
+  const isRoot = nodeId === def.tree?.rootIds[0];
+  const ownParts = (n: InstanceNode) =>
+    Object.keys(n.overrides ?? {}).filter((pid) => (pid === 'root' ? isRoot : def.parts?.[pid]?.nodeId === nodeId));
+  const unsureOfLook = look ? places.some((p) => typeof p.chosen[look.axis] !== 'string') : false;
+  const where = look ? `${lookName(def, look)} placement` : 'placement';
+  const on = (n: number) =>
+    unsureOfLook
+      ? `${n} ${where}${n === 1 ? '' : 's'}`
+      : n < reached.length
+        ? `${n}\u00a0of\u00a0${reached.length} ${where}s`
+        : reached.length === 1
+          ? `the only ${where}`
+          : `${reached.length === 2 ? 'both' : `all ${reached.length}`} ${where}s`;
+  return (prop, scope) => {
+    const pair = Object.entries(SPACING_PAIRS).find(([, sides]) => (sides as readonly string[]).includes(prop))?.[0];
+    // Where a layer sets the property: 'all' for every size (or the size being edited), else the screen sizes it sets it at.
+    const setsIn = (styles: ResponsiveStyles | undefined): 'all' | ScreenSize[] | null => {
+      const has = (key: StyleScope) => {
+        const at = styles?.[styleScopeKey(key)];
+        return at?.[prop] !== undefined || (!!pair && at?.[pair] !== undefined);
+      };
+      if (has('base') || (scope !== 'base' && has(scope))) return 'all';
+      if (scope !== 'base') return null;
+      const sizes = SCREEN_SIZES.filter((size) => has(size));
+      return sizes.length ? sizes : null;
+    };
+    const names = new Set<string>();
+    const sizes = new Set<ScreenSize>();
+    let byOption = 0;
+    let byOwn = 0;
+    let partly = 0;
+    let maybe = 0;
+    for (const p of reached) {
+      let ownAll = false;
+      const ownSizes: ScreenSize[] = [];
+      for (const pid of ownParts(p.node)) {
+        const w = setsIn(p.node.overrides?.[pid]);
+        if (w === 'all') ownAll = true;
+        else if (w) ownSizes.push(...w);
+      }
+      if (ownAll) {
+        byOwn++;
+        continue;
+      }
+      let allBy = '';
+      const partBy: string[] = [];
+      const partSizes: ScreenSize[] = [];
+      for (const [axis, a] of later) {
+        const v = p.chosen[axis];
+        if (typeof v !== 'string') continue;
+        const w = setsIn(a.options[v]?.styles?.[nodeId]);
+        if (!w) continue;
+        const name = lookName(def, { axis, variant: v });
+        if (w === 'all') allBy = name;
+        else {
+          partBy.push(name);
+          partSizes.push(...w);
+        }
+      }
+      if (allBy) {
+        byOption++;
+        names.add(allBy);
+      } else if (partBy.length || ownSizes.length) {
+        partly++;
+        if (partBy.length) {
+          byOption++;
+          partBy.forEach((name) => names.add(name));
+        } else byOwn++;
+        [...partSizes, ...ownSizes].forEach((size) => sizes.add(size));
+      } else if (
+        later.some(([axis, a]) => typeof p.chosen[axis] !== 'string' && Object.values(a.options).some((o) => setsIn(o.styles?.[nodeId])))
+      )
+        maybe++;
+    }
+    const kept = byOption + byOwn;
+    const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    if (!kept)
+      return maybe
+        ? { who: [], on: '', whole: false, text: `An option a property chooses may override this on ${plural(maybe, where)}` }
+        : undefined;
+    const who = [...names];
+    const whoText = who.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}` : (who[0] ?? '');
+    const keeps = (n: number) => (n === 1 ? 'keeps its own value' : 'keep their own value');
+    const sizeWords = [...sizes].map((size) => SCOPE_LABELS[size].toLowerCase());
+    const atSizes = `at ${sizeWords.length > 1 ? `${sizeWords.slice(0, -1).join(', ')} and ${sizeWords[sizeWords.length - 1]} sizes` : `${sizeWords[0]} size`}`;
+    const ownText = (lead: boolean) => {
+      const placements = on(byOwn);
+      return `${lead ? placements[0].toUpperCase() + placements.slice(1) : byOwn} ${keeps(byOwn)}`;
+    };
+    const text = `${byOption ? `${whoText} ${who.length > 1 ? 'override' : 'overrides'} this on ${on(byOption)}` : ownText(true)}${
+      byOption && byOwn ? `, and ${ownText(false)}` : ''
+    }${partly === kept ? `, ${atSizes} only` : partly ? `, on ${partly} of them ${atSizes} only` : ''}${maybe ? `, and maybe ${maybe}\u00a0more` : ''}`;
+    return { who, on: on(byOption), whole: !byOwn && !partly && !maybe, text };
+  };
+}
 
 /** The pages each collection's layouts show on, by collection ID: its entries' own pages, and its archive pages. Each worked out once a state, when first asked for. */
 const layoutPages = eachStateDay<{ template?: Map<string, string[]>; archive?: Map<string, string[]> }>();

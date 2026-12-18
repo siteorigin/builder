@@ -7,6 +7,7 @@ import type {
   ComponentDefinition,
   GraphNode,
   PartDef,
+  OwnerRef,
   ProjectState,
   PropSchema,
   ScalarPropSchema,
@@ -689,4 +690,24 @@ export function liveStyleTarget(def: Pick<ComponentDefinition, 'variantAxes'>, t
 export function variantStylable(def: ComponentDefinition, node: GraphNode): boolean {
   if (node.kind === 'repeat' || node.kind === 'slot') return false;
   return (def.tree?.rootIds.indexOf(node.id) ?? -1) <= 0;
+}
+
+/**
+ * The option a style change made now goes to (#6873), as the Inspector, the studio's band and its preview bar all say
+ * it: the one Style styles, while the selection (if any) is a node of this design that can carry it; else the base
+ * design (null). The stored target is kept either way, so selecting such a node again styles that option again.
+ */
+export function styledLookHere(
+  def: ComponentDefinition,
+  stored: { definitionId: string; axis: string; variant: string } | null,
+  selection: { owner: OwnerRef; instancePath: string[]; nodeId: string } | null
+): StyleTarget {
+  if (stored?.definitionId !== def.id) return null;
+  const look = liveStyleTarget(def, stored);
+  if (!look || !selection) return look;
+  const node =
+    selection.owner.kind === 'component' && selection.owner.id === def.id && !selection.instancePath.length
+      ? def.tree?.nodes[selection.nodeId]
+      : undefined;
+  return node && variantStylable(def, node) ? look : null;
 }

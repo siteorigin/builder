@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ComponentDefinition, GraphNode, InstanceNode, ProjectState, TextNode } from '@shared/types';
+import type { ComponentDefinition, GraphNode, InstanceNode, OwnerRef, ProjectState, TextNode } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -48,6 +48,7 @@ import {
   renameVariantOp,
   suggestedPropLabel,
   takenPropNames,
+  styledLookHere,
   unbindOp,
   variantStylable
 } from '../../src/renderer/src/lib/component-contract';
@@ -942,6 +943,32 @@ describe('variants placements choose between', () => {
     expect(Object.keys(h.def(s).variantAxes!.mood.options)).not.toContain(again.variant);
     s = apply(s, [again as EditOperation]);
     expect(errors(s)).toEqual([]);
+  });
+
+  it('styles the stored option only while the selection can carry it, and the base design otherwise (#6873)', () => {
+    const h = heroWithFixedContent();
+    const s = apply(h.s, [addVariantGroupOp(h.s, h.def(h.s), 'Mood', 'Dark')]);
+    const def = h.def(s);
+    const stored = { definitionId: h.defId, axis: 'mood', variant: 'dark' };
+    const here = (nodeId: string, owner: OwnerRef = { kind: 'component', id: h.defId }, instancePath: string[] = []) => ({
+      owner,
+      instancePath,
+      nodeId
+    });
+    expect(styledLookHere(def, stored, null)).toMatchObject({ axis: 'mood', variant: 'dark' });
+    expect(styledLookHere(def, stored, here('n_head01'))).toMatchObject({ axis: 'mood', variant: 'dark' });
+    // Another design's look, an option since removed, or a selection outside this design's own nodes: the base design.
+    expect(styledLookHere(def, { ...stored, definitionId: 'c_other' }, null)).toBeNull();
+    expect(styledLookHere(def, { ...stored, variant: 'gone' }, null)).toBeNull();
+    expect(styledLookHere(def, stored, here('n_head01', pageOwner(s)))).toBeNull();
+    expect(styledLookHere(def, stored, here('n_head01', { kind: 'component', id: h.defId }, ['n_inst']))).toBeNull();
+    // A node that can't carry an option's styles.
+    const grid = forked('features.grid');
+    const gs = apply(grid.s, [addVariantGroupOp(grid.s, grid.def(grid.s), 'Mood', 'Dark')]);
+    const repeat = Object.values(grid.def(gs).tree!.nodes).find((n) => n.kind === 'repeat')!;
+    const gridLook = { definitionId: grid.defId, axis: 'mood', variant: 'dark' };
+    expect(styledLookHere(grid.def(gs), gridLook, here(repeat.id, { kind: 'component', id: grid.defId }))).toBeNull();
+    expect(styledLookHere(grid.def(gs), gridLook, here('card', { kind: 'component', id: grid.defId }))).toMatchObject({ variant: 'dark' });
   });
 
   it('styles one option of one element, which only placements showing it get, and clears it', () => {

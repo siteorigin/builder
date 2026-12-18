@@ -184,6 +184,19 @@
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
+  /* The choice whose option Style is styling (#6873): led by the paintbrush the Inspector marks that option with, and
+     edged in the definition hue, so the whole control reads as the styled one. */
+  .studio-pick > .studio-styled {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-inline: -2px 5px;
+    color: var(--plum);
+  }
+  .mode-band .studio-pick.studio-pick[data-styled]:not(:has(:disabled)),
+  .mode-band .studio-pick.studio-pick[data-styled]:not(:has(:disabled)):hover {
+    border-color: var(--plum);
+  }
   .studio-pick > label {
     display: inline-grid;
     padding-inline-end: 2px;

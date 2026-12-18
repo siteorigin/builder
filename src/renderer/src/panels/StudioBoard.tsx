@@ -31,10 +31,10 @@ import { ChevronLeft, ChevronRight, Minus, Plus, X } from 'lucide-react';
 import type { ComponentDefinition } from '@shared/types';
 import type { PaletteScheme } from '@shared/color-scheme';
 import { axesOf } from '@shared/variants';
-import { getState, setState, useStore } from '../store';
+import { getState, useStore } from '../store';
 import { studioBoardCrop, studioBoardFit, type StudioBoardBox } from '../lib/studio-board-fit';
 import { Segmented } from '../components/ui';
-import { setStudioView } from '../lib/actions';
+import { leaveStyledLook, setStudioView } from '../lib/actions';
 import {
   studioBoard,
   studioBoardChoice,
@@ -193,7 +193,7 @@ export function chooseBoardFrame(definitionId: string, axis: string, option: str
   if (!view) return;
   const look = s.variantStyle;
   const chosen = look && (look.axis === axis ? option : look.axis === across?.axis ? across.option : null);
-  if (look?.definitionId === definitionId && chosen !== null && look.variant !== chosen) setState({ variantStyle: null });
+  if (look?.definitionId === definitionId && chosen !== null && look.variant !== chosen) leaveStyledLook();
   setStudioView(studioBoardChoice(view, axis, option, across));
 }
 

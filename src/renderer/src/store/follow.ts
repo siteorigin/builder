@@ -109,6 +109,16 @@ useStore.subscribe((s, prev) => {
 // on its base design. A look that is gone (an Undo, a removal) is forgotten whatever is on screen, so one made again
 // later under the same ID is not styled without being chosen.
 useStore.subscribe((s, prev) => {
+  // The option the preview took Style away from is the same visit's too, and is forgotten with its option, so a new one
+  // made under the same ID is never offered back.
+  const left = s.variantStyleLeft;
+  if (
+    left &&
+    (s.definitionMode?.definitionId !== left.definitionId ||
+      (s.snapshot !== prev.snapshot &&
+        !Object.hasOwn(s.snapshot?.state.components[left.definitionId]?.variantAxes?.[left.axis]?.options ?? {}, left.variant)))
+  )
+    useStore.setState({ variantStyleLeft: null });
   const v = s.variantStyle;
   if (!v) return;
   if (s.definitionMode?.definitionId !== prev.definitionMode?.definitionId) return void useStore.setState({ variantStyle: null });

@@ -51,6 +51,7 @@ import type {
 } from '@shared/types';
 import { CONTAINER_SCOPES, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { SCOPE_LABELS, SCREEN_SIZES, responsiveScopesAt, scopeAppliesAt, scopeForWidth } from '@shared/responsive-scopes';
+import type { KeptOn } from '../lib/component-reach';
 import { WideMonitor } from '../components/WideMonitor';
 import type { PartVariable } from '@shared/types';
 import { VariableField } from './VariableField';
@@ -789,6 +790,8 @@ export function StyleControls({
   orderedChild,
   layers,
   layerInfo,
+  previewOver,
+  overriddenOn,
   inheritedFrom = 'the design',
   defaultLabel = 'Theme default',
   stored,
@@ -877,6 +880,17 @@ export function StyleControls({
    * without one is named by its strength and cannot be gone to from here.
    */
   layerInfo?: Array<ProvenanceLayerInfo | undefined>;
+  /**
+   * Options Component Studio's preview shows that the stylesheet writes after these styles (#6873), weakest first, by
+   * name ("Roomy"): a property one of them sets is what the canvas shows, and its row says so.
+   */
+  previewOver?: Array<{ name: string; styles?: ResponsiveStyles }>;
+  /**
+   * Who a change to a property here reaches in fact (#6873), at the size being edited, where options the placements
+   * show, or their own changes, set it over these styles ("Roomy overrides this on the only Ink placement"); nothing
+   * where they all get it (component-reach's styleKeptOn).
+   */
+  overriddenOn?: (prop: string, scope: StyleScope) => KeptOn | undefined;
   /** Where `inherited` values come from, as a sentence names it ("From the design"); "a style preset" for an element's (#5388). */
   inheritedFrom?: string;
   /**
@@ -1736,6 +1750,37 @@ export function StyleControls({
       lines.length = 0;
       lines.push({ text: `${SCOPE_LABEL[preview]} preview uses ${rivalName(beatenBy)} instead`, previewed: true }, ...others);
     }
+    // An option Component Studio's preview shows over these styles (#6873) sets this property too: the canvas shows
+    // its value at the previewed size whatever is set here, so that leads, in place of what the size says of these.
+    // Placements whose options, or own changes, set it over these styles keep that value, so a change here never shows
+    // on them: where the option the preview shows is the only one doing it, one line says both.
+    const keptOn = !state && !range ? overriddenOn?.(p.id, scope) : undefined;
+    let shownOver: { name: string; value: StyleValue } | undefined;
+    if (previewOver?.length && !state && (scope === 'base' || scope === preview)) {
+      const pair = Object.entries(SPACING_PAIRS).find(([, sides]) => (sides as readonly string[]).includes(p.id))?.[0];
+      const valueIn = (o: (typeof previewOver)[number]) =>
+        [p.id, pair]
+          .filter((k): k is string => !!k)
+          .flatMap((k) => [o.styles?.[at(preview)]?.[k], o.styles?.[at('base')]?.[k]])
+          .find((v) => v !== undefined);
+      const over = [...previewOver].reverse().find((o) => valueIn(o) !== undefined);
+      if (over) shownOver = { name: over.name, value: valueIn(over)! };
+    }
+    if (shownOver) {
+      const others = lines.filter((l) => !l.previewed);
+      lines.length = 0;
+      const one = keptOn?.whole && keptOn.who.length === 1 && keptOn.who[0] === shownOver.name;
+      lines.push(
+        one
+          ? {
+              text: `${uses(preview, shownOver.value, ` from ${shownOver.name}`).text}, which ${keptOn!.on} ${/^(the only|1[ \u00a0])/.test(keptOn!.on) ? 'keeps' : 'keep'}`,
+              previewed: true
+            }
+          : uses(preview, shownOver.value, ` from ${shownOver.name}`),
+        ...others
+      );
+      if (!one && keptOn) lines.push({ text: keptOn.text });
+    } else if (keptOn) lines.push({ text: keptOn.text });
     // The previewed size leads: it is why the canvas may not match the value above.
     lines.sort((a, b) => Number(!!b.previewed) - Number(!!a.previewed));
     const sourceId = `${moreId}-${p.id}-src`;

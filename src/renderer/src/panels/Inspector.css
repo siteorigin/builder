@@ -252,6 +252,30 @@
     margin-block: 0 -3px;
     margin-inline: auto -4px;
   }
+  /* An action that changes what the next edit reaches (Style the base design, #6873): a button of its own at the start
+     of the line under the words, the jumps after it at the end. */
+  .insp-scope:is(.shared, .definition, .danger, .todo) > .insp-scope-actions {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin-top: 5px;
+  }
+  /* A long option's name ("Style High contrast again") ends in an ellipsis rather than pushing the jumps out of the
+     box; they move to a line of their own first. */
+  .insp-scope-actions > .btn {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .insp-scope-actions > .btn > .btn-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .insp-scope-actions > .insp-mini-row {
+    margin-inline: auto -4px;
+  }
   .insp .section-body {
     gap: 12px;
   }
@@ -770,6 +794,62 @@
     gap: 8px;
     padding-top: 10px;
     border-top: 1px solid var(--border);
+  }
+  /* What Style styles (#6873): the base design or one option, each a row of its name, its paintbrush and Remove, with
+     its facts under them across the whole row (styled, where placements start, how many show it, what its styles set),
+     so a fact wraps whole rather than under the name field alone. The row being styled is tinted in the definition hue
+     with a bar at its start and a Styling badge, so the target reads in words and shape, not from its paintbrush alone.
+     The tint runs past the column on both sides, keeping the name field where every other row has it. */
+  .variant-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: start;
+    column-gap: 4px;
+    row-gap: 3px;
+    padding: 4px 6px;
+    margin-inline: -6px;
+    border-radius: var(--r-sm);
+  }
+  .variant-row > .contract-meta {
+    grid-column: 1 / -1;
+  }
+  .variant-row[data-styling] {
+    background: var(--plum-soft);
+    box-shadow: inset 3px 0 0 var(--plum);
+  }
+  /* On the tint, the facts take the body's second ink and the badge its solid face, each holding its contrast. */
+  .variant-row[data-styling] > .contract-meta {
+    color: var(--text-2);
+  }
+  .variant-row[data-styling] .badge.plum {
+    background: var(--plum);
+    color: var(--raised);
+  }
+  .variant-row .facts {
+    align-items: center;
+  }
+  .variant-base-name {
+    display: flex;
+    align-items: center;
+    min-height: 26px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .variant-row-spacer {
+    width: 26px;
+  }
+  /* Another choice, asked for: the button at the start of its line, as an add row's is at its end. */
+  .contract-add-choice {
+    align-self: flex-start;
+  }
+  /* The paintbrush of the look being styled: filled in the definition hue, a shape and fill no other button here has. */
+  .variant-brush[aria-current='true']:not(:disabled, [aria-disabled='true']),
+  .variant-brush[aria-current='true']:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--plum);
+    color: var(--raised);
+    box-shadow: none;
   }
   .contract-preview {
     overflow: hidden;

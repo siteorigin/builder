@@ -10,7 +10,11 @@ import {
   editReach,
   emptyContentNote,
   emptyContentWays,
+  lookName,
+  lookReach,
+  placementsReached,
   reachOf,
+  styleKeptOn,
   sharedReach
 } from '../../src/renderer/src/lib/component-reach';
 import type { SlotOverview } from '../../src/renderer/src/lib/slot-overview';
@@ -470,5 +474,159 @@ describe('a shared part a page hides (#4159)', () => {
     const hidden = hide(inFooterToo, pageIds[1]);
     // Promo on Home twice (alone, and inside Wrapper), and inside the footer’s Wrapper on Home and About.
     expect(reachOf(hidden, placesOf(hidden, defId)).appears).toBe(2 + 2);
+  });
+});
+
+describe('who a look’s style changes reach (#6873)', () => {
+  /** Promo with a Tone choice (Default, Paper, Ink; placements start on Paper) and a Spacing choice (Default, Roomy). */
+  function looks(chosen: Array<Record<string, unknown> | undefined>) {
+    const m = made([]);
+    let s = m.s;
+    for (let i = 1; i < chosen.length; i++) s = place(s, m.home, m.defId);
+    s = structuredClone(s);
+    s.components[m.defId].variantAxes = {
+      tone: {
+        label: 'Tone',
+        default: 'paper',
+        options: { default: { label: 'Default' }, paper: { label: 'Paper' }, ink: { label: 'Ink' } }
+      },
+      spacing: { label: 'Spacing', default: 'default', options: { default: { label: 'Default' }, roomy: { label: 'Roomy' } } }
+    };
+    instancesOf(s, m.defId).forEach((p, i) => {
+      if (chosen[i]) (p.node as { variants?: unknown }).variants = chosen[i];
+    });
+    return { s, def: s.components[m.defId] };
+  }
+
+  it('counts the placements that chose an option, and those that start on it', () => {
+    const { s, def } = looks([undefined, { tone: 'ink', spacing: 'roomy' }]);
+    expect(lookReach(s, def, { axis: 'tone', variant: 'ink' })).toEqual({ showing: 1, maybe: 0, of: 2 });
+    expect(lookReach(s, def, { axis: 'tone', variant: 'paper' })).toEqual({ showing: 1, maybe: 0, of: 2 });
+    expect(lookReach(s, def, { axis: 'tone', variant: 'default' })).toEqual({ showing: 0, maybe: 0, of: 2 });
+    expect(lookReach(s, def, { axis: 'spacing', variant: 'default' })).toEqual({ showing: 1, maybe: 0, of: 2 });
+  });
+
+  it('counts a placement whose choice a property makes as maybe, never as showing none', () => {
+    const { s, def } = looks([{ tone: 'ink' }, { tone: { $prop: 'mood' } }, undefined]);
+    expect(lookReach(s, def, { axis: 'tone', variant: 'ink' })).toEqual({ showing: 1, maybe: 1, of: 3 });
+    expect(lookReach(s, def, { axis: 'spacing', variant: 'roomy' })).toEqual({ showing: 0, maybe: 0, of: 3 });
+  });
+
+  it('names an option by its choice only where another choice has an option of the same name', () => {
+    const { def } = looks([undefined]);
+    expect(lookName(def, { axis: 'tone', variant: 'ink' })).toBe('Ink');
+    expect(lookName(def, { axis: 'spacing', variant: 'default' })).toBe('Default spacing');
+    expect(lookName(def, { axis: 'tone', variant: 'default' })).toBe('Default tone');
+  });
+
+  it('says the reach as a phrase, keeping each count in one piece', () => {
+    expect(placementsReached(1, 2)).toBe('1\u00a0of\u00a02 placements');
+    expect(placementsReached(2, 2)).toBe('both placements');
+    expect(placementsReached(3, 3)).toBe('all 3 placements');
+    expect(placementsReached(1, 1)).toBe('1 placement');
+    expect(placementsReached(0, 2)).toBe('no placement yet');
+    expect(placementsReached(1, 3, 1)).toBe('1\u00a0of\u00a03 placements, and maybe 1\u00a0more');
+    expect(placementsReached(0, 3, 1)).toBe('maybe 1\u00a0of\u00a03 placements');
+  });
+});
+
+describe('who a style change to one property misses (#6873)', () => {
+  /** Promo's root carrying Tone (Paper, Ink) and Spacing (Default, Roomy) styles, placed `chosen.length` times. */
+  function design(chosen: Array<Record<string, unknown> | undefined>, styles: { ink?: object; roomy?: object } = {}) {
+    const m = made([]);
+    let s = m.s;
+    for (let i = 1; i < chosen.length; i++) s = place(s, m.home, m.defId);
+    s = structuredClone(s);
+    const def = s.components[m.defId];
+    const root = def.tree!.rootIds[0];
+    def.variantAxes = {
+      tone: {
+        label: 'Tone',
+        default: 'paper',
+        options: { paper: { label: 'Paper' }, ink: { label: 'Ink', styles: { [root]: { base: { paddingBlock: '8px' }, ...styles.ink } } } }
+      },
+      spacing: {
+        label: 'Spacing',
+        default: 'default',
+        options: {
+          default: { label: 'Default' },
+          roomy: { label: 'Roomy', styles: { [root]: styles.roomy ?? { base: { paddingBlock: '48px' } } } }
+        }
+      }
+    } as typeof def.variantAxes;
+    const placed = instancesOf(s, m.defId);
+    placed.forEach((p, i) => {
+      if (chosen[i]) (p.node as { variants?: unknown }).variants = chosen[i];
+    });
+    return { s, def, root, placed: placed.map((p) => p.node as { overrides?: Record<string, object> }) };
+  }
+  const ink = { axis: 'tone', variant: 'ink' };
+
+  it('names the option that overrides a property on the placements a look reaches, and says nothing where none does', () => {
+    const { s, def, root } = design([undefined, { tone: 'ink', spacing: 'roomy' }]);
+    const kept = styleKeptOn(s, def, root, ink)!;
+    expect(kept('paddingBlockStart', 'base')).toEqual({
+      who: ['Roomy'],
+      on: 'the only Ink placement',
+      whole: true,
+      text: 'Roomy overrides this on the only Ink placement'
+    });
+    expect(kept('color', 'base')).toBeUndefined();
+    // The base design reaches both placements; Roomy is on one of them.
+    expect(styleKeptOn(s, def, root, null)!('paddingBlock', 'base')?.text).toBe('Roomy overrides this on 1\u00a0of\u00a02 placements');
+    // An option of the last choice has no later choice to lose to, only a placement's own changes.
+    expect(styleKeptOn(s, def, root, { axis: 'spacing', variant: 'roomy' })!('paddingBlock', 'base')).toBeUndefined();
+  });
+
+  it('says which sizes an option sets a property at, and checks the size being edited', () => {
+    const { s, def, root } = design([{ tone: 'ink', spacing: 'roomy' }], { roomy: { phone: { paddingBlock: '48px' } } });
+    const kept = styleKeptOn(s, def, root, ink)!;
+    expect(kept('paddingBlock', 'base')).toMatchObject({
+      whole: false,
+      text: 'Roomy overrides this on the only Ink placement, at phone size only'
+    });
+    expect(kept('paddingBlock', 'phone')).toMatchObject({ whole: true, text: 'Roomy overrides this on the only Ink placement' });
+    expect(kept('paddingBlock', 'desktop')).toBeUndefined();
+  });
+
+  it('names the option that wins at every size, whatever a later one sets at some sizes', () => {
+    const { s, def, root } = design([{ tone: 'ink', spacing: 'roomy' }], { roomy: { phone: { paddingBlock: '48px' } } });
+    expect(styleKeptOn(s, def, root, null)!('paddingBlock', 'base')).toMatchObject({
+      who: ['Ink'],
+      whole: true,
+      text: 'Ink overrides this on the only placement'
+    });
+  });
+
+  it('counts a placement that changed the property itself as keeping its own value', () => {
+    const { s, def, root, placed } = design([{ tone: 'ink' }, { tone: 'ink', spacing: 'roomy' }]);
+    placed[0].overrides = { root: { base: { paddingBlock: '0' } } };
+    const kept = styleKeptOn(s, def, root, ink)!;
+    expect(kept('paddingBlock', 'base')).toMatchObject({
+      whole: false,
+      text: 'Roomy overrides this on 1\u00a0of\u00a02 Ink placements, and 1 keeps its own value'
+    });
+    expect(kept('color', 'base')).toBeUndefined();
+    placed[1].overrides = { root: { base: { paddingBlock: '0' } } };
+    expect(styleKeptOn(s, def, root, ink)!('paddingBlock', 'base')?.text).toBe('Both Ink placements keep their own value');
+  });
+
+  it('counts a placement whose later choice a property makes as maybe, and never calls the known ones all of them', () => {
+    const { s, def, root } = design([
+      { tone: 'ink', spacing: 'roomy' },
+      { tone: 'ink', spacing: { $prop: 'room' } }
+    ]);
+    expect(styleKeptOn(s, def, root, ink)!('paddingBlock', 'base')).toMatchObject({
+      whole: false,
+      text: 'Roomy overrides this on 1\u00a0of\u00a02 Ink placements, and maybe 1\u00a0more'
+    });
+    const unsure = design([{ tone: 'ink', spacing: 'roomy' }, { tone: { $prop: 'mood' } }]);
+    expect(styleKeptOn(unsure.s, unsure.def, unsure.root, ink)!('paddingBlock', 'base')?.text).toBe(
+      'Roomy overrides this on 1 Ink placement'
+    );
+    const onlyMaybe = design([{ tone: 'ink', spacing: { $prop: 'room' } }]);
+    expect(styleKeptOn(onlyMaybe.s, onlyMaybe.def, onlyMaybe.root, ink)!('paddingBlock', 'base')?.text).toBe(
+      'An option a property chooses may override this on 1 Ink placement'
+    );
   });
 });

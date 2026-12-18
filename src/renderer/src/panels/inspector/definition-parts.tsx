@@ -1,11 +1,11 @@
 import { propBindingSchema } from '@shared/bindings';
-import type { ReactNode } from 'react';
-import { Pencil } from 'lucide-react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Paintbrush, Pencil } from 'lucide-react';
 import type { ProjectState, ComponentDefinition, ScalarPropSchema } from '@shared/types';
 import { instancesOf } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
 import { type InsertRole, inferredRole } from '@engine/insert-role';
-import { applyOps, getState, setState, type PendingEdit, applyWith } from '../../store';
+import { applyOps, getState, setState, type PendingEdit, applyWith, useStore } from '../../store';
 import { Field, openSection, FieldHome, NoDraftCopies } from '../../components/ui';
 import { countsLinks } from '@shared/link-count';
 import { CountsLinks, credentialProp, ScalarField } from '../PropEditors';
@@ -15,13 +15,14 @@ import { asCodeTakes } from '../../lib/richtext';
 import { definitionView } from '@shared/model';
 import { type ContentField, reachText, defaultReach, propDefaultOp } from '../../lib/design-content';
 import { DefaultTableField } from '../DefaultTableField';
-import { styleVariant } from '../ContractControls';
+import { styleVariant, useVariantStyle } from '../ContractControls';
 import type { StyleLayer } from '@shared/styles';
 import { openComponentStudio } from '../../lib/actions';
 import type { ProvenanceLayerInfo, ProvenanceTarget } from '../StyleProvenance';
 import { liveStyleTarget, type StyleTarget } from '../../lib/component-contract';
 import { LEVEL, Scope, Section } from './chrome';
-import { everyPlacement } from '../../lib/component-reach';
+import { everyPlacement, lookName, lookReach } from '../../lib/component-reach';
+import { announce } from './reveal';
 
 /** Where a component is used, in words: "Home and About", "Home, About and 3 more". */
 export function placesText(state: ProjectState, def: ComponentDefinition): string {
@@ -74,8 +75,8 @@ export function PlacementRoleSection({ state, def }: { state: ProjectState; def:
  * Style section is there to open; Style then opens once, where focus goes.
  */
 export function styleLook(def: ComponentDefinition, target: StyleTarget) {
+  // The base design's paintbrush goes the same way as an option's: what Style styles, then Style itself (#6873).
   styleVariant(def, target);
-  if (!target) return;
   const rootId = def.tree?.rootIds[0];
   const snap = getState().snapshot;
   const onNode = !!snap && definitionView(snap.state, def.id, getState().selection).kind === 'node';
@@ -125,18 +126,164 @@ export function styleDesignAt(def: ComponentDefinition, nodeId: string, look: St
   });
 }
 
-/** Who a change made while editing a component everywhere reaches. */
-export function EverywhereScope({ state, def, aside }: { state: ProjectState; def: ComponentDefinition; aside?: ReactNode }) {
+/**
+ * Who a look's style changes reach, as a sentence (#6873): "Style changes reach the 1 of 2 placements showing Ink.",
+ * "Style changes reach both placements, since both show Ink.", "No placement shows Dark yet, so style changes reach
+ * none for now.", or with placements a property chooses for, "…, and maybe 1 more."
+ */
+function lookReachWords(name: string, r: { showing: number; maybe: number; of: number }): string {
+  const more = r.maybe ? `, and maybe ${r.maybe}\u00a0more` : '';
+  if (!r.showing)
+    return r.maybe
+      ? `Style changes may reach ${r.maybe}\u00a0of\u00a0${r.of} placements, where a property chooses ${name}.`
+      : `No placement shows ${name} yet, so style changes reach none for now.`;
+  if (r.showing === r.of && !r.maybe)
+    return r.of === 1
+      ? `Style changes reach its one placement, which shows ${name}.`
+      : `Style changes reach ${everyPlacement(r.of)}, since ${r.of === 2 ? 'both' : 'all'} show ${name}.`;
+  return `Style changes reach the ${r.showing}\u00a0of\u00a0${r.of} placements showing ${name}${more}.`;
+}
+
+/**
+ * Who a change made while editing a component everywhere reaches. While the Style section styles one option of a
+ * choice (#6873), style changes reach only the placements showing it: the line says so with their count, and offers
+ * the way back to the base design, which leaves the preview as it is. Once the preview shows another option of that
+ * choice, which takes Style back to the base design, it says that too and offers the option again, until Style styles
+ * something else. `lookable`: whether this view's style changes follow that option (a part of a placed component, or a
+ * node no option can style, takes them on the base design). `aside`: the header's jumps (Parts, Style), laid out after
+ * that action.
+ */
+export function EverywhereScope({
+  state,
+  def,
+  aside,
+  lookable = true
+}: {
+  state: ProjectState;
+  def: ComponentDefinition;
+  aside?: ReactNode;
+  lookable?: boolean;
+}) {
+  const target = useVariantStyle(def);
+  const look = lookable ? target : null;
+  const shownChoices = useStore((s) => (s.definitionMode?.definitionId === def.id ? s.definitionMode.studio?.variants : undefined));
+  const shown = (axis: string) => {
+    const a = def.variantAxes?.[axis];
+    const v = shownChoices?.[axis];
+    return a ? (typeof v === 'string' && Object.hasOwn(a.options, v) ? v : a.default) : undefined;
+  };
+  // The option the preview took Style away from, offered again until Style styles something else, whether the
+  // preview still shows another option of its choice or shows that one again.
+  const wasLeft = useStore((s) => s.variantStyleLeft);
+  const left =
+    lookable &&
+    !target &&
+    shownChoices &&
+    wasLeft?.definitionId === def.id &&
+    Object.hasOwn(def.variantAxes?.[wasLeft.axis]?.options ?? {}, wasLeft.variant)
+      ? wasLeft
+      : null;
+  const shownAgain = !!left && shown(left.axis) === left.variant;
   const uses = instancesOf(state, def.id).length;
   const template = templateKindOf(state, def.id);
+  const all = uses === 1 ? 'its one placement' : everyPlacement(uses);
+  const name = look ? lookName(def, look) : left ? lookName(def, left) : '';
+  const reach = look ? lookReach(state, def, look) : null;
+  const lead = look
+    ? `Styling ${name} only.`
+    : left
+      ? shownAgain
+        ? 'Styling the base design.'
+        : 'Styling the base design again.'
+      : 'Editing everywhere.';
+  const body = look
+    ? `${lookReachWords(name, reach!)} ${
+        template
+          ? 'Other changes reach every placement.'
+          : uses
+            ? `Other changes reach ${all}.`
+            : 'Other changes reach wherever you add it.'
+      }`
+    : left
+      ? shownAgain
+        ? `The preview shows ${name} again, and style changes still reach ${template ? 'every placement' : uses ? all : 'wherever you add it'}.`
+        : `The preview shows ${lookName(def, { axis: left.axis, variant: shown(left.axis)! })}, not ${name}, so style changes reach ${
+            template ? 'every placement' : uses ? all : 'wherever you add it'
+          }.`
+      : '';
+  // Said once whenever the look styled changes under this header, however it changed: a click here or in Variants,
+  // the Styling select, or the preview showing another option, which takes Style back to the base design.
+  const key = look ? `${look.axis}:${look.variant}` : '';
+  const said = useRef(key);
+  useEffect(() => {
+    if (key === said.current) return;
+    said.current = key;
+    announce(look || left ? `${lead} ${body}` : 'Styling the base design. Style changes reach every placement.');
+  }, [key, lead, body, look, left]);
+  // The action takes its button away: focus stays in this header, on the action that takes its place or a jump; with
+  // neither (the component's overview has no jumps), on the paintbrush of what Style now styles, in Variants, or on
+  // Variants' own heading while it is closed.
+  const keepFocus = (from: HTMLElement, to: string) => {
+    const box = from.closest('.insp-scope');
+    const panel = from.closest('.insp') ?? document;
+    requestAnimationFrame(() => {
+      const brush = panel.querySelector<HTMLElement>('.variant-brush[aria-current="true"]');
+      (
+        box?.querySelector<HTMLElement>(to) ??
+        (brush && !brush.closest('[hidden]') ? brush : panel.querySelector<HTMLElement>('[data-section="def-variants"] .section-head'))
+      )?.focus();
+    });
+  };
+  const action = look ? (
+    <button
+      type="button"
+      className="btn btn-sm"
+      data-style-base
+      onClick={(e) => {
+        const from = e.currentTarget;
+        styleVariant(def, null);
+        keepFocus(from, '.insp-mini, [data-style-again]');
+      }}
+    >
+      <span className="btn-text">Style the base design</span>
+    </button>
+  ) : left ? (
+    <button
+      type="button"
+      className="btn btn-sm"
+      data-style-again
+      onClick={(e) => {
+        const from = e.currentTarget;
+        styleVariant(def, { axis: left.axis, variant: left.variant });
+        keepFocus(from, '[data-style-base]');
+      }}
+    >
+      <span className="btn-text">Style {name} again</span>
+    </button>
+  ) : null;
+  const jumps = aside ? <span className="insp-mini-row">{aside}</span> : null;
+  const actions = action ? (
+    <span className="insp-scope-actions">
+      {action}
+      {jumps}
+    </span>
+  ) : (
+    (jumps ?? undefined)
+  );
+  if (look || left)
+    return (
+      <Scope tone="definition" icon={<Paintbrush />} aside={actions}>
+        <strong>{lead}</strong> {body}
+      </Scope>
+    );
   // Without properties, nothing is filled in on a placement: every one shows the design's own text.
   const fills = Object.keys(def.properties).length > 0;
   const kept = fills
     ? 'What each fills in, and changes made separately on a page, are kept.'
     : 'Changes made separately on a page are kept.';
   return (
-    <Scope tone="definition" icon={<Pencil />} aside={aside}>
-      <strong>Editing everywhere.</strong>{' '}
+    <Scope tone="definition" icon={<Pencil />} aside={actions}>
+      <strong>{lead}</strong>{' '}
       {template
         ? `The storefront’s ${template} pages all show this design.`
         : uses === 0

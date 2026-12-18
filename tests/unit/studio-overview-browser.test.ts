@@ -241,7 +241,7 @@ describe.skipIf(!browserInstalled)('Component Studio’s overview of a component
     await studio();
     const tone = overview().locator('[data-overview-axis="tone"]');
     expect(await tone.inputValue()).toBe('plain');
-    expect(await tone.locator('option').allTextContents()).toEqual(['Plain (default)', 'Bold']);
+    expect(await tone.locator('option').allTextContents()).toEqual(['Plain (starts here)', 'Bold']);
     await tone.selectOption('bold');
     await expect.poll(async () => (await view()).definitionMode?.studio?.variants).toEqual({ tone: 'bold' });
     expect(await tone.inputValue()).toBe('bold');
