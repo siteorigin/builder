@@ -1710,9 +1710,7 @@ describe('the project lets a run reach a collection only through the post tool',
     );
     expect(moved.error).toBeUndefined();
     expect(entry(s.state, 'en_spring').slug).toBe('spring-studio');
-    expect(s.state.site.redirects).toContainEqual(
-      expect.objectContaining({ entryId: 'en_spring', from: '/blog/spring/' })
-    );
+    expect(s.state.site.redirects).toContainEqual(expect.objectContaining({ entryId: 'en_spring', from: '/blog/spring/' }));
     await s.close();
   });
 });
