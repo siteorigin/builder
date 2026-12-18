@@ -1,10 +1,10 @@
 import { app, net } from 'electron';
 import { readFile } from 'node:fs/promises';
-import { totalmem } from 'node:os';
 import { join } from 'node:path';
 import type { AppSettings } from '@shared/api';
 import { editorPlatform, MODEL_ORIGIN } from '../editor-models/catalogue';
 import { EditorFiles } from '../editor-models/files';
+import { editorMemory } from '../editor-models/memory';
 import { EditorRuntime } from '../editor-models/runtime';
 import { EditorModelService } from '../editor-models/service';
 import { editorDevice } from '../on-device';
@@ -41,7 +41,7 @@ async function create() {
   });
   return new EditorModelService({
     platform,
-    recommended: totalmem() < 11 * 1024 ** 3 ? 'local-0.8b' : 'local-2b',
+    memory: editorMemory,
     downloads: !!key,
     busy: () => projectAssistant.current?.busy ?? false,
     files,
@@ -55,7 +55,7 @@ async function create() {
 export async function editorModels(ai: AppSettings['ai']) {
   // A status read or a Cancel must not queue the previous preference while a new size starts.
   return (service ??= create().then(async (device) => {
-    await device.sync(ai.enabled, ai.editorModel ?? null);
+    await device.sync(ai.enabled, ai.editorModel ?? null, 'restore');
     return device;
   }));
 }

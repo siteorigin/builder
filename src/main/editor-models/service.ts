@@ -1,18 +1,26 @@
 import type { LocalStudent } from '@shared/ai-students';
-import type { EditorBackend, EditorModelAction, EditorModelInfo, EditorModelPlatform, EditorModelStatus } from '@shared/editor-models';
+import type {
+  EditorMemory,
+  EditorBackend,
+  EditorModelAction,
+  EditorModelInfo,
+  EditorModelPlatform,
+  EditorModelStatus
+} from '@shared/editor-models';
 import type { DeviceModels } from '../on-device';
 import { editorPlan, type EditorPlan } from './catalogue';
 import { EditorFileError, fileFailure, type EditorFiles } from './files';
+import { recommendEditor } from './memory';
 import type { LoadedEditor } from './runtime';
 
 interface Dependencies {
   platform: EditorModelPlatform | null;
-  recommended: LocalStudent;
+  memory: () => EditorMemory;
   downloads: boolean;
   busy: () => boolean;
   files: Pick<EditorFiles, 'inspect' | 'install' | 'remove' | 'retireOlder'>;
   device: DeviceModels;
-  create: (plan: EditorPlan, backend: (value: EditorBackend) => void, unavailable: (error: unknown) => void) => LoadedEditor;
+  create: (plan: EditorPlan, backend: (value: EditorBackend | undefined) => void, unavailable: (error: unknown) => void) => LoadedEditor;
   emit: (snapshot: EditorModelStatus) => void;
 }
 type Job = { target: LocalStudent; stop: AbortController; done: Promise<void> };
@@ -58,10 +66,12 @@ export class EditorModelService {
     }
   }
   private snapshot(): EditorModelStatus {
-    const { platform, recommended, downloads } = this.deps;
+    const { platform, downloads } = this.deps;
+    const memory = this.deps.memory();
     return {
       platform,
-      recommended,
+      memory,
+      recommended: recommendEditor(memory),
       downloads,
       sequence: this.sequence,
       active: this.current?.target ?? null,
@@ -99,6 +109,7 @@ export class EditorModelService {
     const row = this.items.get(active.target)!;
     row.phase = 'installed';
     await active.runtime.close();
+    delete row.inMemory;
   }
   private async cancel() {
     const job = this.job;
@@ -149,7 +160,7 @@ export class EditorModelService {
 
   /** Follow the preference even if files are missing. Rendering a pinned but
    * unavailable model is safer than silently switching a chat to the network. */
-  sync(enabled: boolean, selected: LocalStudent | null) {
+  sync(enabled: boolean, selected: LocalStudent | null, mode: 'restore' | 'activate' = 'activate') {
     this.wanted = enabled;
     if (!enabled) this.job?.stop.abort();
     return this.order(async () => {
@@ -161,7 +172,7 @@ export class EditorModelService {
         await this.drop();
       }
       const next = selected && this.items.get(selected);
-      if (enabled && selected && (next?.phase === 'installed' || next?.canReload)) this.start(selected, false);
+      if (enabled && selected && (next?.phase === 'installed' || next?.canReload)) this.start(selected, false, mode);
       this.publish();
     });
   }
@@ -172,6 +183,13 @@ export class EditorModelService {
     await this.order(async () => {
       const row = this.items.get(target);
       if (!this.deps.platform || !row) return;
+      if (action === 'unload') {
+        if (this.current?.target === target) {
+          this.requireIdle();
+          await this.current.runtime.unload();
+        }
+        return;
+      }
       if (action === 'pause' || action === 'remove') {
         if (this.job?.target === target) await this.cancel();
         if (action === 'remove') {
@@ -201,7 +219,7 @@ export class EditorModelService {
     });
     return this.status();
   }
-  private start(target: LocalStudent, download: boolean) {
+  private start(target: LocalStudent, download: boolean, mode: 'restore' | 'activate' = 'activate') {
     if (this.closing) return;
     const plan = editorPlan(this.deps.platform!, target);
     const row = this.items.get(target)!;
@@ -212,7 +230,7 @@ export class EditorModelService {
     delete row.error;
     delete row.canReload;
     this.publish();
-    job.done = this.run(plan, row, download, stop.signal)
+    job.done = this.run(plan, row, download, stop.signal, mode)
       .catch(async (e) => {
         await this.refresh(plan, row);
         if (!stop.signal.aborted) {
@@ -226,13 +244,14 @@ export class EditorModelService {
     return job;
   }
   private markFailed(row: EditorModelInfo, error: unknown) {
+    delete row.inMemory;
     delete row.backend;
     row.canReload = !(error instanceof EditorFileError) && row.phase === 'installed';
     row.error = row.canReload ? 'The model could not start. Free some memory, try a smaller model or reload it.' : fileFailure(error);
     row.phase = 'error';
   }
 
-  private async run(plan: EditorPlan, row: EditorModelInfo, download: boolean, signal: AbortSignal) {
+  private async run(plan: EditorPlan, row: EditorModelInfo, download: boolean, signal: AbortSignal, mode: 'restore' | 'activate') {
     if (download) {
       let last = 0;
       await this.deps.files.install(plan, signal, (received, verifying) => {
@@ -255,7 +274,8 @@ export class EditorModelService {
       plan,
       (backend) => {
         if (!signal.aborted) {
-          row.backend = backend;
+          row.inMemory = !!backend;
+          if (backend) row.backend = backend;
           this.publish();
         }
       },
@@ -272,12 +292,12 @@ export class EditorModelService {
       }
     );
     try {
-      await runtime.load(signal);
+      await runtime.load(signal, mode);
       signal.throwIfAborted();
       const detach = this.deps.device.attach(runtime);
       this.current = { target: plan.target, runtime, detach };
       row.phase = 'ready';
-      await this.deps.files.retireOlder(plan).catch(() => {});
+      if (mode === 'activate') await this.deps.files.retireOlder(plan).catch(() => {});
     } catch (e) {
       await runtime.close();
       throw e;

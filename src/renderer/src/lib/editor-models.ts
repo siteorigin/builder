@@ -6,7 +6,7 @@ import { shellRole } from './remote-session';
 
 /** Follow only when a surface needs the editor models. A delayed status read
  * must not replace newer progress, including a switch to a different size. */
-export function useEditorModels(follow: boolean) {
+export function useEditorModels(follow: boolean, refreshMemory = false) {
   const [state, setState] = useState<EditorModelStatus | null>(null);
   useEffect(() => {
     if (!follow || !api.app?.editorModels) {
@@ -18,12 +18,22 @@ export function useEditorModels(follow: boolean) {
       if (!stopped && Array.isArray(next?.models)) setState((old) => (old && old.sequence > next.sequence ? old : next));
     };
     const off = api.on('app:editorModels', show);
-    void Promise.resolve(api.app.editorModels()).then(show, () => {});
+    const read = () => void Promise.resolve(api.app.editorModels()).then(show, () => {});
+    read();
+    // The recommendation can change while Settings is open. Other surfaces
+    // only need installation and activation events.
+    const refresh = () => {
+      if (!document.hidden) read();
+    };
+    const timer = refreshMemory ? window.setInterval(refresh, 15_000) : undefined;
+    if (refreshMemory) window.addEventListener('focus', refresh);
     return () => {
       stopped = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
       off?.();
     };
-  }, [follow]);
+  }, [follow, refreshMemory]);
   return follow ? state : null;
 }
 

@@ -9,6 +9,10 @@ import { formatBytes } from '../lib/storage';
 import { useOffline } from '../lib/connection';
 import './EditorModels.css';
 
+function memoryGB(bytes: number) {
+  return (bytes / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' GB';
+}
+
 function engine(info: EditorModelInfo, status: EditorModelStatus) {
   if (info.backend === 'cpu') return 'CPU';
   if (info.backend === 'vulkan') return 'Vulkan GPU';
@@ -27,6 +31,7 @@ function describe(info: EditorModelInfo, status: EditorModelStatus, chosen: bool
     case 'loading':
       return status.platform === 'win32-x64' ? 'Preparing the model… The first start can take a minute.' : 'Starting on this computer…';
     case 'ready':
+      if (!info.inMemory) return chosen ? 'Default for new chats. Loads on your next request.' : 'Loads on your next request.';
       return chosen ? 'Default for new chats' : 'Ready on this computer';
     case 'installed':
       return chosen ? 'Start the model to use it for new chats' : 'Downloaded';
@@ -92,7 +97,12 @@ export function EditorModels({ status }: { status: EditorModelStatus | null }) {
                 Download a size and choose <strong>Use for new chats</strong>. Once the model is ready, open a new chat or select{' '}
                 {STUDIO_ONE} in an existing chat to make small edits offline.
               </p>
-              <p>These preview models run on this computer. Theme search and image descriptions use separate settings.</p>
+              <p className="editor-model-memory">
+                This computer has {memoryGB(status.memory.total)} of memory, with about {memoryGB(status.memory.available)} available.{' '}
+                {status.recommended
+                  ? 'Studio frees memory when the model is idle.'
+                  : 'Memory is low. Close other apps before starting a model.'}
+              </p>
               {inChat && <p>Wait for the current request to finish before switching models.</p>}
             </div>
             {status.models.map((info) => {
@@ -208,6 +218,19 @@ export function EditorModels({ status }: { status: EditorModelStatus | null }) {
                           )}
                         </>
                       )}
+                      {phase === 'ready' && info.inMemory && (
+                        <Tooltip label="Keep the download and load it again on your next request">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            aria-label={'Free memory used by ' + name}
+                            disabled={locked || inChat}
+                            onClick={() => void change(info, 'unload')}
+                          >
+                            Free memory
+                          </button>
+                        </Tooltip>
+                      )}
                       {!running && !starting && (received > 0 || failed || update) && (
                         <Tooltip label={'Remove ' + name}>
                           <button
@@ -238,7 +261,8 @@ export function EditorModels({ status }: { status: EditorModelStatus | null }) {
               );
             })}
             <p className="settings-row">
-              SiteOrigin fine-tuned {STUDIO_ONE} for editing websites. Each download includes the Apache 2.0 license and notices.
+              SiteOrigin fine-tuned {STUDIO_ONE} for editing websites. Each download includes the Apache 2.0 license and notices. Theme
+              search and image descriptions use separate settings.
             </p>
             {(!status.downloads || offline) && status.models.some((m) => m.phase !== 'ready' && m.phase !== 'installed') && (
               <p className="settings-row" role="status">

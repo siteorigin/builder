@@ -556,7 +556,7 @@ export const IPC = {
   'packs:reloadDev': ch('app.reloadDevThemes'),
   'app:getSettings': ch('app.getSettings'),
   'app:editorModels': ch('app.editorModels'),
-  'app:changeEditorModel': ch('app.changeEditorModel', editorTarget, oneOf('download', 'pause', 'reload', 'remove')),
+  'app:changeEditorModel': ch('app.changeEditorModel', editorTarget, oneOf('download', 'pause', 'reload', 'unload', 'remove')),
   'app:editorLocale': ch('app.editorLocale'),
   'app:gitRuntime': ch('app.gitRuntime'),
   'app:credentialProtection': ch('app.credentialProtection'),

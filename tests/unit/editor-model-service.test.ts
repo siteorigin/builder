@@ -33,22 +33,28 @@ function prepare(installed: LocalStudent[] = [], downloads = true, update?: Loca
       installedBytes.delete(p.target);
     })
   };
+  const memory = vi.fn(() => ({ total: 16 * 1024 ** 3, available: 6 * 1024 ** 3 }));
   const load = vi.fn<LoadedEditor['load']>(async () => {});
+  const unload = vi.fn(async () => {});
   const close = vi.fn(async () => {});
-  const create = vi.fn((p: EditorPlan, update: (v: 'cpu') => void, _unavailable: (error: unknown) => void): LoadedEditor => ({
+  const create = vi.fn((p: EditorPlan, update: (v: 'cpu' | undefined) => void, _unavailable: (error: unknown) => void): LoadedEditor => ({
     target: p.target,
     windowTokens: 16384,
     close,
     generate: vi.fn(),
-    async load(signal) {
-      await load(signal);
-      update('cpu');
+    async load(signal, mode) {
+      await load(signal, mode);
+      if (mode === 'activate') update('cpu');
+    },
+    async unload() {
+      await unload();
+      update(undefined);
     }
   }));
   const service = new EditorModelService({
     platform: 'linux-x64',
     downloads,
-    recommended: large,
+    memory,
     busy,
     create,
     device,
@@ -56,10 +62,44 @@ function prepare(installed: LocalStudent[] = [], downloads = true, update?: Loca
     emit: (s) => events.push(s)
   });
   const row = async (target: LocalStudent) => (await service.status()).models.find((m) => m.target === target)!;
-  return { device, service, files, create, load, close, row, saved, installedBytes, events };
+  return { device, service, files, create, load, unload, memory, close, row, saved, installedBytes, events };
 }
 
 describe('editor installations and the lifetime of a pinned chat', () => {
+  it('refreshes the recommendation without switching or downloading for a saved chat', async () => {
+    const { service, device, files, memory, create, row, load } = prepare([large, small]);
+    await service.sync(true, large, 'restore');
+    await vi.waitFor(() => expect(device.target).toBe(large));
+    expect(load.mock.calls[0][1]).toBe('restore');
+    expect((await row(large)).inMemory).toBeFalsy();
+    expect((await service.status()).recommended).toBe(large);
+    memory.mockReturnValue({ total: 16 * 1024 ** 3, available: 3 * 1024 ** 3 });
+    expect(await service.status()).toMatchObject({ recommended: small, active: large, memory: memory() });
+    memory.mockReturnValue({ total: 16 * 1024 ** 3, available: 1024 ** 3 });
+    expect(await service.status()).toMatchObject({ recommended: null, active: large });
+    expect(create).toHaveBeenCalledOnce();
+    expect(files.install).not.toHaveBeenCalled();
+    await service.dispose();
+  });
+  it('allows an idle model to rest without losing the selected size or deleting the installation', async () => {
+    let inChat = true;
+    const { service, device, files, unload, close, row } = prepare([large, small], false, undefined, () => inChat);
+    await service.sync(true, large);
+    await vi.waitFor(() => expect(device.target).toBe(large));
+    expect((await row(large)).inMemory).toBe(true);
+    await expect(service.act(large, 'unload')).rejects.toThrow(/request/);
+    inChat = false;
+    await service.act(small, 'unload');
+    expect(unload).not.toHaveBeenCalled();
+    await service.act(large, 'unload');
+    expect(unload).toHaveBeenCalledOnce();
+    expect(await row(large)).toMatchObject({ phase: 'ready', inMemory: false, backend: 'cpu' });
+    expect(device.target).toBe(large);
+    expect(files.remove).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    await service.dispose();
+  });
+
   it('keeps the working choice if another installed size fails, and can try it again offline', async () => {
     const { service, files, create, load, close, row, device } = prepare([small, large], false);
     await service.sync(true, small);

@@ -97,6 +97,9 @@ if (!live && !source) {
     await row(sizes[0]).waitFor();
     assert.equal(await win.locator('[data-editor-model]').count(), 2);
     assert.equal(await win.locator('.editor-model-intro > strong').innerText(), 'SiteOrigin Studio One');
+    const { memory } = await status();
+    assert.ok(memory.total > 0 && memory.available >= 0 && memory.available <= memory.total);
+    assert.match(await win.locator('.editor-model-memory').innerText(), /GB of memory.*available/u);
     for (const [target, size] of [
       ['local-0.8b', '0.8B'],
       ['local-2b', '2B']
@@ -128,6 +131,7 @@ if (!live && !source) {
     assert.equal(last.model.id, 'siteorigin-qwen3.5-' + target.slice(6));
     assert.equal(last.model.label, target === 'local-2b' ? 'Studio One 2B' : 'Studio One 0.8B');
     assert.equal(answer.canUndo, true);
+    assert.equal((await status()).models.find((m) => m.target === target).inMemory, true);
     assert.equal(answer.usage?.reasoningTokens, undefined);
     const expected = structuredClone(initial);
     hero(expected).props.heading = text;
@@ -282,12 +286,23 @@ if (!live && !source) {
       await action(target, 'Use');
       await ready(target, 'ready');
       await screenshot('ready-' + target);
+      step('free memory without changing the selected size ' + target);
+      await action(target, 'Free memory');
+      await eventually(async () => {
+        const s = await status();
+        assert.equal(s.active, target);
+        const model = s.models.find((m) => m.target === target);
+        assert.equal(model.phase, 'ready');
+        assert.equal(model.inMemory, false);
+        assert.match(await row(target).innerText(), /Loads on your next request/u);
+      });
       await session.win.keyboard.press('Escape');
       await edit(target, false);
       await finish();
       step('cold start offline with ' + target);
       await open(false);
       await ready(target, 'ready');
+      assert.ok(!(await status()).models.find((m) => m.target === target).inMemory);
       await edit(target, true);
       if (process.env.SITEORIGIN_TEST_MODEL_TASKS === '1') await checkOfflineTools(target);
       if (target !== sizes.at(-1)) {

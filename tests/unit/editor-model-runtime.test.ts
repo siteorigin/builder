@@ -42,7 +42,7 @@ function setup() {
   });
   const pool = { run, trim: vi.fn(), stop: vi.fn() };
   const unavailable = vi.fn();
-  const runtime = new EditorRuntime(plan, files, pool as unknown as ThreadPool, backend, unavailable, open, 50);
+  const runtime = new EditorRuntime(plan, files, pool as unknown as ThreadPool, backend, unavailable, open, () => 50);
   return { runtime, unavailable, files, gpu, cpu, open, pool, backend, decode, encode };
 }
 
@@ -330,6 +330,51 @@ describe('the token pipe to a verified native model', () => {
       expect((await turn(23_553)).at(-1)).toMatchObject({ type: 'error', code: 'invalid_request' });
       expect(gpu.generate.mock.calls.map(([, limit]) => limit)).toEqual([1024, 1024, 1024, 1024]);
     } finally {
+      await runtime.close();
+    }
+  });
+  it('verifies a saved selection without starting a helper or tokenizer, then rechecks on first use', async () => {
+    const { runtime, files, open, pool, backend } = setup();
+    try {
+      await runtime.load(signal(), 'restore');
+      expect(files.verify).toHaveBeenCalledOnce();
+      expect(pool.run).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+      const result = await collect(runtime.generate(input(), signal()));
+      expect(result.at(-1)).toMatchObject({ text: 'OK' });
+      expect(files.verify).toHaveBeenCalledTimes(2);
+      expect(open).toHaveBeenCalledOnce();
+      await runtime.unload();
+      expect(backend).toHaveBeenLastCalledWith(undefined);
+      expect(pool.trim).toHaveBeenCalledOnce();
+      await collect(runtime.generate(input(), signal()));
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(backend).toHaveBeenLastCalledWith('vulkan');
+    } finally {
+      await runtime.close();
+    }
+  });
+  it('waits for the idle helper to exit before the next turn can allocate another model', async () => {
+    vi.useFakeTimers();
+    const { runtime, open, gpu } = setup();
+    let finish!: () => void;
+    const closed = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    gpu.close.mockImplementationOnce(() => closed);
+    try {
+      await runtime.load(signal());
+      await vi.advanceTimersByTimeAsync(55);
+      expect(gpu.close).toHaveBeenCalledOnce();
+      const reply = collect(runtime.generate(input(), signal()));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(open).toHaveBeenCalledOnce();
+      expect(gpu.generate).not.toHaveBeenCalled();
+      finish();
+      await reply;
+      expect(open).toHaveBeenCalledTimes(2);
+    } finally {
+      finish();
       await runtime.close();
     }
   });

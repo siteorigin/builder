@@ -60,7 +60,7 @@ const ENTRY = [
   '    const target = "local-2b";',
   '    const ready = offlinePhase === "ready";',
   '    Object.assign(settings.ai, { enabled: true, editorModel: target, routing: ready ? "fixed" : "automatic" });',
-  '    window.bridge.answers["app.editorModels"] = () => ({ sequence: 1, platform: "darwin-arm64", downloads: false, recommended: target, active: ready ? target : null, models: [{ target, phase: offlinePhase, bytes: 1000, received: 1000, version: "test", canReload: offlinePhase === "error" }] });',
+  '    window.bridge.answers["app.editorModels"] = () => ({ sequence: 1, platform: "darwin-arm64", downloads: false, memory: { total: 16 * 1024 ** 3, available: 7 * 1024 ** 3 }, recommended: target, active: ready ? target : null, models: [{ target, inMemory: ready, phase: offlinePhase, bytes: 1000, received: 1000, version: "test", canReload: offlinePhase === "error" }] });',
   '    window.setReplyBusy = (busy) => flushSync(() => useStore.setState({ aiRuns: busy ? { active: {} } : {} }));',
   '  }',
   '  window.bridge.settings = settings;',
@@ -238,6 +238,20 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
       expect(await defaultChoice()).toBe('Automatic routing');
     }
   );
+
+  it('shows available memory and keeps Free memory disabled during a reply', async () => {
+    await mount([free(), hosted('openai', true)], 'openai', undefined, undefined, { offlinePhase: 'ready' });
+    const freeMemory = page.getByRole('button', { name: 'Free memory used by Studio One 2B', exact: true });
+    await expect.poll(() => page.locator('.editor-model-memory').innerText()).toContain('16 GB of memory, with about 7 GB available');
+    await page.evaluate('window.setReplyBusy(true)');
+    expect(await freeMemory.isDisabled()).toBe(true);
+    await page.evaluate('window.setReplyBusy(false)');
+    await freeMemory.click();
+    await expect
+      .poll(() => page.evaluate('window.bridge.calls.filter(([key]) => ["app.setSettings", "app.changeEditorModel"].includes(key))'))
+      .toEqual([['app.changeEditorModel', 'local-2b', 'unload']]);
+    expect(await defaultChoice()).toBe('Studio One');
+  });
 
   it('protects a Studio One reply from a change of default and opens the choice again when idle', async () => {
     await mount([free(), hosted('openai', true)], 'openai', undefined, undefined, { offlinePhase: 'ready' });

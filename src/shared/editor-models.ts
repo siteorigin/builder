@@ -19,9 +19,17 @@ export interface EditorModelInfo {
   phase: EditorModelPhase;
   /** Last successfully tested engine for this installation in the current app session. */
   backend?: EditorBackend;
+  /** A ready chat can be on standby, with no model in memory. */
+  inMemory?: boolean;
   /** A startup failure can be retried without a network request. */
   canReload?: boolean;
   error?: string;
+}
+
+export interface EditorMemory {
+  /** Physical or process limit, and currently available memory, in bytes. */
+  total: number;
+  available: number;
 }
 
 export interface EditorModelStatus {
@@ -29,10 +37,11 @@ export interface EditorModelStatus {
   platform: EditorModelPlatform | null;
   /** Available even when offline. Download permission is checked only on an explicit download. */
   downloads: boolean;
-  recommended: LocalStudent;
+  memory: EditorMemory;
+  recommended: LocalStudent | null;
   models: EditorModelInfo[];
   active: LocalStudent | null;
   unavailable?: string;
 }
 
-export type EditorModelAction = 'download' | 'pause' | 'reload' | 'remove';
+export type EditorModelAction = 'download' | 'pause' | 'reload' | 'unload' | 'remove';

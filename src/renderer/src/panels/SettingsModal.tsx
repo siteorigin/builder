@@ -302,7 +302,7 @@ export function SettingsModal() {
   // With AI features off main answers no question about the server, so nothing is asked, and what was known is dropped:
   // turned back on, the server is asked afresh rather than showing an answer from before, or the refusal (#3769).
   const aiOnNow = aiFeaturesOn({ settings });
-  const editorModels = useEditorModels(!!settings && aiOnNow && (tab === 'ai' || tab === 'downloads'));
+  const editorModels = useEditorModels(!!settings && aiOnNow && (tab === 'ai' || tab === 'downloads'), true);
   const inChat = useStore((s) => !!s.runStatus || Object.keys(s.aiRuns ?? {}).length > 0);
   // What Write with AI sends of a picture as the saved Settings stand (#4265): the chat's model may not be the one.
   const describerNow = useDescriberChoice(!!settings && aiOnNow && tab === 'ai');

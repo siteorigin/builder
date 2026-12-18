@@ -9,12 +9,14 @@ import type { TokenTask } from '../thread-tasks/editor-tokens';
 import type { EditorPlan } from './catalogue';
 import type { EditorFiles } from './files';
 import { EDITOR_CONTEXT, EDITOR_OUTPUT } from '@shared/editor-models';
+import { editorIdleDelay, editorMemory } from './memory';
 import { openNative, type NativeReply, type NativeSession } from './native';
 import { QWEN35_EOS, parseQwen35Reply, Qwen35WireError, renderQwen35Prompt } from './qwen35-wire';
 
 type Tokens = typeof import('../thread-tasks/editor-tokens').default;
 export interface LoadedEditor extends LoadedStudent {
-  load(signal: AbortSignal): Promise<void>;
+  load(signal: AbortSignal, mode: 'restore' | 'activate'): Promise<void>;
+  unload(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -91,43 +93,56 @@ export class EditorRuntime implements LoadedEditor {
     private readonly plan: EditorPlan,
     private readonly files: Pick<EditorFiles, 'verify' | 'path'>,
     private readonly pool: ThreadPool,
-    private readonly backend: (value: EditorBackend) => void,
+    private readonly backend: (value: EditorBackend | undefined) => void,
     private readonly unavailable: (error: unknown) => void,
     private readonly open = openNative,
-    private readonly idleMs = 180_000
+    private readonly idleMs: () => number = () => editorIdleDelay(editorMemory())
   ) {
     this.target = plan.target;
     this.sectionEdits = plan.sectionEdits;
     this.sectionInserts = plan.sectionInserts;
     this.pageEvidence = plan.pageEvidence;
   }
-  private run<T>(signal: AbortSignal, task: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    const stop = AbortSignal.any([signal, this.lifetime.signal]);
-    const next = this.queue.then(async () => {
-      stop.throwIfAborted();
-      clearTimeout(this.timer);
-      try {
-        return await task(stop);
-      } finally {
-        if (!this.lifetime.signal.aborted) {
-          this.timer = setTimeout(() => {
-            void this.release();
-            this.pool.trim();
-          }, this.idleMs);
-          this.timer.unref?.();
-        }
-      }
-    });
+  private serialize<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(task);
     this.queue = next.then(
       () => {},
       () => {}
     );
     return next;
   }
+  private run<T>(signal: AbortSignal, task: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const stop = AbortSignal.any([signal, this.lifetime.signal]);
+    return this.serialize(async () => {
+      stop.throwIfAborted();
+      clearTimeout(this.timer);
+      try {
+        return await task(stop);
+      } finally {
+        if (this.session?.ended) await this.release();
+        if (this.session && !this.lifetime.signal.aborted) {
+          this.timer = setTimeout(() => void this.unload(), this.idleMs());
+          this.timer.unref?.();
+        }
+      }
+    });
+  }
+  /** Queue the entire shutdown. A chat arriving as the timer fires must wait
+   * for the old process to exit before it can open a replacement. */
+  unload() {
+    return this.serialize(async () => {
+      clearTimeout(this.timer);
+      this.pool.trim();
+      await this.release();
+    });
+  }
   private async release() {
     const current = this.session;
     this.session = undefined;
-    await current?.close();
+    if (current) {
+      await current.close();
+      this.backend(undefined);
+    }
   }
   async close() {
     this.lifetime.abort();
@@ -165,8 +180,14 @@ export class EditorRuntime implements LoadedEditor {
       prepare: () => ({ value: { file: join(this.files.path(this.plan), 'tokenizer.json'), ...op } satisfies TokenTask })
     });
   }
-  async load(signal: AbortSignal) {
+  async load(signal: AbortSignal, mode: 'restore' | 'activate' = 'activate') {
     await this.run(signal, async (stop) => {
+      // Check saved files on launch, but don't run the helper or keep the
+      // weights resident until an editor request actually needs them.
+      if (mode === 'restore') {
+        await this.files.verify(this.plan, stop);
+        return;
+      }
       await this.ready(stop);
       const test = await this.tokens(stop, { encode: '<|im_end|>' });
       if (typeof test === 'string' || test.length !== 1 || test[0] !== QWEN35_EOS) throw new Error('The editor tokenizer could not start.');
