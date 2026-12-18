@@ -18,7 +18,15 @@ import {
   syncedProvider,
   type Machine
 } from '../../src/main/project/backup-status';
-import { backupsOffMachine, backupSummary, lackingNote, type AutomaticBackup, type BackupStatus } from '@shared/backup';
+import {
+  backupsOffMachine,
+  backupSummary,
+  FIRST_MAKING,
+  lackingNote,
+  type AutomaticBackup,
+  type BackupStatus
+} from '@shared/backup';
+import { dayAndTime, lowerDay } from '@shared/when';
 
 const dirs: string[] = [];
 const temp = () => {
@@ -311,20 +319,36 @@ describe('what the status says', () => {
     ...over
   });
   const status = (over: Partial<BackupStatus> = {}): BackupStatus => ({ copies: [], automatic: null, ...over });
+  // A time as the facts say it, and inside a sentence.
+  const when = (at: number) => dayAndTime(new Date(at).toISOString());
+  const inSentence = (at: number) => {
+    const said = when(at);
+    const cut = said.lastIndexOf(', ');
+    return `${lowerDay(said.slice(0, cut))} at ${said.slice(cut + 2)}`;
+  };
+  const SAME_DRIVE = 'The backup folder is on the same drive as the project, so losing this computer loses both.';
 
   it('never calls a backup made without files the site uses good, and says which one has them (#6349)', () => {
-    const lacking = auto({ lacking: 10, lastWith: ['storefront-backup-2026-12-09T09-00-00Z-def456.zip'] });
-    expect(backupSummary(status({ automatic: lacking }))).toMatchObject({
-      tone: 'warn',
-      title: 'The newest backup is missing files the site uses.',
-      detail: expect.stringContaining('made without 10 files the site uses')
-    });
+    const kept = 'storefront-backup-2026-12-09T09-00-00Z-def456.zip';
+    const lacking = auto({ lacking: 10, lastWith: [kept] });
+    const s = backupSummary(status({ automatic: lacking }));
+    expect(s).toMatchObject({ tone: 'warn', title: 'The newest backup is missing 10 files the site uses.' });
+    expect(s.advice).toBe(
+      'The files are gone or damaged in the project: open Project health to put them back. The last backup made with them is kept as well until a backup has them again.'
+    );
+    expect(s.facts).toContainEqual({ label: 'With the missing files', value: kept, file: true });
+    // Another verdict first: what is missing is still said whole, with what to do, and never called the last good one.
     const failed = backupSummary(status({ automatic: { ...lacking, failure: { message: 'The drive is full.', at: 0 } } }));
-    expect(failed.tone).toBe('danger');
-    expect(failed.detail).toMatch(/^The drive is full\. The last backup was made /);
-    expect(failed.detail).not.toContain('last good backup');
-    expect(failed.detail).toContain(
-      'The last backup made with them, storefront-backup-2026-12-09T09-00-00Z-def456.zip, is kept as well until a backup has them again.'
+    expect(failed).toMatchObject({ tone: 'danger', title: 'The last automatic backup failed.' });
+    expect(failed.advice).toBe(
+      'The drive is full. The newest backup is also missing 10 files the site uses: open Project health to put them back. The last backup made with them is kept as well until a backup has them again.'
+    );
+    expect(failed.advice).not.toContain('last good backup');
+    expect(failed.facts[0]).toMatchObject({ label: 'Newest backup', note: 'when last checked' });
+    const held = { ...lacking, waiting: 'The AI is at work.' };
+    expect(backupSummary(status({ automatic: held })).advice).toContain('The newest backup is also missing 10 files the site uses');
+    expect(backupSummary(status({ automatic: { ...lacking, unrecorded: 'Couldn’t record it.' } })).advice).toContain(
+      'The newest backup is also missing 10 files the site uses'
     );
   });
 
@@ -342,6 +366,13 @@ describe('what the status says', () => {
       'The last backups made with some of them, d.zip, c.zip, b.zip and 1 more, are kept as well until a backup has them again. No backup this computer made in the folder has the other one.'
     );
     expect(lackingNote(1, [], 1)).toMatch(/put it back\. No backup this computer made in the folder has it\.$/);
+    // In the status, the backups kept are a fact, labelled for whether they have all the files.
+    const some = backupSummary(status({ automatic: auto({ lacking: 3, lastWith: ['b.zip'], unheld: 2 }) }));
+    expect(some.facts).toContainEqual({ label: 'With some of them', value: 'b.zip', file: true });
+    expect(some.advice).toContain('No backup this computer made in the folder has the other 2.');
+    expect(backupSummary(status({ automatic: auto({ lacking: 1, unheld: 1 }) })).advice).toContain(
+      'No backup this computer made in the folder has it.'
+    );
   });
 
   it('says which backup kept for a file the newest lacks couldn’t be checked, beside the one before it (#6433)', () => {
@@ -351,44 +382,69 @@ describe('what the status says', () => {
     expect(lackingNote(3, ['b.zip', 'a.zip'], 1, ['b.zip', 'a.zip'])).toContain(
       'b.zip and a.zip couldn’t be read to check that they are undamaged: they may be held online only. No backup this computer made in the folder has the other one.'
     );
+    const one = backupSummary(status({ automatic: auto({ lacking: 2, lastWith: ['b.zip', 'a.zip'], unsure: ['b.zip'] }) }));
+    expect(one.facts).toContainEqual({
+      label: 'With the missing files',
+      value: 'b.zip, a.zip',
+      file: true,
+      note: 'b.zip couldn’t be checked',
+      noteWarn: true
+    });
+    const all = backupSummary(status({ automatic: auto({ lacking: 2, lastWith: ['b.zip', 'a.zip'], unsure: ['b.zip', 'a.zip'] }) }));
+    expect(all.facts.at(-1)).toMatchObject({ note: 'they couldn’t be checked', noteWarn: true });
   });
 
   it('warns when nothing is kept off this computer, of the editable project', () => {
     const s = backupSummary(status());
-    expect(s.tone).toBe('warn');
-    expect(s.title).toBe('Only on this computer.');
-    expect(s.detail).toContain('No backup or synced copy');
-    expect(s.detail).not.toMatch(/\bGit\b/);
-    expect(s.detail).toMatch(/the editable project goes with it\.$/);
+    expect(s).toMatchObject({ tone: 'warn', title: 'Only on this computer.', facts: [], detail: '' });
+    expect(s.advice).toContain('No backup or synced copy');
+    expect(s.advice).not.toMatch(/\bGit\b/);
+    expect(s.advice).toMatch(/the editable project goes with it\.$/);
   });
 
   it('is a copy off this computer for a Git remote or a synced folder, said as found, not as checked', () => {
     const git = backupSummary(status({ copies: [{ kind: 'git', host: 'github.com' }] }));
-    expect(git).toMatchObject({ tone: 'ok', title: 'A copy is kept off this computer.' });
-    expect(git.detail).toContain('Commit and push to keep that copy up to date.');
+    expect(git).toMatchObject({ tone: 'ok', title: 'Pushed commits are kept off this computer.' });
+    expect(git.advice).toContain('Commit and push to keep that copy up to date.');
     expect(backupSummary(status({ copies: [{ kind: 'synced', provider: 'Dropbox' }] }))).toMatchObject({
       tone: 'ok',
-      detail: 'The project folder is in Dropbox, which keeps a copy while it syncs.'
+      title: 'The project folder syncs to Dropbox.',
+      advice: 'The project folder is in Dropbox, which keeps a copy while it syncs.'
     });
   });
 
-  it('is backed up off this computer only once a checked backup is in a folder on another disk or a synced one', () => {
-    // Another disk is said as one: a disk kept with this computer can be lost with it.
+  it('is backed up off this computer only once a checked backup is in a folder on another drive or a synced one', () => {
+    // Another drive answers losing this computer first, with the partition it isn't.
     const off = backupSummary(status({ automatic: auto() }));
-    expect(off).toMatchObject({ tone: 'ok', title: 'Backed up to another disk.' });
-    expect(off.detail).toContain('A disk kept with this computer, or another partition of its own drive, can be lost with it');
-    expect(backupSummary(status({ automatic: auto({ provider: 'Dropbox' }) })).title).toBe('Backed up off this computer.');
-    // With another copy off this computer as well, that is what is said first.
-    expect(backupSummary(status({ automatic: auto(), copies: [{ kind: 'git', host: 'github.com' }] })).title).toBe(
-      'Backed up off this computer.'
+    expect(off).toMatchObject({ tone: 'ok', title: 'Backed up to another drive.' });
+    expect(off.advice).toBe(
+      'If this computer is lost, they survive as long as that drive isn’t lost with it and is a drive of its own, not another partition of the project’s.'
     );
-    expect(off.detail).toContain('Every day, a ZIP file of the project goes to /Volumes/Backup, and the newest 7 are kept.');
-    expect(off.detail).toContain('The folder holds 3 of this project’s backups.');
+    // What there is to recover from, as facts.
+    expect(off.facts).toEqual([
+      { label: 'Newest backup', value: when(Date.UTC(2026, 11, 10, 9)) },
+      { label: 'In the folder', value: '3 backups' }
+    ]);
+    // A cloud drive's folder: where they are, and what follows once they have synced, not that they have.
+    expect(backupSummary(status({ automatic: auto({ provider: 'Dropbox' }) }))).toMatchObject({
+      title: 'Backups are in Dropbox.',
+      advice: 'Once they have synced, they can be recovered from another computer.'
+    });
+    // With a Git remote as well, the backups are still what is said first.
+    expect(backupSummary(status({ automatic: auto(), copies: [{ kind: 'git', host: 'github.com' }] })).title).toBe(
+      'Backed up to another drive.'
+    );
     expect(backupsOffMachine(auto({ sameDisk: true, provider: 'iCloud Drive' }))).toBe(true);
-    // None made yet, all gone from the folder, or the folder's disk unknown: not counted.
+    // None made yet, all gone from the folder, or the folder's drive unknown: not counted.
     expect(backupSummary(status({ automatic: auto({ lastAt: null, count: 0, newestFile: null }) }))).toMatchObject({
       tone: 'warn',
-      title: 'The first backup is on its way.'
+      title: 'The first backup is on its way.',
+      facts: [{ label: 'Newest backup', value: 'None yet', warn: true }]
+    });
+    expect(backupSummary(status({ automatic: auto({ lastAt: null, count: 0, newestFile: null, running: true }) }))).toMatchObject({
+      title: FIRST_MAKING,
+      advice: '',
+      facts: []
     });
     expect(backupSummary(status({ automatic: auto({ count: 0, newestAt: null, newestFile: null }) }))).toMatchObject({
       tone: 'warn',
@@ -397,57 +453,77 @@ describe('what the status says', () => {
     expect(backupsOffMachine(auto({ sameDisk: null }))).toBe(false);
   });
 
-  it('warns of backups on the same disk as the project, unless the folder syncs elsewhere', () => {
-    expect(backupSummary(status({ automatic: auto({ sameDisk: true }) }))).toMatchObject({
-      tone: 'warn',
-      title: 'Backups stay on this computer.'
-    });
+  it('warns of backups on the same drive as the project, whatever else holds a copy, unless the folder syncs elsewhere', () => {
+    const same = backupSummary(status({ automatic: auto({ sameDisk: true }) }));
+    expect(same).toMatchObject({ tone: 'warn', title: 'Backups stay on this computer.', detail: '' });
+    expect(same.advice).toBe(`${SAME_DRIVE} Choose a folder on another drive or in a cloud drive.`);
+    // A Git remote holds pushed commits, not these backups: said after, in the detail, and the warning stays.
+    const pushed = backupSummary(status({ automatic: auto({ sameDisk: true }), copies: [{ kind: 'git', host: 'github.com' }] }));
+    expect(pushed).toMatchObject({ tone: 'warn', title: 'Backups stay on this computer.', advice: same.advice });
+    expect(pushed.detail).toContain('Commit and push to keep that copy up to date.');
     expect(backupSummary(status({ automatic: auto({ sameDisk: true, provider: 'iCloud Drive' }) }))).toMatchObject({
       tone: 'ok',
-      detail: expect.stringContaining('/Volumes/Backup, which iCloud Drive syncs')
+      title: 'Backups are in iCloud Drive.'
     });
+    // Open read-only: the backups already made, and no fix that can't be made here.
+    const held = backupSummary(status({ automatic: auto({ sameDisk: true }), unavailable: 'This project is open read-only.' }));
+    expect(held.title).toBe('Backups already made stay on this computer.');
+    expect(held.advice).toBe(`This project is open read-only. ${SAME_DRIVE}`);
   });
 
   it('says the newest backup there is to recover from, apart from a newer one no longer in the folder (#6354)', () => {
     const lastAt = Date.UTC(2026, 11, 10, 19, 33, 35);
     const newestAt = Date.UTC(2026, 11, 10, 19, 33, 10);
-    const [last, newest] = [lastAt, newestAt].map((at) => new Date(at).toLocaleString());
     const moved = auto({ sameDisk: true, lastAt, newestAt, newerMissing: true, count: 1 });
-    const said = `The newest backup in the folder was made ${newest}. A newer one, made ${last}, can’t be found unchanged there.`;
-    expect(backupSummary(status({ automatic: moved })).detail).toContain(`${said} The folder holds 1 of this project’s backups.`);
+    const said = `A newer one, made ${inSentence(lastAt)}, can’t be found unchanged in the folder.`;
+    const s = backupSummary(status({ automatic: moved }));
+    expect(s.advice).toContain(said);
+    expect(s.facts).toEqual([
+      { label: 'Newest backup', value: when(newestAt) },
+      { label: 'In the folder', value: '1 backup' }
+    ]);
     // As a later backup fails too, and neither is called the last good one.
     const failure = { message: 'The drive is full.', at: lastAt + 1e9 };
-    expect(backupSummary(status({ automatic: { ...moved, failure } })).detail).toBe(`The drive is full. ${said}`);
+    expect(backupSummary(status({ automatic: { ...moved, failure } })).advice).toBe(`The drive is full. ${said}`);
     // What it lacks is said of it alone: the newer one may have been made with the files back in the project.
     const lacks = backupSummary(status({ automatic: { ...moved, lacking: 1, unheld: 1 } }));
     expect(lacks.title).toBe('The newest backup in the folder lacks files the site used.');
-    expect(lacks.detail).toMatch(/was made without a file the site used then\. No other backup in the folder has it\.$/);
-    expect(backupSummary(status({ automatic: { ...moved, lacking: 2, lastWith: ['a.zip'], failure } })).detail).toMatch(
-      /was made without 2 files the site used then\. a\.zip, also there, was made with them\.$/
+    expect(lacks.advice).toContain('was made without a file the site used then. No other backup in the folder has it.');
+    expect(backupSummary(status({ automatic: { ...moved, lacking: 2, lastWith: ['a.zip'], failure } })).advice).toContain(
+      'was made without 2 files the site used then. a.zip, also there, was made with them.'
     );
     const partly = { ...moved, lacking: 3, lastWith: ['b.zip', 'a.zip'], unheld: 1, unsure: ['b.zip'] };
-    expect(backupSummary(status({ automatic: partly })).detail).toContain(
+    expect(backupSummary(status({ automatic: partly })).advice).toContain(
       'b.zip and a.zip, also there, were made with all but 1 of them. b.zip couldn’t be read to check that it is undamaged'
     );
 
-    // None left: said first, though the folder is on the project's own disk.
+    // None left: said first, though the folder is on the project's own drive, with when the last one was made.
     const none = { ...moved, newestAt: null, newestFile: null, newerMissing: false, count: 0 };
-    const noneSaid = `None of this project’s backups can be found unchanged in the folder now. The last one was made ${last}.`;
-    const s = backupSummary(status({ automatic: none }));
-    expect(s).toMatchObject({ tone: 'warn', title: 'No backup is in the backup folder.' });
-    expect(s.detail).toContain(noneSaid);
-    expect(s.detail).not.toContain('The folder holds');
-    expect(s.detail).toContain('on the same disk as the project');
-    expect(backupSummary(status({ automatic: { ...none, failure } })).detail).toBe(`The drive is full. ${noneSaid}`);
+    const n = backupSummary(status({ automatic: none }));
+    expect(n).toMatchObject({ tone: 'warn', title: 'No backup is in the backup folder.' });
+    expect(n.advice).toBe(
+      'Back up now makes one. The folder is on the same drive as the project, so a backup made there is lost with this computer. Choose a folder on another drive or in a cloud drive.'
+    );
+    expect(n.facts).toEqual([{ label: 'Last one made', value: when(lastAt) }]);
+    // Another verdict first: that none is left is a fact of its own, never left to “Last one made”.
+    const failed = backupSummary(status({ automatic: { ...none, failure } }));
+    expect(failed).toMatchObject({ title: 'The last automatic backup failed.', advice: 'The drive is full.' });
+    expect(failed.facts).toEqual([
+      { label: 'In the folder', value: 'No backups', warn: true, note: 'when last checked' },
+      { label: 'Last one made', value: when(lastAt) }
+    ]);
+    const waiting = backupSummary(status({ automatic: { ...none, waiting: 'The AI is at work.' } }));
+    expect(waiting.title).toBe('A backup is due, but it is on hold.');
+    expect(waiting.facts[0]).toEqual({ label: 'In the folder', value: 'No backups', warn: true });
     // Still none while the next is being made.
     const making = backupSummary(status({ automatic: { ...none, running: true } }));
     expect(making.title).toBe('No backup is in the backup folder.');
-    expect(making.detail).toContain(`A backup is being made now. ${noneSaid}`);
-    // Backups there, on a disk that couldn’t be told from the project’s: neither none nor the first.
+    expect(making.advice).toMatch(/^A backup is being made now\. Back up now makes one\./);
+    // Backups there, on a drive that couldn’t be told from the project’s: neither none nor the first.
     expect(backupSummary(status({ automatic: auto({ sameDisk: null }) })).title).toBe('Backups may stay on this computer.');
   });
 
-  it('says a failure first, with when the last good backup was made', () => {
+  it('says a failure first, with when the newest backup was made as last seen', () => {
     const lastAt = Date.UTC(2026, 11, 9, 14, 30);
     const s = backupSummary(
       status({
@@ -455,12 +531,37 @@ describe('what the status says', () => {
         automatic: auto({ lastAt, failure: { message: 'The drive is gone.', at: lastAt + 1e9 } })
       })
     );
-    expect(s.tone).toBe('danger');
-    expect(s.detail).toMatch(/^The drive is gone\. The last good backup was made /);
-    expect(s.detail).toContain(new Date(lastAt).toLocaleString());
-    expect(s.detail).not.toContain(new Date(lastAt + 1e9).toLocaleString());
-    // Failing before any backup: no last good one is named.
-    expect(backupSummary(status({ automatic: auto({ lastAt: null, failure: { message: 'Gone.', at: 1 } }) })).detail).toBe('Gone.');
+    expect(s).toMatchObject({ tone: 'danger', title: 'The last automatic backup failed.' });
+    expect(s.advice).toMatch(/^The drive is gone\./);
+    expect(s.facts).toEqual([
+      { label: 'Newest backup', value: when(lastAt), note: 'when last checked' },
+      { label: 'In the folder', value: '3 backups', note: 'when last checked' }
+    ]);
+    // On the card, its own Back up now is the way to try again.
+    expect(backupSummary(status({ automatic: auto({ failure: { message: 'Gone.', at: 1 } }) }), { card: true }).advice).toBe(
+      'Gone. Back up now tries again.'
+    );
+    // Failing before any backup: no newest one is named.
+    expect(backupSummary(status({ automatic: auto({ lastAt: null, failure: { message: 'Gone.', at: 1 } }) }))).toMatchObject({
+      advice: 'Gone.',
+      facts: [{ label: 'Newest backup', value: 'None yet', warn: true }]
+    });
+  });
+
+  it('says records that can’t be read as what the owner can count on, with the reason after it (#6462)', () => {
+    const unreadable = 'This computer’s backup settings couldn’t be read (the file isn’t whole).';
+    const s = backupSummary(status({ unreadable, automatic: auto() }), { card: true });
+    expect(s).toMatchObject({ tone: 'danger', title: 'Backup settings can’t be changed for now.', detail: unreadable });
+    expect(s.advice).toBe(
+      'The backups already made stay in their folder, and the settings are read again shortly. Until then, the settings below are the ones last read.'
+    );
+    expect(backupSummary(status({ unreadable })).advice).not.toContain('settings below');
+  });
+
+  it('says a number to keep that can’t be used beside the choice on the card, and in the status elsewhere (#6459)', () => {
+    const s = status({ automatic: auto({ keep: null }) });
+    expect(backupSummary(s).advice).toContain('No backup is removed until you choose how many to keep in Backup settings');
+    expect(backupSummary(s, { card: true }).advice).not.toContain('how many to keep');
   });
 
   it('never joins facts with a middle dot or a character standing in for one', () => {
@@ -475,14 +576,17 @@ describe('what the status says', () => {
         ],
         automatic: auto()
       }),
+      status({ automatic: auto({ sameDisk: true }), copies: [{ kind: 'git', host: 'github.com' }] }),
       status({ automatic: auto({ failure: { message: 'Gone.', at: 1 } }) }),
       status({ automatic: auto({ newestAt: 1, newerMissing: true }) }),
-      status({ automatic: auto({ newestAt: null, newestFile: null, count: 0 }) })
+      status({ automatic: auto({ newestAt: null, newestFile: null, count: 0 }) }),
+      status({ automatic: auto({ lacking: 2, lastWith: ['b.zip', 'a.zip'], unsure: ['b.zip'] }) })
     ];
     for (const s of all) {
-      const { title, detail } = backupSummary(s);
+      const { title, advice, detail, facts } = backupSummary(s);
+      const said = [title, advice, detail, ...facts.flatMap((f) => [f.label, f.value, f.note ?? ''])].join(' ');
       // The folder's path aside, which is a path.
-      expect(`${title} ${detail}`.replaceAll('/Volumes/Backup', '')).not.toMatch(/[·•|]| [-–—/] /);
+      expect(said.replaceAll('/Volumes/Backup', '')).not.toMatch(/[·•|]| [-–—/] /);
     }
   });
 });
