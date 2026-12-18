@@ -14,7 +14,8 @@ import { type Leave, type Round, failForContext, revertAndFinish, stopAtLimit } 
 import { dropRouted, runTools } from './orchestrator-groups';
 import { addActivity, changedHere, readRevision, readState } from './orchestrator-project';
 import { UNCHANGED, hasPrivateContext } from './orchestrator-prompts';
-import { LIMITS, RETRY_WAIT_CAP_MS, addUsage, sleep } from './orchestrator-shared';
+import { LIMITS, type ProviderRetryCode, RETRY_WAIT_CAP_MS, addUsage, providerRecovered, sleep } from './orchestrator-shared';
+import type { ChatActivity } from '@shared/api';
 import { type SentStep, foldForRefusal, narrowTools, restoreHistory } from './orchestrator-window';
 
 /** Why a request's model over the network was not asked (#5178). */
@@ -83,6 +84,8 @@ export async function streamStep(
     expired = true;
     turn.abort();
   }, remaining());
+  // A provider retry still waiting to hear whether asking again worked (#6941): the model's first answer says it did.
+  let retrying: { step: ChatActivity; code: ProviderRetryCode } | null = null;
   try {
     for (let tries = 0; ; tries++) {
       let turnText = '';
@@ -126,6 +129,11 @@ export async function streamStep(
         if (ev.type !== 'error') {
           run.reached = true;
           heardSteers(attempt);
+          if (retrying) {
+            retrying.step.label = providerRecovered(retrying.code);
+            retrying = null;
+            owner.emitMessage(run, msg);
+          }
         }
         if (signal.aborted) throw new Error('Canceled');
         if (expired) break;
@@ -165,6 +173,7 @@ export async function streamStep(
           break;
         }
         a.status = 'done';
+        retrying = { step: a, code: err.code as ProviderRetryCode };
         continue;
       }
       failed = err;

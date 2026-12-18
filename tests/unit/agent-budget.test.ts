@@ -168,6 +168,32 @@ describe('run budget, parallel calls and validation', () => {
     expect(Date.now() - started).toBeLessThan(3000);
   });
 
+  it('says the connection came back once a provider retry is answered, not the error beside a check (#6941)', async () => {
+    const { run, events } = await setup([
+      () => [{ type: 'error', code: 'network', message: 'Could not reach the provider. Check your network connection.', retryAfterMs: 0 }],
+      () => finish('Done.')
+    ]);
+    const { result } = await run('Say hello');
+    expect(result?.status).not.toBe('failed');
+    const last = [...events].reverse().find((e) => e.message?.activities?.length)?.message;
+    const step = last?.activities?.find((a) => a.tool === 'provider');
+    expect(step).toMatchObject({ status: 'done', label: 'The connection to the provider came back.' });
+  });
+
+  it('keeps saying it is retrying while the retry has no answer yet', async () => {
+    const env = await setup([
+      () => [{ type: 'error', code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs: 15000 }],
+      () => finish('Done.')
+    ]);
+    const pending = env.run('Do something');
+    for (let i = 0; i < 200 && !env.events.some((e) => e.message?.activities?.some((a) => a.tool === 'provider')); i++)
+      await new Promise((r) => setTimeout(r, 10));
+    const step = [...env.events].reverse().find((e) => e.message?.activities?.some((a) => a.tool === 'provider'))?.message?.activities?.find((a) => a.tool === 'provider');
+    expect(step?.label).toMatch(/rate limiting requests\. Retrying/);
+    env.orch.stop();
+    await pending;
+  });
+
   /**
    * The real component compiler, plus one project rule the engine does not enforce on its own (a page must
    * have content), so a run can leave the project valid-but-failing and the repair loop has work to do.

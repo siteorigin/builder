@@ -87,6 +87,14 @@ export function plainFailure(code: ToolErrorCode): string {
   }
 }
 
+/** The temporary provider errors a run asks again after. */
+export type ProviderRetryCode = 'rate_limit' | 'overloaded' | 'network';
+
+/** What a provider retry's step says once asking again worked (#6941): the problem is over, so its error is not repeated. */
+export function providerRecovered(code: ProviderRetryCode): string {
+  return code === 'network' ? 'The connection to the provider came back.' : 'The provider was busy for a moment, then answered.';
+}
+
 export const LIMITS = {
   modelTurns: 50,
   toolCalls: 100,
