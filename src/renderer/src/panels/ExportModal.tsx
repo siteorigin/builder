@@ -1750,10 +1750,7 @@ export function ExportModal() {
       (!!hosting.binding?.server || !!connectedAccount(boundConnection, hosting.binding?.connectionId)) &&
       !hosting.refused.includes(boundConnection.provider),
     hosting.outcome?.kind === 'live' ? hosting.outcome.receipt.deployId : undefined,
-    // A rollback puts back files built with an earlier address: it carries none set since.
-    hosting.outcome?.kind === 'live' && !hosting.outcome.rolledBack && hosting.outcome.bindingId === hosting.binding?.id
-      ? hosting.outcome.report
-      : undefined
+    hosting.outcome?.report
   );
   // A publish from the toolbar this dialog was opened during held the variables' read back (#2650): read once it ends.
   const envRead = env.refresh;
@@ -2643,10 +2640,14 @@ export function ExportModal() {
     if (getState().snapshot?.designPuts !== seen) return void toast(DESIGN_CHANGED, 'info');
     publishLatest.current({}, undefined, { key: at, url });
   };
-  /** Check now under Your own domain: an address offered in place of the Public URL is asked for again too (#6871). */
+  /**
+   * Check now under Your own domain: the address is asked for again too, unless it is the Public URL already (#6871).
+   * One offered in its place may have moved on, and one that couldn't be read may be read now.
+   */
   const recheckAddress = () => {
     const { live, refresh } = addressNow.current;
-    if (live && publicUrlStanding(getState().snapshot?.state.site.baseUrl, live) === 'other') refresh();
+    const saved = getState().snapshot?.state.site.baseUrl;
+    if (live ? publicUrlStanding(saved, live) === 'other' : !publicUrlUnset(saved)) refresh();
   };
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
@@ -3341,9 +3342,11 @@ export function ExportModal() {
   const urlSetInReceipt =
     tab === 'publish' &&
     !!publicAddress.told &&
-    publicAddress.toldLive &&
     publicAddress.told === (state?.site.baseUrl ?? '') &&
     hosting.outcome?.kind === 'live' &&
+    // Not set since that publish, nor followed by a rollback, whose files were built before it (#6871).
+    hosting.outcome.report !== publicAddress.toldAfter &&
+    !hosting.outcome.rolledBack &&
     hosting.outcome.bindingId === hosting.binding?.id &&
     hosting.outcome.mode === mode
       ? publicAddress.told

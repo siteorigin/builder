@@ -10561,8 +10561,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await page.evaluate(`window.__settlePublish(${answer})`);
         await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe(outcome);
         await expect.poll(() => addressSet().innerText()).toContain(`Your website’s address is now ${NEW}`);
-        expect(await addressSet().innerText()).toContain('still need publishing');
+        expect(await addressSet().innerText()).toContain('once the website’s files are published');
         expect(await mismatch().count()).toBe(0);
+        expect(await page.evaluate('window.__reads')).toBe(2);
         expect(await page.evaluate('window.__getProject().site.baseUrl')).toBe(NEW);
         // The last successful publish is still shown, with its address.
         expect(await page.getByTestId('publish-receipt-url').allInnerTexts()).toEqual([LIVE]);
@@ -10573,7 +10574,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         expect(await builtWith()).toEqual([NEW, NEW]);
         await page.evaluate(`window.__settlePublish(${live({ receipt: { ...RECEIPT, deployId: 'dep-after-domain', url: `${NEW}/` } })})`);
         await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
-        await expect.poll(() => addressSet().innerText()).toContain('Search and sharing links now use');
+        await expect
+          .poll(() => page.getByTestId('publish-outcome').innerText())
+          .toContain('Search and sharing links now use this address.');
+        expect(await addressSet().count()).toBe(1);
       }
     );
 
@@ -10591,11 +10595,32 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => mismatch().count()).toBe(1);
       expect(await mismatch().innerText()).toContain('are set to point to www.test-studio.org');
       expect(await page.evaluate('window.__getProject().site.baseUrl')).toBe(NEW);
-      // Check now asks for the address too, so the offer goes once the host has moved on.
-      await page.evaluate(`window.__live = '${NEW}/'`);
-      await section().getByTestId('publish-domains-check').click();
+      // A check of its own asks only for the domains: nothing on screen goes from under the author.
+      const reads = await page.evaluate<number>('window.__reads');
+      const listed = (await domainCalls('domains')).length;
+      await page.evaluate(`window.__live = '${NEW}/'; window.dispatchEvent(new Event('focus'))`);
+      await expect.poll(async () => (await domainCalls('domains')).length).toBe(listed + 1);
+      await page.evaluate('new Promise((r) => setTimeout(r, 100))');
+      expect(await page.evaluate('window.__reads')).toBe(reads);
+      expect(await mismatch().count()).toBe(1);
+      // Check now asks for the address too, from the domain's own menu as well, so the offer goes once the host has moved on.
+      await choose('www.test-studio.org', 'Check now');
       await expect.poll(() => mismatch().count()).toBe(0);
-      await expect.poll(() => addressSet().innerText()).toContain('still need publishing');
+      await expect.poll(() => addressSet().innerText()).toContain('once the website’s files are published');
+    });
+
+    it('asks for an address that couldn’t be read again with Check now (#6871)', async () => {
+      await chooseNewlyLive(LIVE);
+      await page.evaluate("window.__liveAnswer = 'reject'");
+      await useIt();
+      await expect.poll(publishes).toBe(1);
+      await expect.poll(() => page.evaluate('window.__reads')).toBe(2);
+      await page.evaluate(`window.__settlePublish(${FAILS})`);
+      await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('failed');
+      expect(await mismatch().count()).toBe(0);
+      await page.evaluate('window.__liveAnswer = null');
+      await section().getByTestId('publish-domains-check').click();
+      await expect.poll(() => mismatch().count()).toBe(1);
     });
 
     it('never says an address set after a publish went live is in use before the next one (#6871)', async () => {
@@ -10607,7 +10632,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate(`window.__settlePublish(${live({ receipt: { ...RECEIPT, deployId: 'dep-own' } })})`);
       await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
       await mismatch().getByRole('button', { name: /^Use / }).click();
-      await expect.poll(() => addressSet().innerText()).toContain('still need publishing');
+      await expect.poll(() => addressSet().innerText()).toContain('once the website’s files are published');
       expect(await page.getByTestId('publish-outcome').innerText()).not.toContain('now use');
     });
 
