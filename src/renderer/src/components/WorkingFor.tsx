@@ -14,7 +14,7 @@ export function workingText(ms: number): string | null {
 }
 
 /** Looks at the clock every second; only a change of words renders again. */
-function everySecond(tick: () => void) {
+export function everySecond(tick: () => void) {
   const timer = setInterval(tick, 1000);
   return () => clearInterval(timer);
 }

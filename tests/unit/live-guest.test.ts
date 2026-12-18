@@ -987,6 +987,12 @@ describe('the host’s AI (#769)', () => {
     // Waiting for an answer, it is not working.
     g.socket().receive(aiEvent('ai:turn', { kind: 'turn', turn: turn('run-1', { status: 'awaiting-input' }) }));
     expect(g.manager.ai(joinId)).not.toHaveProperty('workingSince');
+    // At work again, then the connection drops: nothing is counted while nothing is heard of it.
+    g.socket().receive(aiEvent('ai:turn', { kind: 'turn', turn: turn('run-1', { workingMs: 95_000 }) }));
+    expect(g.manager.ai(joinId)).toHaveProperty('workingSince');
+    g.socket().drop();
+    expect(g.ai.at(-1)).not.toHaveProperty('workingSince');
+    expect(g.ai.at(-1)!.activeRunId).toBe('run-1');
   });
 
   it('sends an allowed request, follows its own turn as the host sends it, and stops or answers it', async () => {

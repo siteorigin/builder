@@ -1880,6 +1880,10 @@ export class LiveGuestManager {
     if (!join.reconnecting) {
       join.reconnecting = true;
       join.lostSince = now;
+      // Nothing is heard of its request while away, a question or its end included: no time is counted until the host
+      // says again how long it has worked (#6942).
+      if (join.ai.workingSince !== undefined)
+        this.setAi(join, { access: join.ai.access, turns: join.ai.turns, activeRunId: join.ai.activeRunId });
       this.failCalls(join, 'The connection to the live session dropped.');
       // Away from the relay, nothing is heard of the others, nor a pointer moving or leaving: none shows again until it
       // says where it is once this app is back.

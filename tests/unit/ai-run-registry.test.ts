@@ -164,6 +164,8 @@ describe('how long a request has worked (#6942)', () => {
       expect(total).toBeLessThan(120_000);
       resumed.release();
       await until(() => !env.orch.busy, 'the request to end');
+      // Once it has ended nothing is counted, and a request stopped from its question never counts again.
+      expect(since()).toBeUndefined();
     } finally {
       clock.mockRestore();
     }

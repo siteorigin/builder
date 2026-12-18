@@ -1934,6 +1934,12 @@ describe('the host’s AI for collaborators (#769)', () => {
       now += 60_000;
       h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Bigger now.') }));
       expect(workingMs()).toBe(105_000);
+      // A guest back from a dropped connection asks for the project, and is told its turn again as of now.
+      now += 15_000;
+      const sent = aiEvents(socket, 'ai:turn').length;
+      call(socket, 'again', 'project.snapshot');
+      await until(() => aiEvents(socket, 'ai:turn').length > sent, 'the turn again');
+      expect(workingMs()).toBe(120_000);
       h.manager.aiEvent(event('run-1', { kind: 'status', status: 'awaiting-input', mode: 'edit' }));
       expect(workingMs()).toBeUndefined();
     } finally {
