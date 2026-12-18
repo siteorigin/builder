@@ -2,7 +2,7 @@ import { importSpecifiers } from '@engine/component-package';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { hasStorefront, storefrontTemplate, TEMPLATE_KINDS, withStorefrontTemplates } from '@engine/storefront-templates';
 import { CSS_COMMENT } from '@engine/tokens';
-import { allTrees } from '@engine/tree';
+import { allTrees, subtreeIds } from '@engine/tree';
 import { siteTheme } from '@catalogue/index';
 import { RUNTIME_DIR } from '@generator/primitives';
 import { entryNounLower } from '@shared/collections';
@@ -10,7 +10,7 @@ import { defFile } from '@shared/component-paths';
 import { elementTextStyle, fallbackTextStyle } from '@shared/element-defaults';
 import { collectionLanguage, siteLanguage } from '@shared/languages';
 import { pagesShowing, type ShellPart } from '@shared/page-shell';
-import { shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
+import { shellLanguage, shellLanguages, shellMarkFor } from '@shared/shell-languages';
 import { ruleToken } from '@shared/start-styles';
 import { linkOf, TEXT_VAR_SUFFIXES, tokenVar } from '@shared/styles';
 import type { ComponentDefinition, GraphNode, OwnerRef, ProjectState } from '@shared/types';
@@ -74,11 +74,11 @@ function splitOutside(text: string, at: string): string[] {
 }
 
 /** The most ways one selector is read: past it, the rest are left out. */
-const MAX_WAYS = 64;
+const MAX_WAYS = 2000;
 
 /**
  * The classes an element's markup must have for a selector to match, for each way it can: `:is(.a, .b) h2` matches with
- * either. What `:not()` and `:has()` hold is no class of it.
+ * either. What `:not()` holds is no class of it.
  */
 export function classesNeeded(selector: string): string[][] {
   return splitOutside(selector, ',').flatMap((one) => {
@@ -93,7 +93,7 @@ export function classesNeeded(selector: string): string[][] {
       const from = end;
       while (end < one.length && depth) (one[end] === '(' ? depth++ : one[end] === ')' && depth--, end++);
       at = end;
-      if (/^(?:is|where|global|host)$/i.test(m[1])) {
+      if (/^(?:is|where|has|global|host)$/i.test(m[1])) {
         const inner = classesNeeded(one.slice(from, end - 1));
         ways = ways.flatMap((w) => inner.map((i) => [...w, ...i])).slice(0, MAX_WAYS);
       }
@@ -106,7 +106,8 @@ export function classesNeeded(selector: string): string[][] {
 
 /** Each declaration of a stylesheet with the selectors of the rules it is in, outermost first, read in one pass. */
 export function* declarations(css: string): Generator<{ selectors: string[]; text: string }> {
-  const text = css.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' ');
+  // A comment's opener inside a string opens none.
+  const text = css.replace(/"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|\/\*[\s\S]*?(?:\*\/|$)/g, (m) => (m[0] === '/' ? ' ' : m));
   const within: string[] = [];
   let from = 0;
   let parens = 0;
@@ -128,6 +129,17 @@ export function* declarations(css: string): Generator<{ selectors: string[]; tex
       }
     }
   }
+}
+
+/** The project file an import in the file `from` names, or null for a package's. */
+function importedFile(specifier: string, from: string): string | null {
+  const alias = /^[$#]lib\//.test(specifier);
+  if (!alias && !/^\.\.?\//.test(specifier)) return null;
+  const path = alias ? ['src', 'lib'] : from.split('/').slice(0, -1);
+  for (const part of (alias ? specifier.slice(5) : specifier).split('/'))
+    if (part === '..') path.pop();
+    else if (part !== '.') path.push(part);
+  return path.join('/');
 }
 
 /** Where a tree shows: every page, pages and archives by their names, and every page a layout makes; each by its identity. */
@@ -163,9 +175,13 @@ function shellShown(state: ProjectState, part: ShellPart): (nodeId: string) => S
   const tree = state.site.shell[part];
   const marks = shellLanguages(tree);
   const site = siteLanguage(state.site);
+  // Each node's language version, from one walk of the part ('' for the unmarked one).
+  const markOf = new Map<string, string>();
+  if (marks.length)
+    for (const root of tree.rootIds) for (const id of subtreeIds(tree, root)) markOf.set(id, shellLanguage(tree.nodes[root]) ?? '');
   const known = new Map<string | undefined, Shown | null>();
   return (nodeId) => {
-    const mark = shellMarkOf(tree, nodeId);
+    const mark = markOf.get(nodeId);
     const before = known.get(mark);
     if (before !== undefined) return before;
     const at: Shown = { named: new Map(), every: new Map() };
@@ -246,7 +262,7 @@ export function* textStyleReachSteps(project: ProjectState): Generator<void, Rec
   };
 
   // What the theme's base stylesheet gives a text style to: classes a component's markup can carry, or any element.
-  const byClass: Array<{ classes: string[]; styles: Set<string> }> = [];
+  const byClass: Array<{ classes: string[]; styles: Set<string>; met?: true }> = [];
   const base = new Set<string>();
   let read = 0;
   for (const { selectors, text } of declarations(siteTheme(state).baseCss ?? '')) {
@@ -260,14 +276,13 @@ export function* textStyleReachSteps(project: ProjectState): Generator<void, Rec
     let ways: string[][] = [[]];
     for (const selector of selectors) ways = ways.flatMap((w) => classesNeeded(selector).map((c) => [...w, ...c])).slice(0, MAX_WAYS);
     for (const classes of ways)
-      // A class of SiteOrigin Studio's own that none of the helpers below is known to write can be on any page.
-      if (classes.length && classes.every((c) => !c.startsWith('so-') || HELPER_CLASSES.has(c))) byClass.push({ classes, styles });
+      if (classes.length) byClass.push({ classes, styles });
       else for (const id of styles) base.add(id);
   }
   const classNames = new Set(byClass.flatMap((r) => r.classes));
   yield;
 
-  const byFile = new Map(Object.values(state.components).map((d) => [defFile(d).split('/').pop()!, d.id]));
+  const byFile = new Map(Object.values(state.components).map((d) => [defFile(d), d.id]));
   /** What one design reads itself, the classes its markup can carry, and the designs it renders. */
   interface Reads {
     styles: Set<string>;
@@ -284,7 +299,7 @@ export function* textStyleReachSteps(project: ProjectState): Generator<void, Rec
     if (!tagStyles.has(tag)) tagStyles.set(tag, typeof tag === 'string' ? elementTextStyle(state.tokens, texts, tag) : null);
     return tagStyles.get(tag);
   };
-  const readNode = (n: GraphNode, into: Reads) => {
+  const readNode = (n: GraphNode, into: Reads, ownDesign: boolean) => {
     if ('styles' in n) readValue(n.styles, into.styles);
     if (n.kind === 'instance') {
       into.inside.add(n.definitionId);
@@ -295,7 +310,7 @@ export function* textStyleReachSteps(project: ProjectState): Generator<void, Rec
     else if (n.kind === 'repeat' && n.filter) into.classes.add('so-filter__pill');
     if (n.kind === 'text' && !n.rich && n.styles?.base?.textStyle === undefined) {
       // Drawn in the site's style for its tag, else, for a heading that follows its tag's default, in the theme's.
-      const id = tagStyle(n.tag) ?? fallbackTextStyle(state.tokens, texts, n);
+      const id = tagStyle(n.tag) ?? (ownDesign ? fallbackTextStyle(state.tokens, texts, n) : undefined);
       if (id && ids.has(id)) into.styles.add(id);
     }
   };
@@ -310,16 +325,16 @@ export function* textStyleReachSteps(project: ProjectState): Generator<void, Rec
       classes: new Set(),
       inside: new Set(Array.isArray(def.dependencies) ? def.dependencies : [])
     };
-    for (const n of Object.values(def.tree?.nodes ?? {})) readNode(n, reads);
+    for (const n of Object.values(def.tree?.nodes ?? {})) readNode(n, reads, def.owner === 'project');
     for (const { option } of variantOptions(def)) readValue(option.styles, reads.styles);
     if (def.kind === 'code' && def.source) {
       readText(def.source, reads.styles);
       for (const c of classNames) if (new RegExp(`(?<![\\w-])${c}(?![\\w-])`).test(def.source)) reads.classes.add(c);
       for (const specifier of importSpecifiers(def.source)) {
-        const file = specifier.slice(specifier.lastIndexOf('/') + 1);
-        const id = byFile.get(file);
-        if (id && id !== def.id) reads.inside.add(id);
-        else if (specifier.includes('/runtime/')) helper(file, reads);
+        const file = importedFile(specifier, defFile(def));
+        const id = file && byFile.get(file);
+        if (id) reads.inside.add(id);
+        else if (file?.startsWith(`${RUNTIME_DIR}/`)) helper(file.slice(RUNTIME_DIR.length + 1), reads);
       }
     }
     // A design's generated file edited outside the app still takes that design's shared styles.
@@ -347,7 +362,11 @@ export function* textStyleReachSteps(project: ProjectState): Generator<void, Rec
       for (const c of reads.classes) classes.add(c);
       for (const d of reads.inside) inside.add(d);
     }
-    for (const rule of byClass) if (rule.classes.every((c) => classes.has(c))) for (const s of rule.styles) styles.add(s);
+    for (const rule of byClass)
+      if (rule.classes.every((c) => classes.has(c))) {
+        rule.met = true;
+        for (const s of rule.styles) styles.add(s);
+      }
     sections.set(defId, withFollowed(styles));
     return styles;
   }
@@ -387,6 +406,10 @@ export function* textStyleReachSteps(project: ProjectState): Generator<void, Rec
       const def = storefrontTemplate(state, kind);
       add(yield* sectionReads(def.id), def, at);
     }
+
+  // A class of SiteOrigin Studio's own that no section is known to write may still be on any page.
+  for (const rule of byClass)
+    if (!rule.met && rule.classes.some((c) => c.startsWith('so-') && !HELPER_CLASSES.has(c))) for (const id of rule.styles) base.add(id);
 
   const out: Record<string, TextStyleReach> = {};
   for (const [id, bySection] of found) {

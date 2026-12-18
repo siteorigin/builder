@@ -288,6 +288,10 @@ describe('which sections use a text style, and where (#6934)', () => {
     });
     place(s, s.pages[pages[0].id], 'n_outer', 'project.page');
     for (const id of ['text.stat', 'text.display', 'text.h4']) expect(says(s, id), id).toBe('Used by Outer on Home.');
+    // Another folder's file of the same name is not that design.
+    const outer = s.components['project.page'];
+    outer.source = `<script>import B from '../../parts/${file}';</script><B />`;
+    expect(says(s, 'text.display')).toBe('No section on this site uses this style.');
     // Statistic takes its size from Small, which takes it from Heading 3.
     const value = (size: string) => ({ family: 'serif', size, lineHeight: '1', weight: 400, tracking: '0' }) as never;
     s.tokens.overrides['text.stat'] = value('var(--so-text-small-size)');
@@ -314,7 +318,7 @@ describe('which sections use a text style, and where (#6934)', () => {
   it('works for another theme: its own text styles, shared classes and any metric', () => {
     const own = getTheme(createStarterState('blank', 'x', false).site.themeId);
     const text = (id: string, label: string) => ({ ...own.tokens.find((t) => t.id === 'text.h1')!, id, label });
-    const names = ['headline', 'kicker', 'caption', 'note'];
+    const names = ['headline', 'kicker', 'caption', 'note', 'title', 'foreign'];
     const theme = {
       ...structuredClone(own),
       id: 'harbour-test',
@@ -323,6 +327,7 @@ describe('which sections use a text style, and where (#6934)', () => {
       baseCss: [
         ':is(.h-title, .h-band) h2 { font-family: var(--so-text-headline-family); }',
         '.h-band { color: red; @media (min-width: 1px) { & .h-kicker:not(.h-plain) { letter-spacing: var(--so-text-kicker-tracking); } } }',
+        '.so-article-title { font-weight: var(--so-text-title-weight); } .so-unheard { font-weight: var(--so-text-foreign-weight); }',
         ':root { --caption: var(--so-text-caption-size); --so-text-note-size: max(12px, var(--so-text-note-size)); }'
       ].join('\n')
     } as ThemePack;
@@ -332,7 +337,7 @@ describe('which sections use a text style, and where (#6934)', () => {
       const { s: s0, pages } = site();
       const s = structuredClone(run(s0, insert(pages[0], 'cta.banner')));
       s.site.themeId = theme.id;
-      const markup = { Title: 'h-title', Band: 'h-band', Both: 'h-band h-kicker', Other: 'h-kicker' };
+      const markup = { Title: 'h-title', Band: 'h-band', Both: 'h-band h-kicker', Other: 'h-kicker so-article-title' };
       for (const [name, cls] of Object.entries(markup)) {
         code(s, `project.${name}`, name, `<section class="${cls}"><h2>x</h2></section>`);
         place(s, s.pages[pages[0].id], `n_${name}`, `project.${name}`);
@@ -341,6 +346,9 @@ describe('which sections use a text style, and where (#6934)', () => {
       expect(r['text.headline'].sections.map((x) => x.name)).toEqual(['Title', 'Band', 'Both']);
       expect(r['text.kicker'].sections.map((x) => x.name)).toEqual(['Both']);
       expect(says(s, 'text.caption')).toBe("The theme's base styles use it, on any page.");
+      // A theme's own so- class is the section's that writes it; one nothing here writes may be on any page.
+      expect(says(s, 'text.title')).toBe('Used by Other on Home.');
+      expect(says(s, 'text.foreign')).toBe("The theme's base styles use it, on any page.");
       expect(says(s, 'text.note')).toBe('No section on this site uses this style.');
     } finally {
       registerPacks(before);
@@ -361,14 +369,16 @@ describe('which sections use a text style, and where (#6934)', () => {
 describe('a theme’s stylesheet', () => {
   it('is read by the classes each way of matching a selector needs', () => {
     expect(classesNeeded('.a .b:not(.c), h1')).toEqual([['a', 'b'], []]);
+    expect(classesNeeded('article:has(.a) h2')).toEqual([['a']]);
+    expect(classesNeeded(Array.from({ length: 80 }, (_, i) => `.c${i}`).join(', ')).at(-1)).toEqual(['c79']);
     expect(classesNeeded(':is(.a, .b) > :where(h2, .c)')).toEqual([['a'], ['a', 'c'], ['b'], ['b', 'c']]);
   });
 
   it('is read in one pass, strings, comments and nested rules included', () => {
-    const css = `/* .x { a: b } */ .a { content: "}"; color: red; @media print { .b { margin: 0 } } padding: url(data:a;b) } ${' '.repeat(200_000)}`;
+    const css = `/* .x { a: b } */ .a { content: "}/*"; color: red; @media print { .b { margin: 0 } } padding: url(data:a;b) } ${' '.repeat(200_000)}`;
     const started = performance.now();
     expect([...declarations(css)]).toEqual([
-      { selectors: ['.a'], text: 'content: "}"' },
+      { selectors: ['.a'], text: 'content: "}/*"' },
       { selectors: ['.a'], text: 'color: red' },
       { selectors: ['.a', '.b'], text: 'margin: 0' },
       { selectors: ['.a'], text: 'padding: url(data:a;b)' }
