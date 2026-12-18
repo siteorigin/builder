@@ -68,6 +68,7 @@ import type { ChatFocusRequest } from '../lib/page-start';
 import type { ChatCodeAdd, ChatCodeFocus } from '../lib/chatCodeHandoff';
 import type { RelayClock } from '../lib/live-session';
 import type { ShopView } from '@shared/shop-view';
+import type { CompletedResponsiveCheck } from '@shared/responsive-check';
 import type {
   ComparisonList,
   PostTextAt,
@@ -835,6 +836,8 @@ export interface State {
     /** The way out it was left by, by its label: one page of several the finding is on. */
     via?: string;
   } | null;
+  /** The last responsive layout check completed in this opening (#6983), for Project health to list again when reopened. */
+  responsiveCheck: CompletedResponsiveCheck | null;
   /** This project's Get started list (shared/first-steps), or null for a project that has none. */
   firstSteps: FirstStepsRecord | null;
   /** This project's Personalize with AI card (#4996): closed for good, and the answers kept for a retry. */

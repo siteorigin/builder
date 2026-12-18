@@ -696,15 +696,16 @@ export function HealthModal() {
   });
   // Whether the item the author left to fix is still listed: once it isn't, carrying on starts at the one after it.
   const [resumeGone, setResumeGone] = useState(false);
-  useEffect(() => {
+  const findResumed = () => {
     if (!resume) return;
     const group = bodyRef.current?.querySelector(`[data-group="${CSS.escape(resume.group)}"]`);
     const rows = [...(group?.querySelectorAll<HTMLElement>('.health-row') ?? [])];
-    // A long list shows its first rows (Show more): one not among them may still be listed further on. A responsive
-    // check's results go with the dialog, so what it found is only known again once the page is checked again.
-    const partial = !!group?.querySelector('.health-more') || resume.group === 'responsive';
+    // A long list shows its first rows (Show more): one not among them may still be listed further on. The responsive
+    // check lists nothing while it measures, so what it finds is not known yet.
+    const partial = !!group?.querySelector('.health-more') || (resume.group === 'responsive' && !rows.length);
     setResumeGone(!partial && !rows.some((r) => rowIdentity(r) === resume.text));
-  });
+  };
+  useEffect(findResumed);
   // Settling a problem (or removing a saved copy) removes the row holding the focused button, and one that failed may
   // have left focus nowhere: a settled file's place goes to the next file still to settle (its Compare versions), so
   // working down the list keeps its place; otherwise focus carries on from the summary, which says what is left.
@@ -1394,7 +1395,8 @@ export function HealthModal() {
     if (r.group === 'samples' && samplesResume.current?.()) return;
     const group = bodyRef.current?.querySelector<HTMLElement>(`[data-group="${CSS.escape(r.group)}"]`);
     const rows = [...(group?.querySelectorAll<HTMLElement>('.health-row') ?? [])];
-    const found = rows.find((x) => rowIdentity(x) === r.text);
+    // The row in the same place first: in some lists several say the same (two pages of one title).
+    const found = [rows[r.index], ...rows].find((x) => x && rowIdentity(x) === r.text);
     // Further down a long list than it first shows: its rows are shown a batch at a time until the item, or its place,
     // is among them.
     const more = [...(group?.querySelectorAll<HTMLElement>('.health-more button') ?? [])].find((b) => !b.closest('.health-row'));
@@ -2344,7 +2346,7 @@ export function HealthModal() {
           )}
           {/* Checks to run (#6777): a page measured at every width, only when asked (#5307), and the last export's
             performance, measured as the website is exported. Each keeps its place whatever it found. */}
-          <ResponsiveLayout state={st} />
+          <ResponsiveLayout state={st} onListed={findResumed} />
           {performance !== undefined && <PerformanceReadiness status={performance} />}
           <UnusedStyles
             styles={unusedTokens}
@@ -2677,8 +2679,12 @@ function rowWords(row: HTMLElement): string {
     .trim();
 }
 
-/** A row as it is known again: its words, after the place it is listed under when it has one (the same words on two pages). */
+/**
+ * A row as it is known again: its words, after the place it is listed under when it has one (the same words on two
+ * pages). A responsive finding is known by its page and element: two can say the same (two small “Read more” buttons).
+ */
 function rowIdentity(row: HTMLElement): string {
+  if (row.dataset.item?.startsWith('responsive:')) return row.dataset.item;
   const place = rowPlace(row);
   return `${place ? `${place}: ` : ''}${rowWords(row)}`;
 }
