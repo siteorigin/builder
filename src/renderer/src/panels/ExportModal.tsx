@@ -156,7 +156,7 @@ import { shownPublishTarget } from '../lib/published-changes';
 import { useHostingEnv } from './PublishEnv';
 import { PublicUrlNotes, usePublicAddress, type PublishResume } from './PublicAddress';
 import type { PublishPress } from './PublishPanel';
-import { publicUrlUnset } from '@shared/public-url';
+import { publicUrlStanding, publicUrlUnset } from '@shared/public-url';
 import { connectedAccount, HOSTING_PROVIDER_LABELS, type HostingPublishMode } from '@shared/hosting';
 import { ExportNoteLine } from './ExportNoteLine';
 import { useCanvasBranch } from './CanvasBranchStatus';
@@ -1749,7 +1749,11 @@ export function ExportModal() {
     !!boundConnection?.available &&
       (!!hosting.binding?.server || !!connectedAccount(boundConnection, hosting.binding?.connectionId)) &&
       !hosting.refused.includes(boundConnection.provider),
-    hosting.outcome?.kind === 'live' ? hosting.outcome.receipt.deployId : undefined
+    hosting.outcome?.kind === 'live' ? hosting.outcome.receipt.deployId : undefined,
+    // A rollback puts back files built with an earlier address: it carries none set since.
+    hosting.outcome?.kind === 'live' && !hosting.outcome.rolledBack && hosting.outcome.bindingId === hosting.binding?.id
+      ? hosting.outcome.report
+      : undefined
   );
   // A publish from the toolbar this dialog was opened during held the variables' read back (#2650): read once it ends.
   const envRead = env.refresh;
@@ -2633,8 +2637,16 @@ export function ExportModal() {
     const now = addressNow.current;
     if (answer !== true || now.key !== at || blockedNow.current) return;
     if (!(await now.save(url)) || addressNow.current.key !== at) return;
+    // The address on hand was read before the domain went live: asked again, so whatever becomes of the publish, the
+    // choice just made is compared with where the host serves the website now (#6871).
+    addressNow.current.refresh();
     if (getState().snapshot?.designPuts !== seen) return void toast(DESIGN_CHANGED, 'info');
     publishLatest.current({}, undefined, { key: at, url });
+  };
+  /** Check now under Your own domain: an address offered in place of the Public URL is asked for again too (#6871). */
+  const recheckAddress = () => {
+    const { live, refresh } = addressNow.current;
+    if (live && publicUrlStanding(getState().snapshot?.state.site.baseUrl, live) === 'other') refresh();
   };
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
@@ -3329,6 +3341,7 @@ export function ExportModal() {
   const urlSetInReceipt =
     tab === 'publish' &&
     !!publicAddress.told &&
+    publicAddress.toldLive &&
     publicAddress.told === (state?.site.baseUrl ?? '') &&
     hosting.outcome?.kind === 'live' &&
     hosting.outcome.bindingId === hosting.binding?.id &&
@@ -3941,6 +3954,7 @@ export function ExportModal() {
                       publishBlocked: domainPublishBlocked,
                       onUseAsPublicUrl: (url) => void domainAsPublicUrl(url),
                       onDomainRemoved: publicAddress.refresh,
+                      onChecked: recheckAddress,
                       onRemovingChange: setRemovingDomain,
                       ...(publicAddress.live ? { askedAddress: publicAddress.live } : {})
                     }}

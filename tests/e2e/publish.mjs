@@ -240,7 +240,7 @@ try {
   assert.equal(await dialog.isVisible(), true, 'Escape called the publish off, and left the dialog open');
   assert.match(
     await dialog.getByTestId('publish-url-set').innerText(),
-    /Search and sharing links now use https:\/\/harbour-lane\.netlify\.app/
+    /Your website’s address is now https:\/\/harbour-lane\.netlify\.app\. The website’s files still need publishing/
   );
   assert.equal((await fake()).deploys, 0, 'nothing went live');
   assert.equal((await hosting('hostingBinding')).binding.receipt, null, 'and nothing was recorded');

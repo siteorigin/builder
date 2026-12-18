@@ -82,6 +82,8 @@ export interface PublicAddress {
   ask: Ask | null;
   /** The address the Public URL was set to here, to say so. */
   told: string | null;
+  /** The website went live since `told` was set: until then its files still hold the address before it (#6871). */
+  toldLive: boolean;
   /** What a publish is asked with, taken as Publish is pressed (`without`: from the ask form). */
   asked(without: string | null, press?: PublishPress): PublishAsked;
   /**
@@ -100,12 +102,14 @@ export interface PublicAddress {
 /**
  * The target's address for the dialog opened on `opening`, read while its host is connected (`readable`), and again
  * after each publish that goes live (`delivered`: the one just said, before the target's own receipt is read again).
+ * `wentLive` names the result on show of a publish that went live there, one name for each.
  */
 export function usePublicAddress(
   opening: string | undefined,
   binding: HostingBinding | null,
   readable: boolean,
-  delivered?: string
+  delivered?: string,
+  wentLive?: string
 ): PublicAddress {
   const key = opening && binding && readable ? `${opening}\n${binding.id}` : null;
   const deployed = delivered ?? binding?.receipt?.deployId ?? '';
@@ -115,7 +119,10 @@ export function usePublicAddress(
   fixed.current = !!binding?.server;
   const [read, setRead] = useState<(Answer & { key: string }) | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
-  const [told, setTold] = useState<{ key: string | null; url: string } | null>(null);
+  // `before`: the result on show as it was set, which says nothing of it; `live`: a publish has gone live with it since.
+  const [told, setTold] = useState<{ key: string | null; url: string; before?: string; live?: true } | null>(null);
+  const shownLive = useRef(wentLive);
+  shownLive.current = wentLive;
   const going = useRef<{ key: string; answer: Promise<Answer> } | null>(null);
   const latest = useRef<{ key: string; answer: Promise<Answer> } | null>(null);
   // The target whose address has been read and shown since it was last asked about.
@@ -161,6 +168,11 @@ export function usePublicAddress(
     refresh();
   }, [key, deployed, refresh]);
 
+  // Kept once seen: the result that says it went live is put away by the next publish.
+  useEffect(() => {
+    if (wentLive) setTold((t) => (t && t.key === current.current && !t.live && t.before !== wentLive ? { ...t, live: true } : t));
+  }, [wentLive]);
+
   // What was asked of one target is not asked again once the dialog has shown another.
   useEffect(() => setAsk(null), [key]);
 
@@ -169,7 +181,7 @@ export function usePublicAddress(
       const snap = getState().snapshot;
       if (!snap || snap.workspaceKey !== opening) return false;
       if (!(await applyOps([{ type: 'site.update', baseUrl: url }], 'Set the Public URL', undefined, snap.revision))) return false;
-      setTold({ key: current.current, url });
+      setTold({ key: current.current, url, before: shownLive.current });
       setAsk(null);
       return true;
     },
@@ -238,6 +250,7 @@ export function usePublicAddress(
     live: read && read.key === key ? read.url : null,
     ask: ask && ask.key === key ? ask : null,
     told: told && told.key === key ? told.url : null,
+    toldLive: !!told && told.key === key && (!!told.live || (!!wentLive && wentLive !== told.before)),
     asked,
     prepare,
     save,
@@ -443,7 +456,7 @@ export function PublicUrlNotes({
   const kept = useStore((s) => s.keptPublicUrl);
   const contentOn = useStore((s) => contentMode(s.snapshot));
   const ids = useId();
-  const { live, ask, told, host, key, fixed } = address;
+  const { live, ask, told, toldLive, host, key, fixed } = address;
   if (!key) return null;
   // A web server folder saved at a stand-in address: its own address is what changes, whatever the Public URL (#4728).
   const standIn = fixed && ask?.standIn ? ask.standIn : null;
@@ -507,7 +520,7 @@ export function PublicUrlNotes({
                   </>
                 ) : (
                   <>
-                    {host} serves the website there, but search results and shared links still point to{' '}
+                    {host} serves the website there, but search results and shared links are set to point to{' '}
                     <bdi dir="ltr">{shortAddress(saved)}</bdi>.
                   </>
                 )}{' '}
@@ -562,11 +575,21 @@ export function PublicUrlNotes({
           <>
             <CircleCheck aria-hidden />
             <span>
-              Search and sharing links now use <bdi dir="ltr">{told}</bdi>. Change it in Site settings.
+              {toldLive ? (
+                <>
+                  Search and sharing links now use <bdi dir="ltr">{told}</bdi>.
+                </>
+              ) : (
+                <>
+                  Your website’s address is now <bdi dir="ltr">{told}</bdi>. The website’s files still need publishing before search and
+                  sharing links use it.
+                </>
+              )}{' '}
+              Change it in Site settings.
             </span>
           </>
         ) : other && !isKept ? (
-          'Search and sharing links use an address other than the live website’s.'
+          'Search and sharing links are set to use an address other than the live website’s.'
         ) : null}
       </p>
     </>

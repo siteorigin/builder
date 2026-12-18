@@ -5320,7 +5320,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await builtWith()).toEqual([LIVE]);
     // Main is told which, to build with no other.
     expect(await lastPublish()).toMatchObject({ publicUrl: LIVE });
-    await expect.poll(() => page.getByTestId('publish-url-set').innerText()).toContain(`Search and sharing links now use ${LIVE}`);
+    await expect.poll(() => page.getByTestId('publish-url-set').innerText()).toContain(`Your website’s address is now ${LIVE}`);
   });
 
   it('asks for nothing to be built until the edit has landed, and nothing at all when it is refused (#2641)', async () => {
@@ -5364,7 +5364,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const note = page.getByTestId('publish-url-mismatch');
     await note.waitFor();
     // The saved address is named as an author reads it, without https:// (#2866).
-    expect(await note.innerText()).toContain('still point to old.test-studio.org/studio');
+    expect(await note.innerText()).toContain('are set to point to old.test-studio.org/studio');
     expect(await note.innerText()).toContain(LIVE);
     expect(await note.innerText()).toContain('/studio folder');
     expect(await applied()).toEqual([]);
@@ -10521,6 +10521,94 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await lastPublish()).toMatchObject({ publicUrl: 'https://www.test-studio.org' });
       await expect.poll(() => status('www.test-studio.org')).toBe('Live, website address');
       expect(await offer.count()).toBe(0);
+    });
+
+    const NEW = 'https://www.test-studio.org';
+    const mismatch = () => page.getByTestId('publish-url-mismatch');
+    const addressSet = () => page.getByTestId('publish-url-set');
+    const FAILS = "{ ok: false, code: 'failed', message: 'Netlify refused the upload.', warnings: [] }";
+    /** A site published at its free address, its domain gone live with the dialog open, then chosen and publishing. */
+    const chooseNewlyLive = async (hostSays = `${NEW}/`) => {
+      await open({
+        state: unset(LIVE),
+        setup: `${DOMAINS} window.__domains = [{ name: 'www.test-studio.org', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.test-studio.org', value: 'test-studio.netlify.app' }], needsManagedDns: false }];`
+      });
+      await openDomains();
+      await expect.poll(() => status('www.test-studio.org')).toBe('Record needed');
+      await expect.poll(() => page.evaluate('window.__reads')).toBe(1);
+      await page.evaluate(`window.__domains[0] = { ...window.__domains[0], status: 'live', records: [] }; window.__live = '${hostSays}';`);
+      await section().getByTestId('publish-domains-check').click();
+      await expect.poll(() => status('www.test-studio.org')).toBe('Live');
+      // Live, the domain is offered where it is listed: nothing asks to swap addresses.
+      expect(await mismatch().count()).toBe(0);
+      await section().getByTestId('publish-domain-cue').getByRole('button', { name: ADDRESS }).click();
+    };
+    const useIt = () =>
+      page
+        .getByRole('dialog', { name: 'Make this the Public URL and publish?' })
+        .getByRole('button', { name: 'Use it and publish' })
+        .click();
+
+    it.each([
+      ['fails', FAILS, 'failed'],
+      ['is cancelled', "{ ok: false, code: 'cancelled', message: 'The site at the host is unchanged.', warnings: [] }", 'cancelled']
+    ])(
+      'keeps a newly live domain chosen as the address when its publish %s, and says it still needs publishing (#6871)',
+      async (_, answer, outcome) => {
+        await chooseNewlyLive();
+        await useIt();
+        await expect.poll(publishes).toBe(1);
+        await page.evaluate(`window.__settlePublish(${answer})`);
+        await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe(outcome);
+        await expect.poll(() => addressSet().innerText()).toContain(`Your website’s address is now ${NEW}`);
+        expect(await addressSet().innerText()).toContain('still need publishing');
+        expect(await mismatch().count()).toBe(0);
+        expect(await page.evaluate('window.__getProject().site.baseUrl')).toBe(NEW);
+        // The last successful publish is still shown, with its address.
+        expect(await page.getByTestId('publish-receipt-url').allInnerTexts()).toEqual([LIVE]);
+
+        // Published again from here, with the same address, which then is the one in use.
+        await publishWhenReady();
+        await expect.poll(publishes).toBe(2);
+        expect(await builtWith()).toEqual([NEW, NEW]);
+        await page.evaluate(`window.__settlePublish(${live({ receipt: { ...RECEIPT, deployId: 'dep-after-domain', url: `${NEW}/` } })})`);
+        await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+        await expect.poll(() => addressSet().innerText()).toContain('Search and sharing links now use');
+      }
+    );
+
+    it('offers no earlier address while the host is asked again, and still offers one the host gives then (#6871)', async () => {
+      await chooseNewlyLive(LIVE);
+      await page.evaluate('window.__readHeld = true');
+      await useIt();
+      await expect.poll(publishes).toBe(1);
+      await page.evaluate(`window.__settlePublish(${FAILS})`);
+      await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('failed');
+      expect(await mismatch().count()).toBe(0);
+      await expect.poll(() => addressSet().innerText()).toContain(NEW);
+      // The host still serves it at the free address: said, with the choice kept until the author changes it.
+      await page.evaluate('window.__releaseReads()');
+      await expect.poll(() => mismatch().count()).toBe(1);
+      expect(await mismatch().innerText()).toContain('are set to point to www.test-studio.org');
+      expect(await page.evaluate('window.__getProject().site.baseUrl')).toBe(NEW);
+      // Check now asks for the address too, so the offer goes once the host has moved on.
+      await page.evaluate(`window.__live = '${NEW}/'`);
+      await section().getByTestId('publish-domains-check').click();
+      await expect.poll(() => mismatch().count()).toBe(0);
+      await expect.poll(() => addressSet().innerText()).toContain('still need publishing');
+    });
+
+    it('never says an address set after a publish went live is in use before the next one (#6871)', async () => {
+      const own = 'https://old.test-studio.org';
+      await open({ state: unset(own), setup: DOMAINS });
+      await mismatch().waitFor();
+      await publishWhenReady();
+      await expect.poll(publishes).toBe(1);
+      await page.evaluate(`window.__settlePublish(${live({ receipt: { ...RECEIPT, deployId: 'dep-own' } })})`);
+      await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+      await mismatch().getByRole('button', { name: /^Use / }).click();
+      await expect.poll(() => addressSet().innerText()).toContain('still need publishing');
+      expect(await page.getByTestId('publish-outcome').innerText()).not.toContain('now use');
     });
 
     it('asks the host nothing while a publish is under way, and reads the domains again once it ends', async () => {
