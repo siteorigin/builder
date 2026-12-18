@@ -201,13 +201,13 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'completed', mode: 'edit' });",
   '  }),',
   // The live turn ends having retitled Home and changed a code component's code: History holds its step, and main lists
-  // each change as a row of its own (#4549).
-  '  changed: () => flushSync(() => {',
+  // each change as a row of its own (#4549). `described` adds a second change to Home's.
+  '  changed: (described) => flushSync(() => {',
   "    const text = 'Retitled Home and changed the banner.';",
   '    const home = window.state.site.homePageId;',
   "    window.homeKey = 'siteorigin/pages/' + home + '.json';",
   "    window.answers['project.aiTurnChanges'] = { state: 'found', entryId: 'h_live', runId: 'run_live', rows: [",
-  "      { key: window.homeKey, kind: 'page', name: 'Home', change: 'changed', changes: [{ owner: 'Home', property: 'Title', change: 'changed', before: 'Home', after: 'Welcome home' }], target: { label: 'Home', pageId: home } },",
+  "      { key: window.homeKey, kind: 'page', name: 'Home', change: 'changed', changes: [{ owner: 'Home', property: 'Title', change: 'changed', before: 'Home', after: 'Welcome home' }, ...(described ? [{ owner: 'Home', property: 'Description', change: 'changed', before: 'Old words', after: 'New words' }] : [])], target: { label: 'Home', pageId: home } },",
   "      { key: 'siteorigin/components/cmp_banner.json', kind: 'code', name: 'Banner', change: 'changed', changes: [{ owner: 'Banner', property: 'Code', change: 'changed' }], text: { before: 'one\\ntwo\\nthree\\n', after: 'one\\nTWO\\nthree\\nfour\\n' } }",
   '    ] };',
   '    const snap = useStore.getState().snapshot;',
@@ -691,11 +691,27 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await live.getByRole('button', { name: /^(Undo|Keep)/ }).count()).toBe(0);
     expect(await list.getByText('Applied', { exact: true }).count()).toBe(0);
     expect(await list.getByRole('button', { name: 'Open Home' }).count()).toBe(1);
-    await list.getByRole('button', { name: /^Home Page changed/ }).click();
-    expect(await list.getByRole('list', { name: 'What changed in Home' }).innerText()).toContain('Welcome home');
+    // Home changed one thing, so its row says it ("Title: “Home” → “Welcome home”") with nothing more to open (#6772).
+    expect(await list.getByRole('button', { name: /^Home / }).count()).toBe(0);
+    expect(await list.getByRole('listitem').filter({ hasText: 'Welcome home' }).innerText()).toContain('Title: “Home” → “Welcome home”');
     // The original is no longer listed. No dead link.
     expect(await live.locator('[data-turn-original]').textContent()).toContain('another conversation');
     expect(await live.getByRole('button', { name: 'Open original chat' }).count()).toBe(0);
+  });
+
+  it('opens a change that changed several things to a line for each (#4549)', async () => {
+    await page.evaluate('so.changed(true)');
+    const list = page.locator('[data-message-id="m_live"]').getByRole('group', { name: '2 changes' });
+    const home = list.getByRole('button', { name: /^Home Page changed/ });
+    await home.waitFor();
+    expect(await home.getAttribute('aria-expanded')).toBe('false');
+    await home.click();
+    expect(await home.getAttribute('aria-expanded')).toBe('true');
+    expect(await list.getByRole('list', { name: 'What changed in Home' }).getByRole('listitem').allTextContents()).toEqual([
+      'Title: “Home” → “Welcome home”',
+      'Description: “Old words” → “New words”'
+    ]);
+    expect(errors).toEqual([]);
   });
 
   it('lists each change of a turn with its diff and counts, undoes one on its own, and asks to keep them when asked to (#4549)', async () => {
@@ -707,15 +723,16 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     const counts = list.locator('.turn-changes-head .turn-counts');
     expect(await counts.locator('[aria-hidden="true"]').textContent()).toBe('+3−2');
     expect(await counts.locator('.sr-only').textContent()).toBe('3 lines added, 2 lines taken out');
-    const home = list.getByRole('button', { name: /^Home Page changed/ });
+    // Home changed one thing only: its row says what, with nothing more to open (#6772). Banner's code opens to its lines.
+    const homeRow = list.getByRole('listitem').filter({ hasText: 'Welcome home' });
+    expect(await homeRow.innerText()).toContain('Title: “Home” → “Welcome home”');
+    expect(await list.getByRole('button', { name: /^Home / }).count()).toBe(0);
     const banner = list.getByRole('button', { name: /^Banner Code component changed/ });
-    expect(await home.getAttribute('aria-expanded')).toBe('false');
+    expect(await banner.getAttribute('aria-expanded')).toBe('false');
     expect(await list.getByText('Applied', { exact: true }).count()).toBe(2);
-    // Opened, a change shows what changed in it: a property's before and after, or its code line by line.
-    await home.click();
-    expect(await home.getAttribute('aria-expanded')).toBe('true');
-    expect(await list.getByRole('list', { name: 'What changed in Home' }).innerText()).toBe('Title: “Home” → “Welcome home”');
+    // Opened, a change shows what changed in it: its code line by line.
     await banner.click();
+    expect(await banner.getAttribute('aria-expanded')).toBe('true');
     const code = list.getByRole('list', { name: 'Code changes in Banner' });
     expect(await code.getByRole('listitem').allTextContents()).toEqual([
       '−Taken out, line 2: 2two',
@@ -726,9 +743,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await list.getByRole('button', { name: 'Open Home' }).count()).toBe(1);
     expect(await list.getByRole('button', { name: 'Open Home' }).innerText()).toBe('Open');
 
-    // The newest step's Undo all is History's own Undo; the bulk action sits over the list, not in the card's foot.
-    expect(await live.locator('.result-foot').getByRole('button', { name: 'Undo all' }).count()).toBe(0);
-    await list.getByRole('button', { name: 'Undo all' }).click();
+    // The newest step's Undo all is History's own Undo; it sits once, in the card's row of actions (#6772).
+    const foot = live.locator('.result-foot');
+    expect(await live.getByRole('button', { name: 'Undo all' }).count()).toBe(1);
+    await foot.getByRole('button', { name: 'Undo all' }).click();
     await expect.poll(() => page.evaluate('so.calls("ai.undoTurn")')).toEqual([['run_live']]);
 
     // Undo on one change takes back that change only, checked against History as it stands.
@@ -741,7 +759,6 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate(
       `so.history({ id: 'h_undo', label: 'Undo AI change: Home', source: 'manual', revertsItems: { runId: 'run_live', keys: [window.homeKey] } })`
     );
-    const homeRow = list.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Home Page changed/ }) });
     await homeRow.getByText('Undone', { exact: true }).waitFor();
     expect(await homeRow.getByRole('button', { name: 'Undo Home' }).count()).toBe(0);
     expect(await list.getByRole('button', { name: 'Undo Banner' }).count()).toBe(1);
@@ -758,14 +775,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // Asked to keep AI changes, the change not undone waits to be kept or undone, on every card at once.
     await page.evaluate('so.askToKeep(true)');
     expect(await list.getByRole('button', { name: 'Keep Banner' }).count()).toBe(1);
-    expect(await list.getByRole('button', { name: 'Keep all' }).count()).toBe(1);
+    expect(await foot.getByRole('button', { name: 'Keep all' }).count()).toBe(1);
     expect(await list.getByText('Applied', { exact: true }).count()).toBe(0);
     // One change keeps its own key; Keep all keeps whatever is not undone, in one write, as History stands on the card.
     await list.getByRole('button', { name: 'Keep Banner' }).click();
     await expect
       .poll(() => page.evaluate('so.calls("project.keepAiTurnChanges")'))
       .toEqual([['h_live', ['siteorigin/components/cmp_banner.json'], 'w', '3:h_live,h_later,h_undo']]);
-    await list.getByRole('button', { name: 'Keep all' }).click();
+    await foot.getByRole('button', { name: 'Keep all' }).click();
     await expect
       .poll(() => page.evaluate('so.calls("project.keepAiTurnChanges")'))
       .toEqual([
@@ -774,7 +791,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       ]);
     await page.evaluate(`so.history(null, ['siteorigin/components/cmp_banner.json'])`);
     await list.getByText('Kept', { exact: true }).waitFor();
-    expect(await list.getByRole('button', { name: /^Keep/ }).count()).toBe(0);
+    expect(await live.getByRole('button', { name: /^Keep/ }).count()).toBe(0);
     // Off again, nothing waits: a change not kept reads as applied.
     await page.evaluate('so.askToKeep(false)');
     expect(await list.getByText('Kept', { exact: true }).count()).toBe(1);
