@@ -3061,10 +3061,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
   const liveWriting: LiveWriting = {
     started: (field) => {
-      livePressed.current++;
       liveLast.current = field;
-      setLiveDetail(null);
       setLiveTyping(field);
+    },
+    pressed: () => {
+      livePressed.current++;
+      setLiveDetail(null);
     },
     leftByKey: () =>
       requestAnimationFrame(() => {
@@ -3172,8 +3174,6 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       draft.reset();
     },
     picture: () => {
-      livePressed.current++;
-      setLiveDetail(null);
       const locked = liveLocked() ?? (pictureLocked ? `The featured image is the host’s to change.` : null);
       if (locked) return void toast(locked, 'info');
       showInInspector((meta) => meta.querySelector<HTMLElement>('[data-entry-field="featuredImage"] button:not([disabled])'), revealHeld);
@@ -3208,7 +3208,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const reveal = (el: HTMLElement) => revealHeld(el, still);
     if (structured) {
       setLiveDetail(null);
-      void chooseSurface('write').then(() => {
+      void chooseSurface('write').then((shown) => {
+        // Still in Live (the page has not handed back what was typed there): nothing is shown later.
+        if (!shown) return;
         let frames = 0;
         const step = () => {
           if (!mounted.current || !still()) return;
@@ -3228,21 +3230,22 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * Write or Live. Into Live, the text typed in Write is saved first (the page shows what is saved), or stays in Write
    * with its note; out of it, the text typed on the page is handed back first. Nothing typed is left behind either way.
    */
-  const chooseSurface = async (to: 'write' | 'live') => {
-    if (to === surface) return;
+  const chooseSurface = async (to: 'write' | 'live'): Promise<boolean> => {
+    if (to === surface) return true;
     if (to === 'write') {
       if (!(await handBackLive())) {
         toast('The page hasn’t handed back what you typed there yet. Try again in a moment.', 'error');
-        return;
+        return false;
       }
       releaseLive();
       setSurface('write');
-      return;
+      return true;
     }
-    if (liveOff) return void toast(liveOff, 'info');
-    if (draft.isComposing) return;
-    if (!(await saveAll())) return notSaved(`Part of the ${nounLower} is not saved yet, so its page would not show it.`);
+    if (liveOff) return (toast(liveOff, 'info'), false);
+    if (draft.isComposing) return false;
+    if (!(await saveAll())) return (notSaved(`Part of the ${nounLower} is not saved yet, so its page would not show it.`), false);
     setSurface('live');
+    return true;
   };
   // The fields the layout leaves off the page while they are empty, and where each is written instead.
   const liveMissing = surface === 'live' ? liveHiddenFields(collection, entry) : [];

@@ -242,7 +242,7 @@ function site(): ProjectState {
     scope: { type: 'string', label: 'Scope' },
     story: { type: 'richtext', label: 'Story' },
     photo: { type: 'image', label: 'Photo' }
-  } as typeof settings.fields;
+  } as unknown as typeof settings.fields;
   const template = settings.template!;
   for (const [id, node] of Object.entries(OWN_FIELD_NODES)) {
     template.nodes[id] = node as never;
@@ -707,11 +707,17 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
 
   describe('the entry’s other fields (#6932)', () => {
     const focusedField = () =>
-      page.evaluate(() => {
+      page.evaluate<string | null>(`(() => {
         const at = document.activeElement;
         const wrap = at?.closest('[data-entry-value]');
-        return wrap ? `${wrap.getAttribute('data-entry-value')} ${at!.tagName.toLowerCase()}` : null;
-      });
+        return wrap ? wrap.getAttribute('data-entry-value') + ' ' + at.tagName.toLowerCase() : null;
+      })()`);
+    /** Whether the element is in the window's view, not only drawn somewhere below it. */
+    const inView = (selector: string) =>
+      page.evaluate<boolean>(`(() => {
+        const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return r.bottom > 0 && r.top < innerHeight;
+      })()`);
     const detailsHead = () => page.locator('[data-section="post-details"] .section-head');
     const strip = () => page.getByTestId('post-live-note');
 
@@ -732,7 +738,7 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
       await expect.poll(() => strip().textContent()).toContain('Story is in Post details');
       await fake('press', ctx, 'own-photo');
       await expect.poll(focusedField).toBe('photo button');
-      expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-expanded'))).toBe('false');
+      expect(await page.evaluate<string | null>(`document.activeElement?.getAttribute('aria-expanded')`)).toBe('false');
       // Open already, it stays open.
       await fake('press', ctx, 'own-scope');
       await expect.poll(focusedField).toBe('scope textarea');
@@ -741,6 +747,10 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
       expect(await frameGot()).not.toContain('beginTextEdit');
       await pressText();
       await expect.poll(() => strip().textContent()).toContain('Typing in the text.');
+      // Once that edit ends, the strip no longer names the field pressed before it.
+      await fake('escape');
+      await expect.poll(() => strip().textContent()).toContain('Live writing.');
+      expect(await strip().textContent()).not.toContain('Scope');
     });
 
     it('shows a field this person can’t change without focusing it', async () => {
@@ -752,6 +762,7 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
       await page.waitForTimeout(200);
       expect(await focusedField()).toBeNull();
       expect(await page.locator('[data-entry-value="scope"]').isVisible()).toBe(true);
+      await expect.poll(() => inView('[data-entry-value="scope"]')).toBe(true);
     });
 
     it('leaves the caret on the page when a field Live writes is pressed before the details are drawn', async () => {
@@ -773,8 +784,13 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
         window.so.set({ snapshot: { ...snap, state } });
       })()`);
       await goLive();
+      // A title being typed on the page: handed back and saved before Write opens.
+      await fake('press', ctx, nodeOf('title'));
+      await expect.poll(opened).not.toBeNull();
+      await fake('checkpoint', 'Renamed on the page');
       await fake('press', ctx, 'own-scope');
       await expect.poll(focusedField).toBe('scope textarea');
+      expect((await so<{ title: string }>('entry')).title).toBe('Renamed on the page');
       expect(await toggle().getAttribute('aria-checked')).toBe('false');
       expect(await page.locator('#writer .post-scroll').isVisible()).toBe(true);
     });

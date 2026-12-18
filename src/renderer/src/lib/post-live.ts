@@ -63,8 +63,8 @@ export function liveFieldNodes(collection: Collection): Map<string, LiveField> {
 }
 
 /**
- * The elements of a collection's layout that show one of the entry's other fields (#6932), by node ID: a text or a
- * picture bound whole to a field of the collection's own. Live does not write these on the page: a press on one brings
+ * The elements of a collection's layout that show one of the entry's other fields (#6932), by node ID: a text, a
+ * picture or a link's label bound whole to a field of the collection's own. Live does not write these on the page: a press on one brings
  * the field forward in the entry's details. Only the layout's own elements, as for liveFieldNodes.
  */
 export function liveDetailNodes(collection: Collection): Map<string, string> {
@@ -74,7 +74,7 @@ export function liveDetailNodes(collection: Collection): Map<string, string> {
   if (!nodes || typeof nodes !== 'object') return out;
   for (const [id, node] of Object.entries(nodes)) {
     if (!node || typeof node !== 'object') continue;
-    const b = node.kind === 'text' ? node.text : node.kind === 'image' ? node.image : undefined;
+    const b = node.kind === 'text' ? node.text : node.kind === 'image' ? node.image : node.kind === 'link' ? node.label : undefined;
     if (!isEntryBinding(b) || b.fields !== undefined) continue;
     // `field.<name>`, or a reference's linked form: the field it reads, as the collection declares it.
     const name = customFieldName(b.$entry);
