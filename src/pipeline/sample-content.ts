@@ -10,8 +10,15 @@
  * chosen yet are reviewed elsewhere, so none of these names them.
  */
 import type { ComponentDefinition, InstanceNode, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
-import { isBinding } from '@shared/types';
-import { codePartsHidden, hiddenInTree, renderedContentKnown, treeParents, type RenderedContent } from '@generator/checks';
+import { isBinding, repeatProp } from '@shared/types';
+import {
+  codePartsHidden,
+  hiddenInDesignEverywhere,
+  hiddenInTree,
+  renderedContentKnown,
+  treeParents,
+  type RenderedContent
+} from '@generator/checks';
 import { tableOccurrencesIn } from '@generator/table-content';
 import { teaserFields } from '@shared/page-teasers';
 import { resolveLink } from '@generator/index';
@@ -478,6 +485,45 @@ function sampleLeft(
   return [...rest(shown).filter((f) => telling.has(f.field)), ...rest(shown).filter((f) => !telling.has(f.field))];
 }
 
+/**
+ * Whether a design of nodes surely hides a field of one list item, at every size: by the design, the placement's styles,
+ * or that item's own. Only text in plain elements of one list can be judged here. A field shown through another
+ * component, a slot, a list inside a list or a list's filter counts as shown, and so does any in a damaged design. A code
+ * section's fields are read with its content (renderedContentKnown). It only limits what a partly rewritten item is
+ * named for (sampleLeft): a field another finding names is named all the same.
+ */
+function itemFieldHidden(def: ComponentDefinition, inst: InstanceNode, prop: string, itemId: string, field: string): boolean {
+  if (!def.tree) return false;
+  const { nodes, rootIds } = def.tree;
+  const shows = (v: unknown) => isBinding(v) && '$item' in v && v.$item === field;
+  const handed = [`"$item":${JSON.stringify(field)}`, `"$prop":${JSON.stringify(prop)}`];
+  const scope = { props: inst.props, instance: inst, item: { id: itemId } };
+  const parents = new Map<string, string>();
+  for (const n of Object.values(nodes)) {
+    if (!n || (n.kind === 'repeat' && n.filter?.field === field)) return false;
+    if (n.kind === 'instance' && handed.some((h) => (JSON.stringify(n.props) ?? '').includes(h))) return false;
+    if (n.kind === 'element' || n.kind === 'repeat') for (const c of n.children ?? []) parents.set(c, n.id);
+  }
+  let hidden = false;
+  for (const n of Object.values(nodes)) {
+    if (!((n.kind === 'text' && shows(n.text)) || (n.kind === 'link' && shows(n.label)))) continue;
+    const lists: string[] = [];
+    const seen = new Set<string>();
+    let top = n.id;
+    for (let id = parents.get(n.id); id && !seen.has(id); id = parents.get(id)) {
+      seen.add((top = id));
+      const around = own(nodes, id);
+      if (around?.kind === 'repeat') lists.push(repeatProp(around) ?? '');
+    }
+    // Its elements lead up to the design's root, or else a slot or a component holds it.
+    if (!rootIds.includes(top) || lists.length !== 1) return false;
+    if (lists[0] !== prop) continue;
+    if (!hiddenInDesignEverywhere(def, n.id, scope)) return false;
+    hidden = true;
+  }
+  return hidden;
+}
+
 const HEADING_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 
 /**
@@ -720,7 +766,9 @@ function treeFindings(
     }
     // A second copy of a whole sample item is the author's (seededRows).
     if (!schema.sampleDefault || startShapes(schema).has(itemShape(schema, list[index]))) continue;
-    const [first, ...also] = sampleLeft(schema, row, named).map((f) => ({ ...f, label: own(schema.fields, f.field)?.label ?? f.field }));
+    // Text the item hides tells of no sample, and is none of what is left of one.
+    const seen = { ...row, fields: row.fields.filter((f) => !itemFieldHidden(p.def, p.n, row.prop, row.itemId, f.field)) };
+    const [first, ...also] = sampleLeft(schema, seen, named).map((f) => ({ ...f, label: own(schema.fields, f.field)?.label ?? f.field }));
     if (!first) continue;
     const said = [first, ...also].map((f) => `${f.label} ${quoted(f.words)}`);
     found(

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AssetRecord, ComponentDefinition, InstanceNode, ListItem, OwnerRef, ProjectState, TableProp } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, GraphNode, InstanceNode, ListItem, OwnerRef, ProjectState, TableProp } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { P, item, prop } from '@catalogue/dsl';
 import { createStarterState, themeSamples } from '@catalogue/starters';
@@ -645,6 +645,72 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
         ['description', rows[0].description, undefined],
         ['price', '$350', undefined]
       ]);
+    });
+
+    it('goes by no text its placement or item hides, and takes no other finding away', () => {
+      const { s, def, node } = withSamples();
+      const blurb = 'Say who this plan is for and why.';
+      const plans = s.components[def.id].properties.plans as unknown as { fields: Record<string, object>; default: object[] };
+      plans.default = [{ id: 'item-1', name: 'Starter', blurb }];
+      plans.fields.blurb = P.sample(P.str('Blurb', blurb));
+      s.components[def.id].parts.blurb = { nodeId: 'plan-blurb', label: 'Blurb' };
+      node.props.plans = [
+        { id: 'i_1', name: 'Ours', blurb },
+        { id: 'i_2', name: 'Theirs', blurb }
+      ];
+      const marked = plans.fields.blurb;
+      plans.fields.blurb = P.str('Blurb', '');
+      const ids = (st: ProjectState) => inRows(st).map((d) => (placeOf(d) as { itemId: string }).itemId);
+      expect(ids(s)).toEqual(['i_1', 'i_2']);
+      const hide = (itemId?: string) =>
+        run(s, {
+          type: 'node.setStyle',
+          owner: home(s),
+          nodeId: node.id,
+          partId: 'blurb',
+          ...(itemId ? { itemId } : {}),
+          scope: 'base',
+          property: 'hidden',
+          value: true
+        });
+      expect(ids(hide('i_1'))).toEqual(['i_2']);
+      expect(ids(hide())).toEqual([]);
+      plans.fields.blurb = marked;
+      expect(ids(hide('i_1'))).toEqual(['i_1', 'i_2']);
+      plans.fields.blurb = P.str('Blurb', '');
+      // Shown in a second place that nothing hides, it still counts.
+      const tree = s.components[def.id].tree!;
+      tree.nodes['plan-again'] = { ...structuredClone(tree.nodes['plan-blurb']), id: 'plan-again' };
+      (tree.nodes.plan as { children: string[] }).children.push('plan-again');
+      expect(ids(hide('i_1'))).toEqual(['i_1', 'i_2']);
+      // Nor is what another component or a list around the list shows judged by this item's styles.
+      const within = (change: (nodes: Record<string, GraphNode>) => void) => {
+        const st = hide('i_1');
+        const copy = structuredClone(st.components[def.id]);
+        delete copy.tree!.nodes['plan-again'];
+        const plan = copy.tree!.nodes.plan as { children: string[] };
+        plan.children = plan.children.filter((id) => id !== 'plan-again');
+        change(copy.tree!.nodes);
+        return ids({ ...st, components: { ...st.components, [def.id]: copy } });
+      };
+      expect(within(() => {})).toEqual(['i_2']);
+      expect(
+        within((nodes) => {
+          const list = nodes.list as { children: string[] };
+          nodes.outer = { ...structuredClone(nodes['plan-items']), id: 'outer', children: list.children } as GraphNode;
+          list.children = ['outer'];
+        })
+      ).toContain('i_1');
+      expect(
+        within((nodes) => {
+          (nodes['plan-items'] as { filter?: unknown }).filter = { field: 'blurb' };
+        })
+      ).toContain('i_1');
+      expect(
+        within((nodes) => {
+          nodes.card = { id: 'card', kind: 'instance', definitionId: 'gone', props: { words: { $item: 'blurb' } } } as unknown as GraphNode;
+        })
+      ).toContain('i_1');
     });
 
     it('reads the category and badges only of the price list as Foundation ships it', () => {
