@@ -3154,8 +3154,29 @@ export interface RenderedOptions {
   alts?: boolean | 'all';
   /** A page's list of entries with no rows given is read once, its row values blank (Visit.loopsOnce). */
   loopsOnce?: boolean;
-  /** The rows of the tree's lists of entries, as prepareLoops gives them with the tree (Visit.loops). */
-  loops?: Visit['loops'];
+}
+
+/**
+ * The text and button elements of `tree` itself (not those in a component's design) that the website shows, by their IDs:
+ * renderedContent's rule, with the lists of entries read row by row. `visit` is what prepareLoops worked out for the
+ * tree, and the entry or archive page it is for. A button with nowhere to go is left out, as the site leaves it out.
+ */
+export function shownWords(state: ProjectState, tree: NodeTree, visit: Pick<Visit, 'loops' | 'entry' | 'archive'>): Set<string> {
+  const shown = new Set<string>();
+  walkRendered(state, tree, {
+    ...visit,
+    text: (n, _scope, _reportId, inDef) => {
+      if (!inDef) shown.add(n.id);
+    },
+    link: (n, scope, _reportId, inDef) => {
+      if (inDef || shown.has(n.id)) return;
+      const link = evaluate(n.link, scope) as LinkValue | { href?: unknown } | undefined;
+      // A row's link is already resolved: where it goes, or nothing.
+      const goes = !!link && ('href' in link ? !!link.href : !!resolveLink(link as LinkValue, { state }));
+      if (goes || !BUTTONS.has(String(evaluate(n.appearance, scope) ?? '')) || workingClickAction(n)) shown.add(n.id);
+    }
+  });
+  return shown;
 }
 
 /** An image value whose alternative text a visitor's screen reader reads: words of its own, and not decorative. */
@@ -3198,7 +3219,7 @@ export function fromRow(b: unknown, scope: Scope): boolean {
 export function renderedContentKnown(
   state: ProjectState,
   tree: NodeTree,
-  { alts = false, loopsOnce = false, loops }: RenderedOptions = {}
+  { alts = false, loopsOnce = false }: RenderedOptions = {}
 ): { content: RenderedContent[]; known: Set<RenderedContent> } {
   const out: RenderedContent[] = [];
   // The images listed: those that say something, or with `all`, every one with a picture (#4143).
@@ -3259,7 +3280,6 @@ export function renderedContentKnown(
     !!image.assetId && !!f && followsPageField(state, tree, placementId, f) && followsPage(placedValue(state, tree, placementId, f));
   walkRendered(state, tree, {
     loopsOnce,
-    loops,
     text: (n, scope, reportId, inDef) => {
       const value = evaluate(n.text, scope);
       push({

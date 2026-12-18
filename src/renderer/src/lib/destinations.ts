@@ -366,7 +366,8 @@ function sampleDestination(state: ProjectState, d: Diagnostic, at: SamplePlace):
   if (at.kind === 'entry') return sampleFieldDestination(state, at, d.sample?.fields?.[0]?.at ?? { field: 'title' });
   const owner = d.owner && ['page', 'shell', 'template', 'archive'].includes(d.owner.kind) ? (d.owner as OwnerRef) : null;
   if (!owner) return null;
-  if (at.kind === 'element') return { kind: 'element', owner, nodeId: at.nodeId };
+  // In an entry layout, on an entry whose page shows it.
+  if (at.kind === 'element') return { kind: 'element', owner, nodeId: at.nodeId, ...(d.entryId ? { entryId: d.entryId } : {}) };
   return {
     kind: 'prop',
     owner,

@@ -17,8 +17,8 @@ import {
   codePartsHidden,
   entryArticle,
   hiddenInTree,
-  renderedContent,
   renderedContentKnown,
+  shownWords,
   treeParents,
   type RenderedContent
 } from '@generator/checks';
@@ -59,6 +59,7 @@ import {
   starterPieces
 } from '@shared/starter-entries';
 import { showsPart } from '@shared/page-shell';
+import { pageProtected } from '@shared/route-protection';
 import { isBackgroundPath } from '@engine/image-uses';
 import type { Diagnostic, SampleNaming } from './validate';
 import type { EntryFieldPlace, SampleEntryField } from '@shared/api';
@@ -353,8 +354,13 @@ function elementWords(n: GraphNode | undefined): string | undefined {
 function kitElements(tree: NodeTree, copy: CopyLookup | null, names: readonly string[]): Map<string, string> {
   const out = new Map<string, string>();
   if (!copy) return out;
+  // Formatting can part the name from the full stop after it, which then keeps its own.
   const filled = (written: ReadonlySet<string>) =>
-    new Set([...written].flatMap((t) => (t.includes('{siteName}') ? names.map((n) => shortWords(fillSiteName(t, n))) : [t])));
+    new Set(
+      [...written].flatMap((t) =>
+        t.includes('{siteName}') ? names.flatMap((n) => [fillSiteName(t, n), t.split('{siteName}').join(n)].map(shortWords)) : [t]
+      )
+    );
   const said = { text: filled(copy.elements.text), link: filled(copy.elements.link) };
   for (const [id, n] of Object.entries(tree.nodes)) {
     const words = elementWords(n);
@@ -364,32 +370,43 @@ function kitElements(tree: NodeTree, copy: CopyLookup | null, names: readonly st
 }
 
 /**
- * Which of `wanted`, text and button elements of `t`, the website shows on some page: a collection's layout as its
- * published entries or archive pages fill it, since an entry decides a layout's conditions and whether a button it
- * links goes anywhere, and the rows of a list of entries as the website lists them. Read until each has been seen.
+ * Which of `wanted`, text and button elements of `t`, the website shows on some page, each with the entry whose page
+ * shows it in a collection's entry layout. A layout is read as its published entries or archive pages fill it, since an
+ * entry decides a layout's conditions and whether a button it links goes anywhere, and a list of entries by its rows.
+ * Read until each has been seen, and only where those not seen yet are.
  */
-function shownElements(live: ProjectState, { owner, tree }: CheckedTree, wanted: ReadonlySet<string>): Set<string> {
-  const shown = new Set<string>();
+function shownElements(live: ProjectState, { owner, tree }: CheckedTree, wanted: ReadonlySet<string>): Map<string, string | undefined> {
+  const shown = new Map<string, string | undefined>();
+  const parents = treeParents(tree);
   const read = (filled: NodeTree, place: LoopPlace) => {
-    const { tree: ready, loops } = prepareLoops(live, filled, { state: live, ...place });
-    for (const c of renderedContent(live, ready, { loops }))
-      if (c.kind === 'text' && c.source?.kind === 'node' && wanted.has(c.nodeId)) shown.add(c.nodeId);
+    const needed = new Set<string>();
+    for (const id of wanted)
+      if (!shown.has(id)) for (let at: string | null | undefined = id; at && !needed.has(at); at = parents.get(at)) needed.add(at);
+    const nodes = Object.fromEntries(Object.entries(filled.nodes).filter(([id]) => needed.has(id)));
+    const { tree: ready, loops } = prepareLoops(live, { rootIds: filled.rootIds, nodes }, { state: live, ...place });
+    const { entry, archive } = place;
+    for (const id of shownWords(live, ready, { loops, ...(entry && { entry }), ...(archive && { archive }) }))
+      if (wanted.has(id) && !shown.has(id)) shown.set(id, entry?.entryId);
     return loops.size;
   };
   if (owner.kind === 'template') {
     for (const { collection, entry } of siteEntries(live)) {
       if (collection.settings.id !== owner.id || isDraftEntry(entry)) continue;
-      read(entryArticle(live, collection, entry), { entry: { collectionId: owner.id, entryId: entry.id } });
+      read(entryArticle(live, collection, entry, { body: true }), { entry: { collectionId: owner.id, entryId: entry.id } });
       if (shown.size === wanted.size) break;
     }
   } else if (owner.kind === 'archive') {
     const layout = archiveLayout(live, owner.id);
     for (const { collectionId, entryIds } of layout ? archivePages(live) : []) {
       if (collectionId !== owner.id) continue;
-      // With no list of entries in it, the layout shows the same on every archive page.
+      // With no list of entries left to read, the layout shows the same on every archive page.
       if (!read(layout!, { archive: { collectionId, entryIds } }) || shown.size === wanted.size) break;
     }
-  } else read(tree, {});
+  } else {
+    // A password protected page lists a protected collection's entries too, as it is written (generatePage).
+    const locked = owner.kind === 'page' && pageProtected(live, own(live.pages, owner.id));
+    read(tree, locked ? { private: true } : {});
+  }
   return shown;
 }
 
@@ -594,10 +611,27 @@ function treeFindings(
   const { owner, tree, label } = t;
   const out: Diagnostic[] = [];
   const parents = treeParents(tree);
-  const found = (code: string, message: string, nodeId: string, at: SamplePlace, value: unknown, sample: SampleNaming) => {
+  const found = (
+    code: string,
+    message: string,
+    nodeId: string,
+    at: SamplePlace,
+    value: unknown,
+    sample: SampleNaming,
+    entryId?: string
+  ) => {
     // What the site hides at every size, its own styles or a container's around it, shows nothing to replace.
     if (!hiddenInTree(tree, nodeId, parents))
-      out.push({ severity: 'warning', code, message: `${label}: ${message}`, owner, nodeId, site: siteOf(at, value), sample });
+      out.push({
+        severity: 'warning',
+        code,
+        message: `${label}: ${message}`,
+        owner,
+        nodeId,
+        site: siteOf(at, value),
+        ...(entryId ? { entryId } : {}),
+        sample
+      });
   };
   const placed = (nodeId: string) => {
     const n = own(tree.nodes, nodeId);
@@ -623,10 +657,10 @@ function treeFindings(
 
   const kit = kitElements(tree, copy, names);
   const wanted = new Set(kit.keys());
-  // A layout's are kept while the project but its pages' trees is the same: reading them can take every entry's page.
+  // Reading a layout can take every entry's page: what it shows is kept while only pages' own content changes.
   const layout = owner.kind === 'template' || owner.kind === 'archive';
   const shown = !kit.size
-    ? wanted
+    ? new Map<string, string | undefined>()
     : layout
       ? keep.shared(`sample-elements:${owner.kind}:${owner.id}`, () => shownElements(live, t, wanted))
       : shownElements(live, t, wanted);
@@ -713,7 +747,7 @@ function treeFindings(
   }
 
   // Then what only a page's own entries show: a row's words, or a button an entry links.
-  for (const id of kit.keys()) kitElement(id);
+  for (const id of kit.keys()) kitElement(id, true);
 
   // Each list item shown: one of the items a sample list starts with (one finding for the item), or else each field
   // of it that is the starter's copy, or a new item's sample text, and then what is left of a sample item written over
@@ -973,12 +1007,16 @@ function treeFindings(
     );
   }
 
-  /** A text or button element that still says what the kit wrote in it, named once. */
-  function kitElement(nodeId: string) {
+  /**
+   * A text or button element that still says what the kit wrote in it, named once. The export's review of sample contact
+   * details reads no list of entries, so one only a row shows (`inRows`) is named here.
+   */
+  function kitElement(nodeId: string, inRows = false) {
     const n = own(tree.nodes, nodeId);
     const words = kit.get(nodeId);
-    if (!n || !words || !shown.has(nodeId) || said.has(nodeId) || (reviewed && holdsSampleContact(words))) return;
+    if (!n || !words || !shown.has(nodeId) || said.has(nodeId)) return;
     said.add(nodeId);
+    if (reviewed && !inRows && holdsSampleContact(words)) return;
     const [where, what] =
       n.kind === 'link'
         ? n.appearance === 'link' || n.appearance === 'plain'
@@ -997,7 +1035,8 @@ function treeFindings(
       nodeId,
       { kind: 'element', nodeId },
       words,
-      naming(what, words)
+      naming(what, words),
+      shown.get(nodeId)
     );
   }
 
@@ -1205,7 +1244,7 @@ export function sampleContentDiagnostics(
   trees: ReadonlyArray<{ owner: OwnerRef; tree: NodeTree; label: string }>,
   keep: Keeper
 ): Diagnostic[] {
-  // Only a site the Business starter made holds its copy; in any other, the same words are the author's own. Its copy
+  // Only a site made from a kit holds that kit's copy; in any other, the same words are the author's own. Its copy
   // may name the site as the starter wrote it or by the site's name now: a rebrand that only swaps the name leaves the
   // sample sentence, and the export records the current name as the starter's once the old one is gone (#6375).
   const { copy, made } = siteCopy(state);
