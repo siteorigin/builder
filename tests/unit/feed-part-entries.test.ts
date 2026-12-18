@@ -313,6 +313,12 @@ describe('the one field a selected part shows (#6933)', () => {
       items: { query: { collectionId: 'posts', limit: 1 }, fields: { title: 'title' } }
     } as never;
     expect(['cardTitle', 'cardText', 'card'].map((id) => field(s, part(id)))).toEqual(['title', null, null]);
+    // Every word of the card from the entry's title is still the whole card.
+    const fields = Object.fromEntries(['title', 'excerpt', 'category', 'dateLabel', 'byline', 'date'].map((f) => [f, 'title']));
+    (s.pages[owner.id].nodes[nodeId] as InstanceNode).listSources = {
+      items: { query: { collectionId: 'posts', limit: 1 }, fields: { ...fields, image: 'title', pageLink: 'entryLink' } }
+    } as never;
+    expect(field(s, part('card'))).toBeNull();
     // A title linked to a link of the entry's own is two of its fields.
     s.collections.posts.settings.fields = { booking: { type: 'link', label: 'Booking' } } as never;
     (s.pages[owner.id].nodes[nodeId] as InstanceNode).listSources = {
@@ -358,6 +364,15 @@ describe('the one field a selected part shows (#6933)', () => {
       r.state
     );
     expect(html).toContain('Edit Hand-Thrown’s excerpt');
+    // A button whose link is a link of the entry's own shows two of its fields.
+    const placedList = r.state.pages[owner.id].nodes[r.results[0].nodeId as string] as InstanceNode;
+    r.state.collections.posts.settings.fields = { booking: { type: 'link', label: 'Booking' } } as never;
+    placedList.listSources = {
+      items: { query: { collectionId: 'posts' }, fields: { title: 'title', pageLink: 'field.booking' } }
+    } as never;
+    expect(field(r.state, at('card-title'))).toBeNull();
+    placedList.listSources = { items: { query: { collectionId: 'posts' }, fields: { title: 'title', pageLink: 'entryLink' } } } as never;
+    expect(field(r.state, at('card-title'))).toBe('title');
   });
 
   it('reads the fields a code part shows itself, and none it can’t tell', () => {

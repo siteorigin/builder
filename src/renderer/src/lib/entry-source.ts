@@ -377,19 +377,37 @@ export function shownEntryField(
       if (read && !feed) read = [...new Set([...read, ...codePartItemFields(r.def, ref.partId)])];
     }
   } else {
-    let bound: unknown =
-      r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : r.node?.kind === 'image' ? r.node.image : undefined;
-    for (let k = ref.instancePath.length - 1; k >= 0 && isBinding(bound) && '$prop' in bound && typeof bound.$prop === 'string'; k--) {
-      const placed = placementAt(state, ref, k);
-      // Inside a repeat of the design it places, the item around the element is that repeat's, not the one around the placement.
-      if (!placed || repeatAround(placed.def.tree, k === ref.instancePath.length - 1 ? ref.nodeId : ref.instancePath[k + 1])) return null;
-      bound = own(placed.node.props as Record<string, unknown>, bound.$prop);
+    // A binding passed down from the placements around it (`{ $prop }`), as far as the one that binds it to the item.
+    const walk = (bound: unknown): { bound: unknown; k: number } | null => {
+      let k = ref.instancePath.length;
+      for (; k > 0 && isBinding(bound) && '$prop' in bound && typeof bound.$prop === 'string'; k--) {
+        const placed = placementAt(state, ref, k - 1);
+        // Inside a repeat of the design it places, the item around the element is that repeat's, not the one around the placement.
+        if (!placed || repeatAround(placed.def.tree, k === ref.instancePath.length ? ref.nodeId : ref.instancePath[k])) return null;
+        bound = own(placed.node.props as Record<string, unknown>, bound.$prop);
+      }
+      return { bound, k };
+    };
+    const item = (b: unknown) => (isBinding(b) && '$item' in b && typeof b.$item === 'string' ? b.$item : undefined);
+    // A button shows its words and goes where its link says: both are the entry's when both are bound to the item.
+    const binds =
+      r.node?.kind === 'text'
+        ? [r.node.text]
+        : r.node?.kind === 'link'
+          ? [r.node.label, ...(isBinding(r.node.link) ? [r.node.link] : [])]
+          : r.node?.kind === 'image'
+            ? [r.node.image]
+            : [];
+    const walked = binds.map(walk);
+    const k = walked[0]?.k;
+    const fields = walked.map((w) => (w && w.k === k ? item(w.bound) : undefined));
+    read = binds.length && fields.every((f) => f !== undefined) ? (fields as string[]) : null;
+    if (read && k !== undefined && k < ref.instancePath.length) {
       // What the placement is handed comes from the item around it: that one entry, as the list or loop there shows it.
       const from = { owner: ref.owner, instancePath: ref.instancePath.slice(0, k), nodeId: ref.instancePath[k], itemPath: ref.itemPath };
-      shown = placed && !feed ? entryVia(state, from, sample) : null;
+      shown = feed ? null : entryVia(state, from, sample);
       if (!shown || shown.at.entry.id !== at.entry.id) return null;
     }
-    read = isBinding(bound) && '$item' in bound && typeof bound.$item === 'string' ? [bound.$item] : null;
   }
   if (!read) return null;
   const list = shown?.via.kind === 'list' ? shown.via : feed;
@@ -409,16 +427,13 @@ export function shownEntryField(
     return f === schema.titleField && item?.sampleDefault && titleFills(at.collection, item) ? 'title' : `${OWN}${f}`;
   };
   const isLinkOwn = (f: string) => (itemFields ? own(itemFields, f)?.type : rowFieldSchema(at.collection, f)?.type) === 'link';
-  const sources = [
-    ...new Set(
-      [...new Set(read)].flatMap((f) => {
-        const source = sourceOf(f);
-        return source === ENTRY_LINK_FIELD || source === 'id' || (source.startsWith(OWN) && isLinkOwn(f)) ? [] : [source];
-      })
-    )
-  ];
+  // Two of the item's fields are two, even when both show one field of the entry (a card's heading and its caption).
+  const sources = [...new Set(read)].flatMap((f) => {
+    const source = sourceOf(f);
+    return source === ENTRY_LINK_FIELD || source === 'id' || (source.startsWith(OWN) && isLinkOwn(f)) ? [] : [source];
+  });
   if (sources.length !== 1 || sources[0].startsWith(OWN)) return null;
-  const source = sources[0];
+  const [source] = sources;
   const field = editedField(at, source === CARD_IMAGE_FIELD ? cardImageField(state, at) : source);
   return field ? { at, field } : null;
 }
