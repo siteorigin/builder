@@ -822,6 +822,11 @@ describe('site search as the website runs it', () => {
     expect(read(excerpt('Ready today?\n“Same day.”\nOpening hours:\n診療時間。\nMore…\nneedle', 'needle'))).toBe(
       'Ready today? “Same day.” Opening hours: 診療時間。 More… needle'
     );
+    // Each kind of ending, alone: a full-width colon, a bracket, a direction mark, an accent, French spacing.
+    for (const end of ['時間：', '(Really?)', 'جاهز؟\u200f', 'Ready?\u0301', '« Prêt ? »', 'Τι;'])
+      expect(read(excerpt(`${end}\nneedle`, 'needle')), end).toBe(`${end} needle`);
+    // A phrase across a field that ends its sentence still marks as one.
+    expect(marked(excerpt('Ready?\nBook now', 'ready? book'))).toEqual(['Ready? Book']);
     // The dot put between fields is never marked, and a phrase marks as one only within a field.
     expect(marked(excerpt('Tune-ups\nBook · now', '·'))).toEqual(['·']);
     expect(marked(excerpt('Tune-ups\nBook now', 'tune-ups book'))).toEqual(['Tune-ups', 'Book']);

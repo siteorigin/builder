@@ -832,8 +832,11 @@ function originalAt(text, at) {
 	return i;
 }
 
-/** A line that ends its own sentence or leads into the next, whatever closes after it: quotes, brackets, marks. */
-const ENDED = /[\\p{Sentence_Terminal}…:：][\\p{Quotation_Mark}\\p{Pe}\\p{Bidi_Control}\\p{M}]*$/u;
+/**
+ * A line that ends its own sentence or leads into the next (a semicolon is also how Greek asks), whatever closes
+ * after it: quotes, brackets, marks, and the space French puts before a closing quote.
+ */
+const ENDED = /[\\p{Sentence_Terminal}…:：;][\\p{Quotation_Mark}\\p{Pe}\\p{Bidi_Control}\\p{M}\\s]*$/u;
 
 /**
  * A passage as parts to show. Each line of a page's text is a field of its own, so where a line has no punctuation to
