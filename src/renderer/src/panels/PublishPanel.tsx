@@ -1369,12 +1369,17 @@ export function PublishPanel({
   // The other way of publishing's target, when this way has none yet: named, so the author knows it is kept.
   const otherMode: HostingPublishMode = mode === 'full' ? 'static' : 'full';
   const other = binding ? null : hosting.bindings[otherMode];
-  // The destination chosen the last time Publish was open, while the project has nowhere to publish yet (#6835).
+  const handedOver = handoverPublication(useStore((s) => s.snapshot?.state.handover))?.provider;
+  // Whether the project is known to publish somewhere already, whichever way the website goes out: it opens there.
+  const publishesTo = !!binding || !!other || !!handedOver;
+  // The destination chosen the last time Publish was open, while the project had nowhere to publish yet (#6835). This
+  // panel is keyed by the project's opening, so what is read here is this project's for as long as the panel is shown.
   const [openedWith] = useState(() => {
     const { snapshot, publishChoice } = getState();
     const key = snapshot?.workspaceKey;
-    return { key, destination: key && publishChoice?.workspaceKey === key ? publishChoice.destination : null };
+    return { key, destination: key && !publishesTo && publishChoice?.workspaceKey === key ? publishChoice.destination : null };
   });
+  // Still only what was remembered: nothing here has been used since, so where the project publishes comes before it.
   const restored = useRef(!!openedWith.destination);
   const [chosen, setChosen] = useState<HostingProviderId | null>(openedWith.destination === 'git' ? null : openedWith.destination);
   // A Git repository chosen as the destination in place of a host.
@@ -1391,18 +1396,18 @@ export function PublishPanel({
       setGitChosen(true);
     }
   }, [gitConnected, connections, binding, chosen]);
-  // A target the project turns out to have comes before the destination remembered from before it had one.
+  // A target the project turns out to have comes before the destination remembered.
   useEffect(() => {
-    if (!binding || !restored.current) return;
+    if (!publishesTo || !restored.current) return;
     restored.current = false;
     setChosen(null);
     setGitChosen(false);
-  }, [binding]);
+  }, [publishesTo]);
   useEffect(() => {
     if (!openedWith.key) return;
-    const destination = binding || gitConnected ? null : gitChosen ? 'git' : chosen;
+    const destination = publishesTo || gitConnected ? null : gitChosen ? 'git' : chosen;
     setState({ publishChoice: destination ? { workspaceKey: openedWith.key, destination } : null });
-  }, [openedWith, binding, gitConnected, gitChosen, chosen]);
+  }, [openedWith, publishesTo, gitConnected, gitChosen, chosen]);
   const [working, setWorking] = useState(false);
   // Each time the author asks to try the website in a subfolder of the web server folder first (#2659).
   const [subfolder, setSubfolder] = useState(0);
@@ -1417,7 +1422,6 @@ export function PublishPanel({
       p,
       connections.find((c) => c.provider === p)
     );
-  const handedOver = handoverPublication(useStore((s) => s.snapshot?.state.handover))?.provider;
   // A host connected with a token first: the author's own web server needs none, so it is always ready, and is shown
   // first only once it is chosen (#2659), or when the handover note names it (#2655).
   const wanted: HostingProviderId =
@@ -1819,12 +1823,13 @@ export function PublishPanel({
   // Before a first publish to a hosting service, with no Public URL to keep: the host's own address is enough to start
   // with (#6835), and is set as the Public URL by the publish (usePublicAddress), but never in Content mode.
   const startsAtHost =
-    !binding &&
-    !other &&
+    !publishesTo &&
     !gitChosen &&
-    !gitConnected &&
     shown !== 'web-server' &&
-    (!!connections || !!problem) &&
+    // Not while where it publishes is still being read, or couldn't be: it may be online already.
+    !!connections &&
+    !problem &&
+    (!git || gitConnected === false) &&
     !!siteSettings &&
     publicUrlUnset(siteSettings.baseUrl);
   const addressSettable = useStore((s) => !contentMode(s.snapshot));
@@ -2649,6 +2654,7 @@ export function PublishPanel({
         id={`${targetId}-dest`}
         hidden={!destinationsOpen}
         ref={destRef}
+        onFocusCapture={() => void (restored.current = false)}
       >
         <h3 id={`${targetId}-hosts`}>{boundReady ? 'Publish somewhere else' : 'Where to publish'}</h3>
         {/* The site a link file in the project names (#4561), while this way has no target: chosen as a listed site is. */}

@@ -142,13 +142,20 @@ describe('baseline rules', () => {
     ]);
     expect(missing[0].owner).toBeUndefined();
     // Someone with no address learns where one comes from (#6835); one who typed something is told only what it is for.
-    const fromHost = /No address yet\? Leave it empty: when you publish with a supported host.*If you export files or publish with Git/;
-    expect(missing[0].explanation).toMatch(fromHost);
+    const fromHost = 'when you publish with a supported host, such as Cloudflare, SiteOrigin Studio can use the address the host gives you';
+    expect(missing[0].explanation).toMatch(/^Without it the website has no canonical links/);
+    expect(missing[0].explanation).toContain(fromHost);
+    expect(missing[0].explanation).toContain('you can use a domain you own later');
+    expect(missing[0].explanation).toContain('If you export files or publish with Git, enter the address once you know');
     const folder = only(run(state, { type: 'site.update', baseUrl: '/handbook' }), 'SEO_BASE_URL_MISSING');
-    expect(folder[0].explanation).not.toMatch(fromHost);
+    expect(folder[0].explanation).not.toContain('No address yet');
+    // Content mode keeps the site's settings as they are, so a publish sets no address either.
+    const content = copy(run(state, { type: 'site.update', baseUrl: '' }));
+    content.manifest.editingMode = 'content';
+    expect(only(content, 'SEO_BASE_URL_MISSING')[0].explanation).not.toContain('No address yet');
     const bad = copy(state);
     bad.site.baseUrl = 'ftp://example.com';
-    expect(only(bad, 'SEO_BASE_URL_INVALID')[0].explanation).not.toMatch(fromHost);
+    expect(only(bad, 'SEO_BASE_URL_INVALID')[0].explanation).not.toContain('No address yet');
     expect(only(bad, 'SEO_BASE_URL_INVALID')).toEqual([
       expect.objectContaining({
         message: expect.stringContaining('“ftp://example.com” can’t be used'),

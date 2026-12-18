@@ -11,7 +11,6 @@ import { openSiteSettings } from '../lib/site-settings';
 import { editHeaderLogo, shownHeaderLogo } from '../lib/edit-header-logo';
 import { offeredRightTabs } from '../lib/right-rail';
 import { guestReaches, isRemoteShell, viewRole } from '../lib/remote-session';
-import { viewAsRole } from '../lib/view-as';
 import { openSiteStyles } from '../lib/actions';
 import { openEditorDestination } from '../lib/open-destination';
 import { activeWorkspace } from '../lib/workspace';
@@ -955,8 +954,8 @@ function MultipleLanguages({ state, onPatch }: { state: ProjectState; onPatch: (
 export function SiteDetailsFields() {
   const snap = useStore((s) => s.snapshot);
   const shownPageId = useStore((s) => s.pageId);
-  // Publishing is the author's, on the project's own computer, and waits for Author view (#5206).
-  const publishes = useStore((s) => !isRemoteShell(s) && !viewAsRole(s));
+  // Publishing is the author's, on the project's own computer. (No role the author can view as has Site details.)
+  const publishes = useStore((s) => !isRemoteShell(s));
   const socialCrop = useCropWarning(snap?.state, snap?.state.site.socialImage);
   const faviconNote = useFaviconWarning(snap?.state, snap?.state.site.favicon);
   if (!snap) return null;

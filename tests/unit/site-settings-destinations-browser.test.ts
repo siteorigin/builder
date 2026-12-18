@@ -497,7 +497,17 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     const go = page.locator('.field:has(#site-public-url)').getByRole('button', { name: 'Go to Publish' });
     await page.evaluate("window.open('baseUrl')");
     await landed('site-public-url');
-    await expect.poll(note).toContain('No address yet? Leave this empty. When you publish with a supported host, such as Cloudflare');
+    await expect
+      .poll(note)
+      .toBe(
+        'No address yet? Leave this empty. When you publish with a supported host, such as Cloudflare, SiteOrigin Studio can use the address it gives you.'
+      );
+    // The field is described by its explanation too, which says what typing an address doesn't do.
+    expect(
+      await page.evaluate(
+        "document.getElementById('site-public-url').getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id)?.textContent).join(' ')"
+      )
+    ).toContain('Typing an address here doesn’t register it or connect it to a host.');
     // Typed and left by pressing the button: the address is saved, and the press still goes to Publish.
     await page.keyboard.type('https://harbourlane.studio');
     await go.click();

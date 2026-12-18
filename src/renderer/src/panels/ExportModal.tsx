@@ -4034,6 +4034,7 @@ export function ExportModal() {
                     />
                   )}
                   <PublishPanel
+                    key={`publish-${workspaceKey}`}
                     hosting={hosting}
                     address={publicAddress.live}
                     urlSet={urlSetInReceipt}

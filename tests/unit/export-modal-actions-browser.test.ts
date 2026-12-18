@@ -7773,6 +7773,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         );
       await chooseDestination(page, 'Netlify');
       await expect.poll(() => said(page).innerText()).toContain('start at one Netlify gives it');
+      await chooseDestination(page, 'Git repository');
+      expect(await said(page).count()).toBe(0);
       // Neither gives an address: the web host's is the author's own, and Git says nothing of where its host serves.
       await card(OWN).click();
       expect(await said(page).count()).toBe(0);
@@ -7786,10 +7788,37 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => said(page).innerText()).toContain('use a domain you own later.');
       expect(await said(page).innerText()).not.toContain('Public URL');
       await page.context().close();
-      for (const opts of [{ setup: FIRST }, { state: blank('/handbook'), setup: FIRST }, { state: blank('') }]) {
+      // A stand-in address counts as none: a publish replaces it.
+      await open({ state: blank('https://example.com'), setup: FIRST });
+      await expect.poll(() => said(page).count()).toBe(1);
+      await page.context().close();
+      // An address or a folder of their own, a project that publishes somewhere already (either way, or handed over), and
+      // one whose hosts or repository can't be read.
+      const handed = blank('');
+      handed.handover = {
+        schemaVersion: SCHEMA_VERSION,
+        note: '',
+        published: { provider: 'cloudflare', kind: 'pages', siteName: 'harbour' }
+      } as ProjectState['handover'];
+      const unread = (key: string) =>
+        HOSTING_BRIDGE.replace(
+          `key === '${key}' ? async () =>`,
+          `key === '${key}' ? async () => window.__fails ? { ok: false, code: 'failed', message: 'Out of reach.' } :`
+        );
+      const fails = `${FIRST} window.__fails = true;`;
+      for (const opts of [
+        { setup: FIRST },
+        { state: blank('/handbook'), setup: FIRST },
+        { state: blank('') },
+        { state: blank(''), setup: `window.__other = { ...window.__binding, id: 'other', mode: 'full' }; ${FIRST}` },
+        { state: handed, setup: FIRST },
+        { state: blank(''), setup: fails, bridge: unread('hostingStatus') },
+        { state: blank(''), setup: fails, bridge: unread('gitRemoteStatus') }
+      ]) {
         await open(opts);
-        await page.getByTestId('publish-lock-in').waitFor();
-        await expect.poll(() => page.getByTestId('publish-host').innerText()).not.toContain('Checking the connection…');
+        await page.getByTestId('publish-host').waitFor({ state: 'attached' });
+        // Long enough for every read to answer: the hosts that can't be read have no other sign once they have.
+        await page.waitForTimeout(300);
         expect(await said(page).count()).toBe(0);
         await page.context().close();
       }
@@ -7807,18 +7836,26 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate('window.__reopen()');
       await choice().waitFor();
       expect(await destinationSelect(page).innerText()).toBe('Git repository');
-      // Another project opens on its own.
+      // Another project opens on its own, with Publish still open or opened again, and remembers its own choice.
       await page.evaluate("window.__setOpening('w2')");
+      await expect.poll(() => destinationSelect(page).innerText()).toBe('Cloudflare');
+      await chooseDestination(page, 'Vercel');
+      const kept = () => page.evaluate('window.__store.getState().publishChoice');
+      await expect.poll(kept).toEqual({ workspaceKey: 'w2', destination: 'vercel' });
       await page.evaluate('window.__reopen()');
       await choice().waitFor();
-      expect(await destinationSelect(page).innerText()).toBe('Cloudflare');
+      expect(await destinationSelect(page).innerText()).toBe('Vercel');
       await page.context().close();
       // A project that turns out to publish somewhere opens there, whatever was chosen before.
-      await open({ state: blank('') });
-      await expect.poll(() => page.evaluate('window.__store.getState().publishChoice')).toBeNull();
-      await page.evaluate("window.__store.setState({ publishChoice: { workspaceKey: 'w1', destination: 'vercel' } }); window.__reopen()");
-      await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
-      await expect.poll(() => page.evaluate('window.__store.getState().publishChoice')).toBeNull();
+      for (const destination of ['vercel', 'git']) {
+        await open({ state: blank('') });
+        await page.evaluate(
+          `window.__store.setState({ publishChoice: { workspaceKey: 'w1', destination: '${destination}' } }); window.__reopen()`
+        );
+        await expect.poll(kept).toBeNull();
+        await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
+        if (destination === 'vercel') await page.context().close();
+      }
     });
 
     it('opens on the Git repository the project publishes to, not on a host only looked at (#6835)', async () => {
@@ -7832,6 +7869,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate("window.__store.setState({ publishChoice: { workspaceKey: 'w1', destination: 'netlify' } }); window.__reopen()");
       await expect.poll(() => destinationSelect(page).innerText()).toBe('Git repository');
       await chooseDestination(page, 'Netlify');
+      await expect.poll(() => destinationSelect(page).innerText()).toBe('Netlify');
+      expect(await page.evaluate('window.__store.getState().publishChoice')).toBeNull();
       await page.evaluate('window.__reopen()');
       await expect.poll(() => destinationSelect(page).innerText()).toBe('Git repository');
     });
