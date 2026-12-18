@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { uncheckedAltMessage, validateState } from '@pipeline/validate';
 import { ASSET_ALT_UNCHECKED } from '@shared/asset-alt';
-import { keptSampleKey } from '@pipeline/sample-content';
+import { isSampleFinding, keptSampleKey, samplePlace } from '@pipeline/sample-content';
 import { sampleDiagnostics, sampleGroups } from '../../src/renderer/src/lib/sample-review';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -235,16 +235,16 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     const owner = { kind: 'page' as const, id: blank.site.homePageId };
     const menu = applyOperations(blank, [{ type: 'node.insert', owner, parentId: null, componentId: 'pricing.menu' }]).state;
     const node = Object.values(menu.pages[owner.id].nodes).find((n) => n.kind === 'instance')!;
-    const [first] = (node as { props: { items: object[] } }).props.items;
+    const [first] = (node as unknown as { props: { items: object[] } }).props.items;
     const project = applyOperations(menu, [
       { type: 'instance.setProp', owner, nodeId: node.id, prop: 'items', value: [{ ...first, name: 'Puncture repair' }] }
     ]).state;
-    const left = validateState(project).filter((d) => d.sample?.also);
+    const left = validateState(project).filter((d) => isSampleFinding(d) && samplePlace(d)?.kind === 'prop' && d.site!.includes('"items"'));
     expect(left).toHaveLength(1);
     await open(false, { project, diagnostics: [...contacts, ...left] });
     const words = row('Two hours in your home');
     expect(await words.locator('.sample-also').textContent()).toBe(
-      '. Also from the same sample: Price “$350”, Course or category “Consultations” and Badges “2 hours”'
+      '. Other sample details: Price “$350”, Course or category “Consultations” and Badges “2 hours”'
     );
     if (process.env.SHOT) await panel().screenshot({ path: process.env.SHOT });
     await words.getByRole('button', { name: /^Keep as is, Item 1 → Description “.*” and 3 other details$/ }).click();

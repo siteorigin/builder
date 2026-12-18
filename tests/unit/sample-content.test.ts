@@ -555,7 +555,9 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
         /Description “Two hours in your home.*, Price “\$350”, Course or category “Consultations” and Badges “2 hours”\. /
       );
       // What the AI is asked to replace says all of it.
-      expect(diagnosticHandoff(st, found[0])?.text).toContain('Price “$350”');
+      expect(diagnosticHandoff(st, found[0])?.text).toMatch(
+        /”, Price “\$350”, Course or category “Consultations”, Badges “2 hours” \(Item 1 → Description\) in /
+      );
     });
 
     it('leaves out what is written over or hidden, and says nothing once the sample’s own words are gone', () => {
@@ -575,7 +577,11 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
     it('keeps what is left as it is, wherever the row moves and whatever else of it changes, until its sample details do', () => {
       const { st, rows, all, write } = partly('pricing.menu', 'items', [0], { name: 'Puncture repair' });
       const kept = new Set(inRows(st).map(keptSampleKey));
-      const left = (s: ProjectState) => withoutKeptSamples(inRows(s), kept, new Set());
+      const left = (s: ProjectState) => {
+        // Still found, so what is gone was kept.
+        expect(inRows(s).length).toBeGreaterThan(0);
+        return withoutKeptSamples(inRows(s), kept, new Set());
+      };
       expect(left(st)).toEqual([]);
       expect(left(write([{ ...rows[0], name: 'Wheel truing' }]))).toEqual([]);
       const own = { ...all[1], name: 'Brakes', price: 'R90', description: 'Pads and cables.' };
@@ -593,10 +599,11 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
       const mixed = { ...consultation, name: 'Tune-up', description: design.description };
       const details = (row: unknown) =>
         inRows(one.write([row])).map((d) => [d.sample!.words, ...(d.sample!.also ?? []).map((a) => a.words)]);
-      expect(details(mixed)[0]).toEqual(
-        expect.arrayContaining([design.description, '$350', expect.stringContaining('Two-hour site visit')])
-      );
-      expect(details({ ...design, name: 'Tune-up', price: '$350' })[0]).not.toContain('$350');
+      const features = expect.stringContaining('Two-hour site visit');
+      expect(details(mixed)).toEqual([[design.description, features, '$350', 'one visit', 'Book a visit']]);
+      expect(details({ ...design, name: 'Tune-up', price: '$350' })).toEqual([
+        [design.description, expect.stringContaining('Drawings for tender'), 'fixed fee', 'Recommended', 'Start a project']
+      ]);
     });
 
     it('takes a question answered anew, and a whole sample item’s second copy, for the author’s', () => {
@@ -606,6 +613,45 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
       expect(inRows(asked.st).map((d) => (placeOf(d) as { field: string }).field)).toEqual(['answer']);
       const menu = partly('pricing.menu', 'items', [0]);
       expect(inRows(menu.write([menu.rows[0], { ...menu.rows[0], id: 'i_copy' }]))).toHaveLength(1);
+    });
+
+    it('goes by six words or more, of any language, in a list marked as samples', () => {
+      const left = (blurb: string, change: (plans: Record<string, unknown>) => void = () => {}) => {
+        const { s, def, node } = withSamples();
+        const plans = s.components[def.id].properties.plans as unknown as Record<string, unknown>;
+        plans.default = [{ id: 'item-1', name: 'Starter', blurb }];
+        node.props.plans = [{ id: 'i_1', name: 'Ours', blurb }];
+        change(plans);
+        return inRows(s).map((d) => d.sample!.words);
+      };
+      const six = 'Beds planted to flower all year';
+      expect(left(six)).toEqual([six]);
+      expect(left('Beds that flower all year')).toEqual([]);
+      expect(left('10 20 30 40 50 60 70')).toEqual([]);
+      const chinese = '我们上门两小时讨论您的想法和预算';
+      expect(left(chinese)).toEqual([chinese]);
+      expect(left(six, (plans) => delete plans.sampleDefault)).toEqual([]);
+      // A default damaged by hand says nothing, and stops none of the other checks.
+      expect(left(six, (plans) => (plans.default = {}))).toEqual([]);
+    });
+
+    it('goes by text another finding names, without naming it twice', () => {
+      const { st, rows, node } = partly('pricing.menu', 'items', [0], { name: 'Puncture repair' });
+      const def = structuredClone(st.components[(node as InstanceNode).definitionId]);
+      const items = def.properties.items as unknown as { fields: Record<string, object> };
+      items.fields.description = { ...items.fields.description, sampleDefault: true, default: rows[0].description };
+      st.components[def.id] = def;
+      expect(inRows(st).map((d) => [(placeOf(d) as { field: string }).field, d.sample!.words, d.sample!.also])).toEqual([
+        ['description', rows[0].description, undefined],
+        ['price', '$350', undefined]
+      ]);
+    });
+
+    it('reads the category and badges only of the price list as Foundation ships it', () => {
+      const { st, node } = partly('pricing.menu', 'items', [0], { name: 'Puncture repair' });
+      const def = st.components[(node as InstanceNode).definitionId];
+      st.components[def.id] = { ...def, source: `${def.source}\n<!-- changed -->` } as ComponentDefinition;
+      expect(inRows(st).map((d) => d.sample!.also)).toEqual([[{ label: 'Price', words: '$350' }]]);
     });
 
     it('names a price the AI made up once, by itself', () => {

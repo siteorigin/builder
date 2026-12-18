@@ -494,7 +494,7 @@ export function SampleContent({
           {item.also.length > 0 && (
             <span className="sample-what sample-also">
               <span className="sr-only">. </span>
-              Also from the same sample: {listOf(item.also.map((a) => `${a.label} “${a.words}”`))}
+              Other sample details: {listOf(item.also.map((a) => `${a.label} “${a.words}”`))}
             </span>
           )}
         </span>

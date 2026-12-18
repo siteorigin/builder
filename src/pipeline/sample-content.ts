@@ -421,8 +421,17 @@ const MENU_UNMARKED: Readonly<Record<string, string>> = { category: 'category', 
 /** How many words make a sample item's text its own: fewer ("Full service", "Monday to Friday, 9am – 5pm") is anyone's. */
 const DISTINCTIVE_WORDS = 6;
 
-/** Whether words are long enough that a site would not have the same by chance: figures and dashes are no words. */
-const distinctive = (words: string) => words.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length >= DISTINCTIVE_WORDS;
+const WORDS = new Intl.Segmenter('en', { granularity: 'word' });
+
+/**
+ * Whether words are long enough that a site would not have the same by chance, in a language that puts no spaces between
+ * them too. Figures are no words.
+ */
+const distinctive = (words: string) => {
+  let n = 0;
+  for (const s of WORDS.segment(words)) if (s.isWordLike && /\p{L}/u.test(s.segment) && ++n >= DISTINCTIVE_WORDS) return true;
+  return false;
+};
 
 /** A list's item as its design compares it: each field it has, or that field's default, and never its ID. */
 const itemShape = (schema: Extract<PropSchema, { type: 'list' }>, it: unknown): string =>
@@ -439,32 +448,34 @@ const itemShape = (schema: Extract<PropSchema, { type: 'list' }>, it: unknown): 
  * enough to be that sample's own, and with it whatever else the item has the same as that sample, such as its price. An
  * item with no such text left is the author's, whatever short values it shares (#3153), and so is one that keeps only a
  * question (an FAQ's "Do you work outside the local area?"), which any answer can follow. The telling text comes first.
+ * Fields another finding has `named` tell of their sample as any do, and are not listed again.
  */
 function sampleLeft(
   schema: Extract<PropSchema, { type: 'list' }>,
   row: ShownRow,
   named: ReadonlySet<string>
 ): Array<{ field: string; words: string }> {
-  const marked = row.fields.filter((f) => !named.has(f.field));
-  const shown = [...marked, ...row.unmarked].map(({ field, words }) => ({ field, words: shortWords(words) }));
-  const telling = new Set(
-    marked.filter((f) => distinctive(f.words) && !(f.field === schema.titleField && /[?？؟]$/.test(f.words.trim()))).map((f) => f.field)
-  );
-  if (!telling.size) return [];
+  const marked = row.fields.map(({ field, words }) => ({ field, words: shortWords(words) }));
+  const shown = [...marked, ...row.unmarked.map(({ field, words }) => ({ field, words: shortWords(words) }))];
+  const tells = ({ field, words }: { field: string; words: string }) =>
+    distinctive(words) && !(field === schema.titleField && /[?？؟]$/.test(words));
   const left = new Set<string>();
-  const evidence = new Set<string>();
+  const telling = new Set<string>();
   for (const it of Array.isArray(schema.default) ? schema.default : []) {
     const starts = (field: string) => {
       const v = own(it as Record<string, unknown>, field);
       return shortWords(wordsOf(v === undefined ? own(schema.fields, field)?.default : v));
     };
-    const same = shown.filter((f) => f.words === starts(f.field)).map((f) => f.field);
-    const told = same.filter((f) => telling.has(f));
+    const same = new Set(shown.filter((f) => f.words === starts(f.field)).map((f) => f.field));
+    const told = marked.filter((f) => same.has(f.field) && tells(f));
     if (!told.length) continue;
-    for (const f of told) evidence.add(f);
+    for (const f of told) telling.add(f.field);
     for (const f of same) left.add(f);
   }
-  return [...shown.filter((f) => evidence.has(f.field)), ...shown.filter((f) => left.has(f.field) && !evidence.has(f.field))];
+  const rest = (fields: typeof shown) => fields.filter((f) => left.has(f.field) && !named.has(f.field));
+  // One of the fields its markup marks leads, so words it does not mark are never listed by themselves.
+  if (!rest(marked).length) return [];
+  return [...rest(shown).filter((f) => telling.has(f.field)), ...rest(shown).filter((f) => !telling.has(f.field))];
 }
 
 const HEADING_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -615,6 +626,13 @@ function treeFindings(
     seeded.set(key, ids);
     return ids;
   };
+  const starts = new Map<object, Set<string>>();
+  const startShapes = (schema: Extract<PropSchema, { type: 'list' }>): Set<string> => {
+    let shapes = starts.get(schema);
+    if (!shapes)
+      starts.set(schema, (shapes = new Set((Array.isArray(schema.default) ? schema.default : []).map((it) => itemShape(schema, it)))));
+    return shapes;
+  };
   for (const row of rows.values()) {
     const p = placed(row.nodeId)!;
     const schema = p.def.properties[row.prop] as Extract<PropSchema, { type: 'list' }>;
@@ -701,14 +719,13 @@ function treeFindings(
       if (out.length > before) named.add(f.field);
     }
     // A second copy of a whole sample item is the author's (seededRows).
-    const shape = itemShape(schema, list[index]);
-    if (!schema.sampleDefault || (schema.default ?? []).some((it) => itemShape(schema, it) === shape)) continue;
+    if (!schema.sampleDefault || startShapes(schema).has(itemShape(schema, list[index]))) continue;
     const [first, ...also] = sampleLeft(schema, row, named).map((f) => ({ ...f, label: own(schema.fields, f.field)?.label ?? f.field }));
     if (!first) continue;
     const said = [first, ...also].map((f) => `${f.label} ${quoted(f.words)}`);
     found(
       'SAMPLE_DEFAULT',
-      `${item} still shows ${also.length ? 'details' : 'text'} of a sample item its design starts with: ${
+      `${item} still shows sample ${also.length ? 'details' : 'text'} its design starts with: ${
         said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : said[0]
       }. Write your own, remove it, or keep it as it is.`,
       row.nodeId,
