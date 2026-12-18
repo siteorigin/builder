@@ -1418,6 +1418,14 @@ export function Editor() {
           e.target instanceof HTMLSelectElement &&
           !!e.target.closest('[data-testid="template-strip"], [data-testid="studio-board"], [data-testid="component-preview"]')
         ) &&
+        // Nor in the design options a theme component shown from the Components tab offers in the Inspector (#6838),
+        // radio rows that take no typing: Escape closes it from there as from its own bar.
+        !(
+          e.key === 'Escape' &&
+          e.target instanceof HTMLInputElement &&
+          e.target.type === 'radio' &&
+          !!e.target.closest('.insp-component-preview')
+        ) &&
         // Nor in Design Variations' own controls (#5175): its switches, its width and backdrop, its closed page picker.
         !(
           e.key === 'Escape' &&
