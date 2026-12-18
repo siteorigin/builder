@@ -357,32 +357,31 @@ const SAMPLE_NOUNS: Record<SampleContactKind, [one: string, many: string]> = {
 };
 
 /**
- * What of the starter's the website still includes, by kind ("Your website still includes a sample street address."):
- * never that visitors can't reach the business, as other ways to get in touch may well work.
+ * What of the starter's the website still includes ("Your website still includes a sample street address."): never that
+ * visitors can't reach the business, as other ways to get in touch may well work. Details of several kinds are not each
+ * named, so the sentence stays one line and Before you publish leaves both exports in reach (#2194).
  */
 export function sampleContactsLead(samples: readonly Pick<SampleDetail, 'kind'>[]): string {
-  const kinds = (['email', 'phone', 'address'] as const)
-    .map((kind) => ({ kind, n: samples.filter((s) => s.kind === kind).length }))
-    .filter((k) => k.n > 0);
-  const what = kinds.every((k) => k.n === 1)
-    ? `a sample ${joinAnd(kinds.map((k) => SAMPLE_NOUNS[k.kind][0]))}`
-    : joinAnd(kinds.map(({ kind, n }) => (n === 1 ? `a sample ${SAMPLE_NOUNS[kind][0]}` : `${n} sample ${SAMPLE_NOUNS[kind][1]}`)));
-  return `Your website still includes ${what}.`;
+  const [first] = samples;
+  if (!first || samples.some((s) => s.kind !== first.kind)) return 'Your website still includes sample contact details.';
+  const [one, many] = SAMPLE_NOUNS[first.kind];
+  return `Your website still includes ${samples.length === 1 ? `a sample ${one}` : `${samples.length} sample ${many}`}.`;
 }
 
 /**
- * What follows that lead in an export's result: the details named while they are few and short, and, for a street
- * address, that a business customers don't visit can do without one.
+ * What follows that lead in an export's result: the details named while they are few and short, what a sample email
+ * or phone number costs, and, for a street address, that a business customers don't visit can do without one.
  */
 export function sampleContactsLine(samples: readonly SampleDetail[]): string {
   const values = samples.map((s) => s.value);
   // A single detail is always named, however long it is.
   const short = values.length === 1 || (values.length <= 3 && values.reduce((n, v) => n + v.length, 0) <= MAX_SAMPLE_CHARS);
   const named = `${short ? joinAnd(values) : 'They'} came with the starter.`;
-  if (!samples.some((s) => s.kind === 'address')) return named;
-  return samples.length === 1
-    ? `${named} Replace it with your own, or remove it if customers don’t visit you.`
-    : `${named} If customers don’t visit you, you can remove the street address.`;
+  const address = samples.some((s) => s.kind === 'address');
+  if (address && samples.length === 1) return `${named} Replace it with your own, or remove it if customers don’t visit you.`;
+  // Only of the sample details themselves: the business's own may well work beside them.
+  if (!address) return `${named} Visitors who use ${samples.length === 1 ? 'it' : 'them'} may not reach you.`;
+  return `${named} Visitors who use the sample email or phone details may not reach you. If customers don’t visit you, you can remove the street address.`;
 }
 
 /** The same problem of a form or shop section, however its message names the page it is on. */

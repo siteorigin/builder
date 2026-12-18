@@ -602,11 +602,11 @@ describe('the export result in the dialog’s words (#884)', () => {
   it('lists what the dialog still had to fix, in its own words', () => {
     expect(dialogFixes({ samples: [], seo: 0 })).toEqual([]);
     expect(dialogFixes({ samples: [email, phone], seo: 2 })).toEqual([
-      'hello@example.com and +1 555 0134 came with the starter.',
+      'hello@example.com and +1 555 0134 came with the starter. Visitors who use them may not reach you.',
       '2 search and sharing suggestions are in Project health.'
     ]);
     expect(dialogFixes({ samples: [email], seo: 1 })).toEqual([
-      'hello@example.com came with the starter.',
+      'hello@example.com came with the starter. Visitors who use it may not reach you.',
       '1 search and sharing suggestion is in Project health.'
     ]);
     // The project's own problems and warnings the line counted are said too, called what Project health calls them
@@ -634,7 +634,9 @@ describe('the export result in the dialog’s words (#884)', () => {
     expect(nothingToFix({ ok: true, warnings: [], fixesListed: dialogFixes({ samples: [email, phone, address], seo: 2 }) })).toBe(false);
     expect(nothingToFix({ ok: true, warnings: ['One image has not been chosen yet and shows a placeholder.'] })).toBe(false);
     expect(nothingToFix({ ok: false, warnings: [] })).toBe(false);
-    expect(dialogFixes({ samples: [email, phone], seo: 0 })).toEqual(['hello@example.com and +1 555 0134 came with the starter.']);
+    expect(dialogFixes({ samples: [email, phone], seo: 0 })).toEqual([
+      'hello@example.com and +1 555 0134 came with the starter. Visitors who use them may not reach you.'
+    ]);
     expect(nothingToFix({ ok: true, warnings: [], fixesListed: dialogFixes({ samples: [email], seo: 0 }) })).toBe(false);
   });
 });
@@ -715,12 +717,13 @@ describe('a collection’s index published with nothing on it (#4213)', () => {
 describe('what keeps visitors from reaching the author (#1288)', () => {
   it('names the sample contact details while they are few and short, and not otherwise', () => {
     const named = (...values: string[]) => sampleContactsLine(values.map((value) => ({ kind: 'email' as const, value })));
-    expect(named('hello@example.com')).toBe('hello@example.com came with the starter.');
-    expect(named('a', 'b', 'c')).toBe('a, b and c came with the starter.');
-    expect(named('a', 'b', 'c', 'd')).toBe('They came with the starter.');
-    expect(named('x'.repeat(80))).toBe(`${'x'.repeat(80)} came with the starter.`);
-    expect(named('x'.repeat(36), 'y'.repeat(36))).toBe(`${'x'.repeat(36)} and ${'y'.repeat(36)} came with the starter.`);
-    expect(named('x'.repeat(36), 'y'.repeat(37))).toBe('They came with the starter.');
+    expect(named('hello@example.com')).toBe('hello@example.com came with the starter. Visitors who use it may not reach you.');
+    const them = 'came with the starter. Visitors who use them may not reach you.';
+    expect(named('a', 'b', 'c')).toBe(`a, b and c ${them}`);
+    expect(named('a', 'b', 'c', 'd')).toBe(`They ${them}`);
+    expect(named('x'.repeat(80))).toBe(`${'x'.repeat(80)} came with the starter. Visitors who use it may not reach you.`);
+    expect(named('x'.repeat(36), 'y'.repeat(36))).toBe(`${'x'.repeat(36)} and ${'y'.repeat(36)} ${them}`);
+    expect(named('x'.repeat(36), 'y'.repeat(37))).toBe(`They ${them}`);
   });
 
   it('warns about what is left, never that visitors can’t reach the business (#6858)', () => {
@@ -732,18 +735,17 @@ describe('what keeps visitors from reaching the author (#1288)', () => {
       }
     ]);
     expect(dialogFixes({ samples: [email, address], seo: 0 })).toEqual([
-      'hello@example.com and 12 Harbor Lane, Millbrook came with the starter. If customers don’t visit you, you can remove the street address.'
+      'hello@example.com and 12 Harbor Lane, Millbrook came with the starter. Visitors who use the sample email or phone details may not reach you. If customers don’t visit you, you can remove the street address.'
     ]);
     expect(sampleContactsLead([email])).toBe('Your website still includes a sample email address.');
     expect(sampleContactsLead([phone])).toBe('Your website still includes a sample phone number.');
-    expect(sampleContactsLead([email, phone])).toBe('Your website still includes a sample email address and phone number.');
-    expect(sampleContactsLead([address, phone, email])).toBe(
-      'Your website still includes a sample email address, phone number and street address.'
-    );
+    expect(sampleContactsLead([email, phone])).toBe('Your website still includes sample contact details.');
+    expect(sampleContactsLead([address, address, email])).toBe('Your website still includes sample contact details.');
     // A site kit's own links can add more than one of a kind (#6416).
-    expect(sampleContactsLead([email, email, address])).toBe(
-      'Your website still includes 2 sample email addresses and a sample street address.'
-    );
+    expect(sampleContactsLead([email, email])).toBe('Your website still includes 2 sample email addresses.');
+    expect(sampleContactsLead([phone, phone, phone])).toBe('Your website still includes 3 sample phone numbers.');
+    // The catalogue's address is listed before a kit's own links.
+    expect(dialogFixes({ samples: [address, email], seo: 0 })[0]).toContain('you can remove the street address.');
   });
 });
 
@@ -872,7 +874,7 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
     expect(sampleItemsText(105)).toBe('105 sample items to replace or keep.');
     // An export's result lists it last, in the same words.
     expect(dialogFixes({ samples: [email], seo: 1, warnings: 2, content: 105 })).toEqual([
-      'hello@example.com came with the starter.',
+      'hello@example.com came with the starter. Visitors who use it may not reach you.',
       '1 search and sharing suggestion is in Project health.',
       '2 warnings to check are in Project health.',
       '105 sample items to replace or keep are in Project health.'
@@ -1035,7 +1037,7 @@ describe('Before you publish, folded to one line (#4050)', () => {
     });
     // The starter's contact details lead with what they mean for visitors, and 104 sample items never outweigh them.
     expect(publishChecksText({ ...none, sampleContacts: [email, phone, address], samples: 104 })).toMatchObject({
-      lead: 'Your website still includes a sample email address, phone number and street address.',
+      lead: 'Your website still includes sample contact details.',
       sample: '104 sample items.'
     });
     expect(publishChecksText({ ...none, sampleContacts: [address] }).lead).toBe('Your website still includes a sample street address.');
@@ -1094,12 +1096,12 @@ describe('Before you publish, folded to one line (#4050)', () => {
     // the quieter optional line nor folded into it.
     const mixed = publishChecksText({ ...none, sampleContacts: [email, phone], samples: 40, seoUnchecked: true });
     expect(mixed).toMatchObject({
-      lead: 'Your website still includes a sample email address and phone number.',
+      lead: 'Your website still includes sample contact details.',
       unchecked: 'Search and AI readiness couldn’t be checked.',
       sample: '40 sample items.'
     });
     expect(mixed.text).toBe(
-      'Your website still includes a sample email address and phone number. Search and AI readiness couldn’t be checked. Optional: 40 sample items.'
+      'Your website still includes sample contact details. Search and AI readiness couldn’t be checked. Optional: 40 sample items.'
     );
     // Alone, the failure is the lead and is not said twice.
     expect(publishChecksText({ ...none, seoUnchecked: true }).unchecked).toBe('');

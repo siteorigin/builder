@@ -95,7 +95,7 @@ try {
   );
   assert.match(
     await exportDialog.locator('.export-result').innerText(),
-    /Your website still includes a sample email address, phone number and street address\. hello@example\.com, \+1 555 0134 and 12 Harbor Lane, Millbrook came with the starter\./,
+    /Your website still includes sample contact details\. hello@example\.com, \+1 555 0134 and 12 Harbor Lane, Millbrook came with the starter\. Visitors who use the sample email or phone details may not reach you\./,
     'the result repeats the details the dialog listed'
   );
   await closeDialog(exportDialog);
@@ -182,7 +182,26 @@ try {
   assert.equal(await review.count(), 0, 'a kept detail stays kept when the project opens again');
 
   step('the exported Contact page sends enquiries to the new details');
+  // With the address back under review, it is the one sample detail left (#6858).
+  await openExport();
+  await openPublishChecks(exportDialog);
+  await kept.getByRole('button', { name: 'Stop keeping it' }).click();
+  await address.waitFor();
+  await closeDialog(exportDialog);
   const business = await exportWebsite('business');
+  const result = exportDialog.locator('.export-result');
+  assert.deepEqual(
+    await result.locator('.export-note-line.warn strong').allInnerTexts(),
+    ['Your website still includes a sample street address.'],
+    'the result warns about the address alone'
+  );
+  assert.match(
+    await result.innerText(),
+    /12 Harbor Lane, Millbrook came with the starter\. Replace it with your own, or remove it if customers don’t visit you\./
+  );
+  await result.getByRole('button', { name: 'Review contact details' }).click();
+  await address.waitFor();
+  assert.equal((await email.count()) + (await phone.count()), 0, 'only the address is back under review');
   const contact = readFileSync(join(business, 'contact', 'index.html'), 'utf8');
   assert.ok(
     !contact.includes('hello@example.com') && !contact.includes('15550134') && !contact.includes('555 0134'),

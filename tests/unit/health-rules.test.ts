@@ -236,6 +236,7 @@ describe('Project health with the project’s rules', () => {
 
   it('lists no sample contact details in an export’s result once their check is turned off', () => {
     const base = fresh();
+    expect(unkeptSamples(base, []).map((g) => g.kind)).toEqual(['email', 'phone', 'address']);
     const values = unkeptSamples(base, []).map((g) => g.value);
     expect(values.length).toBeGreaterThan(1);
     // One kept on purpose is left out, the rest listed; with the check off, none is.
