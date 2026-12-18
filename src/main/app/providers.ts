@@ -28,7 +28,7 @@ import type { OpenedAdapter } from '@agent/orchestrator-shared';
 import { bindDeviceAdviser } from '../device-advice';
 import type { FrontierProvider } from '@shared/ai-routing';
 import { type RouteOptions, offeredTiers } from '@agent/routing';
-import { chatDevice, editorDevice, onDeviceModels } from '../on-device';
+import { chatDevice, editorDevice, onDeviceModels, personalizeDevice } from '../on-device';
 import { studentModel } from '@shared/ai-students';
 import { LocalAdapter, openLocalAdapter, listedProblem, listLocalModels } from '@agent/local';
 import { modelCopyOfLibraryImage, coverCopyInWorker } from '../project/assets';
@@ -366,8 +366,8 @@ controller.autoAlt = autoAlt;
 export const refreshAutoAlt = () => void autoAlt.refresh().catch(() => undefined);
 
 /**
- * The model bundled with the app (#128): unavailable until the process that runs it attaches itself. Personalize with
- * AI (#4996) drafts with it alone, while AI features are on.
+ * The model bundled with the app (#128): unavailable until the process that runs it attaches itself. Welcome's
+ * chat runs on it.
  */
 export const bundledModel = createBundledModel();
 bundledModel.attach(onDeviceModels);
@@ -375,8 +375,11 @@ bundledModel.attach(onDeviceModels);
 if (automated && !app.isPackaged && process.env.SITEORIGIN_TEST_DEVICE === '1')
   (globalThis as Record<symbol, unknown>)[Symbol.for('siteorigin.test.device')] = onDeviceModels;
 bundledModel.subscribe((status) => controller.send('ai:bundledModel', status));
+/** Personalize with AI (#4996) drafts on this computer alone: with the offline editor, or the bundled model (#6993). */
+const personalizeModel = createBundledModel();
+personalizeModel.attach(personalizeDevice);
 export const personalizer = createPersonalizer({
-  model: bundledModel,
+  model: personalizeModel,
   aiOn: async () => !(await aiFeaturesOff()),
   progress: (p) => controller.send('ai:personalizeProgress', p)
 });

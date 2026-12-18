@@ -997,6 +997,43 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
         await expect.poll(drafted).toBe(1);
       });
 
+      it('drafts with the offline editor once it is started, and waits for the AI to finish editing (#6993)', async () => {
+        const { edited } = headingRewritten();
+        const editor = (active: string | null, sequence: number) =>
+          page.evaluate((s) => (globalThis as unknown as { emit(c: string, p: unknown): void }).emit('app:editorModels', s), {
+            sequence,
+            platform: 'darwin-arm64',
+            downloads: true,
+            memory: { total: 8, available: 4 },
+            recommended: null,
+            active,
+            models: [{ target: 'local-2b', version: '1', bytes: 1, received: 1, phase: active ? 'ready' : 'installed' }]
+          });
+        const aiBusy = (busy: boolean) =>
+          page.evaluate((b) => {
+            const { useStore } = globalThis as unknown as { useStore: { getState(): { snapshot: object }; setState(p: unknown): void } };
+            useStore.setState({ snapshot: { ...useStore.getState().snapshot, aiBusy: b } });
+          }, busy);
+        await show(null, edited);
+        await editor('local-2b', 1);
+        await reopen();
+        await expect.poll(() => brief().count()).toBe(1);
+        await fill();
+        await aiBusy(true);
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(() => line('The AI is editing your site.')).toBe(1);
+        expect((await t()).requests).toHaveLength(0);
+        await aiBusy(false);
+        await expect.poll(() => line('The AI is editing your site.')).toBe(0);
+        // Stopped before the draft: the brief says where to start it, until it is started again.
+        await editor(null, 2);
+        await expect.poll(() => line('Start Studio One in App settings, under Downloads, to draft.')).toBe(1);
+        await editor('local-2b', 3);
+        await expect.poll(() => line('Start Studio One')).toBe(0);
+        await page.getByRole('button', { name: 'Personalize my site' }).click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+      });
+
       it('opens the brief again after a Close made while a draft was under way, which stopped it', async () => {
         await show(null, site);
         await model({ state: 'ready' });

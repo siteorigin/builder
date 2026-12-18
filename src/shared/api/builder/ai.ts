@@ -233,8 +233,8 @@ export type BuilderAiApi = {
   /** The model and provider that would describe a library image now (#4266), sending nothing; or why none would. */
   describerChoice(): Promise<DescriberChoice>;
   /**
-   * The model bundled with the app (#128), as it is now: Personalize with AI (#4996) runs on it alone, never on a
-   * provider set up in Settings. Its changes come as `ai:bundledModel`.
+   * The model bundled with the app (#128), as it is now: Personalize with AI (#4996) runs on it or the offline editor,
+   * never on a provider set up in Settings. Its changes come as `ai:bundledModel`.
    */
   bundledModel(): Promise<BundledModelStatus>;
   /**

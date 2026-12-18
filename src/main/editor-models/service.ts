@@ -108,6 +108,8 @@ export class EditorModelService {
     active.detach();
     const row = this.items.get(active.target)!;
     row.phase = 'installed';
+    // Said as it detaches, not once its process has gone: what it was writing is refused from now on.
+    this.publish();
     await active.runtime.close();
     delete row.inMemory;
   }
