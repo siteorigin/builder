@@ -163,6 +163,7 @@ import {
   type SectionLinkIssue,
   netlifyFormClashes,
   layoutOutline,
+  showTogether,
   pageHeadings,
   paymentLinksIn,
   publicationPlan,
@@ -3258,7 +3259,16 @@ function outlineDiagnostics(
   }
   if (review.extraTitles) {
     // The Heading 1s shown where another is: at a size with one title only, a Heading 1 is that size's title.
-    const titles = review.titles.map((i) => outline[i]).filter((h) => (h.sizes ?? SCREEN_SIZES).some((z) => review.overlaps.includes(z)));
+    // Only those one entry's page shows together with another, in a collection's entry layout (#6919).
+    const sizes = (h: OutlineHeading) => h.sizes ?? SCREEN_SIZES;
+    const extra = review.extra.map((i) => outline[i]);
+    const titles = review.titles
+      .map((i) => outline[i])
+      .filter(
+        (h) =>
+          sizes(h).some((z) => review.overlaps.includes(z)) &&
+          (extra.includes(h) || extra.some((e) => e !== h && sizes(e).some((z) => sizes(h).includes(z)) && showTogether(e, h)))
+      );
     const names = listed([...new Set(titles.map(headingName))]);
     const flagged = outline[review.extra[0] ?? review.titles[0]];
     // Named by size wherever the titles involved show at different sizes, even when together they overlap at every size:

@@ -157,6 +157,8 @@ export {
   renderedTag,
   reviewHeadings,
   titleWeight,
+  entryCases,
+  showTogether,
   type HeadingLevelSource,
   type HeadingReview,
   type HeadingTextSource,

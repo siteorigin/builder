@@ -7,7 +7,7 @@ import { ownVisibility } from '@shared/layers';
 import type { ComponentDefinition, ConditionalDefault, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import { codeTakesBlocks } from '@shared/component-props';
-import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isContainerScope, isEntryBinding, isStateRef } from '@shared/types';
+import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isStateRef } from '@shared/types';
 import { isTextBlock, toRichText, type RichText } from '@shared/richtext';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
@@ -92,6 +92,78 @@ export interface OutlineHeading {
    * hide it at more sizes. Such a heading is never taken as a size's only remaining title when another is changed.
    */
   sizesUnsure?: boolean;
+  /**
+   * In a collection's entry layout, what the entry's values must be for it to show: the conditions on it and on the
+   * layout's containers around it. Absent when it shows whatever the entry holds.
+   */
+  entryConditions?: EntryCondition[];
+}
+
+/**
+ * A test of an entry's value that a heading of an entry layout shows only while it gives `holds`: whether the field
+ * has a value, or (with `value`) whether it is that value, as JSON.
+ */
+export interface EntryCondition {
+  field: string;
+  value?: string;
+  holds: boolean;
+}
+
+/** The entry conditions a layout node's own `when` and `unless` set, when they test the entry's values. */
+function entryConditionsOf(n: GraphNode): EntryCondition[] {
+  const out: EntryCondition[] = [];
+  for (const [c, negate] of [
+    [n.when, false],
+    [n.unless, true]
+  ] as const) {
+    const ref = conditionRef(c);
+    if (!ref || !isEntryBinding(ref) || typeof ref.$entry !== 'string') continue;
+    if (!isComparison(c)) out.push({ field: ref.$entry, holds: !negate });
+    else if ('eq' in c) out.push({ field: ref.$entry, value: JSON.stringify(c.eq ?? null), holds: !negate });
+    else out.push({ field: ref.$entry, value: JSON.stringify(c.ne ?? null), holds: negate });
+  }
+  return out;
+}
+
+/** What one entry may hold for each field a layout's conditions test: no value, a value none of them names, or one they name. */
+type EntryCase = Map<string, { present: boolean; value?: string }>;
+/** Beyond this many cases, conditions are not read and every heading counts as shown together, as before they were. */
+const MAX_ENTRY_CASES = 256;
+
+/**
+ * The cases of an entry that the headings' conditions tell apart, as tests of whether a heading shows in each. One
+ * case where every heading shows when none has conditions, or there are too many to try.
+ */
+export function entryCases(headings: readonly OutlineHeading[]): Array<(h: OutlineHeading) => boolean> {
+  const fields = new Map<string, Set<string>>();
+  for (const h of headings)
+    for (const c of h.entryConditions ?? []) {
+      const values = fields.get(c.field) ?? fields.set(c.field, new Set()).get(c.field)!;
+      if (c.value !== undefined) values.add(c.value);
+    }
+  let cases: EntryCase[] = [new Map()];
+  for (const [field, values] of fields) {
+    // Every entry has its title.
+    const options = [
+      ...(field === 'title' ? [] : [{ present: false }]),
+      { present: true },
+      ...[...values].map((value) => ({ present: true, value }))
+    ];
+    if (cases.length * options.length > MAX_ENTRY_CASES) return [() => true];
+    cases = cases.flatMap((c) => options.map((o) => new Map(c).set(field, o)));
+  }
+  return cases.map((c) => (h) =>
+    (h.entryConditions ?? []).every((t) => {
+      const o = c.get(t.field)!;
+      return (t.value === undefined ? o.present : o.value === t.value) === t.holds;
+    })
+  );
+}
+
+/** Whether two headings of an outline can show on one page: no entry can hold what one needs and the other rules out. */
+export function showTogether(a: OutlineHeading, b: OutlineHeading): boolean {
+  if (!a.entryConditions?.length || !b.entryConditions?.length) return true;
+  return entryCases([a, b]).some((shows) => shows(a) && shows(b));
 }
 
 const levelOf = (tag: unknown) => (typeof tag === 'string' && HEADING.test(tag) ? Number(tag[1]) : 0);
@@ -327,7 +399,11 @@ function headingsIn(
   // a heading where the page's screen sizes cannot tell.
   let around: Array<{ placement?: string; container: boolean }> = [];
   let walking: NodeTree | undefined;
+  // In an entry layout, the entry conditions of the layout's nodes around the node being walked, it included.
+  let entryShows: EntryCondition[][] = [];
   const add = (h: OutlineHeading, scope: Scope, sizeParts?: string[], known = false) => {
+    const conditions = entryShows.flat();
+    if (conditions.length) h.entryConditions = conditions;
     let sizes: readonly ScreenSize[] = showing[showing.length - 1] ?? SIZES;
     // The parts of a section placed on the page that the heading is or is inside, as the placement shows them: its
     // heading, or the container around it, hidden on phones, say. Not for a list's items, which each may show a part
@@ -378,6 +454,7 @@ function headingsIn(
     // hides its headings there, whatever their own styles say.
     showing = [[...SIZES]];
     around = [];
+    entryShows = [];
     walking = tree;
     walkRendered(state, tree, {
       // Every first-party theme's sections that render exactly as a release ships them, through the designs their
@@ -410,8 +487,11 @@ function headingsIn(
         });
         hiding.push(hides);
         if (hides) hidden++;
+        // An entry's page renders an entry layout's node only while its conditions hold for that entry.
+        entryShows.push(owner.kind === 'template' ? entryConditionsOf(n) : []);
       },
       leave: () => {
+        entryShows.pop();
         showing.pop();
         around.pop();
         if (hiding.pop()) hidden--;
@@ -763,33 +843,43 @@ export function reviewHeadings(
 ): HeadingReview {
   const own = outline.map((h, index) => ({ h, index })).filter(({ h }) => h.owner.kind !== 'shell');
   const titles = own.filter(({ h }) => h.level === 1).map(({ index }) => index);
-  // The titles each size shows so far, the website's own first.
-  const count = new Map<ScreenSize, number>(SIZES.map((z) => [z, opts.titled ? 1 : 0]));
-  const extra: number[] = [];
-  for (const i of titles) {
-    const h = outline[i];
-    const sizes = headingSizes(h);
-    if (h.repeated || sizes.some((z) => count.get(z)! > 0)) extra.push(i);
-    for (const z of sizes) count.set(z, count.get(z)! + titleWeight(h));
+  // Each entry an entry layout's conditions tell apart is read on its own: headings no one entry shows together are
+  // never counted as one page's (#6919). An outline with no such conditions is one case.
+  const extra = new Set<number>();
+  const overlapping = new Set<ScreenSize>();
+  const skipAt = new Map<number, HeadingReview['skips'][number]>();
+  for (const shows of entryCases(own.map(({ h }) => h))) {
+    // The titles each size shows so far, the website's own first.
+    const count = new Map<ScreenSize, number>(SIZES.map((z) => [z, opts.titled ? 1 : 0]));
+    for (const i of titles) {
+      const h = outline[i];
+      if (!shows(h)) continue;
+      const sizes = headingSizes(h);
+      if (h.repeated || sizes.some((z) => count.get(z)! > 0)) extra.add(i);
+      for (const z of sizes) count.set(z, count.get(z)! + titleWeight(h));
+    }
+    for (const z of SIZES) if (count.get(z)! > 1) overlapping.add(z);
+    // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
+    let after = opts.titled ? 1 : 0;
+    let at = -1;
+    for (const { h, index } of own) {
+      if (!shows(h)) continue;
+      const unknown = (opts.breaks ?? []).some((b) => b > at && b <= index);
+      if (after && !unknown && h.level > after + 1 && !skipAt.has(index)) skipAt.set(index, { index, after, suggest: after + 1 });
+      after = h.level;
+      at = index;
+    }
   }
-  const overlaps = SIZES.filter((z) => count.get(z)! > 1);
-  const titleGaps = SIZES.filter((z) => count.get(z) === 0);
-  const skips: HeadingReview['skips'] = [];
-  // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
-  let after = opts.titled ? 1 : 0;
-  let at = -1;
-  for (const { h, index } of own) {
-    const unknown = (opts.breaks ?? []).some((b) => b > at && b <= index);
-    if (after && !unknown && h.level > after + 1) skips.push({ index, after, suggest: after + 1 });
-    after = h.level;
-    at = index;
-  }
+  const overlaps = SIZES.filter((z) => overlapping.has(z));
+  // Whether a size has a title at all, whichever entry shows it.
+  const titleGaps = SIZES.filter((z) => !opts.titled && !titles.some((i) => headingSizes(outline[i]).includes(z)));
+  const skips = [...skipAt.values()].sort((a, b) => a.index - b.index);
   // Code whose headings cannot be read may hold the title, at the sizes it shows at (every size, when not said).
   const unread = opts.uninspectedAt ?? (uninspected ? SIZES : []);
   const missing = hasContent && !opts.titled ? titleGaps.filter((z) => !unread.includes(z)) : [];
   return {
     titles,
-    extra,
+    extra: titles.filter((i) => extra.has(i)),
     extraTitles: overlaps.length > 0,
     overlaps,
     missingTitle: missing.length > 0,

@@ -20,6 +20,8 @@ import {
   layoutOutline,
   pageHeadings,
   titleWeight,
+  entryCases,
+  showTogether,
   type HeadingReview,
   type OutlineHeading
 } from '@generator/checks';
@@ -265,31 +267,42 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
   // The titles each size surely shows: a heading whose sizes are only as far as the page can tell (inside a component
   // within a section, say) might be hidden there, so it never stands in for one taken away.
   const sure = (j: number) => (outline[j].sizesUnsure ? 0 : titleWeight(outline[j]));
-  const titlesAt = new Map<ScreenSize, number>(SIZES.map((z) => [z, review.titled ? 1 : 0]));
-  for (const i of review.titles) for (const z of headingSizes(outline[i])) titlesAt.set(z, titlesAt.get(z)! + sure(i));
-  const shown = new Map(titlesAt);
-  const before = new Map<ScreenSize, number>(SIZES.map((z) => [z, review.titled ? 1 : 0]));
+  // An entry layout's titles are weighed for each entry its conditions tell apart, as the review reads them (#6919):
+  // a title some entries go without never stands in for one taken away from them.
+  const cases = entryCases(review.titles.map((i) => outline[i]));
+  const perCase = () => cases.map(() => new Map<ScreenSize, number>(SIZES.map((z) => [z, review.titled ? 1 : 0])));
+  const titlesAt = perCase();
+  cases.forEach((shows, c) => {
+    for (const i of review.titles)
+      if (shows(outline[i])) for (const z of headingSizes(outline[i])) titlesAt[c].set(z, titlesAt[c].get(z)! + sure(i));
+  });
+  const shown = titlesAt.map((m) => new Map(m));
   for (const i of review.titles) {
     const h = outline[i];
     const sizes = headingSizes(h);
     if (!extra.has(i)) rows[i].title = true;
     else {
       rows[i].extraTitle = true;
-      const at = h.repeated ? [...sizes] : sizes.filter((z) => before.get(z)! > 0);
+      // The sizes an earlier title (or the website's own) shows at where one entry shows this one too.
+      const before = (z: ScreenSize) =>
+        review.titled || review.titles.some((j) => j < i && headingSizes(outline[j]).includes(z) && showTogether(outline[j], h));
+      const at = h.repeated ? [...sizes] : sizes.filter(before);
       if (at.length < sizes.length) rows[i].extraAt = at;
     }
-    for (const z of sizes) before.set(z, before.get(z)! + titleWeight(h));
   }
   // Making a flagged title Heading 2 takes it from every size it shows at, with every heading whose level the same
-  // setting chooses: never where that leaves a size without a Heading 1. Each is weighed with the ones weighed before
-  // it changed too, those offered here first, so changing every one not kept (here, in the Inspector, or by the AI in
-  // one go) leaves every size a title.
+  // setting chooses: never where that leaves a size without a Heading 1 for any entry. Each is weighed with the ones
+  // weighed before it changed too, those offered here first, so changing every one not kept (here, in the Inspector,
+  // or by the AI in one go) leaves every size a title.
   const takes = (i: number) => {
     const k = sourceKey(outline[i]);
-    const out = new Map<ScreenSize, number>();
-    for (const j of review.titles)
-      if (j === i || (k && sourceKey(outline[j]) === k)) for (const z of headingSizes(outline[j])) out.set(z, (out.get(z) ?? 0) + sure(j));
-    return out;
+    return cases.map((shows) => {
+      const out = new Map<ScreenSize, number>();
+      for (const j of review.titles)
+        if ((j === i || (k && sourceKey(outline[j]) === k)) && shows(outline[j]))
+          for (const z of headingSizes(outline[j])) out.set(z, (out.get(z) ?? 0) + sure(j));
+      return out;
+    });
   };
   const changed = new Set<string>();
   const flaggedTitles = review.titles.filter((i) => extra.has(i));
@@ -300,15 +313,19 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
     // Changed already with another heading that shares its setting.
     if (k && changed.has(k)) continue;
     const gone = takes(i);
-    const only = SIZES.filter((z) => gone.has(z) && titlesAt.get(z)! - gone.get(z)! < 1);
+    const left = (from: Array<Map<ScreenSize, number>>, z: ScreenSize) =>
+      gone.every((g, c) => !g.has(z) || from[c].get(z)! - g.get(z)! >= 1);
+    const only = SIZES.filter((z) => gone.some((g) => g.has(z)) && !left(titlesAt, z));
     if (!only.length) {
-      for (const [z, n] of gone) titlesAt.set(z, titlesAt.get(z)! - n);
+      gone.forEach((g, c) => {
+        for (const [z, n] of g) titlesAt[c].set(z, titlesAt[c].get(z)! - n);
+      });
       if (k) changed.add(k);
       if (fixable(h, 2)) rows[i].fix = 2;
     } else if (!h.repeated) {
       rows[i].onlyTitleAt = only;
       // Left without one as the page stands, or only once the other flagged Heading 1s are changed.
-      if (only.every((z) => shown.get(z)! - gone.get(z)! >= 1)) rows[i].onlyOnceChanged = true;
+      if (only.every((z) => left(shown, z))) rows[i].onlyOnceChanged = true;
     }
   }
   for (const s of review.skips) {
@@ -319,7 +336,7 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
     const at = sizes.filter((z) => {
       for (let j = s.index - 1; j >= 0; j--) {
         const o = outline[j];
-        if (o.owner.kind !== 'shell' && headingSizes(o).includes(z)) return h.level > o.level + 1;
+        if (o.owner.kind !== 'shell' && headingSizes(o).includes(z) && showTogether(o, h)) return h.level > o.level + 1;
       }
       return false;
     });
