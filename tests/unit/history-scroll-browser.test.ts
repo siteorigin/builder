@@ -59,20 +59,39 @@ document.addEventListener('click', (event) => {
     return;
   }
   event.preventDefault();
+  window.navigate(a.href);
+});
+// A move to another page; with reset off it keeps the page where it is.
+window.navigate = (href, { type = 'link', reset = true } = {}) => {
+  positions[index] = { x: scrollX, y: scrollY };
   const from = new URL(location.href);
-  const to = new URL(a.href);
+  const to = new URL(href, location.href);
   let fulfil;
   const complete = new Promise((f) => (fulfil = f));
   history.pushState({ [KEY]: { historyIndex: ++index } }, '', to.href);
-  for (const fn of window.onNavigates) fn({ type: 'link', from: { url: from }, to: { url: to }, willUnload: false, complete });
+  for (const fn of window.onNavigates) fn({ type, from: { url: from }, to: { url: to }, willUnload: false, complete });
   draw();
+  // What the new page does as it is put in place, before SvelteKit scrolls.
+  window.mounting?.();
   // As SvelteKit's restore_scroll: the section the address names, else the top, with the page's own scroll-behavior.
   const section = to.hash && document.getElementById(to.hash.slice(1));
-  if (section) section.scrollIntoView();
-  else scrollTo(0, 0);
+  if (reset) {
+    if (section) section.scrollIntoView();
+    else scrollTo(0, 0);
+  }
+  // SvelteKit resets the focus here, which can move the page.
+  window.focusing?.();
   window.links.push({ to: to.pathname + to.hash, at: Math.round(scrollY), behavior: getComputedStyle(document.documentElement).scrollBehavior });
   fulfil();
-});
+};
+window.frames = async () => {
+  const out = [];
+  for (let i = 0; i < 4; i++) {
+    await new Promise((r) => requestAnimationFrame(r));
+    out.push(Math.round(scrollY));
+  }
+  return out;
+};
 window.startRouter = () => {
   addEventListener('popstate', async (event) => {
     const to = event.state?.[KEY]?.historyIndex;
@@ -124,15 +143,7 @@ let page: Page;
 const scrollY = () => page.evaluate<number>('Math.round(scrollY)');
 const restores = () => page.evaluate<Array<{ to: number; at: number; behavior: string }>>('window.restores');
 /** Where the page is over the next few frames. */
-const frames = () =>
-  page.evaluate<number[]>(`(async () => {
-    const out = [];
-    for (let i = 0; i < 4; i++) {
-      await new Promise((r) => requestAnimationFrame(r));
-      out.push(Math.round(scrollY));
-    }
-    return out;
-  })()`);
+const frames = () => page.evaluate<number[]>('window.frames()');
 const scrollBehavior = () => page.evaluate<string>('getComputedStyle(document.documentElement).scrollBehavior');
 const inlineStyle = () => page.evaluate<string>('document.documentElement.style.cssText');
 const scrollTo = (y: number) => page.evaluate(`scrollTo({ top: ${y}, behavior: 'instant' })`);
@@ -553,6 +564,109 @@ describe.skipIf(!browserInstalled)('Back and Forward on a smoothly scrolling sit
       return document.documentElement.style.cssText;
     })(${args})`);
     expect(style).toBe(held);
+  });
+
+  /**
+   * Starts the smooth jump to the section and, part of the way there, runs the script in a task after a frame, as
+   * SvelteKit follows a link: only then does Chromium take the stopped jump's last step after the new position is set.
+   */
+  const midJump = (script: string) =>
+    page.evaluate<number[]>(`new Promise((resolve, reject) => {
+      const on = () => {
+        if (scrollY < 1500) return;
+        removeEventListener('scroll', on);
+        requestAnimationFrame(() => setTimeout(() => (async () => {
+          if (scrollY > 5000) throw new Error('The jump was over before the link was followed.');
+          ${script}
+        })().then(resolve, reject)));
+      };
+      addEventListener('scroll', on);
+      document.getElementById('to-section').click();
+    })`);
+  const section = () => page.evaluate<number>("Math.round(document.getElementById('hours').getBoundingClientRect().top + scrollY)");
+  /** A section near the top of the page, which a jump under way has passed. */
+  const addNear = () =>
+    page.evaluate(
+      `document.getElementById('page').insertAdjacentHTML('afterbegin', '<h2 id="near" style="position: absolute; top: 700px; margin: 0">Near</h2>')`
+    );
+  /** A panel of its own scrolling, whose item far down `window.reveal()` brings into view there. */
+  const addPanel = () =>
+    page.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div style="position: fixed; top: 0; height: 100px; overflow: auto"><div style="height: 900px"></div><p id="item">Item</p></div>');
+      window.reveal = () => document.getElementById('item').scrollIntoView({ block: 'nearest' });`);
+
+  it('stays on a section of another page once a jump stopped by the link has taken its last step', async () => {
+    await addNear();
+    expect(await midJump(`window.navigate('/other/#near'); await null; return window.frames();`)).toEqual([700, 700, 700, 700]);
+    expect(await inlineStyle()).toBe('');
+    expect(await page.evaluate<boolean>('Element.prototype.scrollIntoView.toString().includes("[native code]")')).toBe(true);
+  });
+
+  it('stays on the section though the new page scrolled itself first', async () => {
+    await addNear();
+    expect(
+      await midJump(`window.mounting = () => scrollTo(0, 0); window.navigate('/other/#near'); await null; return window.frames();`)
+    ).toEqual([700, 700, 700, 700]);
+  });
+
+  it('stays where the new page’s own focus moves it', async () => {
+    await page.evaluate(
+      `document.getElementById('page').insertAdjacentHTML('afterbegin', '<input id="field" style="position: absolute; top: 2000px">')`
+    );
+    const [at, ...next] = await midJump(`let at;
+      window.focusing = () => { document.getElementById('field').focus(); at = Math.round(scrollY); };
+      window.navigate('/other/');
+      await new Promise((r) => setTimeout(r, 0));
+      return [at, ...(await window.frames())];`);
+    expect(at).toBeGreaterThan(1000);
+    expect(next).toEqual([at, at, at, at]);
+  });
+
+  it('stays where the site itself moves the page after Back', async () => {
+    await page.evaluate("document.getElementById('to-other').click()");
+    await page.evaluate('history.back()');
+    await page.waitForFunction('typeof window.release === "function"');
+    await page.evaluate('new Promise((r) => setTimeout(r, 50))');
+    await addNear();
+    await page.evaluate(
+      `window.restores.push = function (one) { Array.prototype.push.call(this, one); document.getElementById('near').scrollIntoView(); }`
+    );
+    expect(await midJump(`window.release(true); await new Promise((r) => setTimeout(r, 0)); return window.frames();`)).toEqual([
+      700, 700, 700, 700
+    ]);
+  });
+
+  it('stops a jump begun while a page loads after Back, as that page is put in place', async () => {
+    await page.evaluate("document.getElementById('to-other').click()");
+    await page.evaluate('history.back()');
+    await page.waitForFunction('typeof window.release === "function"');
+    await page.evaluate('new Promise((r) => setTimeout(r, 50))');
+    await page.evaluate('window.scrollHandlingOff = true');
+    await midJump('window.release(true); return [];');
+    await page.waitForFunction('window.restores.length > 0');
+    const [first, , , last] = await frames();
+    expect(last).toBe(first);
+    expect(last).toBeLessThan(6000);
+  });
+
+  it.each(['/other/', '/other/#hours'])('leaves a jump under way alone on a goto to %s that keeps the page where it is', async (href) => {
+    const at = await section();
+    const seen = await midJump(`window.navigate('${href}', { type: 'goto', reset: false }); return window.frames();`);
+    expect(seen[3]).toBeGreaterThan(seen[0]);
+    await expect.poll(scrollY, { timeout: 5000 }).toBe(at);
+  });
+
+  it('leaves a jump under way alone when the new page scrolls only a panel within it', async () => {
+    await addPanel();
+    const at = await section();
+    await midJump(`window.mounting = window.reveal; window.navigate('/other/', { type: 'goto', reset: false }); return [];`);
+    await expect.poll(scrollY, { timeout: 5000 }).toBe(at);
+  });
+
+  it('waits still for the position after Back when the page scrolls only a panel within it', async () => {
+    await addPanel();
+    await backShort(`window.restores.push = function (one) { Array.prototype.push.call(this, one); window.reveal(); }`);
+    await grow();
+    await expect.poll(scrollY).toBe(2500);
   });
 
   it('puts a page back from the back/forward cache at once', async () => {
