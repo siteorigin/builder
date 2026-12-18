@@ -7,23 +7,13 @@ import { ownVisibility } from '@shared/layers';
 import type { ComponentDefinition, ConditionalDefault, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import { codeTakesBlocks } from '@shared/component-props';
-import {
-  TEXT_TAGS,
-  conditionRef,
-  isBinding,
-  isBindingRef,
-  isContainerScope,
-  isEntryBinding,
-  isEntryListLoop,
-  isStateRef
-} from '@shared/types';
+import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isContainerScope, isEntryBinding, isStateRef } from '@shared/types';
 import { isTextBlock, toRichText, type RichText } from '@shared/richtext';
 import { entryFieldLabel, entryFieldSchema } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { rendersAsShipped, shippedAsIs } from '@engine/shipped-copy';
 import { canLeaveNone, canShowTogether, type EntryCondition } from '@shared/entry-conditions';
-import { entryListField } from '@shared/entry-list-binding';
 import { isMenuSection, menuSection } from './menu-section';
 import { isScheduleSection, scheduleSection } from './schedule-section';
 import { bundledOutline, headingInMarkdownOnly, itemHeadingTag, shownWhenChosen } from './shipped-outlines';
@@ -334,13 +324,12 @@ function headingsIn(
   const breaks: HeadingBreak[] = [];
   // `own`: the entry's field a break shows. A condition on that field leaves it a break for every entry: one without
   // the text has no headings of its own there, and was never judged across it.
-  // `asks`: what the break itself asks of the entry besides its conditions (a list of the entry's rows, that it has some).
-  const brk = (scope: Scope | undefined, own?: string, asks: EntryCondition[] = []) => {
+  const brk = (scope: Scope | undefined, own?: string) => {
     const field = (c: EntryCondition) => c.key.slice(c.key.indexOf(':') + 1);
-    const all = [...(scope?.conditions ?? []), ...asks];
-    // Every entry has its title: shown only without one, it never shows, and shown with one, for every entry.
-    if (all.some((c) => field(c) === 'title' && c.test === 'absent')) return;
-    const conditions = all.filter((c) => !(field(c) === 'title' && c.test === 'present') && (!own || field(c) !== own));
+    // Every entry has its title: shown with one, it shows for every entry.
+    const conditions = (scope?.conditions ?? []).filter(
+      (c) => !(field(c) === 'title' && c.test === 'present') && (!own || field(c) !== own)
+    );
     const b: HeadingBreak = { at: out.length, ...(conditions.length ? { conditions } : {}) };
     breaks.push(b);
     for (const slot of scope?.slots ?? []) {
@@ -433,20 +422,7 @@ function headingsIn(
       },
       enter: (n, scope) => {
         // A collection loop the walk does not list (an index's cards): its headings are each entry's, so before them is not known.
-        // A list of one of the collection's own list fields shows nothing for an entry without rows. (The authors'
-        // list is not one: what reads an author reads its first row, so the two are not apart.)
-        if (n.kind === 'repeat' && mayShowHeadings(tree, n)) {
-          const field = isEntryListLoop(n) ? (n.list as { $entry?: unknown }).$entry : undefined;
-          // Given to a slot, a design's own content for the slot may show in its place.
-          const rows =
-            !scope.slots?.length &&
-            !scope.codeSlot &&
-            typeof field === 'string' &&
-            field.startsWith('field.') &&
-            !!collection &&
-            !!entryListField(collection, field);
-          brk(scope, undefined, rows ? [{ key: `stored:${field}`, test: 'present' }] : []);
-        }
+        if (n.kind === 'repeat' && mayShowHeadings(tree, n)) brk(scope);
         const off = ownVisibility(state, n).hiddenAt;
         const outer = showing[showing.length - 1];
         const sizes = outer.filter((z) => !off.includes(z));
@@ -851,8 +827,10 @@ export function reviewHeadings(
   const titleGaps = opts.titled ? [] : SIZES.filter((z) => !titles.some((i) => at(i, z)));
   const skips: HeadingReview['skips'] = [];
   // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
-  // Whether an entry showing `gone` may show none of `rest`, worked out once for each such question.
+  // Whether an entry showing `gone` may show none of `rest`, worked out once for each such question, and for so many
+  // questions at most: past them, a step across breaks is taken as covered, as when one cannot be told.
   const leftNone = new Map<string, boolean>();
+  const QUESTIONS = 20;
   own.forEach(({ h, index }, k) => {
     // The nearest heading before it that a page showing it can show, one only some of those pages have taken as shown.
     let j = k - 1;
@@ -866,7 +844,7 @@ export function reviewHeadings(
       const gone = [...(before?.h.conditions ?? []), ...(h.conditions ?? [])];
       const key = JSON.stringify([gone, between]);
       // Where that cannot be told, taken as shown: no step is judged.
-      if (!leftNone.has(key)) leftNone.set(key, canLeaveNone([gone], between, false));
+      if (!leftNone.has(key)) leftNone.set(key, leftNone.size < QUESTIONS && canLeaveNone([gone], between, false));
       if (!leftNone.get(key)) return;
     }
     skips.push({ index, after, suggest: after + 1 });

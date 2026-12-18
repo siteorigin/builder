@@ -2869,26 +2869,6 @@ describe('collection layouts (#2305)', () => {
     expect(headingWarnings(s)).toEqual([]);
   });
 
-  it('judges a level across a list of the entry’s rows for the entries without any (#6969)', () => {
-    const { s, layout, reading } = team();
-    s.collections.team.settings.fields.sessions = {
-      type: 'list',
-      label: 'Sessions',
-      fields: { notes: { type: 'richtext', label: 'Notes' } }
-    } as never;
-    const body = Object.values(layout.nodes).find((n) => n.kind === 'text' && n.rich)!;
-    const column = layout.nodes[reading] as { children: string[] };
-    // The rows in place of the entry's text: a list of the entry's own sessions, each with its notes.
-    column.children.splice(column.children.indexOf(body.id), 1, 'n_rows');
-    layout.nodes.n_rows = { id: 'n_rows', kind: 'repeat', list: { $entry: 'field.sessions' }, children: ['n_notes'] } as GraphNode;
-    layout.nodes.n_notes = { id: 'n_notes', kind: 'text', rich: true, text: { $item: 'notes' } } as unknown as GraphNode;
-    addTo(layout, reading, heading('n_more', 'h3', 'More from the team'));
-    // An entry with no sessions goes from the title straight to the Heading 3.
-    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_more']]);
-    (layout.nodes.n_more as TextNode).when = { $entry: 'field.sessions' };
-    expect(headingWarnings(s)).toEqual([]);
-  });
-
   it('judges no level across the entry’s text that every entry sees through slots shown again inside others (#6969)', () => {
     const { s, layout } = team();
     const box = (id: string, on: object, children: string[]) => ({ id, kind: 'element', tag: 'div', children, ...on }) as GraphNode;
