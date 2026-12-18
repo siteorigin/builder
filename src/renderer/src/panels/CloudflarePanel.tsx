@@ -519,6 +519,8 @@ export function CloudflarePanel({
   const workersSubdomain = accounts?.find((a) => a.id === account)?.workersSubdomain;
   // A whole address is no name (#6846): nothing is made of one, and the hint says what to enter instead.
   const entered = typedCloudflareSite(typed, k.kind, workersSubdomain);
+  // The address of a site listed, whose name may not be the one in it: chosen, rather than another made.
+  const listedAlready = entered.is === 'free' && shownSites.some((s) => s.url && new URL(s.url).hostname === entered.host);
   const slug = entered.is === 'name' ? k.nameOf(typed) : '';
   const anyBusy = disabled || !!busy;
 
@@ -1183,6 +1185,8 @@ export function CloudflarePanel({
                 <span className="field-hint" id={`${id}-name-hint`} data-testid="cloudflare-slug">
                   {readOnly ? (
                     'This website is open read-only, so no site can be made or chosen for it.'
+                  ) : listedAlready ? (
+                    'You already have a site at this address. Choose it from the list below.'
                   ) : entered.is === 'free' ? (
                     <>
                       Enter only the name, without the rest of the address.{' '}

@@ -8269,6 +8269,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await hint.innerText()).toContain('After you publish to it, you can add your domain here.');
       expect(await create.getAttribute('aria-disabled')).toBe('true');
 
+      await name.fill('wheel-call.netlify.app');
+      expect(await hint.innerText()).toContain('Enter only a name, not a whole address.');
+      expect(await host().getByText('.pages.dev', { exact: true }).count()).toBe(0);
+
+      // One of the account's own: chosen from its list, not made again.
+      await name.fill('https://studio-site.pages.dev');
+      await expect.poll(() => hint.innerText()).toContain('You already have a site at this address.');
+      expect(await hint.getByRole('button').count()).toBe(0);
+
       await name.fill('https://wheel-call.pages.dev/');
       expect(await hint.innerText()).not.toContain('https-wheel-call');
       expect(await create.getAttribute('aria-disabled')).toBe('true');
@@ -8279,7 +8288,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
       await hint.getByRole('button', { name: 'Use wheel-call' }).click();
       expect(await name.inputValue()).toBe('wheel-call');
-      expect(await name.evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(await page.evaluate(`document.activeElement?.value`)).toBe('wheel-call');
       expect(await host().getByRole('alert').count()).toBe(0);
       expect(await made()).toEqual([]);
       await create.click();
