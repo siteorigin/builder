@@ -386,7 +386,8 @@ function referencePlacements(state: ProjectState, host: ToolHost) {
   const layout = host.layoutLimit?.();
   const page = host.pageLimit?.()?.pageId ?? (host.onlyShownPage?.() ? host.shownPageId?.() : undefined);
   const best = new Map<string, { placement: string; usedOn: OwnerRef; label: string; styled: boolean; variants: boolean }>();
-  if (host.entryLimit?.()) return best;
+  const named: { definitionId: string; placement: string; name: string }[] = [];
+  if (host.entryLimit?.()) return { best };
   const trees = allTrees(state).filter(({ owner }) => !layout || (owner.kind === layout.owner.kind && owner.id === layout.owner.id));
   const seen = new Set<string>();
   const ambiguous = new Set<string>();
@@ -404,12 +405,27 @@ function referencePlacements(state: ProjectState, host: ToolHost) {
       if (n.kind !== 'instance' || ambiguous.has(JSON.stringify([n.definitionId, n.id]))) continue;
       const styled = !!(Object.keys(n.overrides ?? {}).length || Object.keys(n.itemOverrides ?? {}).length);
       const variants = !!Object.keys(n.variants ?? {}).length;
+      // A search for a different kind of component may miss the section the
+      // author named as a design reference. Keep it separate from keyword
+      // matches. A project component can wrap the original section.
+      if (host.designReference) {
+        const def = state.components[n.definitionId];
+        const tree = def?.owner === 'project' ? def.tree : undefined;
+        const inner = tree?.rootIds.length === 1 ? tree.nodes[tree.rootIds[0]] : undefined;
+        const heading = n.props.heading ?? (inner?.kind === 'instance' ? inner.props.heading : undefined);
+        if (def && host.designReference(heading, def.owner === 'project' ? def.name : undefined))
+          named.push({ definitionId: n.definitionId, placement: n.id, name: def.name });
+      }
       const prior = best.get(n.definitionId);
       if (!prior || (styled && !prior.styled) || (styled === prior.styled && variants && !prior.variants))
         best.set(n.definitionId, { placement: n.id, usedOn: owner, label: label.slice(0, 80), styled, variants });
     }
   }
-  return best;
+  // A placement instruction can name both neighbours. Prefer the one
+  // customized in this project, but leave a tie to the author.
+  const customized = named.filter((hit) => state.components[hit.definitionId]?.owner === 'project');
+  const choices = customized.length ? customized : named;
+  return { best, named: choices.length === 1 ? choices[0] : undefined };
 }
 
 /** search_components: the site theme’s components, other installed themes’, the project’s own and the author’s saved ones, as one list. */
@@ -419,7 +435,7 @@ export async function searchComponents(
   host: ToolHost
 ): Promise<ToolOutcome | ResultOutcome> {
   const limit = a.limit ?? 8;
-  const references = referencePlacements(state, host);
+  const { best: references, named } = referencePlacements(state, host);
   const ranked = <T extends object>(id: string | undefined, score: number, hit: T) => {
     if (!id) return { score, hit };
     const ref = references.get(id);
@@ -504,6 +520,7 @@ export async function searchComponents(
     ok: true,
     content: {
       results,
+      ...(named ? { namedReference: named } : {}),
       ...(unread
         ? {
             libraryNote:

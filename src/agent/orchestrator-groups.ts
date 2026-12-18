@@ -1,5 +1,6 @@
 /** The tools an attempt offers the model: which groups its request opens, and the tools those bring (#2342, #3863). */
 import { CONTINUE } from '@shared/chat-route';
+import { designStep } from './device-advice';
 import { itemPositionHint } from './local-items';
 import { quotedLabels } from './local-buttons';
 import { projectReadWindow, repeatedProjectReads } from './read-guard';
@@ -651,6 +652,11 @@ export function runTools(attempt: RunAttempt): RunTools {
       }
     }
   }
+  const step = designStep(attempt, actual);
+  if (step) return step;
+  if (attempt.run?.deviceAdvice?.component && last?.kind === 'tool_result' && last.name === 'consult_frontier' && !last.isError)
+    actual.adviceStep =
+      'Use the reference for style only. Choose a section with the requested fields. Check all copy and prices against the saved page. Say which options are missing.';
   if (discoveryOnly(attempt)) return actual;
   const { menu, probe } = groupMenu(attempt, actual);
   if (!menu.length || !probe) return actual;

@@ -17,6 +17,7 @@ import { noteDescription } from './alt-text';
 import { type CodeWriterAnswer, askCodeWriter, codeWriterName } from './code-writer';
 import { type ConsultAnswer, type ConsultFile, CONSULT_TIMEOUT_MS, MAX_CONSULTS, askConsultant, consultText } from './frontier-consult';
 import { adviceRefusal } from './device-advice';
+import { quotedLabels } from './local-buttons';
 import { definitionTarget } from './definition';
 import { describedBy } from './describe-tool';
 import { asksForThisPage } from './editor-nav';
@@ -299,6 +300,23 @@ function readStateDocs(attempt: RunAttempt, ref: string) {
   return docs;
 }
 
+function designReference(request: string) {
+  const headings = quotedLabels(request);
+  const words = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+      .trim();
+  const text = ' ' + words(request) + ' ';
+  return (heading: unknown, projectName?: string) => {
+    if (typeof heading === 'string' && headings.has(heading.trim())) return true;
+    if (!projectName) return false;
+    // A single generic word like "team" is often the new section being requested.
+    const label = words(projectName);
+    return label.includes(' ') && text.includes(' ' + label + ' ');
+  };
+}
+
 /** What the request is about and how far it may reach, as its scope stands when each is asked. */
 function scopeHost(attempt: RunAttempt) {
   const { userMsg, attachedCopy, session, ask, delegation, codeEnabled, selected, startDefinition, capabilities, ctx } = attempt;
@@ -330,6 +348,10 @@ function scopeHost(attempt: RunAttempt) {
     ...(attempt.rebuildPin ? { rebuild: attempt.rebuildPin } : {}),
     // Another installed theme's components are found by a question, or a run that can place them (#3800).
     findsOtherThemes: () => findsOtherThemes(attempt.current.tools, { ask, delegated: !!delegation }),
+    designReference:
+      attempt.run.deviceAdvice?.component && !attempt.run.deviceAdvice.closed && !attempt.run.deviceAdvice.questions.size
+        ? designReference(maskCode(userMsg.text, true))
+        : undefined,
     // A small window takes a theme section's design reference in smaller parts (#3447), as a few reads would fill it.
     // The window as the adapter knows it now: a local server may report a smaller one part way through the run.
     designScale: () => designReferenceScale(Math.min(capabilities.contextWindowTokens, adCaps(attempt).contextWindowTokens)),

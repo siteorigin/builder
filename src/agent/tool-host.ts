@@ -203,6 +203,8 @@ export interface ToolHost extends DescribeToolHost, VariationToolHost, CodeWrite
   layoutLimit?(): { owner: LayoutOwner; label: string } | null;
   /** Whether search_components lists other installed themes' components (#3800; see findsOtherThemes). Left out, it does. */
   findsOtherThemes?(): boolean;
+  /** Does the author name this placement as a potential design reference? */
+  designReference?(heading: unknown, projectName?: string): boolean;
   /** The share of a design reference's allowances this run's window takes (designReferenceScale); all of them when absent. */
   designScale?(): number;
   /** Whether the run may change the whole site (#1408): its collections' layouts are then its to read and change. */

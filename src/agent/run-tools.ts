@@ -124,6 +124,7 @@ export interface RunTools {
   task?: 'component' | 'rebuild';
   /** The run may consult a frontier model (frontier-consult.ts), this much: its guidance says so. */
   consult?: FrontierLevel;
+  adviceStep?: string;
   /** Make it my own (#3478): the theme component the run rebuilds, and the original as its instructions give it. */
   rebuild?: RebuildBrief;
   /** The request asks how to stop or recover (asksAboutStopping): a focused run is told only then. */

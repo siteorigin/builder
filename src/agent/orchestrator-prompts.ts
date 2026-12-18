@@ -1316,7 +1316,7 @@ function minimalSplit(
     !ask && run.repeatedRead
       ? '\n- The last lookup returned the same result twice. Do not repeat it. If the work is done, reply now. Otherwise take the next different step.'
       : '';
-  const text = stable + content + reminder;
+  const text = stable + content + reminder + (run.adviceStep ? '\n- ' + run.adviceStep : '');
   return { text: brief ? withTasks(withBrief(text, state, true), state, true) : text, stable: stable.length };
 }
 

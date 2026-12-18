@@ -101,6 +101,8 @@ export function briefDevicePrompt(input: DevicePrompt): DevicePrompt {
     messages: [{ role: 'system', content: lines.join('\n') }, ...rest],
     tools: input.tools.map((tool) => {
       const { name, description } = tool.function;
+      // Keep the exact definition and placement for a guided comparison.
+      if (name === 'read_component' && description.startsWith('Read the reference design with ')) return tool;
       const shorter =
         name === 'read_page' && description.endsWith(SECTION_READ_HINT)
           ? 'Read pageId alone for add_section or move_section. Read a section for edit_section.'

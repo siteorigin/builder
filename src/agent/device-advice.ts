@@ -2,6 +2,7 @@
 import { passwordProtected } from '@shared/site-visibility';
 import { contentModeOn } from '@shared/content-mode';
 import type { ConsultFile, FrontierLevel } from './frontier-consult';
+import type { RunTools } from './run-tools';
 import type { RunAttempt } from './orchestrator-attempt';
 import { safeJson } from './sse';
 
@@ -105,31 +106,62 @@ const tokens = 'siteorigin/tokens.json';
 const pagePath = /^siteorigin\/pages\/([^/]+)\.json$/;
 const definitionPath = /^siteorigin\/components\/[^/]+\/component\.json$/;
 
-/** Only design documents already identified by a successful read in a previous step may be proposed.
- * The question card still shows their complete contents for approval before sending. */
-export function adviceRefusal(attempt: RunAttempt, question: string, files: readonly ConsultFile[]): string | null {
-  if (question.length > 1600 || files.length > 4 || files.reduce((n, f) => n + f.text.length, 0) > 80_000)
-    return 'Use a short design question (up to 1,600 characters) and at most four design files totalling 80,000 characters.';
+type Match = {
+  placement?: string;
+  definitionId?: string;
+  componentId?: string;
+  packId?: string;
+  projectComponent?: boolean;
+  styled?: boolean;
+  variantSelected?: boolean;
+};
+type Comparison = { key: 'definitionId' | 'componentId'; id: string; placement?: string; priority: number };
+
+function comparison(hit: Match): Comparison | undefined {
+  const key = hit.definitionId ? 'definitionId' : 'componentId';
+  const id = hit[key];
+  const placement = hit.placement;
+  if (!id || hit.packId || !/^[\w.-]{1,120}$/u.test(id) || (placement && !/^[\w.-]{1,120}$/u.test(placement))) return;
+  const priority = !placement ? -1 : hit.projectComponent || hit.styled ? 2 : hit.variantSelected ? 1 : 0;
+  return { key, id, placement, priority };
+}
+
+/** Limit a hint to receipts belonging to this request. A consultation cannot
+ * use evidence from a parallel read in its own tool batch. */
+function evidence(attempt: RunAttempt, end: number) {
   const { items, session } = attempt;
-  const prior = items.slice(
-    0,
-    items.findLastIndex((m) => m.kind === 'assistant')
-  );
+  const first = items.indexOf(attempt.requestItem);
+  const prior = first < 0 ? [] : items.slice(first + 1, end);
+  let example: Comparison | undefined;
+  let mistakes = 0;
   let project = false;
   let searched = false;
   let structure = false;
   const references = new Set<string>([tokens]);
   const placed = new Set<string>();
+  const inspected = new Set<string>();
   const designs = new Map<string, { id: string; inspected: boolean }>();
   for (const item of prior) {
-    if (item.kind !== 'tool_result' || item.isError) continue;
+    if (item.kind !== 'tool_result') continue;
+    if (item.name === 'consult_frontier' && item.isError) mistakes++;
+    if (item.isError) continue;
     if (item.name === 'read_project') project = true;
     if (item.name === 'search_components') {
       const result = safeJson(item.content) as {
-        results?: { placement?: string; definitionId?: string; componentId?: string; packId?: string }[];
+        results?: Match[];
+        namedReference?: Match;
       } | null;
       if (!Array.isArray(result?.results)) continue;
       searched = true;
+      const named = result.namedReference && comparison(result.namedReference);
+      if (named?.placement) {
+        example = { ...named, priority: 3 };
+        placed.add('definition:' + named.id);
+      }
+      for (const hit of result.results.slice(0, 3)) {
+        const candidate = hit && comparison(hit);
+        if (candidate && (!example || candidate.priority > example.priority)) example = candidate;
+      }
       for (const hit of result.results) {
         if (!hit?.placement) continue;
         if (hit.definitionId) placed.add('definition:' + hit.definitionId);
@@ -152,15 +184,115 @@ export function adviceRefusal(attempt: RunAttempt, question: string, files: read
       for (const path of data.referenceFiles) references.add(path);
       const id = data.definitionId;
       const path = 'siteorigin/components/' + id + '/component.json';
-      if (id && Object.hasOwn(session.state.components, id) && data.referenceFiles.includes(path))
-        designs.set(path, { id, inspected: !!(designs.get(path)?.inspected || data.structure.placement?.nodeId) });
+      if (id && Object.hasOwn(session.state.components, id) && data.referenceFiles.includes(path)) {
+        const placement = data.structure.placement?.nodeId;
+        if (placement) inspected.add(JSON.stringify([id, placement]));
+        designs.set(path, { id, inspected: !!(designs.get(path)?.inspected || placement) });
+      }
     }
   }
+  const named =
+    example?.priority === 3 && example.key === 'definitionId' && session.state.components[example.id]?.owner === 'project'
+      ? {
+          path: 'siteorigin/components/' + example.id + '/component.json',
+          inspected: inspected.has(JSON.stringify([example.id, example.placement]))
+        }
+      : undefined;
+  return { project, structure, searched, placed, designs, references, example, named, mistakes };
+}
+
+/** Only for an opted-in design request. Keep the initial comparison short.
+ * A component question cannot use a concurrent read. Keep the send tool off
+ * that menu until the reference is available in the following turn.
+ * Restore all normal tools after the first answer, a decline or a few reads.
+ * A model can finish without asking. No question or transfer is automatic. */
+export function designStep(attempt: RunAttempt, actual: RunTools): RunTools | undefined {
+  const grant = attempt.run?.deviceAdvice;
+  if (
+    !grant ||
+    grant.closed ||
+    !attempt.consult ||
+    grant.questions.size ||
+    !attempt.requestItem ||
+    attempt.turns > (grant.component ? 5 : 4)
+  )
+    return;
+  const consult = actual.tools.find((t) => t.name === 'consult_frontier');
+  if (!consult) return;
+  const { project, searched, structure, example, designs, named, mistakes } = evidence(attempt, attempt.items.length);
+  if (mistakes >= 2) return;
+  const focus = (names: string[], hint: string) => {
+    const tools = actual.tools.filter((t) => names.includes(t.name));
+    if (tools.length) return { ...actual, tools: grant.component ? tools : [...tools, consult], adviceStep: hint };
+  };
+  if (grant.component && !searched)
+    return focus(
+      project ? ['search_components'] : ['search_components', 'read_project', 'read_page'],
+      'Find a similar design first. Call search_components now. Prefer a design already used in this project.'
+    );
+  if (!grant.component && !project) return focus(['read_page', 'read_project'], 'First read the project or the page to be designed.');
+  if (grant.component && (!structure || (named && !named.inspected))) {
+    const tool = actual.tools.find((t) => t.name === 'read_component');
+    if (!tool || !example) return;
+    const { id, key, placement } = example;
+    const parameters = {
+      type: 'object',
+      properties: {
+        [key]: { type: 'string', enum: [id] },
+        ...(placement ? { placement: { type: 'string', enum: [placement] } } : {}),
+        structure: { type: 'boolean', enum: [true] }
+      },
+      required: [key, ...(placement ? ['placement'] : []), 'structure']
+    };
+    const description = 'Read the reference design with ' + JSON.stringify({ [key]: id, placement, structure: true }) + '.';
+    return {
+      ...actual,
+      tools: [{ ...tool, description, brief: description, parameters }],
+      adviceStep: 'First compare the design. Call read_component with ' + JSON.stringify({ [key]: id, placement, structure: true }) + '.'
+    };
+  }
+  const refs =
+    grant.component && named
+      ? [named.path]
+      : [...designs.keys()].filter((path) => /^siteorigin\/components\/[\w.-]+\/component\.json$/.test(path));
+  const properties = {
+    question: { type: 'string', minLength: 1, maxLength: 1600 },
+    files: { type: 'array', items: { type: 'string', enum: [...refs, tokens] }, maxItems: 4 }
+  };
+  const parameters = { type: 'object', properties, required: refs.length ? ['question', 'files'] : ['question'] };
+  // The reference work is complete. Repeating the general discovery steps
+  // here would point the model back to tools that are no longer offered.
+  const description =
+    'Ask for one difficult design decision in at most 120 words. The author reviews the question and files. Implement the result locally.';
+  const hint = refs.length
+    ? ' Include the relevant design from ' + JSON.stringify(refs) + ' in files.'
+    : ' Use siteorigin/tokens.json for style if needed.';
+  return {
+    ...actual,
+    tools: [{ ...consult, description, brief: description, parameters }],
+    adviceStep:
+      'Call consult_frontier now. Ask one short question about the hardest layout decision. Leave out personal details and page position. Keep the requested content and fields when implementing.' +
+      hint
+  };
+}
+
+/** Only design documents already identified by a successful read in a previous step may be proposed.
+ * The question card still shows their complete contents for approval before sending. */
+export function adviceRefusal(attempt: RunAttempt, question: string, files: readonly ConsultFile[]): string | null {
+  if (question.length > 1600 || files.length > 4 || files.reduce((n, f) => n + f.text.length, 0) > 80_000)
+    return 'Use a short design question (up to 1,600 characters) and at most four design files totalling 80,000 characters.';
+  const { session, items } = attempt;
+  const { project, searched, structure, placed, designs, references, named } = evidence(
+    attempt,
+    items.findLastIndex((m) => m.kind === 'assistant')
+  );
   if (attempt.run.deviceAdvice?.component && !(searched && structure))
     return 'Compare similar designs with search_components and read_component with structure:true, preferably at a customized placement.';
   // The first comparison needs an actual design. Never force disclosure of a whole
   // page. Catalogue-only examples have no file and follow-ups can be narrower.
   const grant = attempt.run.deviceAdvice;
+  if (grant?.component && !grant.questions.size && named && (!named.inspected || !files.some((f) => f.path === named.path)))
+    return 'Read the named project example at its placement with structure:true and include its component.json, or continue locally.';
   if (grant?.component && !grant.questions.size && designs.size) {
     const proposals = files.flatMap(({ path }) => designs.get(path) ?? []);
     if (!proposals.length)

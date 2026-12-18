@@ -16,6 +16,8 @@ import { DeviceModels } from '../../src/main/on-device';
 import { bindDeviceAdviser } from '../../src/main/device-advice';
 import { stateToDocs } from '../../src/main/project/documents';
 import { ProjectSession } from '../../src/main/project/session';
+import { applyOperations } from '@pipeline/apply';
+import { customizeServices } from '../driver/custom-fixture.ts';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -49,11 +51,21 @@ async function run(
     revoke?: 'approval' | 'open';
     failed?: boolean;
     reopen?: boolean;
+    earlierRead?: boolean;
+    custom?: boolean;
   } = {}
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'so-device-advice-'));
   dirs.push(dir);
-  const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
+  let initial = createStarterState('business', 'Test', false);
+  if (opts.custom)
+    await customizeServices(
+      async () => initial,
+      async (ops) => {
+        initial = applyOperations(initial, ops).state;
+      }
+    );
+  const session = await ProjectSession.create(dir, initial);
   const target = opts.target ?? 'local-2b';
   const device = new DeviceModels();
   const prompts: DeviceInput[] = [];
@@ -156,6 +168,15 @@ async function run(
     viewport: 1280,
     ...opts.context
   };
+  if (opts.earlierRead) {
+    calls.unshift(call('read_project', {}, 'earlier-read'), done('I checked the project.'));
+    const first = await orch.send('Which pages are in the site?', ctx, undefined, local(target));
+    expect(first.ok).toBe(true);
+    while (orch.busy) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1].messages.at(-1)?.content).toContain('Home');
+    prompts.length = 0;
+  }
   const sent = await orch.send(opts.text ?? design, ctx, undefined, { ...local(target), ...(level && { deviceAdvice: level }) });
   expect(sent.ok).toBe(true);
   while (orch.busy) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -316,6 +337,167 @@ describe('one-message design advice on an installed editor model', () => {
     expect(r.requests).toHaveLength(1);
   });
 
+  it('guides an opted-in comparison from a placed design to a small, reviewable question', async () => {
+    const text = 'Create a new reusable component for performances with a responsive ticket schedule.';
+    const r = await run('low', { text, component: 'minimal' });
+    const [search, read, ask, resume] = r.prompts;
+    const names = (input: DeviceInput) => input.tools.map((t) => t.function.name);
+    expect(names(search).sort()).toEqual(['read_page', 'read_project', 'search_components']);
+    expect(search.messages[0].content).not.toContain('consult_frontier');
+    expect(names(read)).toEqual(['read_component']);
+    expect(read.messages[0].content).not.toContain('consult_frontier');
+    expect(read.tools[0].function.parameters).toMatchObject({
+      properties: {
+        componentId: { enum: ['hero.split'] },
+        placement: { enum: [expect.any(String)] },
+        structure: { enum: [true] }
+      },
+      required: ['componentId', 'placement', 'structure']
+    });
+    expect(names(ask)).toEqual(['consult_frontier']);
+    expect(ask.tools[0].function.parameters).toMatchObject({
+      properties: {
+        question: { maxLength: 1600 },
+        files: { items: { enum: [expect.stringMatching(/^siteorigin\/components\/.+\/component\.json$/), tokens] }, maxItems: 4 }
+      },
+      required: ['question', 'files']
+    });
+    expect(ask.messages[0].content).toContain('Call consult_frontier now.');
+    expect(ask.tools[0].function.description).toContain('The author reviews');
+    expect(ask.tools[0].function.description.length).toBeLessThan(200);
+    expect(ask.tools[0].function.description).not.toContain('search_components');
+    expect(names(resume)).toContain('read_page');
+    expect(names(resume)).not.toContain('consult_frontier');
+    expect(resume.messages[0].content).not.toContain('Call consult_frontier now.');
+    expect(r.confirmations).toHaveLength(1);
+    expect(r.requests).toHaveLength(1);
+  });
+
+  it('holds a component question until both the search and the placement read have returned', async () => {
+    const text = 'Create a new reusable component to display a programme of events.';
+    const r = await run('high', { text, calls: [call('read_project', {}), call('search_components', { query: 'hero' })] });
+    expect(r.prompts.map(offered)).toEqual([false, false, false]);
+    expect(r.prompts[1].tools.map((t) => t.function.name)).toEqual(['search_components']);
+    expect(r.prompts[2].tools.map((t) => t.function.name)).toEqual(['read_component']);
+    expect(r.requests).toHaveLength(0);
+    expect(r.confirmations).toHaveLength(0);
+  });
+
+  it('keeps a brief question available after multiple project reads and a comparison', async () => {
+    const text = 'Create a new reusable component to show the schedule of events.';
+    const r = await run('low', {
+      text,
+      calls: [
+        call('read_project', {}),
+        call('read_project', { sections: ['components'] }, 'second'),
+        call('search_components', { query: 'hero' }),
+        call('read_component', { componentId: 'hero.split', structure: true })
+      ]
+    });
+    expect(r.prompts.length).toBe(5);
+    expect(r.prompts[4].tools.map((t) => t.function.name)).toEqual(['consult_frontier']);
+    expect(r.prompts[4].tools[0].function.description.length).toBeLessThan(200);
+    expect(r.requests).toHaveLength(0);
+    expect(r.confirmations).toHaveLength(0);
+  });
+
+  it('uses a unique quoted project placement even when the new design needs a different keyword', async () => {
+    const text = 'Create a new reusable component for live show prices. Match « Everything your project needs, in one place ».';
+    const r = await run('low', { text, custom: true, calls: [call('search_components', { query: 'pricing', limit: 1 })] });
+    const receipt = JSON.parse(String(r.prompts[1].messages.at(-1)?.content));
+    expect(receipt.results).toHaveLength(1);
+    expect(receipt.results[0].componentId).toMatch(/^pricing\./);
+    expect(r.prompts[1].tools[0].function.description).toContain(receipt.namedReference.definitionId);
+    expect(receipt.namedReference).toMatchObject({ definitionId: expect.stringMatching(/^proj\./), placement: expect.any(String) });
+    const read = r.prompts[1].tools.find((t) => t.function.name === 'read_component');
+    expect(read?.function.parameters).toMatchObject({
+      properties: {
+        definitionId: { enum: [receipt.namedReference.definitionId] },
+        placement: { enum: [receipt.namedReference.placement] },
+        structure: { enum: [true] }
+      },
+      required: ['definitionId', 'placement', 'structure']
+    });
+    expect(r.confirmations).toHaveLength(0);
+    expect(r.requests).toHaveLength(0);
+  });
+
+  it('prefers the project example when a request quotes two section boundaries', async () => {
+    const text = 'Create a reusable band between “Everything your project needs, in one place” and “Good design starts with listening”.';
+    const r = await run('low', { text, custom: true, calls: [call('search_components', { query: 'team' })] });
+    const receipt = JSON.parse(String(r.prompts[1].messages.at(-1)?.content));
+    expect(receipt.namedReference).toMatchObject({ definitionId: expect.stringMatching(/^proj\./), placement: expect.any(String) });
+    const tool = r.prompts[1].tools.find((t) => t.function.name === 'read_component');
+    expect(tool?.function.parameters).toMatchObject({
+      properties: {
+        definitionId: { enum: [receipt.namedReference.definitionId] },
+        placement: { enum: [receipt.namedReference.placement] }
+      }
+    });
+    expect(r.confirmations).toHaveLength(0);
+    expect(r.requests).toHaveLength(0);
+  });
+
+  it('matches a multiword project name outside the quoted copy, without guessing from a partial name', async () => {
+    for (const [name, match] of [
+      ['services grid', true],
+      ['services grids', false],
+      ['services', false]
+    ] as const) {
+      const text = `Create a new reusable band called “Meet our team”. Match my customized ${name} on Home.`;
+      const r = await run('low', { text, custom: true, calls: [call('search_components', { query: 'team' })] });
+      const receipt = JSON.parse(String(r.prompts[1].messages.at(-1)?.content));
+      if (match) expect(receipt.namedReference).toMatchObject({ name: 'Services grid', definitionId: expect.stringMatching(/^proj\./) });
+      else expect(receipt.namedReference).toBeUndefined();
+    }
+  });
+
+  it('does not substitute a stock example for the named project design in a first question', async () => {
+    const text = 'Create a new reusable component for live show prices. Match « Everything your project needs, in one place ».';
+    const r = await run('low', { text, custom: true, component: 'compare' });
+    expect(r.requests).toHaveLength(0);
+    expect(r.confirmations).toHaveLength(0);
+    expect(r.prompts[2].tools.map((t) => t.function.name)).toEqual(['read_component']);
+  });
+
+  it('does not invent placements for an unused design or restrict the editor after an empty search', async () => {
+    const text = 'Create a new reusable component for live show prices.';
+    const result = await run('low', { text, calls: [call('search_components', { query: 'pricing', limit: 1 })] });
+    const read = result.prompts[1].tools.find((t) => t.function.name === 'read_component');
+    expect(read?.function.parameters).toMatchObject({ required: ['componentId', 'structure'] });
+    expect(read?.function.parameters).not.toHaveProperty('properties.placement');
+    const missing = await run('low', { text, calls: [call('search_components', { query: 'zzzzxxxyy' })] });
+    expect(missing.prompts[1].tools.map((t) => t.function.name)).toContain('read_page');
+    expect(missing.confirmations).toHaveLength(0);
+  });
+
+  it('returns to normal local actions when the author declines the question', async () => {
+    const r = await run('high', { answer: 'Keep local' });
+    expect(r.prompts[0].tools.map((t) => t.function.name)).toContain('read_project');
+    expect(r.prompts[1].tools.map((t) => t.function.name)).toEqual(['consult_frontier']);
+    expect(r.prompts[2].tools.length).toBeGreaterThan(1);
+    expect(offered(r.prompts[2])).toBe(false);
+    expect(r.confirmations).toHaveLength(1);
+    expect(r.requests).toHaveLength(0);
+  });
+
+  it('does not treat a read from an earlier message as evidence for a new question', async () => {
+    const r = await run('low', { earlierRead: true, calls: [consult()] });
+    expect(r.prompts[0].tools.map((t) => t.function.name)).toContain('read_project');
+    expect(r.prompts.at(-1)?.messages.at(-1)?.content).toContain('Read the project or page');
+    expect(r.confirmations).toHaveLength(0);
+    expect(r.requests).toHaveLength(0);
+  });
+
+  it('cannot use a simultaneous project read as evidence for sharing files', async () => {
+    const read = call('read_project', {});
+    const ask = consult();
+    if (read.type !== 'done' || ask.type !== 'done') throw new Error('Missing tools');
+    const r = await run('low', { calls: [{ ...read, toolCalls: [...read.toolCalls, ...ask.toolCalls] }] });
+    expect(r.confirmations).toHaveLength(0);
+    expect(r.requests).toHaveLength(0);
+  });
+
   it('checks an actual comparison and prior placement read before sharing a component, its page and tokens', async () => {
     const text = 'Create a new reusable component for performances with a responsive ticket schedule.';
     const blocked = await run('low', { text, component: 'skip' });
@@ -343,6 +525,8 @@ describe('one-message design advice on an installed editor model', () => {
     const text = 'Create a new reusable component for performances with a responsive ticket schedule.';
     const minimal = await run('low', { text, component: 'minimal' });
     expect(minimal.requests).toHaveLength(1);
+    expect(minimal.prompts.at(-1)?.messages[0]?.content).toContain('requested fields');
+    expect(minimal.prompts.at(-1)?.tools.map((t) => t.function.name)).toContain('read_page');
     const actual = minimal.requests[0].items[0];
     expect(actual.kind === 'user' && actual.text).toContain('component.json');
     expect(actual.kind === 'user' && actual.text).not.toContain('siteorigin/pages/');
@@ -373,7 +557,7 @@ describe('one-message design advice on an installed editor model', () => {
   ] as const)('recognizes an open %s design decision and still requires permission (%s)', async (level, text) => {
     const component = text.includes('reusable') || text.includes('réutilisable');
     const r = await run(level, { text, ...(component ? { component: 'compare' as const } : {}), answer: 'Keep local' });
-    expect(offered(r.prompts[0])).toBe(true);
+    expect(r.prompts.findIndex(offered)).toBe(component ? 2 : 0);
     expect(r.confirmations).toHaveLength(1);
     expect(r.requests).toHaveLength(0);
   });
