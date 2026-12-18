@@ -2646,9 +2646,8 @@ describe('collection layouts (#2305)', () => {
 
     // Entries step from different headings: the level suggested is one below the highest, which settles every entry.
     const steps = pageOutline(layoutOf(h('n_t', 'h1'), h('n_sub', 'h2', { unless: ROLE }), h('n_deep', 'h4')), template);
-    expect(steps.review.skips).toEqual([{ index: 2, after: 1, suggest: 2, varies: true }]);
-    // No one level suits both, so none is offered in one step.
-    expect(steps.rows[2].fix).toBeUndefined();
+    expect(steps.review.skips).toEqual([{ index: 2, after: 1, suggest: 2 }]);
+    expect(steps.rows[2].fix).toBe(2);
 
     // However many fields the headings below test, the titles they keep apart stay apart.
     const many = Array.from({ length: 9 }, (_, i) => h(`n_sub${i}`, 'h2', { when: { $entry: `field.extra${i}` } }));
@@ -2672,11 +2671,14 @@ describe('collection layouts (#2305)', () => {
     const { s, layout, reading } = team();
     addTo(layout, reading, heading('n_more', 'h3', 'More from the team'));
     const body = Object.values(layout.nodes).find((n) => n.kind === 'text' && n.rich)!;
-    body.when = { $entry: 'field.role' };
-    // Entries without a role show no text between the title and the Heading 3.
+    const block = Object.values(layout.nodes).find((n) => 'children' in n && n.children.includes(body.id))!;
+    // The block around the text, shown only while the entry has text, is shown only without a role too.
+    expect(block.when).toEqual({ $entry: 'body' });
+    block.unless = { $entry: 'field.role' };
+    // Entries with a role show no text between the title and the Heading 3.
     expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_more']]);
-    // Nor do they show the Heading 3 when it needs the role too.
-    (layout.nodes.n_more as TextNode).when = { $entry: 'field.role' };
+    // Nor do they show the Heading 3 when it needs no role too.
+    (layout.nodes.n_more as TextNode).unless = { $entry: 'field.role' };
     expect(headingWarnings(s)).toEqual([]);
   });
 

@@ -852,10 +852,10 @@ export interface HeadingReview {
   /** The sizes no Heading 1 shows at, in size order (every size when the page has none), where code that cannot be read shows nothing either. */
   titleGaps: ScreenSize[];
   /**
-   * Headings more than one level below the heading before them, and the level that would follow on from it. `varies`:
-   * in an entry layout, entries reach it from headings of different levels, so no one level suits them all.
+   * Headings more than one level below the heading before them, and the level that would follow on from it. In an
+   * entry layout whose entries reach one from headings of different levels, the highest of them: that level suits all.
    */
-  skips: Array<{ index: number; after: number; suggest: number; varies?: boolean }>;
+  skips: Array<{ index: number; after: number; suggest: number }>;
   /** The website gives these headings' page its Heading 1 above them (a collection's index): every one listed is another. */
   titled?: boolean;
 }
@@ -906,7 +906,6 @@ export function reviewHeadings(
     }
     for (const z of SIZES) if (count.get(z)! > 1) overlapping.add(z);
   }
-  const afters = new Map<number, Set<number>>();
   for (const shows of entryCases([...own.map(({ h }) => h), ...breakAt.map((b) => b.as)])) {
     // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
     let after = opts.titled ? 1 : 0;
@@ -914,7 +913,6 @@ export function reviewHeadings(
     for (const { h, index } of own) {
       if (!shows(h)) continue;
       const unknown = breakAt.some((b) => b.at > at && b.at <= index && shows(b.as));
-      if (after && !unknown) (afters.get(index) ?? afters.set(index, new Set()).get(index)!).add(after);
       const was = skipAt.get(index);
       // Where entries step from different headings, the one furthest up names the skip.
       if (after && !unknown && h.level > after + 1 && (!was || after < was.after)) skipAt.set(index, { index, after, suggest: after + 1 });
@@ -922,7 +920,6 @@ export function reviewHeadings(
       at = index;
     }
   }
-  for (const [index, skip] of skipAt) if (afters.get(index)!.size > 1) skip.varies = true;
   const overlaps = SIZES.filter((z) => overlapping.has(z));
   // Whether a size has a title at all, whichever entry shows it.
   const titleGaps = SIZES.filter((z) => !opts.titled && !titles.some((i) => headingSizes(outline[i]).includes(z)));
