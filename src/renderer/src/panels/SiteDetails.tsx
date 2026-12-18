@@ -6,7 +6,7 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, typ
 import type { EntityKind, ProjectState, SiteIdentity } from '@shared/types';
 import { languageSelectorSets } from '@generator/index';
 import './SiteStyles.css';
-import { applyOps, useStore } from '../store';
+import { applyOps, setState, useStore } from '../store';
 import { openSiteSettings } from '../lib/site-settings';
 import { editHeaderLogo, shownHeaderLogo } from '../lib/edit-header-logo';
 import { offeredRightTabs } from '../lib/right-rail';
