@@ -18,7 +18,7 @@ import {
   isStateRef
 } from '@shared/types';
 import { isTextBlock, toRichText, type RichText } from '@shared/richtext';
-import { entryFieldLabel } from '@shared/entry-fields';
+import { entryFieldLabel, entryValuePresent } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { rendersAsShipped, shippedAsIs } from '@engine/shipped-copy';
@@ -152,12 +152,19 @@ export function entryCases(headings: readonly OutlineHeading[]): Array<(h: Outli
     }
   let cases: EntryCase[] = [new Map()];
   for (const [field, values] of fields) {
+    // A named value is there as the generated site judges it: an empty text or `false` is not, and a number field's
+    // zero is there when the entry gives it and not when left at its default.
+    const named = [...values].flatMap((value) => {
+      const v: unknown = JSON.parse(value);
+      return v === 0
+        ? [
+            { present: true, value },
+            { present: false, value }
+          ]
+        : [{ present: entryValuePresent(v), value }];
+    });
     // Every entry has its title.
-    const options = [
-      ...(field === 'title' ? [] : [{ present: false }]),
-      { present: true },
-      ...[...values].map((value) => ({ present: true, value }))
-    ];
+    const options = [{ present: false }, { present: true }, ...named].filter((o) => field !== 'title' || o.present);
     if (cases.length * options.length > MAX_ENTRY_CASES) return [() => true];
     cases = cases.flatMap((c) => options.map((o) => new Map(c).set(field, o)));
   }
@@ -394,13 +401,28 @@ function located(
 function headingsIn(
   state: ProjectState,
   trees: Array<[OwnerRef, NodeTree]>
-): { outline: OutlineHeading[]; uninspected: boolean; uninspectedAt: ScreenSize[]; breaks: number[] } {
+): {
+  outline: OutlineHeading[];
+  uninspected: boolean;
+  uninspectedAt: ScreenSize[];
+  breaks: number[];
+  breakConditions: Array<EntryCondition[] | undefined>;
+} {
   const out: OutlineHeading[] = [];
   let uninspected = false;
   // The sizes that code whose headings cannot be read shows at: a title may be among them there.
   const uninspectedAt = new Set<ScreenSize>();
   // Where an entry's own text shows, in a collection's layout: its headings are the entry's, so before them is not known.
   const breaks: number[] = [];
+  // In an entry layout, the entry conditions each break shows under, in step with `breaks`.
+  const breakConditions: Array<EntryCondition[] | undefined> = [];
+  // `own`: the entry's field the break shows. Shown only while it has a value, it is a break for every entry: one
+  // without the text was never judged across it.
+  const brk = (own?: string) => {
+    breaks.push(out.length);
+    const c = entryShows.flat().filter((t) => t.field !== own);
+    breakConditions.push(c.length ? c : undefined);
+  };
   // The headings shown through each slot: a slot shown again (by a second slot of that name) repeats them.
   const bySlot = new Map<string, OutlineHeading[]>();
   let showing: ScreenSize[][] = [];
@@ -482,8 +504,10 @@ function headingsIn(
         return hiddenInDesignEverywhere(def, n.id, scope);
       },
       enter: (n) => {
+        // An entry's page renders an entry layout's node only while its conditions hold for that entry.
+        entryShows.push(owner.kind === 'template' ? entryConditionsOf(n) : []);
         // A collection loop the walk does not list (an index's cards): its headings are each entry's, so before them is not known.
-        if (n.kind === 'repeat' && mayShowHeadings(tree, n)) breaks.push(out.length);
+        if (n.kind === 'repeat' && mayShowHeadings(tree, n)) brk();
         const off = ownVisibility(state, n).hiddenAt;
         const outer = showing[showing.length - 1];
         const sizes = outer.filter((z) => !off.includes(z));
@@ -497,8 +521,6 @@ function headingsIn(
         });
         hiding.push(hides);
         if (hides) hidden++;
-        // An entry's page renders an entry layout's node only while its conditions hold for that entry.
-        entryShows.push(owner.kind === 'template' ? entryConditionsOf(n) : []);
       },
       leave: () => {
         entryShows.pop();
@@ -557,7 +579,8 @@ function headingsIn(
             );
           if (flat) return;
           // An entry's own text, shown here or given to the section showing it.
-          if (isEntryBinding(v) || (isEntryBinding(n.text) && !Array.isArray(v) && typeof v !== 'string')) breaks.push(out.length);
+          if (isEntryBinding(v)) brk(v.$entry);
+          else if (isEntryBinding(n.text) && !Array.isArray(v) && typeof v !== 'string') brk(n.text.$entry);
           const blocks = Array.isArray(v) || typeof v === 'string' ? toRichText(v) : [];
           const store = richTextStore(state, tree, n, scope, reportId, inDef, blocks);
           blocks.forEach((block, i) => {
@@ -630,7 +653,7 @@ function headingsIn(
           // At the sizes it shows at, or every size where what hides it there cannot all be read.
           // At every size: a hide on its placement reaches only the element the code gives the placement's class.
           for (const z of SIZES) uninspectedAt.add(z);
-          breaks.push(out.length);
+          brk();
         };
         if (!which && !isMenuSection(def) && !isScheduleSection(def)) unread();
         const heading = (text: unknown, level: number, extra: Partial<OutlineHeading> = {}) => {
@@ -742,7 +765,7 @@ function headingsIn(
       (conditions.has(fieldKey(h.owner, h.nodeId, h.levelSource)) || readByDesign(state, h.owner, h.nodeId, h.levelSource))
     )
       h.levelConditions = true;
-  return { outline: out, uninspected, uninspectedAt: SIZES.filter((z) => uninspectedAt.has(z)), breaks };
+  return { outline: out, uninspected, uninspectedAt: SIZES.filter((z) => uninspectedAt.has(z)), breaks, breakConditions };
 }
 
 /**
@@ -849,7 +872,13 @@ export function reviewHeadings(
   outline: OutlineHeading[],
   hasContent: boolean,
   uninspected = false,
-  opts: { titled?: boolean; breaks?: number[]; uninspectedAt?: readonly ScreenSize[] } = {}
+  opts: {
+    titled?: boolean;
+    breaks?: number[];
+    /** In an entry layout, the entry conditions each of `breaks` shows under. */
+    breakConditions?: Array<EntryCondition[] | undefined>;
+    uninspectedAt?: readonly ScreenSize[];
+  } = {}
 ): HeadingReview {
   const own = outline.map((h, index) => ({ h, index })).filter(({ h }) => h.owner.kind !== 'shell');
   const titles = own.filter(({ h }) => h.level === 1).map(({ index }) => index);
@@ -858,7 +887,9 @@ export function reviewHeadings(
   const extra = new Set<number>();
   const overlapping = new Set<ScreenSize>();
   const skipAt = new Map<number, HeadingReview['skips'][number]>();
-  for (const shows of entryCases(own.map(({ h }) => h))) {
+  // A break's conditions are read as a heading's: an entry's text only some entries show hides no step for the others.
+  const breakAt = (opts.breaks ?? []).map((at, k) => ({ at, as: { entryConditions: opts.breakConditions?.[k] } as OutlineHeading }));
+  for (const shows of entryCases([...own.map(({ h }) => h), ...breakAt.map((b) => b.as)])) {
     // The titles each size shows so far, the website's own first.
     const count = new Map<ScreenSize, number>(SIZES.map((z) => [z, opts.titled ? 1 : 0]));
     for (const i of titles) {
@@ -874,8 +905,10 @@ export function reviewHeadings(
     let at = -1;
     for (const { h, index } of own) {
       if (!shows(h)) continue;
-      const unknown = (opts.breaks ?? []).some((b) => b > at && b <= index);
-      if (after && !unknown && h.level > after + 1 && !skipAt.has(index)) skipAt.set(index, { index, after, suggest: after + 1 });
+      const unknown = breakAt.some((b) => b.at > at && b.at <= index && shows(b.as));
+      // Where entries step from different headings, the one furthest up: the level suggested settles every entry.
+      const was = skipAt.get(index);
+      if (after && !unknown && h.level > after + 1 && (!was || after < was.after)) skipAt.set(index, { index, after, suggest: after + 1 });
       after = h.level;
       at = index;
     }
@@ -931,7 +964,7 @@ export function layoutOutline(
         : undefined;
   if (!collection || !tree || typeof tree !== 'object' || !Array.isArray(tree.rootIds) || !tree.nodes || typeof tree.nodes !== 'object')
     return { outline: [], review: reviewHeadings([], false), uninspected: false };
-  const { outline, uninspected, uninspectedAt, breaks } = headingsIn(state, [[owner, tree]]);
+  const { outline, uninspected, uninspectedAt, breaks, breakConditions } = headingsIn(state, [[owner, tree]]);
   for (const h of outline) {
     const label = h.field ? entryFieldLabel(collection, h.field) : undefined;
     // A hand-edited field label that is not words keeps the field's key.
@@ -939,7 +972,12 @@ export function layoutOutline(
   }
   return {
     outline,
-    review: reviewHeadings(outline, !!tree.rootIds.length, uninspected, { titled: owner.kind === 'archive', breaks, uninspectedAt }),
+    review: reviewHeadings(outline, !!tree.rootIds.length, uninspected, {
+      titled: owner.kind === 'archive',
+      breaks,
+      breakConditions,
+      uninspectedAt
+    }),
     uninspected
   };
 }

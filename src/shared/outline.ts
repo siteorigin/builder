@@ -328,18 +328,23 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
       if (only.every((z) => left(shown, z))) rows[i].onlyOnceChanged = true;
     }
   }
+  const skipCases = entryCases(outline.filter((h) => h.owner.kind !== 'shell'));
   for (const s of review.skips) {
     rows[s.index].skip = { after: s.after, suggest: s.suggest };
     // Where the skip shows: each size the heading shows at whose own heading before it there is more than one level up.
     const h = outline[s.index];
     const sizes = headingSizes(h);
-    const at = sizes.filter((z) => {
-      for (let j = s.index - 1; j >= 0; j--) {
-        const o = outline[j];
-        if (o.owner.kind !== 'shell' && headingSizes(o).includes(z) && showTogether(o, h)) return h.level > o.level + 1;
-      }
-      return false;
-    });
+    // In an entry layout, at each size some entry showing it steps there from a heading more than one level up.
+    const at = sizes.filter((z) =>
+      skipCases.some((shows) => {
+        if (!shows(h)) return false;
+        for (let j = s.index - 1; j >= 0; j--) {
+          const o = outline[j];
+          if (o.owner.kind !== 'shell' && headingSizes(o).includes(z) && shows(o)) return h.level > o.level + 1;
+        }
+        return false;
+      })
+    );
     if (at.length && at.length < sizes.length) rows[s.index].skip!.at = at;
     if (fixable(outline[s.index], s.suggest)) rows[s.index].fix = s.suggest;
   }

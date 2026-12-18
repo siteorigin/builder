@@ -2595,7 +2595,7 @@ describe('collection layouts (#2305)', () => {
       header.children.unshift(...nodes.map((n) => n.id));
       return t.s;
     };
-    const h = (id: string, tag: 'h1' | 'h2' | 'h3', cond: Partial<GraphNode> = {}) =>
+    const h = (id: string, tag: 'h1' | 'h2' | 'h3' | 'h4', cond: Partial<GraphNode> = {}) =>
       ({ id, kind: 'text', tag, text: tag === 'h1' ? TITLE : id, ...cond }) as unknown as GraphNode;
     const found = (s: ProjectState) => headingWarnings(s).map((d) => [d.code, d.nodeId]);
 
@@ -2629,6 +2629,38 @@ describe('collection layouts (#2305)', () => {
     expect(pair({ when: isNot('Architect') }, { unless: is('Designer') })).toEqual([['HEADING_MULTIPLE_H1', 'n_b']]);
     // Every entry has a title: a heading shown only without one never shows.
     expect(pair({ unless: TITLE }, {})).toEqual([]);
+    // An empty value is no value, as the generated site judges it: shown without a role, and with it empty, together.
+    expect(pair({ unless: ROLE }, { when: is('') })).toEqual([['HEADING_MULTIPLE_H1', 'n_b']]);
+    expect(pair({ when: ROLE }, { when: is('') })).toEqual([]);
+
+    // Entries step from different headings: the level suggested is one below the highest, which settles every entry.
+    const steps = pageOutline(layoutOf(h('n_t', 'h1'), h('n_sub', 'h2', { unless: ROLE }), h('n_deep', 'h4')), template);
+    expect(steps.review.skips).toEqual([{ index: 2, after: 1, suggest: 2 }]);
+
+    // Only the titles one entry shows together are named: the one without a role clashes with neither.
+    const named = (id: string, text: string, cond: Partial<GraphNode>) =>
+      ({ id, kind: 'text', tag: 'h1', text, ...cond }) as unknown as GraphNode;
+    const three = layoutOf(
+      named('n_a', 'Phones', { when: ROLE, styles: { base: { hidden: true }, phone: { hidden: false } } } as never),
+      named('n_b', 'Without', { unless: ROLE }),
+      named('n_c', 'With', { when: ROLE })
+    );
+    const warning = headingWarnings(three).find((d) => d.code === 'HEADING_MULTIPLE_H1')!;
+    expect(warning).toMatchObject({ nodeId: 'n_c' });
+    expect(warning.message).toContain('(“Phones” and “With”)');
+    expect(pageOutline(three, template).rows.find((r) => r.heading.nodeId === 'n_c')).toMatchObject({ extraAt: ['phone'] });
+  });
+
+  it('judges a level across an entry’s own text only for the entries that show it (#6919)', () => {
+    const { s, layout, reading } = team();
+    addTo(layout, reading, heading('n_more', 'h3', 'More from the team'));
+    const body = Object.values(layout.nodes).find((n) => n.kind === 'text' && n.rich)!;
+    body.when = { $entry: 'field.role' };
+    // Entries without a role show no text between the title and the Heading 3.
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_more']]);
+    // Nor do they show the Heading 3 when it needs the role too.
+    (layout.nodes.n_more as TextNode).when = { $entry: 'field.role' };
+    expect(headingWarnings(s)).toEqual([]);
   });
 
   it('judges no level across the entry’s own text, whose headings each entry decides', () => {
