@@ -538,15 +538,21 @@ export function ComponentsPanel() {
   };
   /** A press on a card that can be added (or its Insert) that moves is dragged onto the page, as an Insert tile is. A
    *  saved one is imported and placed where it is dropped, as one change. */
-  const dragCard = (entry: LibraryEntry) =>
-    insertable(entry) && (entry.source === 'own' || entry.source === 'saved')
+  const dragCard = (entry: LibraryEntry) => {
+    // What the drag carries, worked out from the card's kind before the press, where it is still known.
+    const carry =
+      entry.source === 'own'
+        ? (tile: HTMLElement): InsertDrag => ({ spec: { definitionId: entry.def.id }, name: entry.def.name, tile })
+        : entry.source === 'saved'
+          ? (tile: HTMLElement) => savedDrag(entry, tile)
+          : null;
+    return carry && insertable(entry)
       ? {
           onPointerDown: (e: PointerEvent<HTMLElement>) => {
             const tile = e.currentTarget;
             watchPress(e, (at) => {
               if (adding.current) return;
-              const drag =
-                entry.source === 'own' ? { spec: { definitionId: entry.def.id }, name: entry.def.name, tile } : savedDrag(entry, tile);
+              const drag = carry(tile);
               // The page under a theme component's preview is the one it goes on: shown before it is aimed at.
               closeComponentPreview();
               if (!beginInsertDrag(drag, at)) return;
@@ -557,6 +563,7 @@ export function ComponentsPanel() {
           onDragStart: (e: DragEvent<HTMLElement>) => e.preventDefault()
         }
       : {};
+  };
   /** Whether a click ends a drag onto the page: then it does nothing more. A keyboard's click never does. */
   const endsDrag = (e: MouseEvent<HTMLElement>) => {
     if (e.detail === 0) return false;

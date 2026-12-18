@@ -47,12 +47,13 @@ const ENTRY = [
 const BRIDGE = `
   window.__inserted = [];
   window.__places = [];
+  window.__revisions = [];
   window.__held = [];
   window.__applied = 0;
   const answer = (path, args) => {
     // Held, the library answers only once the test lets it, as a slow read of it would.
     if (path === 'project.savedComponents') return window.__hold ? new Promise((done) => window.__held.push(done)) : window.__saved;
-    if (path === 'project.insertSavedComponent') { window.__inserted.push(args[0]); window.__places.push(args[2]); return { ok: false }; }
+    if (path === 'project.insertSavedComponent') { window.__inserted.push(args[0]); window.__places.push(args[2]); window.__revisions.push(args[4]); return { ok: false }; }
     if (path === 'project.apply') window.__applied++;
     return null;
   };
@@ -229,9 +230,11 @@ describe.skipIf(!browserInstalled)('Insert from a Components card, and Insert’
     // Letting go of the drag is not a click on the card: nothing was added yet.
     expect(await inserted()).toEqual([]);
     const at = { owner: home(state), parentId: null, index: 1 };
-    await page.evaluate(`window.__drags[0].saved.drop(${JSON.stringify(at)})`);
+    // Planned on the project as the drag found it: its revision goes with the place, so a project changed since refuses.
+    await page.evaluate(`window.__drags[0].saved.drop(${JSON.stringify(at)}, { ...window.store.getState().snapshot, revision: 7 })`);
     await expect.poll(inserted).toEqual([POTTERY.id]);
     expect(await page.evaluate('window.__places[0]')).toEqual(at);
+    expect(await page.evaluate('window.__revisions[0]')).toBe(7);
   });
 
   it('takes the first click on another card after a drag let go of over the page', async () => {

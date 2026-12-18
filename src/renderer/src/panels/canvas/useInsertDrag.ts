@@ -1,8 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { treeFor } from '@shared/model';
 import { slotOverviews } from '../../lib/slot-overview';
 import { type OwnerRef, refKey } from '@shared/types';
-import { getOverlay, getState, toast, useOverlay } from '../../store';
+import { getState, toast, useOverlay } from '../../store';
 import { insertOps, insertRole, whereText, type InsertAt } from '@shared/insert-at';
 import {
   dropRefusal,
@@ -219,9 +219,17 @@ export function useInsertDrag(canvas: {
   ]);
   // The page now shows a newer version: what a drag measured on it is measured again.
   useEffect(() => insertDrag.current?.remeasure(), [applied]);
-  // Insert's click destination stays up while the page scrolls inside its frame (#6828): measured again as the page
-  // reports where things moved to.
-  const pageMoved = useOverlay((o) => (treeDrop?.lineOnly ? o.rects : null));
+  // Insert's click destination stays with the page as it scrolls inside its frame (#6828): measured again once the page
+  // has stopped moving, not for every frame it reports, and once a blank page says where its first section would go.
+  const scrolled = useOverlay((o) => (treeDrop?.lineOnly ? o.pageScrollY : null));
+  const [pageMoved, setPageMoved] = useState(scrolled);
+  useEffect(() => {
+    const t = setTimeout(() => setPageMoved(scrolled), 120);
+    return () => clearTimeout(t);
+  }, [scrolled]);
+  const emptyTop = useOverlay((o) =>
+    treeDrop?.lineOnly && treeDrop.parentId === null && o.empty ? Math.max(o.empty.top, o.empty.headerBottom) : null
+  );
   // The place a drag over Layers points at, measured on the page where it shows (#4655), again when the page shows a
   // newer version or another width; an answer for a place it no longer points at draws nothing.
   useEffect(() => {
@@ -248,8 +256,7 @@ export function useInsertDrag(canvas: {
       // the top of the page.
       if (!line && treeDrop.lineOnly && !treeDrop.refused && treeDrop.parentId === null && !spec.childIds.length) {
         // Where the page's <main> starts, under a shared header that reaches over it.
-        const empty = getOverlay().empty;
-        line = { x: 0, y: empty ? Math.max(empty.top, empty.headerBottom) : 0, width: viewport, height: 3 };
+        line = { x: 0, y: emptyTop ?? 0, width: viewport, height: 3 };
       }
       const outline = treeDrop.lineOnly && line ? null : (m?.outline ?? null);
       setTreeMark(m || line ? { for: treeDrop, outline, line, clip: shownFrame()?.clip ?? null } : null);
@@ -258,7 +265,7 @@ export function useInsertDrag(canvas: {
       live = false;
       for (const id of requests) measureWaiters.current.delete(id);
     };
-  }, [treeDrop, applied, viewport, mode, frameReady, pageMoved]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [treeDrop, applied, viewport, mode, frameReady, pageMoved, emptyTop]); // eslint-disable-line react-hooks/exhaustive-deps
   // The marks sit on the page and scroll with it; the part of the page shown, which clips them, is taken again.
   useEffect(() => {
     const el = scrollRef.current;

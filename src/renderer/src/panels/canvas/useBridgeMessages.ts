@@ -1130,6 +1130,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             setArrival({ key: refKey(s.selection), n: ++arrivals.current });
           const area = emptyAreaOf(p.empty);
           if (JSON.stringify(area) !== JSON.stringify(getOverlay().empty)) measured.empty = area;
+          // Where the page is scrolled to, for what was measured on it by request (Insert's click destination, #6828).
+          const scrollY = (p.viewport as { scrollY?: unknown } | undefined)?.scrollY;
+          if (typeof scrollY === 'number' && Number.isFinite(scrollY) && scrollY !== getOverlay().pageScrollY)
+            measured.pageScrollY = scrollY;
           // Kept only when it changes: the page reports every frame while it scrolls.
           const sp = spacingOf(p.spacing);
           const seen = JSON.stringify(sp);
