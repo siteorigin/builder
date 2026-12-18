@@ -1721,7 +1721,9 @@ function NewProjectForm({
     // The card of the design on show, whichever way it was come to from the one opened; when the gallery lists no such
     // card, the one opened, or else the search.
     const key = picked && designKey(picked.themeId, picked.starter);
-    if (key && found.some((d) => d.key === key)) returnTo.current = { key, scroll: returnTo.current?.scroll ?? null };
+    // One that was never among the results may look to be while they are searched again, so it never takes their place.
+    if (key && found.some((d) => d.key === key) && (!returnTo.current || results.includes(key)))
+      returnTo.current = { key, scroll: returnTo.current?.scroll ?? null };
     // From here the design is one picked in the gallery, of the release it offers.
     endArrival();
     setView('gallery');
@@ -2128,7 +2130,9 @@ function NewProjectForm({
     const starterThemes =
       picked.starter === 'blank' ? themes.filter((t) => t.blank) : picked.starter === 'showcase' ? themes.filter((t) => t.showcase) : [];
     const generic = picked.starter;
-    const steps = designSteps(results, gallery.designs, designKey(picked.themeId, picked.starter));
+    // Only to designs the search and filters still find. While a catalogue that changed under the preview is searched
+    // again, what they find isn't known: the steps stay in place, unavailable, as the gallery's cards are.
+    const steps = designSteps(results, gallery.searching ? gallery.designs : found, designKey(picked.themeId, picked.starter));
     return (
       <Modal
         title={title}
@@ -2173,7 +2177,12 @@ function NewProjectForm({
             onPlace={setPlace}
             steps={
               steps
-                ? { position: steps.position, count: steps.count, onPrevious: stepTo(steps.previous), onNext: stepTo(steps.next) }
+                ? {
+                    position: steps.position,
+                    count: steps.count,
+                    onPrevious: gallery.searching ? undefined : stepTo(steps.previous),
+                    onNext: gallery.searching ? undefined : stepTo(steps.next)
+                  }
                 : undefined
             }
             revealDetails

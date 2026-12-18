@@ -925,16 +925,19 @@ describe('stepping through the results a design was opened from (#6988)', () => 
 
   it('passes over a design no longer on offer, and takes none that came since', () => {
     expect(designSteps(['a', 'b', 'c'], [late, c, a], 'a')).toEqual({ position: 1, count: 2, previous: null, next: c });
+    expect(designSteps(['a', 'b', 'c'], [late, c, a], 'c')).toEqual({ position: 2, count: 2, previous: a, next: null });
   });
 
   it('goes to the design as it is offered now', () => {
     const now = { ...b };
+    expect(designSteps(['b', 'c'], [now, c], 'c')?.previous).toBe(now);
     expect(designSteps(['a', 'b'], [a, now], 'a')?.next).toBe(now);
   });
 
   it('has nowhere to go from a lone result, or from a design that is none of the results', () => {
     expect(designSteps(['a'], [a, b], 'a')).toBeNull();
     expect(designSteps(['a', 'b'], [a], 'a')).toBeNull();
+    expect(designSteps(['a', 'b', 'c'], [a, c], 'b')).toBeNull();
     expect(designSteps(['a', 'b'], [a, b, c], 'c')).toBeNull();
     expect(designSteps([], [a, b], 'a')).toBeNull();
   });

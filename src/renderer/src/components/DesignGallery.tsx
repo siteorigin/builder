@@ -2038,6 +2038,7 @@ export function DesignPreview({
           {steps && (
             <div
               ref={stepsRef}
+              id={`${uid}-steps`}
               className="np-stage-steps no-drag"
               role="group"
               aria-label={t('designs.position', { position: steps.position, total: steps.count })}
@@ -2059,7 +2060,12 @@ export function DesignPreview({
             </span>
           )}
           <div className="np-stage-name">
-            <h3 ref={headingRef} tabIndex={-1} className="np-preview-title" aria-describedby={blankSaid ? `${uid}-blank-said` : undefined}>
+            <h3
+              ref={headingRef}
+              tabIndex={-1}
+              className="np-preview-title"
+              aria-describedby={blankSaid ? `${uid}-blank-said` : steps ? `${uid}-steps` : undefined}
+            >
               {name}
             </h3>
             {/* Beside the panel, whether the theme is installed is said in its section there. */}
