@@ -464,7 +464,9 @@ describe('query containers', () => {
       'width: 240px; flex: none',
       'width: 240px; flex-basis: auto',
       'width: 240px; flex-basis: initial',
-      'width: 240px; flex-basis: unset'
+      'width: 240px; flex-basis: unset',
+      'width: 240px; flex-basis: revert',
+      'width: 240px; flex-basis: revert-layer'
     ])
       expect(custom(css), css).toBe(false);
     for (const css of [
@@ -485,6 +487,8 @@ describe('query containers', () => {
       'width: 240px; flex-basis: 0px',
       'flex: calc(0) 1 auto',
       'flex: -0',
+      'flex: +0',
+      'width: 240px; flex-basis: 0',
       'flex-grow: calc(0)',
       'width: 240px; width: auto',
       'min-width: 240px; min-width: 0',
@@ -505,8 +509,14 @@ describe('query containers', () => {
     for (const css of ['width: 100%', 'min-width: 240px', 'flex: 0 0 240px', 'flex-grow: 1']) expect(custom(css), css).toBe(false);
     expect(custom('width: fit-content')).toBe(true);
     expect(custom('width: min-content')).toBe(true);
-    home(s).nodes.n_grid.styles = { base: { layout: 'row' }, phone: { customCss: 'flex-direction: column' } };
-    expect(custom('flex: 1')).toBe(true);
+    for (const customCss of ['flex-direction: column', 'flex-flow: wrap column-reverse']) {
+      home(s).nodes.n_grid.styles = { base: { layout: 'row' }, phone: { customCss } };
+      expect(custom('flex: 1'), customCss).toBe(true);
+    }
+    // A width at the size where the parent is a column holds it open there.
+    home(s).nodes.n_main.styles!.phone = { width: '100%' };
+    expect(custom('flex: 1')).toBe(false);
+    delete home(s).nodes.n_main.styles!.phone;
     home(s).nodes.n_grid.styles = { base: { layout: 'row' } };
     delete home(s).nodes.n_main.styles!.base!.width;
     // A width reaches across a grid's column sized by its content.
