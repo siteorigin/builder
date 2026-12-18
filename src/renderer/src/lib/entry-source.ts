@@ -14,13 +14,14 @@ import type {
   NodeTree,
   OwnerRef,
   ProjectState,
+  PropSchema,
   RepeatNode
 } from '@shared/types';
 import { isBinding, isCollectionLoop, repeatProp } from '@shared/types';
 import { findEntry } from '@shared/collections';
 import { archivePages, isIndexArchive } from '@shared/archives';
 import { todayDate } from '@shared/dates';
-import { CARD_IMAGE_FIELD, ENTRY_LINK_FIELD, normalizeConnection, titleFills } from '@shared/collection-rows';
+import { CARD_IMAGE_FIELD, ENTRY_LINK_FIELD, normalizeConnection, rowFieldSchema, titleFills } from '@shared/collection-rows';
 import { codePartListFields, codePartShowsList, parseCodeText } from '@shared/code-text';
 import { cardPicture, customFieldName, entryFieldSchema } from '@shared/entry-fields';
 import { codePartItemFields } from '@generator/checks';
@@ -359,45 +360,61 @@ export function shownEntryField(
 ): { at: EntryAt; field: string } | null {
   if (!ref) return null;
   const r = resolveRef(state, ref);
-  const shown = entryVia(state, ref, sample);
+  let shown = entryVia(state, ref, sample);
   const feed = shown ? null : feedList(state, ref);
   const at = shown?.at ?? (feed ? feedAt(state, ref, sample)?.one : undefined);
   if (!at) return null;
   // The fields of its item the element shows: a part of a code component reads them in its markup, an element of a
-  // design or a loop binds one.
-  const list = shown?.via.kind === 'list' ? shown.via : feed;
-  const schema = list ? own(list.def.properties, list.prop) : undefined;
-  let read: string[] | null;
+  // design or a loop binds one, itself or through the placements it is passed down (`{ $prop }`).
+  let read: string[] | null = null;
+  let itemFields: Record<string, PropSchema> | undefined;
   if (!r.node && r.def?.kind === 'code' && ref.partId) {
     const listName = feed ? feed.prop : repeatedPartList(r.def, ref.partId);
-    const fields = own(r.def.properties, listName ?? '');
-    read =
-      r.def.source && listName && fields?.type === 'list'
-        ? codePartListFields(r.def.source, ref.partId, listName, Object.keys(fields.fields ?? {}))
-        : null;
-    if (read && !feed) read = [...new Set([...read, ...codePartItemFields(r.def, ref.partId)])];
+    const list = own(r.def.properties, listName ?? '');
+    if (r.def.source && listName && list?.type === 'list') {
+      itemFields = list.fields ?? {};
+      read = codePartListFields(r.def.source, ref.partId, listName, Object.keys(itemFields));
+      if (read && !feed) read = [...new Set([...read, ...codePartItemFields(r.def, ref.partId)])];
+    }
   } else {
-    const bound =
+    let bound: unknown =
       r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : r.node?.kind === 'image' ? r.node.image : undefined;
+    for (let k = ref.instancePath.length - 1; k >= 0 && isBinding(bound) && '$prop' in bound && typeof bound.$prop === 'string'; k--) {
+      const placed = placementAt(state, ref, k);
+      bound = placed ? own(placed.node.props as Record<string, unknown>, bound.$prop) : undefined;
+      // What the placement is handed comes from the item around it: that one entry, as the list or loop there shows it.
+      const from = { owner: ref.owner, instancePath: ref.instancePath.slice(0, k), nodeId: ref.instancePath[k], itemPath: ref.itemPath };
+      shown = placed && !feed ? entryVia(state, from, sample) : null;
+      if (!shown || shown.at.entry.id !== at.entry.id) return null;
+    }
     read = isBinding(bound) && '$item' in bound && typeof bound.$item === 'string' ? [bound.$item] : null;
   }
   if (!read) return null;
-  // Each as the entry's own field; a link to the entry, and a field the item shows its own default for, are none of its words.
+  const list = shown?.via.kind === 'list' ? shown.via : feed;
+  const schema = list ? own(list.def.properties, list.prop) : undefined;
+  if (!itemFields && schema?.type === 'list') itemFields = schema.fields;
+  // A link to the entry is none of its words; any two other fields are more than one.
+  const isLink = (f: string) => (itemFields ? own(itemFields, f)?.type : rowFieldSchema(at.collection, f)?.type) === 'link' || f === 'id';
+  const words = [...new Set(read)].filter((f) => !isLink(f));
+  if (words.length !== 1) return null;
+  // As the entry's own field: a connection's map says which, and a field it leaves out shows the item's own default,
+  // its title field aside (connectedItems).
   const raw = list ? own(list.node.listSources, list.prop) : undefined;
   const connection = raw === undefined ? null : normalizeConnection(raw);
-  const fieldOf = (f: string): string | undefined => {
-    if (connection && schema?.type === 'list') {
-      const source = own(connection.fields, f);
-      if (typeof source === 'string') return source;
-      const item = own(schema.fields, f);
-      return f === schema.titleField && item?.sampleDefault && titleFills(at.collection, item) ? 'title' : undefined;
-    }
-    if (feed) return own(FEED_ROW_FIELDS, f);
-    return f;
-  };
-  const fields = [...new Set(read.flatMap((f) => fieldOf(f) ?? []))].filter((f) => f !== ENTRY_LINK_FIELD && f !== 'id');
-  if (fields.length !== 1) return null;
-  const field = editedField(at, fields[0] === CARD_IMAGE_FIELD ? cardImageField(state, at) : fields[0]);
+  const [word] = words;
+  let source: string | undefined;
+  if (connection && schema?.type === 'list') {
+    const mapped = own(connection.fields, word);
+    const item = own(schema.fields, word);
+    source =
+      typeof mapped === 'string'
+        ? mapped
+        : word === schema.titleField && item?.sampleDefault && titleFills(at.collection, item)
+          ? 'title'
+          : undefined;
+  } else source = feed ? own(FEED_ROW_FIELDS, word) : word;
+  if (!source) return null;
+  const field = editedField(at, source === CARD_IMAGE_FIELD ? cardImageField(state, at) : source);
   return field ? { at, field } : null;
 }
 

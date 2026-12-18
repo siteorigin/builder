@@ -487,13 +487,28 @@ function readPartList(
     `(?<![\\w$.])([A-Za-z_$][\\w$]*)(?:\\[[^\\]]*\\])?(?:\\??\\.(${fields.join('|')})(?![\\w$])|(?:\\?\\.)?\\[\\s*(['"])(${fields.join('|')})\\3\\s*\\])`,
     'g'
   );
+  // Where an item (or a value made of one) is named in an expression other than by a field or its ID (`{summary}` of
+  // `{@const summary = item.excerpt}`, `{...item}`): what it shows there can't be told.
+  const bare: number[] = [];
   // Read in an expression alone: the same words in plain text are only words.
   for (let i = fields.length ? markup.indexOf('{') : -1; i >= 0;) {
     const end = expressionEnd(markup, i);
-    for (const m of markup.slice(i, end).matchAll(field)) {
+    const expr = markup.slice(i, end);
+    const fieldAt = new Set<number>();
+    for (const m of expr.matchAll(field)) {
       const of = named(m[1], i + m.index);
       if (of?.traced) reads.push({ at: i + m.index, of, field: m[2] ?? m[4] });
+      fieldAt.add(m.index);
     }
+    // Quoted words (a marked text's `'items.title'`) name nothing.
+    const code = expr.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, (q) => ' '.repeat(q.length));
+    for (const m of code.matchAll(IDENT))
+      if (
+        !fieldAt.has(m.index) &&
+        named(m[0], i + m.index)?.traced &&
+        !/^\s*(?:\?\.|\.)\s*id(?![\w$])/.test(code.slice(m.index + m[0].length))
+      )
+        bare.push(i + m.index);
     i = markup.indexOf('{', end);
   }
   // A block drawn for an item: one that reads the item it is given, or hands it to a snippet that does.
@@ -530,6 +545,7 @@ function readPartList(
   const inPart = (at: number) => spans.some((p) => at >= p.from && at < p.to);
   const shows = [...shown].some(inPart) || spans.some((p) => blocks.some((b) => b.row && p.from >= b.from && p.from < b.to));
   // Each place the part shows an item names a field, or the fields it shows can't be told.
+  if (bare.some(inPart)) return { shows, fields: null };
   const read = new Set<string>();
   for (const at of [...shown].filter(inPart)) {
     const named = reads.filter((r) => r.at === at && r.of.traced && r.field);

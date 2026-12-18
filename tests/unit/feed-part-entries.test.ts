@@ -242,14 +242,17 @@ describe('the one field a selected part shows (#6933)', () => {
     expect(items.map((i) => i.label)).toEqual(['Edit Reed roof’s featured image']);
     expect(menu.feedEntryItems(s, part('card'), feedAt(s, part('card')), () => undefined).map((i) => i.label)).toEqual(['Edit Reed roof']);
     // The writer's details are closed: the group holding the picture opens, then its Change is focused.
-    const change = { focus: vi.fn(), scrollIntoView: vi.fn(), closest: () => body };
+    const change = { focus: vi.fn(), scrollIntoView: vi.fn(), closest: () => body, isConnected: true };
     const body = { id: 'details-body' };
+    const decoy = { focus: vi.fn(), scrollIntoView: vi.fn(), closest: () => body, isConnected: true };
     const head = { click: vi.fn() };
     const asked: string[] = [];
     vi.stubGlobal('document', {
       querySelector: (sel: string) => {
         asked.push(sel);
-        if (sel.includes('[data-entry-field="featuredImage"] button')) return change;
+        // Its Change, never another button the field shows (Fix in Assets).
+        if (sel.includes('[data-entry-field="featuredImage"] .insp-image-acts button')) return change;
+        if (sel.includes('[data-entry-field="featuredImage"]') && sel.includes('button')) return decoy;
         return sel.includes('aria-controls="details-body"') ? head : null;
       },
       getElementById: () => null
@@ -263,6 +266,16 @@ describe('the one field a selected part shows (#6933)', () => {
     expect(store.getState().post).toMatchObject({ entryId: 'en_reed' });
     expect(store.getState().contentReturn).toMatchObject({ section: ref, item: { ref, entryId: 'en_reed' } });
     expect(head.click).toHaveBeenCalled();
+    expect(change.scrollIntoView).toHaveBeenCalled();
+    expect(decoy.focus).not.toHaveBeenCalled();
+    // A later choice in Content (Back, another entry, this one again from its list) leaves a reveal still waiting.
+    change.focus.mockClear();
+    const reach = await import('../../src/renderer/src/lib/open-destination');
+    const actions = await import('../../src/renderer/src/lib/actions');
+    reach.revealEntryField('posts', 'en_reed', 'featuredImage');
+    actions.noteContentChoice();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(change.focus).not.toHaveBeenCalled();
     expect(asked.some((sel) => sel.startsWith('.post-inspector:not([hidden])'))).toBe(true);
     for (const name of ['document', 'matchMedia', 'CSS', 'requestAnimationFrame']) vi.stubGlobal(name, undefined);
   });
@@ -285,12 +298,21 @@ describe('the one field a selected part shows (#6933)', () => {
     const asset = 'as_portrait';
     records.s.assets.assets[asset] = { id: asset, kind: 'image', name: 'portrait.jpg', path: 'portrait.jpg', alt: 'A portrait' } as never;
     posts.settings.kind = 'structured';
-    posts.settings.fields = { portrait: { type: 'image', label: 'Portrait' } } as never;
+    posts.settings.fields = { portrait: { type: 'image', label: 'Portrait' }, cover: { type: 'image', label: 'Cover' } } as never;
+    // The one shown has only a cover; every other entry has a portrait, which comes first.
     for (const e of Object.values(posts.entries)) {
-      e.featuredImage = null;
-      e.values = { ...e.values, portrait: { assetId: asset, alt: '' } } as never;
+      delete e.featuredImage;
+      e.values = { ...e.values, [e.id === 'en_reed' ? 'cover' : 'portrait']: { assetId: asset, alt: '' } } as never;
     }
-    expect(field(records.s, records.part('cardImage'))).toBe('field.portrait');
+    expect(shownEntryField(records.s, records.part('cardImage'))).toMatchObject({ at: { entry: { id: 'en_reed' } }, field: 'field.cover' });
+  });
+
+  it('is none for a whole card whose fields a connection leaves out but its title', () => {
+    const { s, part, owner, nodeId } = placed('blog.featured');
+    (s.pages[owner.id].nodes[nodeId] as InstanceNode).listSources = {
+      items: { query: { collectionId: 'posts', limit: 1 }, fields: { title: 'title' } }
+    } as never;
+    expect(['cardTitle', 'cardText', 'card'].map((id) => field(s, part(id)))).toEqual(['title', null, null]);
   });
 
   it('is the field a design’s element binds, and none for one that shows no words of the entry', () => {
@@ -311,7 +333,8 @@ describe('the one field a selected part shows (#6933)', () => {
     const source = `<script>let { items = [], so_o } = $props();</script>
 {#snippet words(row)}<span>{row.title}</span>{/snippet}
 {#each items as item (item.id)}<article class={so_o?.card}><SoImage image={item.image} class={so_o?.picture} />
-<SoLink link={item.pageLink} class={so_o?.title}>{item.title}</SoLink><p class={so_o?.text}>{item['excerpt']}</p>
+<SoLink link={item.pageLink} class={so_o?.title}>{item.title}</SoLink><p class={so_o?.text}>{item["excerpt"]}</p>
+{@const summary = item.excerpt}<p class={so_o?.both}>{item.title} {summary}</p><span class={so_o?.marked}>{so_text?.('items.title', item.id)}{item.title}</span>
 <div class={so_o?.handed}>{@render words(item)}</div><span class={so_o?.more}>Read more</span></article>{/each}
 <h2 class={so_o?.heading}>News</h2>`;
     const read = (part: string) => codePartListFields(source, part, 'items', ['pageLink', 'title', 'image', 'excerpt']);
@@ -321,6 +344,9 @@ describe('the one field a selected part shows (#6933)', () => {
     expect(read('more')).toEqual([]);
     expect(read('handed')).toBeNull();
     expect(read('card')).toBeNull();
+    // A value made of an item says nothing of which field it shows; a marked text's words and an item's ID are no field.
+    expect(read('both')).toBeNull();
+    expect(read('marked')).toEqual(['title']);
     expect(read('heading')).toBeNull();
   });
 });

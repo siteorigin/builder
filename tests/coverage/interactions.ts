@@ -7422,7 +7422,6 @@ export const INTERACTIONS: Interaction[] = [
     start: 'Business starter, a Team collection shown on Home by the Team grid',
     routes: [
       'item:context-menu:* *',
-      'item:feed-entry-items:* *',
       'item:feed-entry-items:<data>',
       'item:feed-entry-items:* an entry in *…',
       'inspector:Content › Open ‹collection›',
