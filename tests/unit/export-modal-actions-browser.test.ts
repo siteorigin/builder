@@ -1147,8 +1147,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const locked = createStarterState('blank', 'Test Studio', false);
     locked.manifest.editingMode = 'content';
     await open(1480, 920, { quiet: true, bridge, state: locked });
-    expect(await lock.isChecked()).toBe(true);
-    expect(await lock.isDisabled()).toBe(true);
+    const fixed = page.getByRole('switch', { name });
+    expect(await fixed.isChecked()).toBe(true);
+    expect(await fixed.isDisabled()).toBe(true);
     expect(await described(name)).toBe(
       'This project’s design is locked, so the copy opens locked too. Unlock it in Site settings › Project.'
     );
