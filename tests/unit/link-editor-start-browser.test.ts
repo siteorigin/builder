@@ -188,10 +188,11 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
 
   it('finds a collection’s index in the page search, and links it as Collection index does (#6930)', async () => {
     const state = applyOperations(createStarterState('business', 'Studio', false), [
-      { type: 'collection.create', collectionId: 'posts' } as EditOperation
+      { type: 'collection.create', collectionId: 'posts' } as EditOperation,
+      { type: 'collection.create', collectionId: 'work' } as EditOperation
     ]).state;
     const home = state.site.homePageId;
-    const [index] = linkableIndexes(state);
+    const [other, index] = linkableIndexes(state);
     await open({ type: 'page', target: home, newTab: true }, undefined, state);
     await page.locator('.insp-page-btn').click();
     const search = page.getByRole('combobox', { name: 'Search pages' });
@@ -201,6 +202,9 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     const option = page.getByRole('option', { name: `${index.name} Collection index ${index.route}` });
     expect(await option.count()).toBe(1);
     await search.fill(index.name);
+    const rows = page.locator('.insp-page-pick [role="option"]');
+    await expect.poll(() => rows.count()).toBe(1);
+    expect(await rows.filter({ hasText: other.route }).count()).toBe(0);
     await option.click();
     await expect.poll(writes).toEqual([{ type: 'collection', target: index.id, newTab: true }]);
     await expect.poll(() => kind().inputValue()).toBe('collection');

@@ -137,7 +137,11 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await post('beginTextEdit', {
       desc: { ctx: 'page:p', node: 'r', items: '' },
       editId: 'e-index',
-      pages: [...many, { title: 'Services', route: '/services/', index: true }]
+      pages: [
+        ...many,
+        ...['a', 'b', 'c'].map((n) => ({ title: `Services ${n}`, route: `/services-${n}/`, index: true })),
+        { title: 'Services', route: '/services/', index: true }
+      ]
     });
     await expect.poll(async () => (await messages()).some((m) => m.type === 'textEditStarted')).toBe(true);
     await select('words');
@@ -146,10 +150,14 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await field.fill('services');
     const options = frame.getByRole('option');
     await expect.poll(() => options.count()).toBe(6);
-    expect((await options.last().innerText()).replace(/\s+/g, ' ')).toBe('Services Collection index /services/');
-    await options.last().click();
+    // Three places each, the index named exactly first among its kind.
+    const exact = options.nth(3);
+    expect((await exact.innerText()).replace(/\s+/g, ' ')).toBe('Services Collection index /services/');
+    await exact.click();
     await expect.poll(rich).toContain('<a href="/services/">words</a>');
     await post('commitTextEdit', {});
+    // The frame is the other tests' too: it takes its suggestions away again.
+    await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'r', items: '' }, editId: 'e-index-done', pages: [] });
   });
 
   it('adds, changes and removes a link on selected words with the pointer alone', async () => {

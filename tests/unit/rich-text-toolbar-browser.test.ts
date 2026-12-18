@@ -218,10 +218,16 @@ describe.skipIf(!browserInstalled)('a rich text toolbar button pressed right aft
     await page.evaluate((s) => (globalThis as unknown as { load(s: unknown): void }).load(s), state as unknown);
     await select('Book');
     await page.getByRole('button', { name: 'Link' }).click();
+    const destination = page.getByRole('combobox', { name: /Link destination/ });
+    const listId = await destination.getAttribute('list');
     const offered = await page.evaluate<string[]>(
-      "[...document.querySelectorAll('datalist option')].map((o) => o.value + ' ' + o.textContent)"
+      `[...document.getElementById(${JSON.stringify(listId)}).options].map((o) => o.value + ' ' + o.textContent)`
     );
     expect(offered).toContain(`${linkableIndexes(state)[0].route} ${state.collections.posts.settings.name} (collection index)`);
+    // The address it offers, applied, is the index's link.
+    await destination.fill(linkableIndexes(state)[0].route);
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect.poll(commits).toEqual(['[Book](collection:posts) a stay']);
   });
 
   it('links words typed on a new line', async () => {

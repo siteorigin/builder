@@ -58,7 +58,7 @@ export const CHROME_CSS = `
   [role='listbox'] { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 0; }
   [role='option'] { display: flex; align-items: center; gap: 12px; height: 24px; padding: 0 8px 0 33px; border-radius: 4px; cursor: default; white-space: nowrap; }
   [role='option'] b { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-  [role='option'] small { flex: none; font-size: inherit; font-weight: 400; opacity: 0.75; white-space: nowrap; }
+  [role='option'] small { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; font-size: inherit; font-weight: 400; opacity: 0.75; }
   [role='option'] span { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
   [role='option']:hover { background: var(--hover); }
   [role='option'][aria-selected='true'] { background: var(--ink); color: var(--select); }

@@ -80,18 +80,19 @@ describe('the link editors’ collection indexes', () => {
 });
 
 describe('the link fields’ suggestions (#6930)', () => {
-  it('list the collections’ indexes after the pages, marked as indexes, and none that is turned off', () => {
+  it('list every enabled collection’s index after the pages in their order, and none that is turned off', () => {
     const s = run(
       blog(),
+      { type: 'collection.create', collectionId: 'work' },
       { type: 'collection.create', collectionId: 'notes' },
       { type: 'collection.update', collectionId: 'notes', pages: { detail: true, archive: false } }
     );
-    const list = canvasLinkPages(s);
-    const [posts] = linkableIndexes(s);
-    expect(posts.id).toBe('posts');
-    expect(list.filter((p) => p.index)).toEqual([{ title: posts.name, route: posts.route, index: true }]);
-    expect(list).toHaveLength(s.site.pageOrder.length + 1);
-    expect(list.at(-1)?.index).toBe(true);
+    const indexes = linkableIndexes(s);
+    expect(indexes.map((x) => x.id)).toEqual(['posts', 'work']);
+    expect(canvasLinkPages(s)).toEqual([
+      ...s.site.pageOrder.map((id) => ({ title: s.pages[id].title, route: s.pages[id].route })),
+      ...indexes.map((x) => ({ title: x.name, route: x.route, index: true }))
+    ]);
   });
 
   it('leave out an index whose address a page has, which typing it would link to instead', () => {
@@ -99,6 +100,8 @@ describe('the link fields’ suggestions (#6930)', () => {
     const other = Object.keys(s.pages).find((id) => id !== s.site.homePageId)!;
     const shared = withPage(s, other, { route: linkIndexes(s)[0].route, draft: true });
     expect(linkIndexes(shared)).toHaveLength(1);
-    expect(canvasLinkPages(shared).filter((p) => p.index)).toEqual([]);
+    const list = canvasLinkPages(shared);
+    expect(list.filter((p) => p.index)).toEqual([]);
+    expect(list).toContainEqual({ title: shared.pages[other].title, route: shared.pages[other].route });
   });
 });

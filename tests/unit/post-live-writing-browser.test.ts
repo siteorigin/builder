@@ -12,6 +12,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { entryRoute } from '@shared/collections';
+import { linkableIndexes } from '@shared/archives';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { liveFieldNodes } from '../../src/renderer/src/lib/post-live';
@@ -334,6 +335,14 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     await writeChoice().click();
     await expect.poll(() => page.locator('#writer .post-scroll').isVisible()).toBe(true);
     expect(await page.locator('[data-testid="post-live-frame"]').count()).toBe(0);
+  });
+
+  it('gives the page’s link field the collections’ indexes with the pages (#6930)', async () => {
+    await goLive();
+    await pressText();
+    const pages = await live().evaluate(() => (globalThis as unknown as { editing: { pages: unknown[] } }).editing.pages);
+    const [index] = linkableIndexes(start);
+    expect(pages).toContainEqual({ title: index.name, route: index.route, index: true });
   });
 
   it('saves the text typed on the page through the writer, as one step once the edit there ends', async () => {

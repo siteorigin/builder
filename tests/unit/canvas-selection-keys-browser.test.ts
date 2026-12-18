@@ -12,6 +12,8 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { linkableIndexes } from '@shared/archives';
 import { codeTextDesc } from '@shared/model';
 import type { ElementRef } from '@shared/types';
 
@@ -41,6 +43,7 @@ const ENTRY = [
   'window.so = {',
   '  select: (ref) => flushSync(() => useStore.setState({ selection: ref })),',
   '  selection: () => useStore.getState().selection,',
+  '  project: (state) => flushSync(() => useStore.setState({ snapshot: { ...useStore.getState().snapshot, state } })),',
   '  mode: (mode) => flushSync(() => useStore.setState({ mode })),',
   '  rightTab: (rightTab) => flushSync(() => useStore.setState({ rightTab })),',
   '  panel: () => useStore.getState().rightTab,',
@@ -95,6 +98,7 @@ type Desc = Record<string, unknown>;
 type So = {
   select(r: unknown): void;
   selection(): ElementRef | null;
+  project(s: unknown): void;
   mode(m: string): void;
   rightTab(t: string): void;
   panel(): string;
@@ -337,6 +341,19 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
     await expect.poll(said).toContain(reach);
     await send('textCancel', { editId: begin.payload.editId });
     await expect.poll(said).not.toContain(reach);
+  });
+
+  it('gives the page’s link field the collections’ indexes with the pages (#6930)', async () => {
+    const nodeId = state.site.shell.header.rootIds[0];
+    const desc = codeTextDesc({ owner: { kind: 'shell', id: 'header' }, nodeId, prop: 'siteName', rich: false, label: 'Site name' });
+    const next = applyOperations(state, [{ type: 'collection.create', collectionId: 'posts' }]).state;
+    await so('project', next);
+    await selectDrawn(top[0]);
+    await send('dblclick', { chain: [desc], bind: desc });
+    await page.locator('.ov-chip.editing').waitFor();
+    const begin = (await frame.evaluate<Command[]>('window.got')).find((m) => m.type === 'beginTextEdit')!;
+    const [index] = linkableIndexes(next);
+    expect(begin.payload.pages).toContainEqual({ title: index.name, route: index.route, index: true });
   });
 
   it('says nothing of reach while a page’s own text is typed (#6361)', async () => {
