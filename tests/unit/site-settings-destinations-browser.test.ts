@@ -342,8 +342,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
         .poll(() => warning.allTextContents())
         .toEqual([expect.stringContaining(`The footer and “Contact” will go on using “${OLD[key]}”`)]);
       const ids = (await field.getAttribute('aria-describedby'))!.split(' ');
-      const describes = await warning.evaluate((el, all) => all.some((id) => document.getElementById(id)?.contains(el)), ids);
-      expect(describes).toBe(true);
+      expect(await page.locator(ids.map((id) => `[id="${id}"] .field-warning`).join(', ')).count()).toBe(1);
       // Said from a region that is there before its words, and nothing is saved while the field is being typed in.
       await expect.poll(() => said.textContent()).toContain(`will go on using “${OLD[key]}”`);
       expect(await sent()).toHaveLength(done);

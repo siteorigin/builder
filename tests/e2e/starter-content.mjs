@@ -299,6 +299,9 @@ try {
     await win.keyboard.press('Tab');
     await eventually(async () => assert.equal((await snapshot()).state.site.identity?.[key], value || undefined));
   };
+  // The address rows removed above, put back for the new address to show in.
+  assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true);
+  await eventually(async () => assert.deepEqual(await contactDetails(), before));
   await enter('email', OLD.email);
   await enter('address', OLD.address);
   await given('telephone').fill('');
