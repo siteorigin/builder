@@ -2232,7 +2232,10 @@ describe('posts in an AI turn', () => {
         expect(upsert.properties).toHaveProperty('slug');
         expect(upsert.properties).not.toHaveProperty('translationOf');
         // Told to change the address itself, and to ask for what still reaches further.
-        expect(first.system).toMatch(/To change its address, send slug[^\n]*without asking/);
+        expect(first.system).toMatch(/change its address: send slug[^\n]*without asking to widen/);
+        expect(first.system).toMatch(
+          /reply then gives the new address, the route in the result, and says which old addresses still lead there/
+        );
         const asks = /Ask first with request_clarification \(widenScope: true\) for ([^\n]*)/.exec(first.system)![1];
         expect(asks).not.toContain('address');
         expect(asks).toContain('linking a translation');

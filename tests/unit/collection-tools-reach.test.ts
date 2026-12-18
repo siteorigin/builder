@@ -246,11 +246,17 @@ describe('upsert_collection_entry writes an entry’s address, search settings a
     // An address another post holds is the engine's to refuse, as ever.
     const taken = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', slug: 'winter-hours' });
     expect(taken.content.error?.code).toBe('VALIDATION_FAILED');
-    for (const args of [
-      { entryId: 'en_winter', slug: 'winter' },
-      { entryId: 'en_spring', translationOf: 'en_winter' }
-    ])
-      expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', ...args })).content.error?.code).toBe('SCOPE_MISMATCH');
+    const before = now();
+    for (const [args, why] of [
+      [{ entryId: 'en_winter', slug: 'winter' }, /outside the post/],
+      [{ entryId: 'en_spring', slug: 'kiln', translationOf: 'en_winter' }, /Linking the post [^\n]* changes the other version too/]
+    ] as const)
+      expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', ...args })).content.error).toMatchObject({
+        code: 'SCOPE_MISMATCH',
+        recoverable: true,
+        message: expect.stringMatching(why)
+      });
+    expect(now()).toBe(before);
   });
 
   it('names the old addresses that still lead to an entry given a new one, and no other (#6922)', async () => {
@@ -268,10 +274,15 @@ describe('upsert_collection_entry writes an entry’s address, search settings a
     // Published, then moved twice: the address between was never anyone's. Back at its first one, it has no old address.
     const twice = host(live()).h;
     expect(await move(twice, 'spring')).toEqual([first]);
+    // The slug it has already moves nothing, so there is nothing to tell, though an old address leads to it.
+    expect(await move(twice, 'spring', { title: 'Spring' })).toBeUndefined();
     expect(await move(twice, 'spring-2027')).toEqual([first]);
     expect(await move(twice, 'spring-open-studio')).toBeUndefined();
-    // The slug it has already moves nothing, so there is nothing to tell.
-    expect(await move(twice, 'spring-open-studio', { title: 'Spring' })).toBeUndefined();
+    // Published again between two moves: both addresses lead to it, the one it has just left named first.
+    const again = host(live());
+    await move(again.h, 'spring');
+    const second = { ...again.now(), published: { pages: {}, entries: { [first]: 'en_spring', '/blog/spring/': 'en_spring' } } };
+    expect(await move(host(second).h, 'spring-2027')).toEqual(['/blog/spring/', first]);
     // Never published; and a draft, which the website has no page for an old address to lead to.
     expect(await move(host(site()).h, 'spring')).toBeUndefined();
     expect(await move(host(live()).h, 'spring', { draft: true })).toBeUndefined();

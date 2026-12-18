@@ -55,7 +55,6 @@ import {
   hasTermArchives,
   inSiteFeed,
   isCollectionId,
-  isDraftEntry,
   isScheduledEntry,
   isSyncedCollection,
   isTermId,
@@ -69,6 +68,7 @@ import { addressKey } from '@shared/routes';
 import { archivePages } from '@shared/archives';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
 import { effectiveMapping, sourceOfCollection } from '@shared/sources';
+import { publishedState } from '@engine/published-state';
 import { taxonomyFeedUses } from '@engine/terms';
 import {
   COLLECTION_LINK_PREFIX,
@@ -314,7 +314,7 @@ export const UPSERT_ENTRY_ARGS = z
       .max(400)
       .optional()
       .describe(
-        "Its address's last part. The result gives its new route, and in oldAddresses those that still lead to it: tell the author."
+        "The last part of its page's address. The result gives its new route, if it has a page, and in oldAddresses those that still lead there: tell the author."
       ),
     socialImage: z.string().min(1).max(80).nullable().optional().describe('Sharing image assetId; null resets.'),
     canonical: z.string().max(CANONICAL_URL_MAX).optional().describe('https://… of the original. "" resets.'),
@@ -408,14 +408,14 @@ export const READ_ENTRY_DESCRIPTION =
 export const READ_ENTRY_BRIEF =
   "Its details, and its text as Markdown a part at a time, with blocks (number, start, end, hash): offset=next until next is null, before rewriting it whole. A clipped value: field, the same way (a list's rows too: offset=next, limit). editorOnly: leave it out.";
 export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture; seoTitle and seoDescription are what search results show. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} action "delete" with collectionId and entryId alone deletes that entry, which is refused while anything links to it. A collection synced from an external source (readOnly) cannot be written.`;
-export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone, pictureEdit (block, hash, revision, alt, caption, decorative) one picture. action "delete" with only collectionId and entryId deletes it. Never for a readOnly collection.`;
+export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. slug changes its page's address: say the result's new route, and any oldAddresses that still lead there. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone, pictureEdit (block, hash, revision, alt, caption, decorative) one picture. action "delete" with only collectionId and entryId deletes it. Never for a readOnly collection.`;
 /** The same tool in a run limited to one post, which may not create an entry or add a category (scope.ts). */
 const PINNED_CATEGORIES =
   'Category names the collection already has; replaces its categories, [] removes them. A new category is more than this request may change: ask to widen the scope first.';
 const PINNED_TERMS =
   'Terms its other groupings already have, by name: each grouping given replaces its terms. A new term is more than this request may change: ask to widen the scope first.';
-export const UPSERT_PINNED_ENTRY_DESCRIPTION = `Change this entry: only the fields given change, the rest stays as it is. categories files it under categories its collection already has, by name. slug changes its address. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT}`;
-export const UPSERT_PINNED_ENTRY_BRIEF = `Only the fields given change; categories only by names the collection has. slug changes its address: say the result's new route, and any oldAddresses that still lead there. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone, pictureEdit (block, hash, revision, alt, caption, decorative) one picture.`;
+export const UPSERT_PINNED_ENTRY_DESCRIPTION = `Change this entry: only the fields given change, the rest stays as it is. categories files it under categories its collection already has, by name. slug changes its page's address. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT}`;
+export const UPSERT_PINNED_ENTRY_BRIEF = `Only the fields given change; categories only by names the collection has. slug changes its page's address: say the result's new route, and any oldAddresses that still lead there. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone, pictureEdit (block, hash, revision, alt, caption, decorative) one picture.`;
 
 /** The collection a call names, with its IDs listed when there is none. */
 function collectionFor(state: ProjectState, id: string): { collection: Collection } | { error: FieldIssue } {
@@ -1686,7 +1686,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   const written = (res.results?.at(-1) ?? {}) as { entryId?: string; slug?: string; route?: string };
   const oldAddresses =
     entry && left !== undefined && written.route !== undefined && written.route !== left
-      ? oldAddressesOf(host.state(), collection.settings.id, entry.id, left)
+      ? oldAddressesOf(host.state(), entry.id, left)
       : [];
   const added = (taxonomyId: string) => (terms?.create ?? []).filter((t) => t.taxonomyId === taxonomyId).map((t) => t.label);
   const addedTerms = Object.fromEntries(
@@ -1767,10 +1767,8 @@ const MAX_OLD_ADDRESSES = 5;
  * when visitors could have reached it there, and may lead somewhere else now (an imported one that waited for it). None
  * for a draft, which the website has no page for.
  */
-function oldAddressesOf(state: ProjectState, collectionId: string, entryId: string, left: string): string[] {
-  const entry = state.collections[collectionId]?.entries[entryId];
-  if (!entry || isDraftEntry(entry)) return [];
-  const leading = resolveRedirects(state, 'website')
+function oldAddressesOf(state: ProjectState, entryId: string, left: string): string[] {
+  const leading = resolveRedirects(publishedState(state), 'website')
     .live.filter((r) => r.entry?.entry.id === entryId)
     .map((r) => r.from)
     .reverse();
