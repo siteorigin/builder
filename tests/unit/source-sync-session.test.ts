@@ -792,6 +792,29 @@ describe('syncing a source into a project', () => {
     expect(foreignSyncedEntry(withEntry({ ...ana, id: 'en_0000000000000002' }), [])).toBeNull();
   });
 
+  it('waits for an entry added on disk before a batch detaches the collection and gives one of its entries a title that moves it (#6936)', async () => {
+    const { dir, s, world, deps } = await setup();
+    world.records = [person('1', 'Ana')];
+    await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true, created: 1 });
+    const id = syncedEntryId('people', '1', () => false);
+    const ana = s.state.collections.team.entries[id];
+    // Added on disk, not yet loaded, at the address Ana's new title would give her.
+    const late = { ...ana, id: 'en_late000000001', slug: 'late', title: 'Late', source: undefined, values: { role: '' } };
+    delete late.featuredImage;
+    writeFileSync(join(dir, 'siteorigin/collections/team/entries/en_late000000001.json'), JSON.stringify(late));
+    const r = await s.apply(
+      {
+        operations: [
+          { type: 'collection.update', collectionId: 'team', sourceId: null },
+          { type: 'entry.update', collectionId: 'team', entryId: id, title: 'Late' }
+        ] as EditOperation[]
+      },
+      { label: 'Detach and rename' }
+    );
+    expect(r.error?.code).toBe('CONFLICT');
+    expect(s.state.collections.team.entries[id].slug).toBe(ana.slug);
+  });
+
   it('refuses a sync whose secret is not saved, before anything is read', async () => {
     const { s, world, deps } = await setup();
     await deps.secrets.set(s.state.manifest.projectId, 'people-token', null);

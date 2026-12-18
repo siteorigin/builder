@@ -361,16 +361,21 @@ describe('the text the page hands back', () => {
     const began = blog();
     const c = began.collections.posts;
     expect(liveAddressesMoved(began, began)).toBe(false);
-    // A new post adds an address; a title typed changes none.
+    // A new post adds an address; a title typed changes none once an export delivered it.
     expect(
       liveAddressesMoved(
         began,
         run(began, { type: 'entry.create', collectionId: 'posts', entryId: 'en_summer', title: 'Summer hours', publishedAt: '2027-06-01' })
       )
     ).toBe(false);
+    const delivered: ProjectState = { ...began, published: { pages: {}, entries: { [entryRoute(c, c.entries.en_winter)!]: 'en_winter' } } };
+    expect(
+      liveAddressesMoved(delivered, run(delivered, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Winter' }))
+    ).toBe(false);
+    // Before any export, the address follows the title (#6936).
     expect(
       liveAddressesMoved(began, run(began, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Winter' }))
-    ).toBe(false);
+    ).toBe(true);
     // Moved, removed, or another taking its address.
     expect(
       liveAddressesMoved(began, run(began, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', slug: 'moved' }))

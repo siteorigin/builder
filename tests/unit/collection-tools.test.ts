@@ -455,6 +455,12 @@ describe('collection tools for every model', () => {
     expect(JSON.stringify(after.body[1])).toContain('join us this spring.');
     expect({ ...after, body: undefined }).toEqual({ ...was, body: undefined });
     expect(entry(now(), 'en_winter')).toEqual(entry(before, 'en_winter'));
+    expect(r.content).not.toHaveProperty('movedFrom');
+    // A new title moves an address no export delivered, and says where it was (#6936).
+    const renamed = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', title: 'Open studio' });
+    expect(renamed.content).toMatchObject({ slug: 'open-studio', route: '/blog/open-studio/', movedFrom: '/blog/spring-open-studio/' });
+    const back = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' });
+    expect(back.content).toMatchObject({ slug: 'spring-open-studio', movedFrom: '/blog/open-studio/' });
     // Categories replace its categories alone: its tags stay. An emptied excerpt is removed.
     await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', categories: [], excerpt: '' });
     expect(entry(now(), 'en_spring').terms).toEqual({ tags: ['glaze'] });
@@ -1687,7 +1693,12 @@ describe('the project lets a run reach a collection only through the post tool',
       { ...ai, collectionWrite: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' } }
     );
     expect(ok.error).toBeUndefined();
-    expect(entry(s.state, 'en_spring')).toMatchObject({ title: 'Spring', terms: { categories: ['news', 'events'], tags: ['glaze'] } });
+    // Its address, never exported, follows the new title under the entry's own grant (#6936).
+    expect(entry(s.state, 'en_spring')).toMatchObject({
+      title: 'Spring',
+      slug: 'spring',
+      terms: { categories: ['news', 'events'], tags: ['glaze'] }
+    });
     // A new address for the published post lands under the same grant, and its old one, which an export delivered,
     // keeps working (#1953, #3093).
     expect(await s.recordPublished(publishedState(s.state))).toBeNull();
@@ -1699,9 +1710,7 @@ describe('the project lets a run reach a collection only through the post tool',
     );
     expect(moved.error).toBeUndefined();
     expect(entry(s.state, 'en_spring').slug).toBe('spring-studio');
-    expect(s.state.site.redirects).toContainEqual(
-      expect.objectContaining({ entryId: 'en_spring', from: expect.stringMatching(/^\/blog\/spring-open-studio\/$/) })
-    );
+    expect(s.state.site.redirects).toContainEqual(expect.objectContaining({ entryId: 'en_spring', from: '/blog/spring/' }));
     await s.close();
   });
 });
@@ -2249,8 +2258,12 @@ describe('posts in an AI turn', () => {
         expect(entry(after, 'en_spring')).toEqual({
           ...entry(before, 'en_spring'),
           title: 'Puncture repairs',
-          slug: 'puncture-repairs'
+          slug: 'puncture-repairs',
+          // Given, so a later title leaves it (#6936).
+          slugSet: true
         });
+        // Where it was, said whether visitors had it or not.
+        expect(content).toContain('"movedFrom":"/blog/spring-open-studio/"');
         expect(after.site.redirects ?? []).toEqual(published ? [{ from: '/blog/spring-open-studio/', entryId: 'en_spring' }] : []);
         // Only that post changed: the other one still links to it, and no page or menu was written.
         expect(entry(after, 'en_winter')).toEqual(entry(before, 'en_winter'));

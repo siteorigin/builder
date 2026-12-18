@@ -19,6 +19,7 @@ import { validateOperation } from '@shared/ops';
 import { isDraftEntry, isScheduledEntry, scheduleClock } from '@shared/collections';
 import { inGenerationDay, nextScheduledTime } from '@shared/generation-day';
 import { guestEditProblem } from '@engine/guest-edits';
+import { applyOperations } from '@pipeline/apply';
 import { parseRedirectImport } from '@shared/redirect-import';
 import { planRedirectImport } from '@pipeline/redirect-import';
 import { cellText } from '../../src/renderer/src/lib/entry-table';
@@ -180,9 +181,11 @@ describe('a scheduled time', () => {
 
   it('is the host’s to set: a live session’s guest never schedules a draft', () => {
     const s = run(scheduledSite(), create('en_draft', 'Glaze notes', { draft: true }));
-    expect(guestEditProblem(s, run(s, update('en_draft', { publishAt: AT })))).toMatch(/publishAt/);
-    expect(guestEditProblem(s, run(s, create('en_new', 'New', { draft: true, publishAt: AT })))).toMatch(/Only the host/);
-    expect(guestEditProblem(s, run(s, update('en_draft', { title: 'Glaze' })))).toBeNull();
+    // Applied as the host applies a guest's batch.
+    const guest = (...ops: EditOperation[]) => applyOperations(s, ops, { guest: true }).state;
+    expect(guestEditProblem(s, guest(update('en_draft', { publishAt: AT })))).toMatch(/publishAt/);
+    expect(guestEditProblem(s, guest(create('en_new', 'New', { draft: true, publishAt: AT })))).toMatch(/Only the host/);
+    expect(guestEditProblem(s, guest(update('en_draft', { title: 'Glaze' })))).toBeNull();
   });
 
   it('is the moment of the generator run in progress, so one run agrees with itself', () => {

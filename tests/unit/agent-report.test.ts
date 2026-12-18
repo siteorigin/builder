@@ -1279,6 +1279,16 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
     expect(changes).toEqual([]);
   });
 
+  it('says an entry moved only when its own address did, not as its collection moves (#6936)', () => {
+    const { changes } = run(journal(), [
+      () => [
+        { type: 'entry.update', collectionId: 'journal', entryId: 'en_first', excerpt: 'Short.' },
+        { type: 'collection.update', collectionId: 'journal', route: '/notes/' }
+      ]
+    ]);
+    expect(changes.filter((c) => c.label.includes('First note')).map((c) => c.label)).toEqual(['Changed the entry “First note”']);
+  });
+
   it('links entry, collection and project component changes to what they changed', () => {
     const start = journal();
     const { changes, after } = run(start, [
@@ -1294,6 +1304,10 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
     expect(second).toMatchObject({ collectionId: 'journal', entryId: made.id });
     expect(changes.find((c) => c.label.includes('First note'))).toMatchObject({ collectionId: 'journal', entryId: 'en_first' });
     expect(changes.find((c) => c.label.startsWith('Changed the settings'))).toMatchObject({ collectionId: 'journal' });
+    // Its address, never exported, followed the new title, and the change says where it is now (#6936).
+    expect(changes.filter((c) => c.label.includes('First note')).map((c) => c.label)).toEqual([
+      'Changed the entry “First note, revised” and moved it to /journal/first-note-revised/'
+    ]);
     const promo = changes.find((c) => c.label.includes('Promo'))!;
     expect(after.components[promo.definitionId!]).toMatchObject({ name: 'Promo', owner: 'project' });
     expect(promo.owner).toEqual({ kind: 'component', id: promo.definitionId });

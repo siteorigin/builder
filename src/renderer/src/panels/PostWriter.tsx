@@ -68,6 +68,7 @@ import {
   collectionHasBody,
   collectionKind,
   entryRoute,
+  entrySlugFollowsTitle,
   hasDetailPages,
   isScheduledEntry,
   isSyncedCollection,
@@ -3707,7 +3708,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         <fieldset disabled={guest} style={{ display: 'contents' }}>
           <LockedFields value={guest}>
             <div className="post-field-wide">
-              <Field label="Address" hint={`The last part of ${route}`}>
+              <Field
+                label="Address"
+                hint={
+                  // A new title moves an address no export has delivered (#6936), as Add page's follows the title. Not a
+                  // guest's: their rename leaves the address to the host.
+                  !guest && entrySlugFollowsTitle(state, collection, entry)
+                    ? `The last part of ${route}. It follows the title until the ${nounLower} is first published.`
+                    : `The last part of ${route}`
+                }
+              >
                 <DraftInput
                   value={entry.slug}
                   onCommit={(v) =>

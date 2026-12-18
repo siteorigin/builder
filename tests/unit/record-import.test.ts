@@ -324,9 +324,9 @@ describe('planning an import into a structured collection', () => {
     expect(again.problems).toEqual([]);
     expect(again.shortened).toEqual([]);
     expect([again.updates, again.unchanged]).toEqual([0, 2]);
-    // A title changed here is shortened again from the file's, and said.
+    // A title changed here, at the address the file names it by, is shortened again from the file's, and said.
     const renamed = applyOperations(after, [
-      { type: 'entry.update', collectionId: 'courses', entryId: shed.id, title: 'The shed notebook' }
+      { type: 'entry.update', collectionId: 'courses', entryId: shed.id, title: 'The shed notebook', slug: shed.slug! }
     ] as EditOperation[]).state;
     const back = plan(
       renamed,
@@ -351,6 +351,8 @@ describe('planning an import into a structured collection', () => {
 
   it('skips the entries a record’s slug names, or updates only the cells it maps, leaving what it leaves out', () => {
     const s = courses();
+    // Its slug the one its title made, as an entry added in the editor has (#6936).
+    delete s.collections.courses.entries.en_summer01.slugSet;
     const rows = [
       ['slug', 'title', 'tuition', 'room'],
       ['summer', 'Summer school', '1500'],
@@ -363,12 +365,38 @@ describe('planning an import into a structured collection', () => {
     expect(updating.problems).toEqual([]);
     expect([updating.creates, updating.updates, updating.existing]).toEqual([1, 1, 1]);
     const after = apply(s, updating);
-    // Its room cell is left out of the short row: its own blank room stays, and it stays published.
+    // Its room cell is left out of the short row: its own blank room stays, and it stays published. Its new title leaves
+    // it at the slug the record names it by, for the next import to find it there (#6936).
     expect(after.collections.courses.entries.en_summer01).toMatchObject({
       title: 'Summer school',
+      slug: 'summer',
       draft: false,
       values: { tuition: 1500, room: '' }
     });
+    // Named by its slug, it stays at it when renamed here too, and the file updates it again rather than adding one.
+    const renamed = applyOperations(after, [
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', title: 'Summer term' }
+    ] as EditOperation[]).state;
+    expect(renamed.collections.courses.entries.en_summer01.slug).toBe('summer');
+    const again = plan(renamed, rows, 'update');
+    expect([again.creates, again.updates]).toEqual([0, 1]);
+    expect(again.records.find((r) => r.op.type === 'entry.update')?.op).toMatchObject({ entryId: 'en_summer01', slug: 'summer' });
+    // A record changing only a field names it by its slug too, which a rename here then leaves.
+    const fieldOnly = apply(
+      s,
+      plan(
+        s,
+        [
+          ['slug', 'room'],
+          ['summer', 'B3']
+        ],
+        'update'
+      )
+    );
+    const retitled = applyOperations(fieldOnly, [
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', title: 'Summer term' }
+    ] as EditOperation[]).state;
+    expect(retitled.collections.courses.entries.en_summer01.slug).toBe('summer');
   });
 
   it('clears what a blank cell maps to, and changes nothing a cell already holds', () => {
@@ -384,7 +412,7 @@ describe('planning an import into a structured collection', () => {
       'update'
     );
     expect(p.records.map((r) => r.op)).toEqual([
-      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', excerpt: null, values: { code: null } }
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', excerpt: null, values: { code: null }, slug: 'summer' }
     ]);
     const after = apply(s, p);
     expect(after.collections.courses.entries.en_summer01.excerpt).toBeUndefined();
@@ -535,7 +563,7 @@ describe('planning an import into a structured collection', () => {
       'update'
     );
     expect(p.records.map((r) => r.op)).toEqual([
-      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', values: { code: null } }
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', values: { code: null }, slug: 'summer' }
     ]);
     expect(apply(s, p).collections.courses.entries.en_summer01.values).toEqual({ tuition: 900, room: '' });
   });
@@ -935,6 +963,7 @@ describe('a collection as a spreadsheet', () => {
         collectionId: 'courses',
         entryId: 'en_summer01',
         title: 'Studio  A',
+        slug: 'summer',
         excerpt: '=HYPERLINK("x")',
         values: { code: '-5', online: false, tuition: -3 }
       },
@@ -1368,7 +1397,15 @@ describe('groupings, dates, authors and status (#2129)', () => {
       'update'
     );
     expect(p.records.map((r) => r.op)).toEqual([
-      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', updatedAt: null, authors: null, terms: { categories: [] } }
+      {
+        type: 'entry.update',
+        collectionId: 'courses',
+        entryId: 'en_summer01',
+        updatedAt: null,
+        authors: null,
+        terms: { categories: [] },
+        slug: 'summer'
+      }
     ]);
     const after = apply(s, p).collections.courses.entries.en_summer01;
     expect(after).toMatchObject({ draft: false, publishedAt: '2025-06-01' });
@@ -1382,7 +1419,7 @@ describe('groupings, dates, authors and status (#2129)', () => {
       'update'
     );
     expect(unpublish.records.map((r) => r.op)).toEqual([
-      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', draft: true }
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', draft: true, slug: 'summer' }
     ]);
     expect([unpublish.publishing, unpublish.unpublishing]).toEqual([0, 1]);
   });
@@ -1418,7 +1455,8 @@ describe('groupings, dates, authors and status (#2129)', () => {
         publishedAt: '2024-01-02',
         updatedAt: '2024-02-03',
         authors: [{ credit: 'Bo' }],
-        terms: { categories: ['ceramics', 'hobby'] }
+        terms: { categories: ['ceramics', 'hobby'] },
+        slug: 'autumn'
       }
     ]);
     // An entry still filed under an ID no term has any more is cleared of it by a blank cell.
@@ -1433,7 +1471,7 @@ describe('groupings, dates, authors and status (#2129)', () => {
         ],
         'update'
       ).records.map((r) => r.op)
-    ).toEqual([{ type: 'entry.update', collectionId: 'courses', entryId: 'en_autumn01', terms: { categories: [] } }]);
+    ).toEqual([{ type: 'entry.update', collectionId: 'courses', entryId: 'en_autumn01', terms: { categories: [] }, slug: 'autumn' }]);
   });
 
   it('reads a JSON file’s terms as a list of names, and refuses one that lists anything else', () => {
@@ -2453,7 +2491,7 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     );
     expect(p.problems).toEqual([]);
     expect(p.records.map((r) => r.op)).toEqual([
-      { type: 'entry.update', collectionId: 'courses', entryId: 'en_soil0001', values: { photo: null } }
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_soil0001', values: { photo: null }, slug: 'soil' }
     ]);
     expect(p.unchanged).toBe(2);
     // A picture is a file of the library, which no cell holds: the collection's own file leaves it out, and imports back changing nothing.

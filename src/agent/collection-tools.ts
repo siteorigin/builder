@@ -315,7 +315,7 @@ export const UPSERT_ENTRY_ARGS = z
       .max(400)
       .optional()
       .describe(
-        "The last part of its page's address. The result gives its new route, if it has a page, and in oldAddresses those that still lead there: tell the author."
+        "The last part of its page's address. The result gives its new route, if it has a page, and in oldAddresses those that still lead there: tell the author. Left out, a new title moves one never published that the old title gave."
       ),
     socialImage: z.string().min(1).max(80).nullable().optional().describe('Sharing image assetId; null resets.'),
     canonical: z.string().max(CANONICAL_URL_MAX).optional().describe('https://… of the original. "" resets.'),
@@ -1705,6 +1705,8 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
       entryId: written.entryId ?? entry?.id,
       ...(written.slug ? { slug: written.slug } : {}),
       ...(written.route ? { route: written.route } : {}),
+      // Where it was, when the edit moved it: a new title moves an address no export delivered (#6936), to say so.
+      ...(left !== undefined && written.route !== undefined && written.route !== left ? { movedFrom: left } : {}),
       ...(oldAddresses.length ? { oldAddresses } : {}),
       ...(added('categories').length ? { addedCategories: added('categories') } : {}),
       ...(Object.keys(addedTerms).length ? { addedTerms } : {}),

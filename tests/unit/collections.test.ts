@@ -367,7 +367,7 @@ describe('collections', () => {
     expect(apply(s, [{ type: 'page.create', title: 'Blog', route: '/blog/' }]).results[0].route).toBe('/blog/');
   });
 
-  it('publishes, unpublishes, backdates and renames an entry without moving it', () => {
+  it('publishes, unpublishes, backdates and renames an entry, its address following its title before any export (#6936)', () => {
     let s = blog();
     s = run(s, {
       type: 'entry.update',
@@ -382,7 +382,7 @@ describe('collections', () => {
     });
     expect(s.collections.posts.entries.en_winter).toMatchObject({
       title: 'Winter opening hours',
-      slug: 'winter-hours',
+      slug: 'winter-opening-hours',
       draft: false,
       publishedAt: '2020-01-05',
       updatedAt: '2026-12-01',
@@ -411,7 +411,7 @@ describe('collections', () => {
     // A link made by address names the entry, so a new title and slug keep it.
     const linked = run(
       s,
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['[Hours](/blog/winter-hours/)'] },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['[Hours](/blog/winter-opening-hours/)'] },
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Opening hours', slug: 'opening-hours' }
     );
     expect(linked.collections.posts.entries.en_winter).toMatchObject({ id: 'en_winter', slug: 'opening-hours' });

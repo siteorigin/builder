@@ -433,6 +433,8 @@ export class SourceCoordinator {
               if (Object.keys(values).length) out.values = values;
               // An entry whose pictures are all its own already is left as it is.
               if (op.type === 'entry.update' && Object.keys(out).length === 3) return [];
+              // One a new picture changes is named by its slug, as a record's other changes name it (planRecordImport).
+              if (op.type === 'entry.update' && out.slug === undefined && entry) out.slug = entry.slug;
             }
             if (op.type === 'entry.create') {
               counts.creates++;

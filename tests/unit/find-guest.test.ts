@@ -139,14 +139,16 @@ describe('a collaborator’s Find and replace (#2189)', () => {
         role
       ).toBe(true);
       expect(guestBatchProblem(s, defaultPlan(s, ms, 'Birch'), role, grant), role).toBeNull();
-      expect(guestEditProblem(s, applyOperations(s, ops).state), role).toBeNull();
+      expect(guestEditProblem(s, applyOperations(s, ops, { guest: true }).state), role).toBeNull();
       // A plan made while the draft was one, which the host has published since: held whole, as the host would.
       const plan = defaultPlan(s, ms, 'Birch');
       const published = applyOperations(s, [
         { type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', draft: false, publishedAt: '2026-02-01' }
       ]).state;
       expect(guestBatchProblem(published, plan, role, grant), role).toBe(HOST_PUBLISHED_ENTRY);
-      expect(guestEditProblem(published, applyOperations(published, plan.operations).state), role).toBe(HOST_PUBLISHED_ENTRY);
+      expect(guestEditProblem(published, applyOperations(published, plan.operations, { guest: true }).state), role).toBe(
+        HOST_PUBLISHED_ENTRY
+      );
       // And one naming a published entry's words outright.
       const stale = defaultPlan(
         s,
@@ -154,7 +156,7 @@ describe('a collaborator’s Find and replace (#2189)', () => {
         'Birch'
       );
       expect(guestBatchProblem(s, stale, role, grant), role).toBe(HOST_PUBLISHED_ENTRY);
-      expect(guestEditProblem(s, applyOperations(s, stale.operations).state), role).toBe(HOST_PUBLISHED_ENTRY);
+      expect(guestEditProblem(s, applyOperations(s, stale.operations, { guest: true }).state), role).toBe(HOST_PUBLISHED_ENTRY);
     }
   });
 
@@ -215,8 +217,8 @@ describe('a copy editor’s Find and replace (#2189)', () => {
     expect(ops.length).toBeGreaterThan(0);
     expect(guestBatchProblem(s, defaultPlan(s, ms, 'Birch'), 'copy-editor', grant)).toBeNull();
     expect(checkEditBatch('copy-editor', { operations: ops })).toMatchObject({ ok: true });
-    // And the host's own check, against the project the batch leaves.
-    const after = applyOperations(s, ops).state;
+    // And the host's own check, against the project the batch leaves, applied as it applies a guest's.
+    const after = applyOperations(s, ops, { guest: true }).state;
     expect(copyEditorBatchProblem(s, after, ops)).toBeNull();
     expect(JSON.stringify(after.pages[owner.id].nodes[rich])).toContain('Birch Kilns fires on Fridays.');
     expect(JSON.stringify(after.site.shell.footer)).toContain('Birch Kilns');

@@ -467,6 +467,8 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
   });
 
   it('keeps a title changed somewhere else while it was typed on the page', async () => {
+    // Its address chosen, so the other title does not move the post, and the page it is shown on, to another (#6936).
+    await so('land', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', slug: 'post-1' }]);
     await goLive();
     await fake('press', ctx, nodeOf('title'));
     await expect.poll(opened).not.toBeNull();
@@ -554,6 +556,8 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
   });
 
   it('ends an edit as the site’s own code leaves the post’s page, keeping what its page reported and nothing after', async () => {
+    // Its address chosen, so the title saved does not move the post to another (#6936).
+    await so('land', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', slug: 'post-1' }]);
     await goLive();
     await fake('press', ctx, nodeOf('title'));
     await expect.poll(opened).not.toBeNull();
@@ -569,6 +573,8 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
   });
 
   it('ends an edit as the History API takes the page elsewhere, keeping what its page reported', async () => {
+    // Its address chosen, so the title saved does not move the post to another (#6936).
+    await so('land', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', slug: 'post-1' }]);
     await goLive();
     await fake('press', ctx, nodeOf('title'));
     await expect.poll(opened).not.toBeNull();
@@ -777,6 +783,29 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     await expect.poll(at).toBe(renamedTo('renamed'));
   });
 
+  it('shows the post at the address a new title moved it to only once the edit open on the page is handed back (#6936)', async () => {
+    await goLive();
+    await pressText();
+    await fake('type', para('The first post, typed on.'));
+    // Renamed somewhere else before any export: its address follows the title, and the text being typed is asked back
+    // while the page is still where it was.
+    // The page is slow to hand it back (still composing), and steps to a #section of the post meanwhile: still the post's
+    // page, at the address it was sent to, so the edit stays open.
+    await live().evaluate(() => ((globalThis as unknown as { deaf: boolean }).deaf = true));
+    await so('retitle', 'Spring hours');
+    await expect.poll(frameGot).toContain('commitTextEdit');
+    await fake('history', `${route}#more`);
+    await page.waitForTimeout(300);
+    expect(await opened()).not.toBeNull();
+    expect(new URL(live().url()).pathname).toBe(route);
+    await live().evaluate(() => ((globalThis as unknown as { deaf: boolean }).deaf = false));
+    await fake('type', para('The first post, typed on.'));
+    await fake('end');
+    await expect.poll(() => so('body')).toBe('The first post, typed on.');
+    // Then the page is shown at the new address.
+    await expect.poll(() => new URL(live().url()).pathname).toBe(route.replace(/post-1\/$/, 'spring-hours/'));
+  });
+
   it('ends only the edits a hand-back asked for when the page never answers, not one begun after', async () => {
     await goLive();
     await live().evaluate(() => ((globalThis as unknown as { deaf: boolean }).deaf = true));
@@ -974,6 +1003,8 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     });
 
     it('waits for a page behind the project, and drops that press once the page is pressed again', async () => {
+      // Its address chosen, so the titles saved do not move the post, and the page it is shown on, to another (#6936).
+      await so('land', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', slug: 'post-1' }]);
       await page.evaluate(() => (globalThis as unknown as { mountInspector(): void }).mountInspector());
       await goLive();
       await detailsHead().waitFor({ state: 'attached' });

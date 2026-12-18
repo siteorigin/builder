@@ -5,7 +5,7 @@ import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, PageDoc, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
-import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
+import { entryRoute, findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { normalizeCollectionQuery } from '@shared/collection-query';
 import { listEmptyMessage, normalizeConnection } from '@shared/collection-rows';
@@ -1489,8 +1489,20 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           `Added the entry ${quoted(op.title)} to ${quoted(collectionName(op.collectionId))}`,
           entryLink(op.collectionId, res.entryId ?? op.entryId)
         );
-      case 'entry.update':
-        return plain(op, `Changed the entry ${quoted(entryTitle(op.collectionId, op.entryId))}`, entryLink(op.collectionId, op.entryId));
+      case 'entry.update': {
+        // A new slug is said, with the address the run left it at: a rename moves one no export delivered with its
+        // title (#6936). Only its own slug: a collection that moved takes every entry along, and says so itself.
+        const own = (s: ProjectState) => {
+          const c = Object.hasOwn(s.collections, op.collectionId) ? s.collections[op.collectionId] : undefined;
+          const e = c && Object.hasOwn(c.entries, op.entryId) ? c.entries[op.entryId] : undefined;
+          return c && e ? { c, e } : undefined;
+        };
+        const was = own(before)?.e.slug;
+        const now = own(after);
+        const to = now && was !== undefined && now.e.slug !== was ? entryRoute(now.c, now.e) : undefined;
+        const label = `Changed the entry ${quoted(entryTitle(op.collectionId, op.entryId))}`;
+        return plain(op, to !== undefined ? `${label} and moved it to ${to}` : label, entryLink(op.collectionId, op.entryId));
+      }
       case 'entry.reorder':
         return plain(op, `Reordered the entries of ${quoted(collectionName(op.collectionId))}`, collectionLink(op.collectionId));
       case 'entry.remove':

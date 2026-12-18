@@ -91,8 +91,8 @@ async function setup() {
           type: 'entry.create',
           collectionId: 'stories',
           entryId: 'en_live1',
+          // Its address made from its title, never exported: a contributor's new title still leaves it (#6936).
           title: 'Spring open day',
-          slug: 'spring-open-day',
           draft: false,
           publishedAt: '2026-03-01',
           excerpt: 'What we saw.',

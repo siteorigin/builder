@@ -681,7 +681,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'entry.create':
       return entryCreate(state, op, ctx.sourceSync, { guest: ctx.guest });
     case 'entry.update':
-      return entryUpdate(state, op, ctx.entryAddressesAtStart, ctx.sourceSync);
+      return entryUpdate(state, op, ctx.entryAddressesAtStart, ctx.sourceSync, { guest: ctx.guest || ctx.editorial });
     case 'entry.reorder':
       return entryReorder(state, op, ctx.sourceSync);
     case 'entry.remove':
