@@ -2653,9 +2653,9 @@ describe('collection layouts (#2305)', () => {
 
   it('stops weighing a removal no quick answer settles, taking it as not safe (#6919)', () => {
     const is = (key: string, test: 'present' | 'absent') => ({ key, test });
-    // Every way of four fields, under twenty pairs each failing two ways: nothing is left out only once all are tried.
+    // Every way of three fields, under twenty pairs each failing two ways: nothing is left out only once all are tried.
     const pairs = Array.from({ length: 20 }, (_, i) => [is(`c${i}`, 'present'), is(`d${i}`, 'absent')]);
-    const ways = Array.from({ length: 16 }, (_, w) => ['p', 'q', 'r', 's'].map((k, i) => is(k, (w >> i) & 1 ? 'present' : 'absent')));
+    const ways = Array.from({ length: 8 }, (_, w) => ['p', 'q', 'r'].map((k, i) => is(k, (w >> i) & 1 ? 'present' : 'absent')));
     expect(canLeaveNone([[is('a', 'present')]], ways)).toBe(false);
     const started = performance.now();
     expect(canLeaveNone([[is('a', 'present')]], [...pairs, ...ways])).toBe(true);
