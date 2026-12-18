@@ -97,7 +97,7 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
       return route.abort();
     });
     // The host stands in for the editor: it answers the link field's check of each destination, as Canvas does.
-    await page.exposeFunction('soLinkProblem', (href: string) => inlineLinkProblem(href, pages));
+    await page.exposeFunction('soLinkProblem', (href: string) => inlineLinkProblem(href, pages, { services: '/services/' }));
     await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', async (e) => {
       if (!e.data || e.data.sessionId !== 'so-test') return;
       window.seen.push({ type: e.data.type, payload: e.data.payload });
@@ -129,6 +129,35 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     expect(await rich()).toBe(RICH);
     await post('commitTextEdit', {});
     await expect.poll(() => toolbar().count()).toBe(0);
+  });
+
+  it('suggests collection indexes after the pages, marked, and keeps them room among many matches (#6930)', async () => {
+    await page.evaluate(`window.seen = []`);
+    const many = Array.from({ length: 8 }, (_, i) => ({ title: `Services ${i}`, route: `/services-${i}/` }));
+    await post('beginTextEdit', {
+      desc: { ctx: 'page:p', node: 'r', items: '' },
+      editId: 'e-index',
+      pages: [
+        ...many,
+        ...['a', 'b', 'c'].map((n) => ({ title: `Services ${n}`, route: `/services-${n}/`, index: true })),
+        { title: 'Services', route: '/services/', index: true }
+      ]
+    });
+    await expect.poll(async () => (await messages()).some((m) => m.type === 'textEditStarted')).toBe(true);
+    await select('words');
+    await button('Link').click();
+    const field = frame.getByRole('combobox', { name: 'Link destination' });
+    await field.fill('services');
+    const options = frame.getByRole('option');
+    await expect.poll(() => options.count()).toBe(6);
+    // Three places each, the index named exactly first among its kind.
+    const exact = options.nth(3);
+    expect((await exact.innerText()).replace(/\s+/g, ' ')).toBe('Services Collection index /services/');
+    await exact.click();
+    await expect.poll(rich).toContain('<a href="/services/">words</a>');
+    await post('commitTextEdit', {});
+    // The frame is the other tests' too: it takes its suggestions away again.
+    await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'r', items: '' }, editId: 'e-index-done', pages: [] });
   });
 
   it('adds, changes and removes a link on selected words with the pointer alone', async () => {

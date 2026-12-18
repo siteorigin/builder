@@ -9,6 +9,7 @@ import { takeHeadingEdits } from '../../lib/first-heading';
 import { shownView } from '@shared/template-view';
 import { NO_HISTORY } from '../../lib/preview-history';
 import { copyGrant } from '../../lib/copy-only';
+import { canvasLinkPages } from '../../lib/link-suggestions';
 import { chromeLabel, siblings, TYPE_HINT } from './SelectionChrome';
 import { clearWantedVisit, siteNow } from './navigation';
 import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from './inline-edit-state';
@@ -124,7 +125,7 @@ export function useTextEditing(canvas: {
       editId,
       hit,
       scale: currentZoom(),
-      pages: linkPages(),
+      pages: canvasLinkPages(getState().snapshot?.state),
       ...(code ? { rich: code.rich } : {}),
       ...(multiline ? { multiline: true } : {}),
       ...(within ? { within } : {}),
@@ -263,15 +264,6 @@ export function useTextEditing(canvas: {
       clearInterval(headingWait.current);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  /** The site's pages, in the editor's order, as the canvas link field suggests them. */
-  function linkPages() {
-    const live = getState().snapshot?.state;
-    return live
-      ? live.site.pageOrder
-          .filter((p) => Object.hasOwn(live.pages, p))
-          .map((p) => ({ title: live.pages[p].title, route: live.pages[p].route }))
-      : [];
-  }
   /** Edit text from the editor's own controls (the chip's Edit text, or the menu's): the page takes focus for it,
    *  after a menu has closed and handed focus back, so the edit keeps the focus it is given. */
   function startTextEditFromChrome(ref: ElementRef) {

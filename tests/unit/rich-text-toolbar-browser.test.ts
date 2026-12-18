@@ -10,6 +10,9 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { linkableIndexes } from '@shared/archives';
+import { applyOperations } from '@pipeline/apply';
 // Imported only so a change to the field reaches this test through the import graph (test:changed runs the tests a
 // branch's changes reach); the field itself is bundled for the browser.
 import richSource from '../../src/renderer/src/components/RichTextField.tsx?raw';
@@ -27,6 +30,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { RichTextField } from ${renderer('components/RichTextField')};`,
+  `import { useStore } from ${renderer('store')};`,
   "import { linkFromTarget, parseRichText, richTextToMarkdown } from '@shared/richtext';",
   'const saved = (v) => richTextToMarkdown(parseRichText(v, { markdown: true, link: (to, n, r) => linkFromTarget(to, {}, n, r) }), {});',
   'window.saved = saved;',
@@ -39,7 +43,9 @@ const ENTRY = [
   "    h('button', { type: 'button', onClick: () => setValue('Something else.') }, 'Change elsewhere')",
   '  );',
   '}',
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));",
+  // The open project, for the tests whose link field suggests from it.
+  "window.load = (state) => flushSync(() => useStore.setState({ snapshot: { state, dir: '/project', revision: 1 } }));"
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */
@@ -203,6 +209,25 @@ describe.skipIf(!browserInstalled)('a rich text toolbar button pressed right aft
     await select('One room\nTwo rooms');
     await page.getByRole('button', { name: 'Bulleted list' }).click();
     await lands(`${TEXT}\n\n- One room\n- Two rooms`);
+  });
+
+  it('suggests a collection’s index in the link field, and says that is what it is (#6930)', async () => {
+    const state = applyOperations(createStarterState('business', 'Studio', false), [
+      { type: 'collection.create', collectionId: 'posts' }
+    ]).state;
+    await page.evaluate((s) => (globalThis as unknown as { load(s: unknown): void }).load(s), state as unknown);
+    await select('Book');
+    await page.getByRole('button', { name: 'Link' }).click();
+    const destination = page.getByRole('combobox', { name: /Link destination/ });
+    const listId = await destination.getAttribute('list');
+    const offered = await page.evaluate<string[]>(
+      `[...document.getElementById(${JSON.stringify(listId)}).options].map((o) => o.value + ' ' + o.textContent)`
+    );
+    expect(offered).toContain(`${linkableIndexes(state)[0].route} ${state.collections.posts.settings.name} (collection index)`);
+    // The address it offers, applied, is the index's link.
+    await destination.fill(linkableIndexes(state)[0].route);
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect.poll(commits).toEqual(['[Book](collection:posts) a stay']);
   });
 
   it('links words typed on a new line', async () => {

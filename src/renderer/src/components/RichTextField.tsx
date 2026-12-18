@@ -55,6 +55,7 @@ import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { isLinkedFileKind } from '@shared/document-files';
 import { entryLinkHint, readsAsStored, richLinkEntries, richLinkTables, shownLinkTarget } from '../lib/rich-link-entries';
 import { linkableLabel } from '../lib/linkable-entries';
+import { suggestedIndexes } from '../lib/link-suggestions';
 import './RichTextField.css';
 
 type Command = 'bold' | 'italic' | 'link' | BlockKind | 'ul' | 'ol' | 'add' | 'remove' | 'up' | 'down';
@@ -952,10 +953,12 @@ export function RichTextField({
   const pageChoices = live ? live.site.pageOrder.filter((p) => Object.hasOwn(live.pages, p)).map((p) => live.pages[p]) : [];
   // Entries with pages of their own, drafts too, offered by their addresses beside the pages (#6297).
   const entryChoices = live && link ? richLinkEntries(live) : [];
+  // Collections' indexes, by their addresses too: a typed one is read back as that collection's index.
+  const indexChoices = live && link ? suggestedIndexes(live) : [];
   const typed = link ? typedLink(link.target, pages) : null;
   const site = useStore((s) => s.snapshot?.state.site);
   // Pages and entries to choose from while the destination could be one.
-  const listed = pageChoices.length + entryChoices.length > 0 && (!typed || typed.type === 'page');
+  const listed = pageChoices.length + indexChoices.length + entryChoices.length > 0 && (!typed || typed.type === 'page');
   // Where the link would go if applied now, as Apply reads it: offered a new tab only when that is a page or an opened file.
   const goes = link ? destination(typedTarget(link)) : null;
   const opensTab = tabbed(goes);
@@ -1137,6 +1140,11 @@ export function RichTextField({
               {pageChoices.map((p) => (
                 <option key={p.id} value={p.route}>
                   {p.title}
+                </option>
+              ))}
+              {indexChoices.map((x) => (
+                <option key={x.id} value={x.route}>
+                  {`${x.name} (collection index)`}
                 </option>
               ))}
               {entryChoices.map((e) => (
