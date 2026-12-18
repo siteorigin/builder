@@ -172,7 +172,9 @@ describe('movedAddress (#6937)', () => {
   });
 
   it('has nothing to follow for an address that is where it was, is gone, or is no one’s', () => {
-    const retitled = after({ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', title: 'Another title' });
+    // Its address chosen (as the author's, an import's or the assistant's is), a new title does not move it (#6936).
+    const slug = entry.split('/').filter(Boolean).at(-1);
+    const retitled = after({ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', title: 'Another title', slug });
     expect(movedAddress(state, retitled, entry)).toBeUndefined();
     expect(movedAddress(state, after({ type: 'entry.remove', collectionId: 'posts', entryId: 'en_one' }), entry)).toBeNull();
     expect(movedAddress(state, after({ type: 'collection.remove', collectionId: 'posts' }), index)).toBeNull();
