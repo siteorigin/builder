@@ -1690,10 +1690,12 @@ assert.deepEqual(nextFocus, { name: 'Review contact details', row: -1 }, 'then t
 await win.keyboard.press('Tab');
 nextFocus = await next();
 let reviews = 0;
+const hostingStops = [];
 for (let i = 0; i < 12 && nextFocus.row === -1; i++) {
-  // The export's own notes fold and the hosting note's disclosure (#4115) sit in the tab order too, before Recent
-  // exports.
-  if (/^(Steps for each host|\d+ notes? about this export)/.test(nextFocus.name ?? '')) {
+  // The export's own notes fold, and the hosting note's way to Publish to web (#6840) and disclosure (#4115), sit in
+  // the tab order too, before Recent exports.
+  if (/^(Open Publish to web|cPanel, subfolder and not-found page steps|\d+ notes? about this export)/.test(nextFocus.name ?? '')) {
+    hostingStops.push(nextFocus.name);
     await win.keyboard.press('Tab');
     nextFocus = await next();
     continue;
@@ -1708,6 +1710,11 @@ for (let i = 0; i < 12 && nextFocus.row === -1; i++) {
   nextFocus = await next();
 }
 assert.ok(reviews > 0, 'sample content review actions are in the tab order');
+assert.deepEqual(
+  hostingStops.filter((name) => !/notes? about this export/.test(name)),
+  ['Open Publish to web', 'cPanel, subfolder and not-found page steps'],
+  'the way to Publish to web is reached before the host setup steps (#6840)'
+);
 assert.equal(nextFocus.row, 0, 'Tab goes on to the newest of the earlier exports');
 await closeDialog();
 assert.deepEqual(
@@ -2037,10 +2044,11 @@ step('#817, #884: a site exports with nothing to fix only once the dialog lists 
   );
   assert.match(
     await guide.innerText(),
-    /Cloudflare Pages, Netlify and Vercel need nothing.*any other host needs \/404\.html set as its 404 error document/s,
-    'the guidance summarises the hosts the Redirects setting offers (#4115)'
+    /These files are on your computer\..*use Publish to web, or upload what is inside the folder to your web host/s,
+    'the guidance says where the site is and how to get a link to it (#6840)'
   );
-  await guide.getByText('Steps for each host').click();
+  assert.doesNotMatch(await guide.innerText(), /404|cPanel hosting/, 'the setup steps are folded away');
+  await guide.getByText('cPanel, subfolder and not-found page steps').click();
   assert.match(
     await guide.innerText(),
     /Cloudflare Pages, Netlify and Vercel use it automatically.*set the 404 error document to \/404\.html.*Show Hidden Files/s,

@@ -102,8 +102,10 @@ export interface ExportResult {
    * never one of the warnings, which are what the author may need to fix.
    */
   hosting?: string;
-  /** The short form of `hosting` for a website (#4115): shown first, with `hosting` itself one click away. */
-  hostingSummary?: string;
+  /** A website export for Cloudflare Pages: its files carry a _worker.js that only Pages runs (#6840). */
+  pagesWorker?: true;
+  /** A static website export of a password protected site or pages whose files check no password (#6840). */
+  passwordUnchecked?: true;
   /** The library image the export stopped for, so the author can open it in Assets. */
   assetId?: string;
   /** The page a failed website build was working on, so the author can open it to fix it. */
@@ -119,7 +121,7 @@ export interface ExportResult {
   basePath?: string;
   /** A review build's pages, with their titles, from the snapshot it was built from: what a review edition can capture. */
   pages?: ReviewPage[];
-  /** A review build of a website built as a Node.js server (shared/deploy-target.ts): served by starting it. */
+  /** A website built as a Node.js server (shared/deploy-target.ts), exported or built for review: served by starting it. */
   nodeServer?: boolean;
   /** The author called the website export off before its files were put in place (#1891): nothing was delivered or recorded. */
   cancelled?: boolean;
