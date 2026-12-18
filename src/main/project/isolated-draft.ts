@@ -205,10 +205,11 @@ export class DraftSession implements RunSession {
 
   /**
    * Put the draft back where its request found it. `restart`: a handed-off attempt (#3866) takes the draft from there as
-   * request `restart`.
+   * request `restart`. `wanted`: as a session's (session-ai-runs.ts abortRun).
    */
-  async abortRun(restart?: string): Promise<{ restored: boolean; conflict?: string; kept?: string[]; restarted?: true }> {
+  async abortRun(restart?: string, wanted?: () => boolean): Promise<{ restored: boolean; restarted?: true; calledOff?: true }> {
     await this.queue;
+    if (wanted && !wanted()) return { restored: false, calledOff: true };
     if (this.state !== this.start) this.take(this.start);
     this.runId = restart && !this.released ? restart : null;
     return { restored: true, ...(restart && !this.released ? { restarted: true as const } : {}) };

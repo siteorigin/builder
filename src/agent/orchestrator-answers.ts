@@ -38,6 +38,7 @@ import {
   type Round,
   captureReview,
   completeRun,
+  endKeptAsAsked,
   ended,
   finish,
   nextStep,
@@ -447,6 +448,9 @@ async function keepChanges(attempt: RunAttempt, checked: CheckedChanges) {
     unfinished.length ? `AI (partial): ${cutAtWord(plainText(withoutCode(requestRaw)), 60)}` : `AI: ${label}`,
     versions
   );
+  // Asked to stop and keep as they were being kept (#6943): they are, and what was to come after them is not done.
+  if (attempt.run.keep.signal.aborted)
+    return endKeptAsAsked(attempt, { committed, changes, links, diags, unresolved, rebuilt, motion, unchosen });
   if (versionsQueued.size)
     versionsNotSaved(
       attempt,

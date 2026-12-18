@@ -1222,8 +1222,11 @@ export class SourceCoordinator {
         : Promise.resolve({ ok: false, message: 'The project was closed before the source was synced.' })
   });
 
-  /** The source tools' host for one run (#680), ended with `signal`; a sync it makes lands as a change of run `runId` (#1964). */
-  agentSources(signal: AbortSignal, runId?: string): SourceToolHost {
-    return this.agentSourceHost(signal, runId);
+  /**
+   * The source tools' host for one run (#680), ended with `signal`, and what changes nothing with `reads`; a sync it
+   * makes lands as a change of run `runId` (#1964).
+   */
+  agentSources(signal: AbortSignal, runId?: string, reads?: AbortSignal): SourceToolHost {
+    return this.agentSourceHost(signal, runId, reads);
   }
 }

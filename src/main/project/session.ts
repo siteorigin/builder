@@ -4711,8 +4711,8 @@ export class ProjectSession extends EventEmitter {
   ): Promise<boolean> {
     return aiRuns.commitRun(this.host, label, guest, stillWanted, notes);
   }
-  abortRun(restart?: string): Promise<{ restored: boolean; conflict?: string; kept?: string[]; restarted?: true }> {
-    return aiRuns.abortRun(this.host, restart);
+  abortRun(restart?: string, wanted?: () => boolean): ReturnType<typeof aiRuns.abortRun> {
+    return aiRuns.abortRun(this.host, restart, wanted);
   }
   private otherAtRoute(path: string, leaving: ReadonlySet<string>): Promise<string | null> {
     return aiRuns.otherAtRoute(this.host, path, leaving);

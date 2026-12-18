@@ -3,7 +3,8 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { emptyShopifyChoices } from '@engine/shopify-bindings';
 import type { EscalationReason } from '@shared/ai-routing';
-import type { ChatCheck, ChatGeneratedFile, ChatMessage, ChatReviewEdition, RunStatus } from '@shared/api';
+import type { Diagnostic } from '@pipeline/validate';
+import type { ChatChange, ChatCheck, ChatGeneratedFile, ChatMessage, ChatReviewEdition, RunStatus } from '@shared/api';
 import {
   type DownloadFormat,
   MAX_DOWNLOADS,
@@ -102,6 +103,13 @@ export function keepDownload(
 }
 
 /**
+ * Whether Stop and undo came while a run stopped to keep only the files it made (#6943) was ending, up to its result:
+ * then they are not kept either.
+ */
+const filesTakenBack = (attempt: RunAttempt, status: RunStatus) =>
+  status === 'no-changes' && attempt.endingAsAsked && attempt.signal.aborted;
+
+/**
  * The run's files written beside its conversation, when it is kept (#1926): its result names those written. Run in
  * turn with the conversation's other file changes, never into a conversation deleted, a project taken over or
  * closed meanwhile; a file that can't be written is said as a check, and the turn's outcome stays as it was.
@@ -117,7 +125,7 @@ async function publishDownloads(attempt: RunAttempt, status: RunStatus): Promise
     checks: made.map((d): ChatCheck => ({ status: 'issue', text: `The file “${d.file.name}” could not be kept: ${why}` }))
   });
   const target = join(dir, ...generatedFilesDir(conv.id));
-  const still = () => opening === attempt.owner.opening && !owner.readOnly && !deleted.has(conv.id);
+  const still = () => opening === attempt.owner.opening && !owner.readOnly && !deleted.has(conv.id) && !filesTakenBack(attempt, status);
   try {
     const wrote = await attempt.owner.queueFileChange(async () => {
       if (!still()) return false;
@@ -140,6 +148,7 @@ async function publishDownloads(attempt: RunAttempt, status: RunStatus): Promise
             await handle.close();
           }
         }
+        if (!still()) throw new Error('the project or the conversation changed while it was saved.');
       } catch (e) {
         await Promise.all(created.map((path) => fs.rm(path, { force: true }).catch(() => undefined)));
         throw e;
@@ -225,7 +234,13 @@ export async function finish(
       status === 'cancelled' ? 'the request was stopped.' : 'this request did not finish. Ask for it again once the changes are made.'
     );
   // A run that made no file ends exactly as before: nothing is waited on.
-  const kept = downloads.length ? await publishDownloads(attempt, status) : { files: [] as ChatGeneratedFile[], checks: [] as ChatCheck[] };
+  let kept = downloads.length ? await publishDownloads(attempt, status) : { files: [] as ChatGeneratedFile[], checks: [] as ChatCheck[] };
+  if (filesTakenBack(attempt, status)) {
+    status = 'cancelled';
+    summary = 'Stopped.';
+    extra = { usage: extra.usage, checks: extra.checks?.filter((c) => c !== stoppedEarly) };
+    kept = { files: [], checks: [] };
+  }
   const checks = [
     ...(extra.checks ?? []),
     ...reviewLeft,
@@ -559,9 +574,11 @@ export async function revertAndFinish(
   let r: Awaited<ReturnType<typeof session.abortRun>>;
   // Whatever the rollback does, the code the run wrote is not what the project keeps: its copies are named.
   drafts.reverted = true;
+  // Stop and keep still has this attempt's work to keep until the rollback starts taking it back (#6943).
+  const wanted = escalate && !attempt.endingAsAsked ? () => !attempt.keepAsked : undefined;
   try {
     // A handoff takes the next attempt's checkpoint in the same step, so nothing reaches the project between them.
-    r = await session.abortRun(handOff ? runId : undefined);
+    r = await session.abortRun(handOff ? runId : undefined, wanted);
   } catch (e) {
     // The rollback itself failed: never reported as stopped or as a clean failure, whatever ended the run.
     const why = (e as Error).message;
@@ -570,6 +587,10 @@ export async function revertAndFinish(
       usage: attempt.usage
     });
     return;
+  }
+  if (r.calledOff) {
+    drafts.reverted = false;
+    return stopAsAsked(attempt);
   }
   // Routed (#3866): with every change undone and nothing changed outside the app meanwhile, the next tier takes the
   // request from the project exactly as it was. Anything less ends the run here, as it would have ended unrouted.
@@ -637,8 +658,6 @@ export async function revertAndFinish(
   // would make twice, and was not stopped meanwhile (#3974).
   // A request that ends changing nothing (#2838) says so only once its changes are confirmed undone.
   const unconfirmed = status === 'no-changes' && attempt.mutated && !r.restored;
-  // Stop and undo came while a run stopped to keep only the file it made (#6943) let go of the project: nor is that kept.
-  const undone = status === 'no-changes' && attempt.endingAsAsked && signal.aborted;
   const outcome =
     attempt.mutated && r.restored
       ? ' The project was restored to how it was before this request.'
@@ -649,9 +668,11 @@ export async function revertAndFinish(
           : repair && !attempt.mutated
             ? ` ${UNCHANGED}`
             : '';
-  await finish(attempt, unconfirmed ? 'failed' : undone ? 'cancelled' : status, `${undone ? 'Stopped.' : summary}${outcome}`, {
+  await finish(attempt, unconfirmed ? 'failed' : status, `${summary}${outcome}`, {
     error,
     usage: attempt.usage,
+    // One stopped to keep the files it made (#6943) can go on from there.
+    ...(status === 'no-changes' && attempt.endingAsAsked && !unconfirmed ? { incomplete: true } : {}),
     ...sendAgain(
       attempt.mutated && !r.restored
         ? undefined
@@ -750,19 +771,20 @@ export async function stopAsAsked(attempt: RunAttempt) {
   host.authorEdits?.();
   if (!changedHere(attempt) && !noteStage.changes().length) {
     if (attempt.downloads.length && !attempt.stepped && !attempt.restored)
-      await revertAndFinish(attempt, 'no-changes', 'This request was stopped before it finished.');
+      await revertAndFinish(
+        attempt,
+        'no-changes',
+        'This request was stopped before it finished. Reply "continue" to carry on.',
+        undefined,
+        undefined,
+        [stoppedEarly]
+      );
     else await revertAndFinish(attempt, 'cancelled', 'Stopped.');
     return;
   }
   // A reply cut short says nothing the card needs, as at a limit.
   msg.text = attempt.finalText;
-  await keepSoFar(attempt, {
-    stopped: 'This request was stopped',
-    early: 'This request was stopped before it finished',
-    here: '',
-    nothing: 'cancelled',
-    row: stoppedEarly
-  });
+  await keepSoFar(attempt, AS_ASKED);
 }
 
 /** Why a run ends before it is finished, as its result says it. */
@@ -780,28 +802,37 @@ interface EarlyEnd {
   error?: string;
 }
 
+/** How a run the author stopped to keep what it finished ends (#6943). */
+const AS_ASKED: EarlyEnd = {
+  stopped: 'This request was stopped',
+  early: 'This request was stopped before it finished',
+  here: '',
+  nothing: 'cancelled',
+  row: stoppedEarly
+};
+
+/** The work of a run that ends early, checked and, when it came to anything, kept. */
+interface KeptWork {
+  committed: boolean;
+  changes: ChatChange[];
+  links: Awaited<ReturnType<typeof connectLinks>>;
+  diags: Diagnostic[];
+  unresolved: Awaited<ReturnType<typeof previewCheck>>['unresolved'];
+  rebuilt: Awaited<ReturnType<typeof rebuildCheck>>;
+  motion: Awaited<ReturnType<typeof motionCheck>>;
+  /** Shop sections it placed that show nothing for want of a choice. */
+  unchosen: ReturnType<typeof emptyShopifyChoices>;
+}
+
 /**
  * Valid work so far is checked like a finished run's, the preview included, then kept as one undoable step and the run
  * ends partial, so the user can ask to continue. Work that does not validate, build or show cleanly in the preview is
  * rolled back with no repair pass: the model is asked nothing more.
  */
-async function keepSoFar(attempt: RunAttempt, { stopped, early, here, nothing, row, error }: EarlyEnd) {
-  const {
-    run,
-    msg,
-    signal,
-    runHost,
-    session,
-    limitMs,
-    macros,
-    noteStage,
-    endpointHost,
-    shopifyHost,
-    requestRaw,
-    executedOps,
-    opResults,
-    owner
-  } = attempt;
+async function keepSoFar(attempt: RunAttempt, end: EarlyEnd) {
+  const { stopped, error } = end;
+  const { run, signal, runHost, session, limitMs, noteStage, endpointHost, shopifyHost, requestRaw, executedOps, opResults, owner } =
+    attempt;
 
   owner.setStatus(run, 'validating');
   const v = addActivity(attempt, 'Checking the changes so far', 'validate');
@@ -867,6 +898,17 @@ async function keepSoFar(attempt: RunAttempt, { stopped, early, here, nothing, r
   // A shop section it placed with nothing chosen yet (#3604), read against the run's checkpoint before it is cleared.
   const unchosen = emptyShopifyChoices(session.runStartState?.() ?? attempt.startState, session.state);
   const committed = await completeRun(attempt, `AI (partial): ${cutAtWord(plainText(withoutCode(requestRaw)), 60)}`);
+  await endEarly(attempt, end, { committed, changes, links, diags, unresolved, rebuilt, motion, unchosen });
+}
+
+/** Give a run asked to stop and keep (#6943) as its checked changes were being kept the same end as one asked before. */
+export const endKeptAsAsked = (attempt: RunAttempt, work: KeptWork) => endEarly(attempt, AS_ASKED, work);
+
+/** Give the turn of a run that ended early its result, its work checked and kept. */
+async function endEarly(attempt: RunAttempt, { stopped, early, here, nothing, row, error }: EarlyEnd, work: KeptWork) {
+  const { run, msg, session, macros } = attempt;
+  const { committed, changes, links, diags, unresolved, rebuilt, motion, unchosen } = work;
+
   msg.text = '';
   // Connecting links can take the project back to how it was: then nothing is kept, and nothing is partial.
   if (!committed) {

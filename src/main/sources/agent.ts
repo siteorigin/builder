@@ -72,8 +72,11 @@ export interface AgentSourceDeps {
 const readByItsCode = (source: SourceDoc) =>
   !!source.converter && (typeof source.converter.code !== 'string' || readsItsOwnWay(source.converter.code));
 
-/** The tools' host for each run (`runId`, which a sync lands as one of the changes of), ended with its signal. */
-export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal, runId?: string) => SourceToolHost {
+/**
+ * The tools' host for each run (`runId`, which a sync lands as one of the changes of), ended with its signal. `reads`
+ * ends all but a sync, which is a change: Stop and keep aborts it too (#6943).
+ */
+export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal, runId?: string, reads?: AbortSignal) => SourceToolHost {
   /** Tested changes waiting to land, by the ticket the tool holds: only the latest few. Each names its project weakly,
    *  so a ticket never used keeps no closed project (#1039); one whose project has gone approves nothing. `approved`:
    *  the settings it was tested over were approved here, so the change may be too. */
@@ -600,14 +603,14 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     } as T;
   };
 
-  return (signal, runId) => ({
-    inspect: (sourceId, fingerprint) => linked(signal, (s) => inspect(sourceId, fingerprint, s)),
-    verify: (sourceId, change) => linked(signal, (s) => verify(sourceId, change, s)),
+  return (signal, runId, reads = signal) => ({
+    inspect: (sourceId, fingerprint) => linked(reads, (s) => inspect(sourceId, fingerprint, s)),
+    verify: (sourceId, change) => linked(reads, (s) => verify(sourceId, change, s)),
     approve,
     // Redacted with the secrets of the project the call began in, even one closed since.
     connect: (change, confirm) => {
       const project = deps.project();
-      return linked(signal, (s) => connect(change, confirm, s)).then((r) => redacted(r, project));
+      return linked(reads, (s) => connect(change, confirm, s)).then((r) => redacted(r, project));
     },
     approveConnect: (ticket) => approveConnect(ticket, runId),
     sync: (sourceId, allow) => {

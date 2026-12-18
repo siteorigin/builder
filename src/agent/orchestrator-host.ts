@@ -29,7 +29,6 @@ import { checksReached } from './preview-check';
 import { pagesTouched } from './report';
 import type { RouteTarget } from './routing';
 import { authorityCheck, checkAuthority } from './scope';
-import type { SourceToolHost } from './source-tools';
 import { designReferenceScale } from './theme-design-reference';
 import { GROUP_IMPLIES, type ToolGroup, offeredGroups } from './tool-groups';
 import { type ToolHost, asksToStep, findsOtherThemes } from './tools';
@@ -63,15 +62,6 @@ import {
   sentence
 } from './orchestrator-prompts';
 import { askUser, confirmWrite } from './orchestrator-questions';
-
-/**
- * A run's external sources (#680) as `reads` gives them, which Stop and keep ends too (#6943): all but a sync only read
- * and test them. A sync is a change, asked of `host`, so only Stop and undo calls one off.
- */
-const sourcesOf = (host: SourceToolHost, reads: SourceToolHost): SourceToolHost => ({
-  ...reads,
-  ...(host.sync ? { sync: host.sync } : {})
-});
 
 /** How a call to another model ends without an answer: called off, out of time, or no longer allowed or reachable. */
 type SideFailure = { ok: false; reason: 'cancelled' | 'failed' | 'unavailable'; message: string };
@@ -719,7 +709,7 @@ function readingHost(attempt: RunAttempt) {
         }
       : {}),
     // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
-    ...(runHost.sources && !delegation ? { sources: sourcesOf(runHost.sources(signal, runId), runHost.sources(work, runId)) } : {}),
+    ...(runHost.sources && !delegation ? { sources: runHost.sources(signal, runId, work) } : {}),
     ...(endpointHost ? { endpoints: endpointHost } : {}),
     ...(shopifyHost ? { shopify: shopifyHost } : {}),
 

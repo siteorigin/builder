@@ -250,7 +250,7 @@ function liveRunHost(session: NonNullable<typeof controller.session>): RunHost {
       if (described.ok) autoAlt.described(open, () => controller.session === open && controller.openingKey === opening, target.asset);
       return described;
     },
-    sources: (signal, runId) => controller.agentSources(signal, runId),
+    sources: (signal, runId, reads) => controller.agentSources(signal, runId, reads),
     endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
     shopify: (session, runId, signal, reads) => controller.agentShopify(session, runId, signal, reads),
     library: () => controller.agentLibrary(),

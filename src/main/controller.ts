@@ -2139,8 +2139,8 @@ export class Controller {
     return this.shopify.agentShopify(session, runId, signal, reads);
   }
 
-  agentSources(signal: AbortSignal, runId?: string): SourceToolHost {
-    return this.sources.agentSources(signal, runId);
+  agentSources(signal: AbortSignal, runId?: string, reads?: AbortSignal): SourceToolHost {
+    return this.sources.agentSources(signal, runId, reads);
   }
 
   // -------------------------------------------------------------------------
