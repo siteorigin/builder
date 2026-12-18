@@ -2445,6 +2445,7 @@ export const PagesPanel = memo(function PagesPanel() {
                       <button
                         type="button"
                         className="link-btn"
+                        disabled={creating}
                         aria-label={asDraft ? 'Change whether it starts as a draft' : 'Change the menu links'}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {

@@ -351,7 +351,13 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       await box('Start as draft').uncheck();
       expect(await box('Header menu').isChecked()).toBe(true);
       expect(await box('Footer links').isChecked()).toBe(false);
+      // Made with both menus chosen, as they are by default: neither gets a link.
+      await box('Footer links').check();
       await box('Start as draft').check();
+      // The line over the actions in a short window says the same, and its Change goes to the draft choice.
+      expect(await form(page).locator('.pages-add-sum').textContent()).toContain('Adds a draft, with no menu links.');
+      await form(page).locator('.pages-add-sum button').dispatchEvent('click');
+      expect(await page.evaluate("document.activeElement?.closest('.pages-add-draft') !== null")).toBe(true);
       await add.click();
       await expect.poll(async () => (await edits(page)).length).toBe(1);
       const [op] = (await edits(page))[0] as [EditOperation & { type: 'page.create' }];
