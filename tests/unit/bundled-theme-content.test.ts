@@ -6,7 +6,7 @@ import { applyOperations } from '@pipeline/apply';
 import { unmarkedSource } from '@engine/shipped-copy';
 import { samplePlace } from '@pipeline/sample-content';
 import { validateState } from '@pipeline/validate';
-import { renderedContent, unlinkedButtons } from '@generator/checks';
+import { renderedContent, unlabelledButtonsAt, unlinkedButtons } from '@generator/checks';
 import { pageText } from '@generator/search';
 import { findContent, planReplace } from '@shared/find-content';
 import { shownWhenProblems } from '@shared/shown-when';
@@ -193,6 +193,23 @@ describe('another bundled theme’s sections (#3808)', () => {
       ]).state;
       expect(unlinkedButtons(linked, home(linked))).toEqual([]);
       expect(findContent(linked, 'Book a visit').map((m) => [m.field.label, m.blocked])).toEqual([['Primary button label', undefined]]);
+    });
+  });
+
+  it('asks for the label of a bundled theme’s button that has somewhere to go', async () => {
+    const pack = secondTheme(['hero.split', 'features.grid']);
+    await withSecondTheme(pack, () => {
+      const { state, placed } = placedOn(pack, {
+        'hero.split': { secondaryLabel: '', secondaryLink: { type: 'url', target: 'https://example.org' } }
+      });
+      const hero = placed['hero.split'];
+      expect(unlabelledButtonsAt(state, home(state), hero)).toEqual([{ nodeId: hero, label: { prop: 'secondaryLabel' } }]);
+      const grid = placed['features.grid'];
+      const items = node(state, grid).props.items as Array<Record<string, unknown>>;
+      items[0] = { ...items[0], linkLabel: '', link: { type: 'url', target: 'https://example.org/guide' } };
+      expect(unlabelledButtonsAt(state, home(state), grid)).toEqual([
+        { nodeId: grid, label: { prop: 'items', itemId: items[0].id, field: 'linkLabel' } }
+      ]);
     });
   });
 

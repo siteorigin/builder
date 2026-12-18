@@ -10,10 +10,19 @@ import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
-import { footerSocialUnlinked, unlinkedButtons, unlinkedMenuLinks, unlinkedSocialLinks } from '@generator/checks';
+import { footerSocialUnlinked, unlabelledButtonsAt, unlinkedButtons, unlinkedMenuLinks, unlinkedSocialLinks } from '@generator/checks';
 import { linkSvelte } from '@generator/runtime-files';
 import { unlinkedButtonWarnings, unlinkedMenuLinkWarnings } from '../../src/main/export';
-import { hideAt, hideButtonOp, unlinkedAt, unlinkedField, unlinkedNote } from '../../src/renderer/src/lib/unlinked';
+import {
+  hideAt,
+  hideButtonOp,
+  unlabelledAt,
+  unlabelledNote,
+  unlinkedAt,
+  unlinkedField,
+  unlinkedNote,
+  UNLABELLED_NOTE
+} from '../../src/renderer/src/lib/unlinked';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 import { bannerDesign, heroDesign, pricingDesign, sectionDesign } from './fixtures/unlinked-buttons-designs';
 
@@ -1068,5 +1077,66 @@ describe('footer social links without a profile (#4049)', () => {
     const social = [{ id: 'x', label: 'X', link: { type: 'none', target: '' } }];
     expect(footerSocialUnlinked(s, s.components[header.definitionId], { social })).toEqual([]);
     expect(footerSocialUnlinked(s, s.components[footer.definitionId], { social })).toEqual([{ itemId: 'x', label: 'X' }]);
+  });
+});
+
+describe('buttons with a destination waiting for a label', () => {
+  const email = { type: 'email', target: 'repairs@spoke.example' };
+  const waiting = (s: ProjectState, node: InstanceNode) => unlabelledButtonsAt(s, home(s), node.id).map((b) => b.label);
+
+  it('asks for the label once a centered hero’s button has somewhere to go, until it has words or loses its link', () => {
+    const s = fresh();
+    const hero = place(s, s.components[installComponent(s, 'hero.centered')]);
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    // Untouched optional buttons stay quiet.
+    expect(waiting(s, hero)).toEqual([]);
+    hero.props.secondaryLink = email;
+    expect(waiting(s, hero)).toEqual([{ prop: 'secondaryLabel' }]);
+    const found = unlabelledAt(s, owner, hero.id);
+    expect(unlabelledNote(found, 'secondaryLabel')).toBe(UNLABELLED_NOTE);
+    expect(unlabelledNote(found, 'primaryLabel')).toBeUndefined();
+    // Nothing is reported to Project health or export: an empty label is how a button is hidden.
+    expect(unlinkedButtons(s, home(s)).filter((b) => b.nodeId === hero.id)).toEqual([]);
+    hero.props.secondaryLabel = '  ';
+    expect(waiting(s, hero)).toEqual([{ prop: 'secondaryLabel' }]);
+    hero.props.secondaryLabel = 'Ask for a quote';
+    expect(waiting(s, hero)).toEqual([]);
+    hero.props.secondaryLabel = '';
+    hero.props.secondaryLink = { type: 'none', target: '' };
+    expect(waiting(s, hero)).toEqual([]);
+  });
+
+  it('finds a button in a design, also when the group holding only it collapses', () => {
+    const s = fresh();
+    const def = heroDesign(s);
+    const actions = def.tree!.nodes.actions as { collapseEmpty?: boolean };
+    const hero = place(s, def, { primaryLabel: '', secondaryLabel: '', secondaryLink: email });
+    expect(waiting(s, hero)).toEqual([{ prop: 'secondaryLabel' }]);
+    actions.collapseEmpty = true;
+    expect(waiting(s, hero)).toEqual([{ prop: 'secondaryLabel' }]);
+  });
+
+  it('leaves quiet a link the component starts with, and a button no label would show', () => {
+    const s = fresh();
+    const def = heroDesign(s);
+    (def.properties.secondaryLink as { default: unknown }).default = email;
+    const hero = place(s, def, { secondaryLabel: '' });
+    expect(waiting(s, hero)).toEqual([]);
+    hero.props.secondaryLink = { type: 'email', target: 'sales@spoke.example' };
+    expect(waiting(s, hero)).toEqual([{ prop: 'secondaryLabel' }]);
+    // Without the condition on its words, the button is drawn whether it has them or not.
+    delete def.tree!.nodes.secondary.when;
+    expect(waiting(s, hero)).toEqual([]);
+  });
+
+  it('names the one pricing card’s label, by its item', () => {
+    const { s, pricing } = withPricing();
+    const def = s.components[pricing.definitionId];
+    const plans = structuredClone(pricing.props.plans ?? (def.properties.plans as { default: unknown }).default) as Array<
+      Record<string, unknown>
+    >;
+    plans[1] = { ...plans[1], actionLabel: '', actionLink: email };
+    pricing.props.plans = plans;
+    expect(waiting(s, pricing)).toEqual([{ prop: 'plans', itemId: plans[1].id, field: 'actionLabel' }]);
   });
 });

@@ -350,6 +350,30 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     expect(await sent()).toEqual([{ type: 'instance.setProp', owner, nodeId: hero.id, prop: 'primaryLabel', value: '' }]);
   });
 
+  it('asks for a label under the empty field once a button has somewhere to go (#6845)', async () => {
+    const hint = 'Add a label to show this button to visitors.';
+    const email = { type: 'email' as const, target: 'repairs@spoke.example' };
+    const set = (prop: string, value: unknown) => ({ type: 'instance.setProp' as const, owner, nodeId: hero.id, prop, value });
+    const waiting = applyOperations(state, [set('secondaryLabel', ''), set('secondaryLink', email)]).state;
+    // From the Actions around it, and in the section's own Content: under the label, nowhere else.
+    for (const [selection, at] of [
+      [part('actions'), 'part-content'],
+      [section, 'content']
+    ] as const) {
+      await show(selection, waiting, at === 'content' ? 'content' : 'part-style');
+      if (at === 'content') await open(at);
+      const content = page.locator(`[data-section="${at}"]`);
+      expect(await content.locator('[data-field="secondaryLabel"]').innerText()).toContain(hint);
+      expect(await content.getByText(hint).count()).toBe(1);
+      if (process.env.SHOTS) await content.screenshot({ path: `${process.env.SHOTS}/${at}.png` });
+    }
+    // A label, or no link, and there is nothing to ask for.
+    for (const quiet of [set('secondaryLabel', 'Ask for a quote'), set('secondaryLink', { type: 'none', target: '' })]) {
+      await show(part('actions'), applyOperations(waiting, [quiet]).state);
+      expect(await page.getByText(hint).count()).toBe(0);
+    }
+  });
+
   it('keeps the Text section for a part that shows only text', async () => {
     await show(part('heading'));
     const order = await sections();

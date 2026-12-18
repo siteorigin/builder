@@ -33,7 +33,7 @@ import { detailPlaces } from '@engine/business-details';
 import type { FocusImage } from '../FocusEditor';
 import { resolveRef } from '@shared/model';
 import { partInInteractionGroup } from '@shared/interaction-groups';
-import { unlinkedAt, unlinkedField, hideAt, unlinkedNote, hideButtonOp } from '../../lib/unlinked';
+import { unlinkedAt, unlinkedField, unlabelledAt, unlabelledNote, hideAt, unlinkedNote, hideButtonOp } from '../../lib/unlinked';
 import { EntrySourceNote } from '../CollectionListControls';
 import { entryAt } from '../../lib/entry-source';
 import { detailNote, rowDetailPlace } from './detail-note';
@@ -250,6 +250,8 @@ export function CodePartInspector({
     : undefined;
   // A button whose link is set here and goes nowhere: said under its link, as in the placement's Content.
   const unlinked = linkProps.length ? unlinkedAt(state, owner, inst.id) : [];
+  // A button left out only for want of its label: said under the label.
+  const unlabelled = textProps.length || itemFields.length ? unlabelledAt(state, owner, inst.id) : [];
   const unlinkedOf = (prop: string) => {
     const found = unlinkedField(unlinked, prop);
     if (!found) return {};
@@ -386,7 +388,7 @@ export function CodePartInspector({
                     read={() => readProp(owner, inst.id, prop)}
                     alive={propAlive(owner, inst.id, prop)}
                     typedAt={parent}
-                    hint={detailHint(prop)}
+                    hint={unlabelledNote(unlabelled, prop) ?? detailHint(prop)}
                     {...(schema.type === 'link' ? unlinkedOf(prop) : {})}
                   />
                 </CountsLinks.Provider>
@@ -415,14 +417,15 @@ export function CodePartInspector({
                             return row && list ? { value: row[f], revision: list.revision } : undefined;
                           }}
                           hint={
+                            unlabelledNote(unlabelled, itemList!, itemId!, f) ??
                             // A page card's text says where it comes from, and then what Site details replaces.
-                            detail && teaser?.hint ? (
+                            (detail && teaser?.hint ? (
                               <>
                                 {teaser.hint} {detail}
                               </>
                             ) : (
                               (detail ?? teaser?.hint)
-                            )
+                            ))
                           }
                           placeholder={teaser?.placeholder}
                         />
