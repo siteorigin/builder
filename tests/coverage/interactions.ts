@@ -4561,11 +4561,24 @@ export const INTERACTIONS: Interaction[] = [
     area: 'preview',
     intent: 'Check the page at phone and tablet widths',
     start: 'Business site Home',
-    routes: ['toolbar:Phone', 'toolbar:Width', 'canvas:frame edge', 'command:wide', 'command:desktop', 'command:tablet', 'command:phone'],
+    routes: [
+      'toolbar:Phone',
+      'toolbar:Width',
+      'canvas:frame edge',
+      'command:wide',
+      'command:desktop',
+      'command:tablet',
+      'command:phone',
+      'command:size-narrower',
+      'command:size-wider',
+      'menu:View > Narrower Preview Size',
+      'menu:View > Wider Preview Size'
+    ],
     outcome:
-      'The frame takes the chosen width from the toolbar, the command menu, a dragged edge or arrow keys, remembers it, and keeps the selected section in view; none of it changes the project',
+      'The frame takes the chosen width from the toolbar, the command menu, the View menu, a dragged edge or arrow keys, or steps to the next size with Mod+Shift+H and Mod+Shift+O, remembers it, and keeps the selected section in view; none of it changes the project',
     scenario: 'Business starter · none',
     proof: [
+      { test: 'tests/unit/canvas-keys.test.ts', kind: 'unit' },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the preview width and zoom are remembered wherever they are chosen' },
       {
         test: 'tests/e2e/actions.mjs',

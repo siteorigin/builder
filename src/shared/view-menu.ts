@@ -17,11 +17,21 @@ export type ViewMenuAction =
   | 'zoom-out'
   | 'zoom-fit'
   | 'zoom-100'
+  // The next preview size down or up (#6985).
+  | 'size-narrower'
+  | 'size-wider'
   // Edit → Find and Replace… (#4141): the editor's too, so it takes the same road.
   | 'find-replace';
 
-/** The View menu's canvas zoom actions (#4198). */
-export const CANVAS_ZOOM_ACTIONS = ['zoom-in', 'zoom-out', 'zoom-fit', 'zoom-100'] as const satisfies readonly ViewMenuAction[];
+/** The View menu's canvas zoom (#4198) and preview size (#6985) actions. */
+export const CANVAS_VIEW_ACTIONS = [
+  'zoom-in',
+  'zoom-out',
+  'zoom-fit',
+  'zoom-100',
+  'size-narrower',
+  'size-wider'
+] as const satisfies readonly ViewMenuAction[];
 
 /**
  * What the editor's page says is open over its screen, for the menu (#4119): no dialog, the Command menu alone (#4195),

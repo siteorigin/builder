@@ -304,6 +304,8 @@ const GUEST_COMMANDS: ReadonlySet<string> = new Set([
   'desktop',
   'tablet',
   'phone',
+  'size-narrower',
+  'size-wider',
   // The canvas's zoom (#4198) and its column grid (#4514): the guest's own view of it.
   'zoom-in',
   'zoom-out',

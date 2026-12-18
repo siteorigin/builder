@@ -380,6 +380,25 @@ await pressOnPage('1');
 await fitted();
 await pressOnPage('P');
 await modeIs('Edit');
+// The preview size steps one preset per press (#6985), from the page and the editor, from a width between two presets.
+const previewIs = (width) =>
+  eventually(async () => assert.equal(await toolbar.locator('.width-input').inputValue(), String(width), `the preview is ${width}px`));
+await toolbar.locator('.width-input').fill('1000');
+await toolbar.locator('.width-input').press('Enter');
+await previewIs(1000);
+await win.locator('.frame-box iframe').evaluate((f) => f.contentWindow.focus());
+await pressOnPage('H');
+await previewIs(834);
+await win.waitForTimeout(300);
+await previewIs(834);
+await pressOnPage('O');
+await previewIs(1280);
+await combinedZoom.focus();
+await win.keyboard.press(`${MOD}+Shift+KeyO`);
+await previewIs(1920);
+await win.keyboard.press(`${MOD}+Shift+KeyO`);
+await win.keyboard.press(`${MOD}+Shift+KeyH`);
+await previewIs(1280);
 assert.deepEqual(await page.evaluate(() => window.__keysSeen), [], 'the page never sees the canvas’s keys');
 await button('App').click();
 await win.getByRole('menuitem', { name: 'App settings…' }).click();

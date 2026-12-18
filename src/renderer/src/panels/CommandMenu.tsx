@@ -193,6 +193,7 @@ import { backToAuthor, viewAsRole } from '../lib/view-as';
 import { guestCanSend } from '@shared/seoHandoff';
 import { Tooltip } from '../components/Tooltip';
 import { WideMonitor } from '../components/WideMonitor';
+import { designVariationsShown } from '../lib/design-variations';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 
 /**
@@ -394,8 +395,9 @@ const SHORT_SEARCH = 3;
 const REST_LEAD = ['find', 'preview', 'styles', 'settings:site', 'publish-changes', 'export', 'ai', 'outline'];
 /** At most this many things to insert are listed unavailable when Content mode leaves them out, so a search names them without a wall of them. */
 const LOCKED_INSERTS = 3;
-/** The commands that preview at a preset width, by the preset's name: Wide desktop, Desktop, Tablet and Phone. */
-const isPresetCommand = (id: string) => Object.hasOwn(VIEWPORT_PRESETS, id);
+/** The commands that preview at a preset width: by the preset's name (Wide desktop, Desktop, Tablet and Phone), or the
+ *  next one narrower or wider (#6985). */
+const isPresetCommand = (id: string) => Object.hasOwn(VIEWPORT_PRESETS, id) || id === 'size-narrower' || id === 'size-wider';
 /** Showing a panel and previewing at a width are a click away in the window: at rest they are found by name. */
 // A platform's ways in, and each narrower import tool (#5458), are found by name: a row each would bury the rest.
 const restLeftOut = (id: string) => id.startsWith('panel:') || id.startsWith('import:') || isPresetCommand(id);
@@ -1443,6 +1445,30 @@ export function CommandMenu() {
       },
       { id: 'tablet', label: 'Preview at tablet width', group: 'View', icon: <Tablet />, run: () => previewSize('tablet') },
       { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => previewSize('phone') },
+      // The next size down or up (#6985), after the named ones so a search for a size opens that size first. Design
+      // Variations picks its own width, so they are not offered over it.
+      ...(designVariationsShown(useStore.getState())
+        ? []
+        : [
+            {
+              id: 'size-narrower',
+              shortcut: 'sizeNarrower' as const,
+              label: 'Preview at the next narrower size',
+              keywords: 'canvas preview width screen size smaller step',
+              group: 'View',
+              icon: <Smartphone />,
+              run: () => void runCanvasCommand('size-narrower')
+            },
+            {
+              id: 'size-wider',
+              shortcut: 'sizeWider' as const,
+              label: 'Preview at the next wider size',
+              keywords: 'canvas preview width screen size bigger larger step',
+              group: 'View',
+              icon: <WideMonitor />,
+              run: () => void runCanvasCommand('size-wider')
+            }
+          ]),
       {
         id: 'export',
         shortcut: 'publish',

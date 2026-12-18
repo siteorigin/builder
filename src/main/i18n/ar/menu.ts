@@ -40,6 +40,8 @@ export default {
   'view.zoomOut': 'تصغير',
   'view.zoomFit': 'ملاءمة النافذة',
   'view.zoom100': 'تكبير إلى 100%',
+  'view.sizeNarrower': 'حجم معاينة أضيق',
+  'view.sizeWider': 'حجم معاينة أعرض',
   'view.appZoomReset': 'إعادة تعيين تكبير التطبيق',
   'view.appZoomIn': 'زيادة تكبير التطبيق',
   'view.appZoomOut': 'تقليل تكبير التطبيق',

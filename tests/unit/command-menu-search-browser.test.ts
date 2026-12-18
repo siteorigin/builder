@@ -33,8 +33,8 @@ const ENTRY = [
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, dockOpen: false, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   // The test reads the store, and opens the menu again for the next search.
-  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, zoom: s.zoom, mode: s.mode, shareOpen: s.shareOpen, rightTab: s.rightTab, dockOpen: s.dockOpen, workspace: s.workspace, group: s.siteSettingsGroup, section: document.activeElement?.closest?.("[data-section]")?.dataset.section ?? null, focused: document.activeElement?.id || document.activeElement?.closest?.("[id]")?.id || null }; };',
-  "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, zoom: 'fit', fitScale: 63, mode: 'edit', shareOpen: false, rightTab: 'inspect', dockOpen: false, leftTab: 'pages', siteSettingsGroup: 'details' }));",
+  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, viewport: s.viewport, zoom: s.zoom, mode: s.mode, shareOpen: s.shareOpen, rightTab: s.rightTab, dockOpen: s.dockOpen, workspace: s.workspace, group: s.siteSettingsGroup, section: document.activeElement?.closest?.("[data-section]")?.dataset.section ?? null, focused: document.activeElement?.id || document.activeElement?.closest?.("[id]")?.id || null }; };',
+  "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, zoom: 'fit', fitScale: 63, viewport: 1280, styleScope: 'base', mode: 'edit', shareOpen: false, rightTab: 'inspect', dockOpen: false, leftTab: 'pages', siteSettingsGroup: 'details' }));",
   // What the project's history can step, as the main process says it (#4154).
   'window.__history = (history) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, history } })));',
   // Site settings, built once the menu opens it, so where a row lands can be read.
@@ -114,6 +114,7 @@ function withAccentedPages(state: ProjectState): ProjectState {
 
 type Seen = {
   modal: { kind: string; tab?: string; section?: string } | null;
+  viewport: number;
   zoom: number | 'fit';
   mode: string;
   shareOpen: boolean;
@@ -196,6 +197,14 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
+  it.each([
+    ['next narrower size', 834],
+    ['next wider size', 1920]
+  ] as const)('"%s" steps the preview from Desktop to %s, as its key does (#6985)', async (query, viewport) => {
+    expect((await pick(query)).viewport).toBe(viewport);
+    expect(errors).toEqual([]);
+  });
+
   it('names the keys of the canvas’s zoom and of the switch to Preview on their rows (#4198)', async () => {
     const keys = async (query: string, label: string) => {
       await page.evaluate('window.__reopen()');
@@ -212,6 +221,8 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(await keys('Zoom to fit', 'Zoom to fit the window')).toMatch(/1$/);
     expect(await keys('Zoom to 100', 'Zoom to 100%')).toMatch(/0$/);
     expect(await keys('Switch to preview', 'Switch to preview')).toMatch(/P$/);
+    expect(await keys('next narrower', 'Preview at the next narrower size')).toMatch(/H$/);
+    expect(await keys('next wider', 'Preview at the next wider size')).toMatch(/O$/);
     expect(errors).toEqual([]);
   });
 

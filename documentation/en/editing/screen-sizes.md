@@ -23,6 +23,8 @@ A picture may show only the top of the page. To check your own text or try the l
 1. Open the page in your project. Choose **Preview** on the toolbar to try the menu and links as a visitor.
 2. Choose a preview width on the toolbar. Use **Phone** (390 pixels), **Tablet** (834), **Desktop** (1280)
    or **Wide desktop** (1920). You can also enter a width in pixels to try a size in between.
+   From the keyboard, press Cmd+Shift+H (Ctrl+Shift+H on Windows and Linux) for the next narrower size and
+   Cmd+Shift+O (Ctrl+Shift+O) for the next wider one.
 3. For a responsive view of a site page, open **Zoom** (or **Zoom and preview colors** in a narrow window)
    and choose **Compare sizes**. Check the desktop, tablet and phone views together. Look for text that gets cut off or feels too small for comfortable reading on mobile.
 

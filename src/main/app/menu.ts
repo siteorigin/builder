@@ -22,7 +22,7 @@ import {
   type MenuDialogState,
   type EditorViewMenuState,
   type ViewMenuAction,
-  CANVAS_ZOOM_ACTIONS
+  CANVAS_VIEW_ACTIONS
 } from '@shared/view-menu';
 import { createMenuPopups } from '../app-menu-popup';
 import { windowChrome, popupPoint } from '@shared/window-chrome';
@@ -261,7 +261,7 @@ export function buildMenu() {
       action === 'edit' ||
       action === 'preview' ||
       action === 'open-in-browser' ||
-      (CANVAS_ZOOM_ACTIONS as readonly string[]).includes(action);
+      (CANVAS_VIEW_ACTIONS as readonly string[]).includes(action);
     if (canvasAction && current.view.mode === 'other') return;
     if (action === 'open-in-browser' && current.guestRole) return;
     if (action === 'find-replace' && current.view.findBlocked) return;

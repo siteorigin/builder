@@ -137,7 +137,9 @@ export type ViewMenuItemId =
   | 'view-zoom-in'
   | 'view-zoom-out'
   | 'view-zoom-fit'
-  | 'view-zoom-100';
+  | 'view-zoom-100'
+  | 'view-size-narrower'
+  | 'view-size-wider';
 
 /**
  * Whether each of the menu's editor items is offered, and checked, for the mounted editor's state (`null`: no
@@ -174,7 +176,10 @@ export function viewMenuItems(
     'view-zoom-in': item(modeAvailable, false),
     'view-zoom-out': item(modeAvailable, false),
     'view-zoom-fit': item(modeAvailable, false),
-    'view-zoom-100': item(modeAvailable, false)
+    'view-zoom-100': item(modeAvailable, false),
+    // The preview's size (#6985), a guest's too: a step past the narrowest or widest does nothing.
+    'view-size-narrower': item(modeAvailable, false),
+    'view-size-wider': item(modeAvailable, false)
   };
 }
 
@@ -460,6 +465,21 @@ export function appMenuTemplate(
         enabled: viewItems['view-zoom-100'].enabled,
         ...canvasKey('zoom-100'),
         click: actions.view('zoom-100')
+      },
+      { type: 'separator' },
+      {
+        id: 'view-size-narrower',
+        label: t('menu.view.sizeNarrower'),
+        enabled: viewItems['view-size-narrower'].enabled,
+        ...canvasKey('size-narrower'),
+        click: actions.view('size-narrower')
+      },
+      {
+        id: 'view-size-wider',
+        label: t('menu.view.sizeWider'),
+        enabled: viewItems['view-size-wider'].enabled,
+        ...canvasKey('size-wider'),
+        click: actions.view('size-wider')
       },
       { type: 'separator' },
       ...(developer

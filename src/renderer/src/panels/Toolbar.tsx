@@ -50,7 +50,14 @@ import { handoverNote, handoverPublication } from '@shared/handover-note';
 import { commentModeOn, pagePins, toggleCommentMode } from '../lib/comment-pins';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { CANVAS_SHORTCUTS, shortcutHint, type CanvasCommand } from '@shared/shortcuts';
-import { VIEWPORT_PRESETS, VIEWPORT_PRESET_NAMES, presetForWidth, scopeForWidth, type ViewportPreset } from '@shared/styles';
+import {
+  VIEWPORT_PRESETS,
+  VIEWPORT_PRESET_NAMES,
+  neighbourPreset,
+  presetForWidth,
+  scopeForWidth,
+  type ViewportPreset
+} from '@shared/styles';
 import { isContainerScope } from '@shared/types';
 import { projectDisplayName } from '@shared/project-name';
 import {
@@ -76,6 +83,7 @@ import { dismissTooltip, Tooltip } from '../components/Tooltip';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
 import { openAddPage, selectPage, setMode } from '../lib/actions';
 import { runCanvasCommand, toggleSizeCompare } from '../lib/canvas-commands';
+import { designVariationsShown } from '../lib/design-variations';
 import { sizeCompareAllowed } from '../lib/size-compare';
 import { pageMenuItems } from '../lib/page-switch';
 import { collectionPageMenuItems, collectionPages, indexRowId } from '../lib/collection-pages';
@@ -182,6 +190,7 @@ export function Toolbar() {
   const viewAsHeld = useStore(viewAsUnavailable);
   const pageId = useStore((s) => s.pageId);
   const viewport = useStore((s) => s.viewport);
+  const variations = useStore(designVariationsShown);
   const zoom = useStore((s) => s.zoom);
   // Component Studio's board on screen (a theme component shown over it unmounts it): it zooms its own frames.
   const boardOpen = useStore((s) => !!s.definitionMode?.studio?.board && !componentPreviewShown(s));
@@ -516,6 +525,9 @@ export function Toolbar() {
   const state = snap.state;
   const page = pageId ? state.pages[pageId] : null;
   const preset = presetForWidth(viewport);
+  // The sizes one key press away (#6985). Design Variations over the canvas takes neither key.
+  const narrower = variations ? null : neighbourPreset(viewport, 'narrower');
+  const wider = variations ? null : neighbourPreset(viewport, 'wider');
   // Choosing a preview size also chooses what the Style section styles (previewSize), in Preview as in Edit: Phone and
   // Tablet and Wide desktop that size alone, Desktop all sizes unless Desktop alone is being styled. A container width
   // being edited stays.
@@ -1344,6 +1356,8 @@ export function Toolbar() {
               }}
               options={(['wide', 'desktop', 'tablet', 'phone'] as const).map((size) => ({
                 value: size,
+                // The size one press away names the key that gets there (#6985).
+                shortcut: size === narrower ? ('sizeNarrower' as const) : size === wider ? ('sizeWider' as const) : undefined,
                 icon: presetIcon(size, PRESET_GLYPHS[size]),
                 name: VIEWPORT_PRESET_NAMES[size],
                 tip: presetTip(size)

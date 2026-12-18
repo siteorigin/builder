@@ -42,6 +42,8 @@ export default {
   'view.zoomOut': 'Zoom Out',
   'view.zoomFit': 'Fit to Window',
   'view.zoom100': 'Zoom to 100%',
+  'view.sizeNarrower': 'Narrower Preview Size',
+  'view.sizeWider': 'Wider Preview Size',
   'view.appZoomReset': 'Reset App Zoom',
   'view.appZoomIn': 'Increase App Zoom',
   'view.appZoomOut': 'Decrease App Zoom',
