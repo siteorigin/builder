@@ -100,6 +100,9 @@ describe('Stop and keep (#6943)', () => {
     const statuses = env.statuses();
     expect(statuses.some((s) => s.status === 'stopping')).toBe(false);
     expect(statuses.filter((s) => s.keeping).map((s) => s.status)).toEqual(['running', 'validating']);
+    // Its working time is said until it is stopped, and not while what it did is checked and kept (#6942).
+    expect(statuses.find((s) => s.status === 'running')).toHaveProperty('workingSince');
+    expect(statuses.filter((s) => s.keeping && s.workingSince !== undefined)).toEqual([]);
     expect(statuses.at(-1)).toMatchObject({ status: 'partial' });
     expect(statuses.at(-1)).not.toHaveProperty('keeping');
     expect(JSON.stringify(home(env.session))).not.toBe(before);

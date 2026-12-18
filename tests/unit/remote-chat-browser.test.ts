@@ -447,6 +447,10 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     const keep = strip.getByRole('button', { name: 'Stop and keep' });
     const undo = strip.getByRole('button', { name: 'Stop and undo' });
     const stops = () => page!.evaluate('window.__stops.map((s) => s.args)');
+    await page!.evaluate(
+      '(() => { const s = window.__store; s.setState({ remoteAi: { ...s.getState().remoteAi, workingSince: Date.now() - 90000 } }); })()'
+    );
+    expect(await strip.locator('.run-elapsed').innerText()).toBe('Working for 1 minute');
     await keep.click();
     expect(await stops()).toEqual([['j1', 'run-1', 'keep']]);
     // Said aloud, and shown at once, before the host says so: the one left is Stop and undo.

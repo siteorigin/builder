@@ -326,8 +326,9 @@ export class Orchestrator extends ConversationStore {
 
   private setStatus(run: ActiveRun, status: RunStatus) {
     run.status = status;
-    // Only these are work, and never after Stop, whose way out may still report a check (#6942).
-    const working = ['preparing', 'running', 'validating', 'repairing'].includes(status) && !run.abort.signal.aborted;
+    // Only these are work, and never after either Stop, whose way out may still report a check (#6942).
+    const stopped = run.keeping || run.abort.signal.aborted;
+    const working = ['preparing', 'running', 'validating', 'repairing'].includes(status) && !stopped;
     if (working) run.workingSince ??= Date.now() - (run.workedMs ?? 0);
     else if (run.workingSince !== undefined) {
       run.workedMs = Date.now() - run.workingSince;

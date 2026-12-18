@@ -738,7 +738,7 @@ export function RemoteChat() {
         </span>
         <span className="run-phase">
           {phase}
-          <WorkingFor since={stopping || waiting || hostAway ? undefined : ai?.workingSince} />
+          <WorkingFor since={stopping || keeping || waiting || hostAway ? undefined : ai?.workingSince} />
         </span>
         {about && (
           <span className={`run-target${about.reach ? ` ${about.reach}` : ''}`}>
