@@ -1,9 +1,23 @@
 /** A failed step a later step made after all reads as tried again in the turn's steps, unless the turn failed (#6941). */
-import { describe, expect, it } from 'vitest';
-import { createElement } from 'react';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createElement, type FunctionComponent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ChatActivity } from '@shared/api';
-import { RETRIED, Steps, shownDetail } from '../../src/renderer/src/panels/chat/TurnParts';
+
+/** Renderer code, outside the Node type-check project: loaded by path at run time. */
+const TURN_PARTS = '../../src/renderer/src/panels/chat/TurnParts';
+type StepsProps = { items: ChatActivity[]; failed?: boolean; stopped?: boolean };
+let RETRIED: string;
+let Steps: FunctionComponent<StepsProps>;
+let shownDetail: (a: ChatActivity, failed?: boolean, stopped?: boolean) => string | undefined;
+
+beforeAll(async () => {
+  ({ RETRIED, Steps, shownDetail } = (await import(/* @vite-ignore */ TURN_PARTS)) as {
+    RETRIED: typeof RETRIED;
+    Steps: typeof Steps;
+    shownDetail: typeof shownDetail;
+  });
+});
 
 const refused: ChatActivity = {
   id: 'a1',
