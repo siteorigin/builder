@@ -249,7 +249,7 @@ export function visitorPrints(state: ProjectState, provider: string | null): Vis
 }
 
 /** The shared header's or footer's form as a page has it, for what an export shows and where (ExportedForms.reach). */
-const reachOf = (p: Pick<VisitorPlace, 'owner' | 'nodeId'>, route: string) => `${p.owner.id}:${p.nodeId}:${route}`;
+const reachOf = (p: Pick<VisitorPlace, 'owner' | 'nodeId'>, route = '') => `${p.owner.id}:${p.nodeId}:${route}`;
 
 /**
  * Where the forms in a website export of `state` send (#6859): only of a goal whose every place can send from those
@@ -266,8 +266,10 @@ export function exportedPrints(state: ProjectState, host?: ExportedForms['host']
     for (const p of places) {
       if (p.owner.kind !== 'shell') continue;
       const pages = pagesShowing(live, p.owner.id as 'header' | 'footer', p.nodeId);
-      // With no page of its own showing it, it is reached from an entry's.
-      for (const page of pages.length ? pages : p.at ? [p.at] : []) reach.add(reachOf(p, page.route));
+      // With no page showing it, it is reached from any entry's; with no entry either, only from an archive.
+      const shown = pages.length ? pages : siteEntries(live);
+      for (const { route } of shown) reach.add(reachOf(p, route));
+      if (!shown.length) reach.add(reachOf(p));
     }
   }
   return reach.size ? { ...out, reach: [...reach] } : out;
@@ -275,8 +277,7 @@ export function exportedPrints(state: ProjectState, host?: ExportedForms['host']
 
 /** Whether an export has the goal's forms as they are now, each shared one on the page a visitor is sent to for it too. */
 const exportHas = (exported: ExportedForms | undefined, goal: VisitorGoal, places: readonly VisitorPlace[], print: string): boolean =>
-  exported?.[goal] === print &&
-  places.every((p) => p.owner.kind !== 'shell' || !p.at || !!exported.reach?.includes(reachOf(p, p.at.route)));
+  exported?.[goal] === print && places.every((p) => p.owner.kind !== 'shell' || !!exported.reach?.includes(reachOf(p, p.at?.route)));
 
 /** The goal the route follows: the owner's choice while the site still shows that kind, else the only kind it shows. */
 export function chosenGoal(goals: readonly VisitorGoal[], record: VisitorActionRecord | undefined): VisitorGoal | null {

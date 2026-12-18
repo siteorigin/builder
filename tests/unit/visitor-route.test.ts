@@ -169,6 +169,17 @@ describe('the editor’s record of the form’s route (#5878)', () => {
     expect(lib.currentRoute()!.stage).toBe('confirmed');
   });
 
+  it('works the route out again for an export that shows the same footer form on another page (#6859)', () => {
+    const state = createStarterState('blank', 'Harbour Plumbing', false);
+    const form = makeInstance(state.components[installComponent(state, 'contact.form')], QUOTES);
+    state.site.shell.footer.nodes[form.id] = form;
+    state.site.shell.footer.rootIds.push(form.id);
+    const files = exportedPrints(state);
+    expect(files.reach).toEqual([`footer:${form.id}:/`]);
+    expect(lib.routeFor(state, undefined, 'exported', null, files).stage).toBe('exported');
+    expect(lib.routeFor(state, undefined, 'exported', null, { ...files, reach: [`footer:${form.id}:/about/`] }).stage).toBe('unexported');
+  });
+
   it('works the route out again once a scheduled entry’s time comes, whose form the exported files don’t have (#6859)', () => {
     const { state: quotes } = site(QUOTES);
     const state = applyOperations(quotes, [

@@ -320,6 +320,34 @@ describe('the plumber’s quote form (#5878)', () => {
     }
   );
 
+  it('follows a footer form no page shows to the entries, and to an archive alone (#6859)', () => {
+    const { s } = newsletter();
+    for (const tree of [s.pages[s.site.homePageId], s.pages.pg_subscribe, s.pages.pg_contact, s.collections.editions.settings.template!]) {
+      tree.nodes = {};
+      tree.rootIds = [];
+    }
+    place(s, s.site.shell.footer, 'contact.form', QUOTES);
+    const exported = record(s, { online: true, outcome: 'exported' });
+    const onPages = exportedPrints(s);
+    for (const page of Object.values(s.pages)) page.showFooter = false;
+    const files = exportedPrints(s);
+    const route = () => visitorPlaces(s, 'contact')[0].at?.route;
+    const first = route();
+    expect(first).toMatch(/^\/editions\//);
+    expect(stageOf(s, exported, null, onPages)).toBe('unexported');
+    expect(stageOf(s, exported, null, files)).toBe('exported');
+    // The first edition taken down: the next one is in the files too.
+    const at = Object.values(s.collections.editions.entries).find((e) => first!.includes(e.slug))!;
+    at.draft = true;
+    expect(route()).not.toBe(first);
+    expect(stageOf(s, exported, null, files)).toBe('exported');
+    // None left: only the archive shows it, which is no page these files were known to have it on.
+    for (const e of Object.values(s.collections.editions.entries)) e.draft = true;
+    expect(route()).toBeUndefined();
+    expect(stageOf(s, exported, null, files)).toBe('unexported');
+    expect(stageOf(s, exported)).toBe('exported');
+  });
+
   it('takes exported files’ forms as the host they were made for can (#6859)', () => {
     const { s } = plumbing({ provider: 'netlify', formName: 'quotes' });
     const exported = record(s, { online: true, outcome: 'exported' });
