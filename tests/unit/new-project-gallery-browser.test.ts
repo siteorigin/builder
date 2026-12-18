@@ -572,6 +572,8 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // A search at any number of designs (#5146): focus starts in it, over the catalogue's default first.
     await expect.poll(focused).toBe('Search theme designs');
     expect(await page.getByRole('combobox', { name: 'Search theme designs' }).count()).toBe(1);
+    // The field names no example word: whatever themes and filters are on, none is sure to find a design (#6834).
+    expect(await page.getByRole('combobox', { name: 'Search theme designs' }).getAttribute('placeholder')).toBe('Search designs');
     // The Sort's orders, read from its list (once focus has been seen to start in the search).
     await sortFacet().click();
     expect(await page.getByRole('listbox', { name: 'Sort' }).locator('.option-select-name').allInnerTexts()).toEqual(['Hot', 'Name']);
