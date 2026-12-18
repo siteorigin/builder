@@ -422,6 +422,14 @@ describe('exporting the editable project with published content only (#2140)', (
     // The design it was asked for on (#5406), as a whole count.
     expect(sourceExportOptions({ publishedOnly: true, designSeen: 3 })).toEqual({ publishedOnly: true, designSeen: 3 });
     expect(sourceExportOptions({ designSeen: 0 })).toEqual({ designSeen: 0 });
+    // The copy alone in Content mode (#6992), with or without the other options.
+    expect(sourceExportOptions({ lockDesign: true })).toEqual({ lockDesign: true });
+    expect(sourceExportOptions({ lockDesign: false })).toEqual({});
+    expect(sourceExportOptions({ publishedOnly: true, lockDesign: true, designSeen: 2 })).toEqual({
+      publishedOnly: true,
+      lockDesign: true,
+      designSeen: 2
+    });
     for (const bad of [
       'published',
       1,
@@ -429,6 +437,8 @@ describe('exporting the editable project with published content only (#2140)', (
       new Map([['publishedOnly', true]]),
       { publishedOnly: 'yes' },
       { publishedOnly: true, extra: 1 },
+      { lockDesign: 'yes' },
+      { lockDesign: 1 },
       { designSeen: -1 },
       { designSeen: '3' }
     ])

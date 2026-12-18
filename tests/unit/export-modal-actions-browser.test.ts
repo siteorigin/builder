@@ -1112,16 +1112,50 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
   });
 
-  it('says beside the export-only switch that Content mode locks the open project now, not only the copy (#5249)', async () => {
-    await open(1480, 920, { quiet: true, bridge: SOURCE_BRIDGE });
+  it('locks the design of the exported copy alone, changing nothing of the open project (#6992)', async () => {
+    // Every change of the open project's own mode recorded: none is made from here.
+    const bridge = SOURCE_BRIDGE.replace(
+      "key === 'reviewEditions' ?",
+      "key === 'setEditingMode' ? async (...a) => ((window.__modeCalls ??= []).push(a), { ok: true }) : key === 'reviewEditions' ?"
+    );
     const described = async (name: string) => {
       const ids = ((await page.getByRole('switch', { name }).getAttribute('aria-describedby')) ?? '').split(' ').filter(Boolean);
       return (await Promise.all(ids.map((id) => page.locator(`[id="${id}"]`).textContent()))).join(' ');
     };
-    expect(await described('Lock design')).toBe(
-      'Locks this project’s design now, not only the export: only words, pictures, SEO and posts can change.'
+    const name = 'Lock design in the exported copy';
+    await open(1480, 920, { quiet: true, bridge });
+    const card = page.locator('.export-card.secondary');
+    const lock = page.getByRole('switch', { name });
+    expect(await lock.isChecked()).toBe(false);
+    expect(await lock.isDisabled()).toBe(false);
+    expect(await described(name)).toBe('Only words, pictures, SEO and posts can change in the copy. This project stays as it is.');
+    await lock.click();
+    expect(await lock.isChecked()).toBe(true);
+    await card.click();
+    await page.waitForFunction('window.__sourceCalls.length === 1');
+    // With Published content only, both go.
+    await page.getByRole('switch', { name: 'Published content only' }).click();
+    await card.click();
+    await page.waitForFunction('window.__sourceCalls.length === 2');
+    expect(await page.evaluate('window.__sourceCalls')).toEqual([
+      '["folder",null,{"lockDesign":true}]',
+      '["folder",null,{"publishedOnly":true,"lockDesign":true}]'
+    ]);
+    expect(await page.evaluate('window.__modeCalls ?? []')).toEqual([]);
+
+    // A project already locked hands its lock on to every copy: shown, not changed, here, and nothing extra is asked for.
+    const locked = createStarterState('blank', 'Test Studio', false);
+    locked.manifest.editingMode = 'content';
+    await open(1480, 920, { quiet: true, bridge, state: locked });
+    expect(await lock.isChecked()).toBe(true);
+    expect(await lock.isDisabled()).toBe(true);
+    expect(await described(name)).toBe(
+      'This project’s design is locked, so the copy opens locked too. Unlock it in Site settings › Project.'
     );
-    expect(await described('Published content only')).not.toContain('this project');
+    await page.locator('.export-card.secondary').click();
+    await page.waitForFunction('window.__sourceCalls.length === 1');
+    expect(await page.evaluate('window.__sourceCalls')).toEqual(['["folder"]']);
+    expect(await page.evaluate('window.__modeCalls ?? []')).toEqual([]);
   });
 
   it('holds back the published-only editable export, as the website, while a published page links to a draft (#2140)', async () => {

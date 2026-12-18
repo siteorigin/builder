@@ -535,17 +535,6 @@
   .export-pages-gate {
     padding: 0 2px;
   }
-  /* Content mode (#2403), beside the editable project it travels with: the open project's own setting, so it stands
-     apart from the export's options under a divider. Its heading names the group for assistive technology only: a
-     visible one would push the export cards out of reach in a short window (#1112), and the switch's own label and hint
-     already say it is this project's setting. */
-  .export-content-mode {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding-top: 8px;
-    border-top: 1px solid var(--border);
-  }
   .export-choice-head {
     display: flex;
     align-items: center;

@@ -134,13 +134,12 @@ describe('Content mode in an editable export', () => {
       expect((await c.trustAndOpen(dir)).ok).toBe(true);
       // A change in History, so a lock that went through History would show.
       const at = heading(c.snapshot()!.state);
-      expect((await c.apply({ operations: [{ type: 'instance.setProp', ...at, value: 'Spring hours' }] }, { label: 'Edit heading' }))?.ok).toBe(
-        true
-      );
+      expect(
+        (await c.apply({ operations: [{ type: 'instance.setProp', ...at, value: 'Spring hours' }] }, { label: 'Edit heading' }))?.ok
+      ).toBe(true);
       return { c, dir };
     };
-    const manifestOf = (dir: string) =>
-      JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8')) as { editingMode?: string };
+    const manifestOf = (dir: string) => JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8')) as { editingMode?: string };
     const unchanged = (c: InstanceType<typeof Controller>, dir: string, history: unknown) => {
       const snap = c.snapshot()!;
       expect(snap.state.manifest.editingMode).toBeUndefined();
@@ -160,9 +159,10 @@ describe('Content mode in an editable export', () => {
           const { c, dir } = await openProject();
           const history = c.snapshot()!.history;
           const dest = join(temp('out'), format === 'zip' ? 'handoff.zip' : 'handoff');
-          expect(await c.exportSourceTo(dest, format, undefined, { lockDesign: true, ...(publishedOnly ? { publishedOnly } : {}) })).toMatchObject({
-            ok: true
-          });
+          const r = await c.exportSourceTo(dest, format, undefined, { lockDesign: true, ...(publishedOnly ? { publishedOnly } : {}) });
+          expect(r).toMatchObject({ ok: true });
+          // The receipt says how the copy opens.
+          expect(r.contents?.[0]).toBe('It opens with its design locked, so only words, pictures, SEO and posts can change.');
           unchanged(c, dir, history);
           const copy = await exported(dest, format);
           expect(manifestOf(copy).editingMode).toBe('content');
@@ -170,7 +170,12 @@ describe('Content mode in an editable export', () => {
           try {
             expect(contentModeOn(client.state)).toBe(true);
             expect(
-              (await client.apply({ operations: [{ type: 'instance.setProp', ...heading(client.state), value: 'Summer hours' }] }, { label: 'Edit' })).ok
+              (
+                await client.apply(
+                  { operations: [{ type: 'instance.setProp', ...heading(client.state), value: 'Summer hours' }] },
+                  { label: 'Edit' }
+                )
+              ).ok
             ).toBe(true);
             expect(
               (await client.apply({ operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#ff0000' }] }, { label: 'Brand' })).ok
@@ -186,12 +191,16 @@ describe('Content mode in an editable export', () => {
     it('keeps the project’s own mode without the choice: unlocked stays unlocked, locked stays locked', async () => {
       const { c } = await openProject();
       const open = join(temp('out'), 'open');
-      expect(await c.exportSourceTo(open, 'folder')).toMatchObject({ ok: true });
+      const unlocked = await c.exportSourceTo(open, 'folder');
+      expect(unlocked).toMatchObject({ ok: true });
+      expect(unlocked.contents?.join(' ')).not.toContain('design locked');
       expect(manifestOf(open).editingMode).toBeUndefined();
       expect(await c.setEditingMode(c.openingKey!, 'content')).toEqual({ ok: true });
       for (const options of [{}, { publishedOnly: true }]) {
         const locked = join(temp('out'), 'locked');
-        expect(await c.exportSourceTo(locked, 'folder', undefined, options)).toMatchObject({ ok: true });
+        const r = await c.exportSourceTo(locked, 'folder', undefined, options);
+        expect(r).toMatchObject({ ok: true });
+        expect(r.contents?.[0]).toBe('It opens with its design locked, so only words, pictures, SEO and posts can change.');
         expect(manifestOf(locked).editingMode).toBe('content');
       }
     });
@@ -204,6 +213,15 @@ describe('Content mode in an editable export', () => {
       unchanged(c, dir, history);
       // Refused: the folder chosen is the project's own.
       expect((await c.exportSourceTo(join(dir, 'inside'), 'folder', undefined, { lockDesign: true })).ok).toBe(false);
+      unchanged(c, dir, history);
+      // Failed once the copy was locked: it could not be put in place.
+      const internals = (c as unknown as { exports: { publish: () => Promise<string | null> } }).exports;
+      vi.spyOn(internals, 'publish').mockResolvedValueOnce('Your disk is full.');
+      const dest = join(temp('out'), 'handoff.zip');
+      expect(await c.exportSourceTo(dest, 'zip', undefined, { lockDesign: true })).toMatchObject({
+        ok: false,
+        message: 'Your disk is full.'
+      });
       unchanged(c, dir, history);
     });
   });

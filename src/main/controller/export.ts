@@ -55,6 +55,7 @@ import { exportDay, onExportDay } from '../export-day';
 import { apiActionButtons, formNameNotes, searchSocketNote, shopUnconnectedNote, websiteFormNotes } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
 import { exportedPrints } from '@pipeline/visitor-action';
+import { contentModeOn } from '@shared/content-mode';
 import { builtStore, emptyCollectionIndexes, exportedCounts, siteOwnRoutes } from '@shared/export-summary';
 import { holdingState, HOLDING_PAGE_CLASS } from '@generator/holding';
 import { basePath, nodeRedirectAnswer, notFoundLanguageSections } from '@generator/index';
@@ -367,6 +368,9 @@ import { figmaTokens } from '../figma';
 
 /** Said with every editable project export: a statement, never a note to review, since nothing needs doing about it. */
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
+
+/** What an editable export opening in Content mode (#6992) says under its file, whether it was asked for or the project is locked. */
+const DESIGN_LOCKED_COPY = 'It opens with its design locked, so only words, pictures, SEO and posts can change.';
 
 /** What a published-only editable export (#2140) says it left out, under its Published content only mark. */
 const PUBLISHED_ONLY_LEFT_OUT =
@@ -1443,7 +1447,12 @@ export class ExportCoordinator {
         // The verdict alone: what the copy holds and leaves out is said under its file (#6865).
         // The file under it says whether it is a ZIP file (#6865).
         message: 'Editable project exported.',
-        contents: [clean ? PUBLISHED_ONLY_LEFT_OUT : null, PRIVATE_FILES_LEFT_OUT, included].filter((line): line is string => !!line),
+        contents: [
+          options.lockDesign || contentModeOn(handed) ? DESIGN_LOCKED_COPY : null,
+          clean ? PUBLISHED_ONLY_LEFT_OUT : null,
+          PRIVATE_FILES_LEFT_OUT,
+          included
+        ].filter((line): line is string => !!line),
         ...(clean ? { publishedOnly: true as const } : {}),
         warnings: notes.map((n) => n.message),
         notes,

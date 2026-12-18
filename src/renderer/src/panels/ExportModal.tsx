@@ -63,6 +63,7 @@ import {
 } from '../store';
 import { useOffline } from '../lib/connection';
 import { contentMode } from '../lib/content-mode';
+import { authorSnapshot } from '../lib/view-as-snapshot';
 import {
   Facts,
   Modal,
@@ -153,7 +154,6 @@ import { applyHealthRules, healthRulesOf, isRuleOff } from '@shared/health-rules
 import { holdHeight } from '../lib/hold-height';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { GitPublish, type GitBusy } from './GitPublish';
-import { ContentModeSetting } from './ContentModeSetting';
 import { BuildDetails } from './BuildDetails';
 import {
   contentFacts,
@@ -1737,6 +1737,10 @@ export function ExportModal() {
   // Published content only (#2140): the editable project without what the website keeps back. Chosen for this dialog
   // alone, so a later export starts from the complete project again.
   const [publishedOnly, setPublishedOnly] = useState(false);
+  // Content mode for the editable project alone (#6992), chosen for this dialog as Published content only is. The
+  // project's own lock, whatever role the author views the editor as (#5206), goes with every copy.
+  const [lockCopy, setLockCopy] = useState(false);
+  const designLocked = useStore((s) => contentMode(authorSnapshot(s.snapshot)));
   const pagesText = useMemo(
     () => (plan ? pagesSummaryText(plan, site ? storePagesOf(site, ownRoutes, catalogue) : null, emptyIndexes, publishedOnly) : null),
     [plan, site, ownRoutes, catalogue, emptyIndexes, publishedOnly]
@@ -2194,8 +2198,14 @@ export function ExportModal() {
         () => settleEdits(),
         async (): Promise<(ExportResult & { endpointsWarned?: true }) | null> => {
           if (getState().snapshot?.workspaceKey !== opening) return null;
-          if (!job && publishedOnly)
-            return await api.project.exportSource(format, standing.current ?? undefined, { publishedOnly: true, ...seen });
+          // Asked for only while the project is unlocked: a locked one's copy is locked already.
+          const lock = lockCopy && !designLocked ? { lockDesign: true } : {};
+          if (!job && (publishedOnly || lock.lockDesign))
+            return await api.project.exportSource(format, standing.current ?? undefined, {
+              ...(publishedOnly ? { publishedOnly: true } : {}),
+              ...lock,
+              ...seen
+            });
           if (!job && designSeen !== undefined) return await api.project.exportSource(format, standing.current ?? undefined, seen);
           if (!job) return await api.project.exportSource(format, ...(standing.current ? [standing.current] : []));
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
@@ -3366,19 +3376,20 @@ export function ExportModal() {
             hint="For a handoff: the editable project leaves out drafts, unused library files and the originals of cropped images, and removes where photos were taken."
             disabled={!!busy || sideBusy || blocked}
           />
-          {/* Content mode (#2403) travels with the editable project: turned on here, the editor shows at once what a client
-              opening it will have. Unlike the options above, it is the open project's own setting, changed the moment it
-              is switched, exported or not (#5249): set apart under a divider, in Project settings' words. */}
-          <div className="export-content-mode" role="group" aria-labelledby="export-content-mode-title">
-            <h4 id="export-content-mode-title" className="sr-only">
-              Design lock for this project
-            </h4>
-            <ContentModeSetting
-              disabled={!!busy || sideBusy}
-              label="Lock design"
-              hint="Locks this project’s design now, not only the export: only words, pictures, SEO and posts can change."
-            />
-          </div>
+          {/* Content mode (#2403) for the copy alone (#6992): the editable project opens with its design locked, the open
+              project left as it is, so a client edits the words and pictures while the working copy stays ready for
+              design changes. A project already locked hands its lock on: shown here, changed in Site settings › Project. */}
+          <SwitchRow
+            checked={designLocked || lockCopy}
+            onChange={setLockCopy}
+            label="Lock design in the exported copy"
+            hint={
+              designLocked
+                ? 'This project’s design is locked, so the copy opens locked too. Unlock it in Site settings › Project.'
+                : 'Only words, pictures, SEO and posts can change in the copy. This project stays as it is.'
+            }
+            disabled={designLocked || !!busy || sideBusy || blocked}
+          />
         </div>
       </div>
     </div>
