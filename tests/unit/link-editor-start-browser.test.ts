@@ -9,6 +9,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { linkableIndexes } from '@shared/archives';
 import { applyOperations } from '@pipeline/apply';
 import type { EditOperation } from '@shared/ops';
 import type { LinkValue } from '@shared/types';
@@ -183,6 +184,27 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     await open(none);
     expect(await kind().inputValue()).toBe('none');
     expect(await address().count()).toBe(0);
+  });
+
+  it('finds a collection’s index in the page search, and links it as Collection index does (#6930)', async () => {
+    const state = applyOperations(createStarterState('business', 'Studio', false), [
+      { type: 'collection.create', collectionId: 'posts' } as EditOperation
+    ]).state;
+    const home = state.site.homePageId;
+    const [index] = linkableIndexes(state);
+    await open({ type: 'page', target: home, newTab: true }, undefined, state);
+    await page.locator('.insp-page-btn').click();
+    const search = page.getByRole('combobox', { name: 'Search pages' });
+    // Home and the index both have an address the search matches.
+    await search.fill('/');
+    await expect.poll(() => page.getByRole('option', { name: `${state.pages[home].title} /` }).count()).toBeGreaterThan(0);
+    const option = page.getByRole('option', { name: `${index.name} Collection index ${index.route}` });
+    expect(await option.count()).toBe(1);
+    await search.fill(index.name);
+    await option.click();
+    await expect.poll(writes).toEqual([{ type: 'collection', target: index.id, newTab: true }]);
+    await expect.poll(() => kind().inputValue()).toBe('collection');
+    await expect.poll(() => page.evaluate<string>('document.activeElement?.getAttribute("aria-label")')).toBe('Profile collection');
   });
 
   it('names a draft page as one in the page list, and on the button once it is chosen (#5849)', async () => {

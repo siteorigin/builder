@@ -100,7 +100,14 @@ function pagesFor(typed) {
     // A page's name typed with more words ("about us" for About) still finds it.
     return title.includes(q) || route.includes(q) || (title.length > 2 && q.includes(title));
   });
-  return found.slice(0, 6);
+  // Pages, then collection indexes, each with what is typed in full first. Where both match more than the list holds,
+  // indexes keep up to three places; either kind takes what the other leaves.
+  const exact = (p) => p.title.toLowerCase() === q || p.route.toLowerCase() === q;
+  const ranked = (index) => found.filter((p) => !!p.index === index).sort((a, b) => exact(b) - exact(a));
+  const pages = ranked(false);
+  const indexes = ranked(true);
+  const room = Math.max(6 - pages.length, Math.min(indexes.length, 3));
+  return [...pages.slice(0, 6 - Math.min(room, indexes.length)), ...indexes.slice(0, room)];
 }
 function showPages() {
   const ed = bridge.linkEditor;
@@ -118,6 +125,11 @@ function showPages() {
       const route = document.createElement('span');
       route.textContent = p.route;
       o.append(title, route);
+      if (p.index) {
+        const kind = document.createElement('small');
+        kind.textContent = 'Collection index';
+        title.after(kind);
+      }
       o.addEventListener('click', () => choosePage(i));
       return o;
     })

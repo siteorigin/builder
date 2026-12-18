@@ -142,6 +142,8 @@ export function LinkEditor({
   };
   // The page a link last pointed at, so a trip through another link type comes back to it.
   const lastPage = useRef<string | null>(null);
+  // An index just chosen in the page search, whose Collection list takes the focus when it shows.
+  const indexPicked = useRef(false);
   // The section a page change let go, and the page it was let go for.
   const dropped = useRef<{ page: string; section: string } | null>(null);
   if (v.type === 'page' && state.pages[v.target]) lastPage.current = v.target;
@@ -284,6 +286,13 @@ export function LinkEditor({
         : null;
   const kindId = givenKindId ?? `${pendingId}-kind`;
   const destId = `${pendingId}-dest`;
+  useEffect(() => {
+    if (!indexPicked.current || type !== 'collection') return;
+    indexPicked.current = false;
+    // Unless the author has moved on while it saved.
+    const at = document.activeElement;
+    if (!at || at === document.body) document.getElementById(destId)?.focus();
+  }, [type, destId]);
   // Words that are the site's own email or phone get it offered as the destination, so it isn't typed again. Only where
   // nothing is linked or typed yet: a destination already there is the author's.
   const siteLink =
@@ -383,6 +392,13 @@ export function LinkEditor({
                   state={state}
                   id={destId}
                   value={v.target}
+                  // A search finds the collections' indexes too: choosing one is the link Collection index makes.
+                  indexes={indexes}
+                  onPickIndex={(id) => {
+                    onChange({ type: 'collection', target: id, ...(v.newTab ? { newTab: true } : {}) });
+                    // The picker gives way to the Collection list once the link is saved: focus goes on to that.
+                    indexPicked.current = true;
+                  }}
                   label={named('Page')}
                   describedBy={stops ? stopsId : undefined}
                   // A section the new page also has goes with the link; one it lacks is dropped, so it opens at the top.
@@ -898,7 +914,9 @@ export function PagePicker({
   pages,
   currentNote = 'linked now',
   describedBy,
-  onActive
+  onActive,
+  indexes,
+  onPickIndex
 }: {
   state: ProjectState;
   value: string;
@@ -911,6 +929,9 @@ export function PagePicker({
   /** The highlighted page while open (null when the search matches none), undefined once closed. */ onActive?: (
     id: string | null | undefined
   ) => void;
+  /** Collection indexes listed after the pages, for a field whose link can go to one; without them, pages only. */
+  indexes?: ReadonlyArray<{ id: string; name: string; route: string }>;
+  onPickIndex?: (collectionId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -923,11 +944,13 @@ export function PagePicker({
   // A click between rows or on the scrollbar focuses the list, which hands focus straight back to the field.
   const field = useRef<HTMLInputElement>(null);
   const page = Object.hasOwn(state.pages, value) ? state.pages[value] : undefined;
-  const all = state.site.pageOrder.filter((p) => Object.hasOwn(state.pages, p) && (!pages || pages.includes(p)));
+  // Rows are keyed by page ID, or by a collection's ID behind a prefix no page ID has.
+  const byKey = new Map((indexes ?? []).map((x) => [`index:${x.id}`, x]));
+  const all = [...state.site.pageOrder.filter((p) => Object.hasOwn(state.pages, p) && (!pages || pages.includes(p))), ...byKey.keys()];
   const needle = q.trim().toLowerCase();
-  const shown = needle
-    ? all.filter((p) => state.pages[p].title.toLowerCase().includes(needle) || state.pages[p].route.toLowerCase().includes(needle))
-    : all;
+  const named = (p: string) => byKey.get(p)?.name ?? state.pages[p].title;
+  const addressed = (p: string) => byKey.get(p)?.route ?? state.pages[p].route;
+  const shown = needle ? all.filter((p) => named(p).toLowerCase().includes(needle) || addressed(p).toLowerCase().includes(needle)) : all;
   // The highlighted page: the one moved to while it is still shown, else the linked one, else the first.
   // While searching, the first match: Enter takes what was typed for, not the page already linked.
   const current = active && shown.includes(active) ? active : !needle && shown.includes(value) ? value : (shown[0] ?? null);
@@ -957,6 +980,12 @@ export function PagePicker({
     if (focus) requestAnimationFrame(() => btn.current?.focus());
   };
   const choose = (p: string) => {
+    const index = byKey.get(p);
+    if (index) {
+      close(true);
+      onPickIndex?.(index.id);
+      return;
+    }
     if (p !== value) onPick(p);
     close(true);
   };
@@ -1067,12 +1096,13 @@ export function PagePicker({
               >
                 <span className="insp-page-name">
                   <span className="insp-page-title">
-                    <bdi {...pageContentLanguage(state.site, state.pages[p])}>{state.pages[p].title}</bdi>
+                    <bdi {...(byKey.has(p) ? {} : pageContentLanguage(state.site, state.pages[p]))}>{named(p)}</bdi>
                   </span>
-                  {isDraftPage(state, state.pages[p]) && <span className="badge">Draft</span>}
+                  {byKey.has(p) && <span className="badge">Collection index</span>}
+                  {!byKey.has(p) && isDraftPage(state, state.pages[p]) && <span className="badge">Draft</span>}
                 </span>
                 <span className="insp-page-route">
-                  <bdi dir="ltr">{ltrPath(state.pages[p].route)}</bdi>
+                  <bdi dir="ltr">{ltrPath(addressed(p))}</bdi>
                 </span>
                 {p === value && (
                   <>

@@ -13,6 +13,7 @@ import type { BridgeDesc } from '@shared/model';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
+import { canvasLinkPages } from '../lib/link-suggestions';
 import { copyTextAction, getState, toast, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { inlineLinkProblem } from '../lib/link-problems';
@@ -336,11 +337,7 @@ export const PostLiveFrame = forwardRef<
       editId,
       ...(typeof hit === 'string' && hit.length <= 20 ? { hit } : {}),
       scale: 1,
-      pages: live
-        ? live.site.pageOrder
-            .filter((p) => Object.hasOwn(live.pages, p))
-            .map((p) => ({ title: live.pages[p].title, route: live.pages[p].route }))
-        : [],
+      pages: canvasLinkPages(live),
       // Typing is reported as it goes, so the writer knows the post holds unsaved text.
       keep: true,
       // The page says what the element showed as the edit began: checked against the project before anything is typed.

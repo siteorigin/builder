@@ -11,6 +11,7 @@ import { applyOperations } from '@pipeline/apply';
 import { linkableIndexes } from '@shared/archives';
 import { countSiteEntryWalks } from '@shared/collections';
 import { linkIndexes } from '../../src/renderer/src/lib/link-indexes';
+import { canvasLinkPages } from '../../src/renderer/src/lib/link-suggestions';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const blog = () => run(createStarterState('business', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts' });
@@ -75,5 +76,29 @@ describe('the link editors’ collection indexes', () => {
     // Another home page, against a lookup of the same collections and pages: the site alone.
     linkIndexes(moved);
     check({ ...moved, site: { ...moved.site, homePageId: other } });
+  });
+});
+
+describe('the link fields’ suggestions (#6930)', () => {
+  it('list the collections’ indexes after the pages, marked as indexes, and none that is turned off', () => {
+    const s = run(
+      blog(),
+      { type: 'collection.create', collectionId: 'notes' },
+      { type: 'collection.update', collectionId: 'notes', pages: { detail: true, archive: false } }
+    );
+    const list = canvasLinkPages(s);
+    const [posts] = linkableIndexes(s);
+    expect(posts.id).toBe('posts');
+    expect(list.filter((p) => p.index)).toEqual([{ title: posts.name, route: posts.route, index: true }]);
+    expect(list).toHaveLength(s.site.pageOrder.length + 1);
+    expect(list.at(-1)?.index).toBe(true);
+  });
+
+  it('leave out an index whose address a page has, which typing it would link to instead', () => {
+    const s = blog();
+    const other = Object.keys(s.pages).find((id) => id !== s.site.homePageId)!;
+    const shared = withPage(s, other, { route: linkIndexes(s)[0].route, draft: true });
+    expect(linkIndexes(shared)).toHaveLength(1);
+    expect(canvasLinkPages(shared).filter((p) => p.index)).toEqual([]);
   });
 });
