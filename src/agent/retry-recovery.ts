@@ -19,6 +19,8 @@ const EXPECTATIONS = ['expectedRevision', 'expectedHash'];
 const REACH_SCOPED = new Set(['apply_operations', 'apply_source_patch']);
 /** They move the whole project, so they are never the retry of a change. */
 const NEVER = new Set(['step_history', 'restore_version']);
+/** They build one page or component whole, and leave the drafts held for any other as they were. */
+const BUILDS = new Set(['upsert_page_with_sections', 'upsert_managed_component']);
 /** Operations that set any of a thing's fields at once. */
 const PATCHES: Record<string, readonly string[]> = {
   'page.update': ['type', 'pageId'],
@@ -64,6 +66,8 @@ function operationTargets(op: unknown): string[] | null {
       return TABLE_ASSIGNS.has(String(op.action)) ? [sorted(without(op, 'value'))] : null;
   }
   if (!Object.hasOwn(PATCHES, type)) return null;
+  // A picture of an entry's text is named by its place there.
+  if (type === 'entry.update' && 'bodyPicture' in op) return null;
   // Which robots setting noindex is depends on the site's visibility.
   if (type === 'site.update' && ('visibility' in op || 'noindex' in op)) return null;
   const ids = PATCHES[type];
@@ -85,7 +89,8 @@ function assigned(name: string, a: Args): string[] | null {
     case 'set_selected_text':
       return [sorted(without(a, 'text'))];
     case 'update_selected_props':
-      return [...named('prop', a.props), ...patched('field', without(a, 'props'))];
+      // Which axis a variant is on depends on the one chosen.
+      return [...named('prop', a.props), ...patched('field', without(a, 'props', 'variant')), sorted(['variant', a.variant ?? null])];
     case 'edit_selected_list':
       return a.action === 'update' && typeof a.itemId === 'string' ? named(without(a, 'fields'), a.fields) : null;
     case 'edit_selected_table':
@@ -144,6 +149,8 @@ function read({ name, args, page = null }: RetryCall): { key: string; assigns: b
 interface Refused {
   step: ChatActivity;
   key: string | null;
+  /** It only gave named things new values. */
+  assigns: boolean;
   draft: object | null;
 }
 
@@ -164,23 +171,28 @@ export class RetryRecovery {
     const draft = after.find((d) => !before.includes(d)) ?? null;
     // A repair refused in its turn leaves a new draft, which holds what was asked for before it too.
     if (asked?.repair && draft) for (const w of this.waiting) if (w.draft && this.gone(w.draft, call)) w.draft = draft;
-    if (asked || draft) this.waiting.push({ step, key: asked?.key ?? null, draft });
+    // What a repair asks for is in the draft it is of, not in its own words.
+    const key = asked && !asked.repair ? asked.key : null;
+    if (key || draft) this.waiting.push({ step, key, assigns: !!asked?.assigns, draft });
   }
 
   /** A change landed: every refused step that asked for the same one reads as recovered. */
   landed(call: RetryCall) {
     const asked = read(call);
     this.waiting = this.waiting.filter((w) => {
-      const same = asked && (w.key === asked.key || (asked.repair && w.draft && this.gone(w.draft, call)));
+      const same = asked && (asked.repair ? w.draft && this.gone(w.draft, call) : w.key === asked.key);
       if (!same) return true;
       this.recovered.push({ step: w.step, detail: w.step.detail });
       w.step.status = 'done';
       w.step.detail = RECOVERED;
       return false;
     });
-    if (asked?.assigns) return;
-    // What was refused before something was added, moved or removed is matched by its draft alone from here on.
-    this.waiting = this.waiting.filter((w) => w.draft).map((w) => ({ ...w, key: null }));
+    // What anything else refused was about may have moved: only names given new values outlast another such change, and
+    // only a draft outlasts the building of another page or component.
+    const built = BUILDS.has(call.name);
+    this.waiting = this.waiting
+      .filter((w) => (asked?.assigns && w.assigns) || (built && w.draft))
+      .map((w) => (built ? { ...w, key: null } : w));
   }
 
   /** What was refused is no longer what is being worked on: the author said something new, or the project moved under it. */

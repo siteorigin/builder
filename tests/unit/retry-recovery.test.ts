@@ -117,6 +117,38 @@ describe('which later call makes a refused one good', () => {
     expect([first, metadata, second, third].map((s) => s.status)).toEqual(['error', 'error', 'done', 'done']);
   });
 
+  it('is no repair of a draft replaced since, nor of one refused before the sections moved', () => {
+    const step = (): ChatActivity => ({ id: 'a', label: 'Building', status: 'error' });
+    const page = (args: object, before: object[], after: object[]) =>
+      asked('upsert_page_with_sections', args, { drafts: { before, after } });
+    const whole = { slug: '/about/', sections: [{ componentId: 'features.grid' }] };
+    const repair = { slug: '/about/', repair: true, sections: [{ index: 0, componentId: 'features.grid' }] };
+    const [d1, d2, d3] = [{}, {}, {}];
+    const [first, repaired, second] = [step(), step(), step()];
+    const replaced = new RetryRecovery();
+    replaced.refused(first, page(whole, [], [d1]));
+    replaced.refused(repaired, page(repair, [d1], [d2]));
+    replaced.refused(second, page({ ...whole, title: 'Us' }, [d2], [d3]));
+    replaced.landed(page(repair, [d3], []));
+    expect([first, repaired, second].map((s) => s.status)).toEqual(['error', 'error', 'done']);
+    const moved = new RetryRecovery();
+    const before = step();
+    moved.refused(before, page(whole, [], [d1]));
+    moved.landed(ops([{ type: 'node.move', owner, nodeId: 'n_b', index: 0 }]));
+    moved.landed(page(repair, [d1], []));
+    expect(before.status).toBe('error');
+  });
+
+  it('is not one whose target the arguments name by place or by choice, once that may differ', () => {
+    const chosen = (variant: string, heading: unknown) => asked('update_selected_props', { variant, props: { heading } });
+    expect(after(chosen('inverse', true), chosen('two-columns', 'New'))).toBe(false);
+    expect(after(chosen('inverse', true), chosen('inverse', 'New'))).toBe(true);
+    const entry = (fields: object) => ops([{ type: 'entry.update', collectionId: 'c', entryId: 'e', ...fields }]);
+    const picture = entry({ bodyPicture: { block: 1, caption: 'The hall' } });
+    expect(after(picture, picture)).toBe(true);
+    expect(after(picture, entry({ body: 'New' }), picture)).toBe(false);
+  });
+
   it('never takes a History step or a call it cannot read', () => {
     expect(after(asked('step_history', { direction: 'undo' }), asked('step_history', { direction: 'undo' }))).toBe(false);
     const broken = { name: 'apply_operations', args: '{"operations":' };
@@ -255,11 +287,21 @@ describe('a refused change in a run', () => {
 
 describe('a provider retry', () => {
   const fails = (code: 'network' | 'overloaded'): ModelEvent[] => [
-    { type: 'error', code, message: 'Could not reach the provider.', retryAfterMs: 1 }
+    {
+      type: 'error',
+      code,
+      message: code === 'network' ? 'Could not reach the provider.' : 'The provider is overloaded.',
+      retryAfterMs: 1
+    }
   ];
 
   it('says the connection came back once the provider answers, and never shows a check beside the error', async () => {
-    const env = await setup([() => fails('network'), () => fails('network'), () => finish('Nothing to change.')]);
+    const env = await setup([
+      () => fails('network'),
+      () => fails('overloaded'),
+      () => fails('network'),
+      () => finish('Nothing to change.')
+    ]);
     await env.run('Look around');
     expect(steps(env.events, 'provider')).toEqual([
       expect.objectContaining({ status: 'done', label: 'The connection to the provider came back.' })
@@ -283,7 +325,7 @@ describe('a provider retry', () => {
   });
 
   it('says an overloaded provider answered, not that a connection came back', async () => {
-    const env = await setup([() => fails('overloaded'), () => finish('Nothing to change.')]);
+    const env = await setup([() => fails('network'), () => fails('overloaded'), () => finish('Nothing to change.')]);
     await env.run('Look around');
     expect(steps(env.events, 'provider')[0].label).toBe('The provider answered when it was asked again.');
   });
