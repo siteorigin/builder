@@ -23,7 +23,7 @@
   /* The start column takes what the identity needs, capped by the centre and end groups' widths, which the toolbar
      measures and the outline takes as typical figures for each tier. */
   .sk-toolbar {
-    --start-need: 536px;
+    --start-need: 476px;
     --sk-rest: 774px;
     display: grid;
     grid-template-columns: minmax(max(0px, min(var(--start-need), 100% - var(--sk-rest) - 16px)), 1fr) auto minmax(max-content, 1fr);
@@ -36,7 +36,7 @@
     -webkit-app-region: drag;
   }
   .sk-toolbar.mac {
-    --start-need: calc(536px + var(--chrome-start, 68px));
+    --start-need: calc(476px + var(--chrome-start, 68px));
   }
   .sk-toolbar:not([data-tier='full']) {
     --sk-rest: 608px;
@@ -55,7 +55,6 @@
   .sk-toolbar[data-tier='overflow'] .sk-toolbar-start {
     flex: 1 1 0;
     min-width: min(100%, 260px);
-    max-width: var(--start-need);
   }
   .sk-toolbar.mac[data-tier='overflow'] .sk-toolbar-start {
     min-width: min(100%, calc(262px + var(--chrome-start, 68px)));
@@ -64,7 +63,7 @@
     flex: none;
   }
   .sk-toolbar[data-tier='overflow'] .sk-toolbar-mid {
-    margin-inline: auto;
+    margin-inline-start: auto;
   }
   .sk-toolbar[data-tier='overflow'] .sk-toolbar-end {
     min-width: 276px;
@@ -89,7 +88,7 @@
   }
   /* The window's chrome off macOS, kept free as the toolbar keeps it (Toolbar.css). */
   .sk-toolbar:not(.mac) {
-    --start-need: calc(536px + var(--chrome-start, 0px));
+    --start-need: calc(476px + var(--chrome-start, 0px));
     --sk-rest: calc(774px + var(--chrome-end, 0px));
     min-height: max(var(--toolbar-h), env(titlebar-area-height, 0px));
   }
@@ -112,7 +111,7 @@
     padding-left: var(--chrome-start, 0px); /* physical: clear of the window’s own controls */
   }
   .sk-toolbar:not(.mac)[data-tier='overflow'] {
-    --start-need: 536px;
+    --start-need: 476px;
     padding-left: calc(12px + var(--chrome-start, 0px)); /* physical: clear of the window’s own controls */
     padding-right: calc(12px + var(--chrome-end, 0px)); /* physical: clear of the window’s own controls */
   }

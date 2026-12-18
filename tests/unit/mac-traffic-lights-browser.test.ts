@@ -144,8 +144,8 @@ describe.skipIf(!browserInstalled)('the top bar clears macOS’s traffic lights 
       return { need: [need('.toolbar'), need('.sk-toolbar')], floor: [floor('.toolbar-start'), floor('.sk-toolbar-start')] };
     })()`);
   const report = (p: Page, js: string) => p.evaluate(`${js}; navigator.windowControlsOverlay.dispatchEvent(new Event('geometrychange'))`);
-  /** A start column's --start-need with the lights ending at `end`: the identity's 536px and the lights' room. */
-  const need = (end: number) => expect.stringMatching(new RegExp(`^(${536 + end}px|calc\\(536px \\+ ${end}px\\))$`));
+  /** A start column's --start-need with the lights ending at `end`: the identity's 476px and the lights' room. */
+  const need = (end: number) => expect.stringMatching(new RegExp(`^(${476 + end}px|calc\\(476px \\+ ${end}px\\))$`));
   const at = (mark: number, tier: string) => ({ mark, outline: mark, tier, outlineTier: tier, room: `${mark - 12}px` });
 
   it('keeps 12px from macOS 26’s wider lights, and moves the tiers with them', async () => {
