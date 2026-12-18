@@ -338,6 +338,149 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
       .toContain('It was imported for Inscriptions, a page that is no longer in the project.');
   });
 
+  const replacements = () => {
+    const same = Array.from({ length: 21 }, (_, i) => `/same-${i}/`);
+    const moved = Array.from({ length: 21 }, (_, i) => `/moved-${i}/`);
+    const imported = (from: string, status: 'matched' | 'redirect', to: string) => ({
+      kind: 'page',
+      from,
+      status,
+      to,
+      target: { kind: 'page', pageId: 'pg_inscript1' },
+      title: 'Inscriptions'
+    });
+    // A matched and a redirected one that open another page, each after its list's first batch.
+    return run(
+      plain,
+      { type: 'page.create', pageId: 'pg_inscript1', title: 'Inscriptions', route: '/places/' },
+      ...same.map((route, i): EditOperation => ({ type: 'page.create', pageId: `pg_same${i}xx`, title: `Same ${i}`, route })),
+      ...moved.map((from): EditOperation => ({ type: 'redirect.add', from, pageId: 'pg_pricing01' })),
+      { type: 'redirect.add', from: '/inscriptions/', pageId: 'pg_pricing01' },
+      { type: 'page.create', pageId: 'pg_classes01', title: 'Classes', route: '/classes/' },
+      {
+        type: 'wordpressMigration.record',
+        batch: {
+          id: 'wm_test0005',
+          importedAt: '2026-12-01T10:00:00.000Z',
+          items: [],
+          urls: [
+            ...same.map((from) => ({ kind: 'page', from, status: 'matched', to: from })),
+            imported('/classes/', 'matched', '/classes/'),
+            ...moved.map((from) => ({ kind: 'page', from, status: 'redirect', to: '/pricing/' })),
+            imported('/inscriptions/', 'redirect', '/places/')
+          ]
+        }
+      } as EditOperation
+    );
+  };
+  const rows = () => card().locator('.health-row');
+  const addresses = () => card().locator('.health-row > .health-text > code').allTextContents();
+  const chosen = () => card().getByRole('radio', { checked: true }).allTextContents();
+  const more = () => card().getByRole('button', { name: 'Show more URLs' }).click();
+
+  it('shows the addresses that open something else together, and goes back to the complete lists (#6989)', async () => {
+    const many = replacements();
+    await open(many);
+    await link().click();
+    const complete = ['Unmapped 0', 'Redirected 22', 'Matched 1:1 22'];
+    expect(await choices()).toEqual(complete);
+    const notice = card().getByTestId('migration-replaced');
+    const show = () => notice.getByRole('button', { name: /^Show affected URLs?$/ }).click();
+    await more();
+    await show();
+    expect(await card().getByRole('list', { name: 'URLs that open something else' }).count()).toBe(1);
+    expect(await rows().count()).toBe(2);
+    expect(await rows().nth(0).textContent()).toContain('/classes/');
+    expect(await rows().nth(0).textContent()).toContain('Classes is at this address now.');
+    expect(await rows().nth(0).textContent()).toContain('It was imported for Inscriptions, now at /places/.');
+    expect(await rows().nth(1).textContent()).toContain('/inscriptions/');
+    expect(await rows().nth(1).textContent()).toContain('Goes to Pricing at /pricing/.');
+    expect(await rows().nth(1).textContent()).toContain('It was imported for Inscriptions, now at /places/.');
+    expect(await chosen()).toEqual([]);
+    // Still counted as working.
+    expect(await choices()).toEqual(complete);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-replaced-together.png` });
+
+    // The complete list, as far as it had been opened, with the affected one still in it.
+    await notice.getByRole('button', { name: 'Back to URL lists' }).click();
+    expect(await chosen()).toEqual(['Redirected 22']);
+    expect(await rows().count()).toBe(22);
+    expect(await addresses()).toEqual(expect.arrayContaining(['/moved-0/', '/inscriptions/']));
+
+    await show();
+    await card().getByRole('radio', { name: 'Matched 1:1' }).click();
+    expect(await chosen()).toEqual(['Matched 1:1 22']);
+    await more();
+    expect(await rows().count()).toBe(22);
+    expect(await addresses()).toEqual(expect.arrayContaining(['/same-0/', '/classes/']));
+
+    // Put right while they are shown: the list follows, and with none left focus goes on to the lists.
+    await show();
+    const one = run(
+      many,
+      { type: 'page.remove', pageId: 'pg_classes01' },
+      { type: 'page.create', pageId: 'pg_classes01', title: 'Classes', route: '/lessons/' },
+      { type: 'redirect.add', from: '/classes/', pageId: 'pg_inscript1' }
+    );
+    await page.evaluate(`window.__edit(${json(one)}, 2)`);
+    expect(await rows().count()).toBe(1);
+    expect(await addresses()).toEqual(['/inscriptions/']);
+    await notice.getByRole('button', { name: 'Back to URL lists' }).click();
+    expect(await notice.getByRole('button').textContent()).toBe('Show affected URL');
+    await show();
+    const none = run(
+      one,
+      { type: 'redirect.remove', from: '/inscriptions/' },
+      { type: 'redirect.add', from: '/inscriptions/', pageId: 'pg_inscript1' }
+    );
+    await page.evaluate(`window.__edit(${json(none)}, 3)`);
+    expect(await notice.count()).toBe(0);
+    await expect.poll(() => card().getByRole('radio', { name: 'Matched 1:1' }).and(page.locator(':focus')).count()).toBe(1);
+    // Back again (an Undo), the lists stay until asked.
+    await page.evaluate(`window.__edit(${json(many)}, 4)`);
+    expect(await chosen()).toEqual(['Matched 1:1 22']);
+  });
+
+  it('batches the affected addresses apart from the complete lists (#6989)', async () => {
+    const lots = structuredClone(replacements());
+    for (const url of lots.wordpressMigration!.batches[0].urls)
+      if (url.from.startsWith('/same-')) url.target = { kind: 'page', pageId: 'pg_inscript1' };
+    await open(lots);
+    await link().click();
+    await card().getByTestId('migration-replaced').getByRole('button', { name: 'Show affected URLs' }).click();
+    expect(await rows().count()).toBe(20);
+    await more();
+    expect(await rows().count()).toBe(23);
+    await expect.poll(() => rows().nth(20).and(page.locator(':focus')).count()).toBe(1);
+    await card().getByRole('radio', { name: 'Redirected' }).click();
+    expect(await rows().count()).toBe(20);
+  });
+
+  it('offers no list of replacements when nothing was replaced (#6989)', async () => {
+    const kept = run(plain, {
+      type: 'wordpressMigration.record',
+      batch: {
+        id: 'wm_test0006',
+        importedAt: '2026-12-01T10:00:00.000Z',
+        items: [],
+        urls: [
+          { kind: 'page', from: '/pricing/', status: 'matched', to: '/pricing/', target: { kind: 'page', pageId: 'pg_pricing01' } },
+          { kind: 'page', from: '/b/', status: 'redirect', to: '/pricing/', target: { kind: 'page', pageId: 'pg_pricing01' } }
+        ]
+      }
+    } as EditOperation);
+    await open(kept);
+    await link().click();
+    expect(await choices()).toEqual(['Unmapped 0', 'Redirected 1', 'Matched 1:1 1']);
+    expect(await addresses()).toEqual(['/b/']);
+    expect(await card().getByTestId('migration-replaced').count()).toBe(0);
+    expect(
+      await card()
+        .getByRole('button', { name: /^(Show affected URLs?|Back to URL lists)$/ })
+        .count()
+    ).toBe(0);
+  });
+
   describe('redirects for what is unmapped (#5795)', () => {
     const toPricing = (from: string, extra: object = {}) => ({
       kind: 'page',
