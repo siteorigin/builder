@@ -1278,6 +1278,8 @@ export function ListSourceSwitch({
       }}
     />
   );
+  // Settings closed by the list's switch to its own items, or by a role that may not change them, stay closed.
+  if (settings && (!connection || !designOffered)) setSettings(null);
   if (!connection)
     return (
       <div className="cq-source" data-list-source={prop}>
@@ -1297,6 +1299,17 @@ export function ListSourceSwitch({
   const section: ElementRef = { owner, instancePath: [], nodeId: node.id };
   // A menu whose entries all show at its top level shows no more of them than it takes there (#1931).
   const shown = listCap(schema, connection);
+  /**
+   * The map as another collection takes it: one without entry pages is not newly given Link to its page (#3165), except
+   * in an item field that must be filled.
+   */
+  const keptFields = (next: string): Record<string, string> => {
+    const to = Object.hasOwn(state.collections ?? {}, next) ? state.collections[next] : undefined;
+    if (next === query.collectionId || !to || hasDetailPages(to.settings)) return connection.fields;
+    return Object.fromEntries(
+      Object.entries(connection.fields).filter(([name, f]) => f !== ENTRY_LINK_FIELD || schema.fields[name]?.required)
+    );
+  };
   /**
    * What an item field can read: the fields offered, and the one it reads already when the collection still has it,
    * though a new choice of it is not offered. Link to its page is one, while entry pages are off (#6924).
@@ -1323,7 +1336,7 @@ export function ListSourceSwitch({
         state={state}
         owner={owner}
         query={query}
-        onChange={(q) => send({ ...connection, query: q }, `Choose which entries the ${label} show`)}
+        onChange={(q) => send({ ...connection, fields: keptFields(q.collectionId), query: q }, `Choose which entries the ${label} show`)}
         max={shown}
         note={
           <FoundEntries
@@ -1451,7 +1464,7 @@ export function ListSourceSwitch({
         />
       )}
       {/* Outside the note that opens it, which goes once entry pages are saved on. */}
-      {settings && designOffered && (
+      {settings && (
         <CollectionSchemaDialog
           collectionId={settings.collectionId}
           at="pages"

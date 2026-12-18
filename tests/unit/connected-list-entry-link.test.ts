@@ -60,11 +60,14 @@ function connected({ pages, link = 'entryLink', readOnly = false }: { pages: boo
     prop: 'people',
     source: { query: { collectionId: 'work' }, fields: { name: 'title', link: 'entryLink' } }
   } as EditOperation);
-  // Set on the documents themselves: a deleted field's connection is one no operation would make.
-  s.collections.work.settings.pages = { ...s.collections.work.settings.pages, detail: pages };
+  apply({ type: 'collection.update', collectionId: 'work', pages: { detail: pages, archive: false } } as EditOperation);
+  // Set on the document itself: a deleted field's connection is one no operation would make.
   const node = s.pages[owner.id].nodes[grid] as InstanceNode;
   node.listSources!.people.fields.link = link;
   store.setState({ snapshot: { state: s, workspaceKey: 'w', revision: 1, readOnly: readOnly ? 'Read only' : null } });
+  const schema = s.components[node.definitionId].properties.people as ListProp;
+  // A second link beside the one that reads the page.
+  const fields = { ...schema.fields, more: { type: 'link' as const, label: 'Second link', default: { type: 'none', target: '' } } };
   const html = renderToStaticMarkup(
     createElement(
       store.StoreViewContext.Provider,
@@ -74,14 +77,15 @@ function connected({ pages, link = 'entryLink', readOnly = false }: { pages: boo
         owner,
         node,
         prop: 'people',
-        schema: s.components[node.definitionId].properties.people as ListProp,
+        schema: { ...schema, fields },
         manual: null
       })
     )
   );
   const selects = [...html.matchAll(/<select\b[^>]*>.*?<\/select>/g)].map((m) => m[0]);
-  const linkSelect = selects.find((x) => x.includes(`value="${link}"`))!;
-  return { html, linkSelect, selects };
+  const linkSelect = selects.find((x) => /id="[^"]*-link"/.test(x))!;
+  const otherSelect = selects.find((x) => /id="[^"]*-more"/.test(x))!;
+  return { html, linkSelect, otherSelect };
 }
 
 const WHY = 'Each person shows unlinked: Work has no entry pages.';
@@ -94,12 +98,13 @@ describe('a connected list whose link reads Link to its page', () => {
     expect(linkSelect).not.toContain('aria-invalid');
     expect(html).not.toContain('Field no longer available');
     expect(html).toContain(WHY);
+    expect(linkSelect).toContain('value="author.url"');
     const described = /aria-describedby="([^"]+)"/.exec(linkSelect)?.[1];
-    expect(html).toContain(`id="${described}"`);
+    expect(new RegExp(`<span id="${described}">([^<]*(?:<!-- -->[^<]*)*)</span>`).exec(html)?.[1].replaceAll('<!-- -->', '')).toBe(WHY);
     expect(html).toMatch(/aria-label="Collection settings of Work"[^>]*>Collection settings<\/button>/);
   });
 
-  it('says nothing of it while the entries have pages', () => {
+  it('says nothing of it while the entries have pages, listed in an archive or not', () => {
     const { html, linkSelect } = connected({ pages: true });
     expect(linkSelect).toContain('Link to its page');
     expect(html).not.toContain('shows unlinked');
@@ -112,8 +117,10 @@ describe('a connected list whose link reads Link to its page', () => {
   });
 
   it('offers Link to its page to no other item field', () => {
-    const { selects } = connected({ pages: false, link: '' });
-    expect(selects.join('')).not.toContain('Link to its page');
+    const { otherSelect } = connected({ pages: false });
+    expect(otherSelect).toContain('value="author.url"');
+    expect(otherSelect).not.toContain('Link to its page');
+    expect(connected({ pages: false, link: '' }).linkSelect).not.toContain('Link to its page');
   });
 
   it('still calls a field the collection no longer has missing', () => {
