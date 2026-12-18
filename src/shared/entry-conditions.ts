@@ -43,9 +43,9 @@ export function entryConditions(
     if (!isEntryBinding(from)) return [];
     const type = typeOf(from.$entry);
     // A placed section is given a value as readers see it, which may differ from the stored one, or be there where that
-    // counts as none (a zero). Words are there in both or in neither.
-    const given = inDesign && (isComparison(c) || type !== 'string');
-    const on = { key: `${given ? 'given' : 'stored'}:${from.$entry}`, ...(type === 'boolean' && !inDesign ? { yesNo: true } : {}) };
+    // counts as none (a zero). Words are there in both or in neither, and a yes/no choice is given as it is stored.
+    const given = inDesign && type !== 'boolean' && (isComparison(c) || type !== 'string');
+    const on = { key: `${given ? 'given' : 'stored'}:${from.$entry}`, ...(type === 'boolean' ? { yesNo: true } : {}) };
     const own: EntryCondition = !isComparison(c)
       ? { ...on, test: 'present' }
       : 'eq' in c

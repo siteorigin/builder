@@ -2767,6 +2767,26 @@ describe('collection layouts (#2305)', () => {
     };
     expect(across(moved)).toEqual([]);
     expect(across(s.components.doubled)).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
+    // Either branch shows it, one before the design's Heading 3 and one after: an entry without a role reaches the
+    // Heading 3 first.
+    const split = projectDef(
+      s,
+      'split',
+      properties,
+      [
+        box('root', {}, ['with', 'mid', 'other']),
+        box('with', { when: given }, ['a']),
+        heading('mid', 'h3', 'In between'),
+        box('other', { unless: given }, ['b']),
+        { ...slot, id: 'a' } as GraphNode,
+        slot
+      ],
+      { slots }
+    );
+    place(split, text);
+    layout.nodes.n_top = heading('n_top', 'h1', 'Top');
+    layout.rootIds.unshift('n_top');
+    expect(flagged(s).map(([code]) => code)).toEqual(['HEADING_LEVEL_SKIP']);
   });
 
   it('lists what each item of a design’s list shows in a slot, also inside a condition (#6919)', () => {
@@ -2913,6 +2933,30 @@ describe('collection layouts (#2305)', () => {
     // A lead's page leaves the text out, and goes from the Heading 1 to the Heading 3.
     design({ unless: { $prop: 'lead' } });
     expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
+    // The Heading 3 shown only to leads, read from the field the design is given: still the step on a lead's page.
+    const after = layout.nodes.n_after as TextNode;
+    after.when = { $entry: 'field.lead' };
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
+    // Shown only to the others, which all show the text before it.
+    delete after.when;
+    after.unless = { $entry: 'field.lead' };
+    expect(headingWarnings(s)).toEqual([]);
+  });
+
+  it('judges a level from every heading an entry may step from, not only the nearest (#6969)', () => {
+    const { s, layout } = team();
+    layout.rootIds = ['n_top', 'n_sub', 'n_after'];
+    layout.nodes = {
+      n_top: heading('n_top', 'h1', 'Top'),
+      n_sub: { ...heading('n_sub', 'h2', 'For a role'), when: { $entry: 'field.role' } },
+      n_after: heading('n_after', 'h3', 'After')
+    };
+    // An entry without a role goes from the Heading 1 to the Heading 3: the level suggested settles every entry.
+    expect(pageOutline(s, template).review.skips).toEqual([{ index: 2, after: 1, suggest: 2 }]);
+    // Every entry shows a Heading 2 before it.
+    layout.nodes.n_other = { ...heading('n_other', 'h2', 'Without one'), unless: { $entry: 'field.role' } };
+    layout.rootIds.splice(2, 0, 'n_other');
+    expect(pageOutline(s, template).review.skips).toEqual([]);
   });
 
   it('judges no level across an index’s list of entries, whose cards each entry fills', () => {

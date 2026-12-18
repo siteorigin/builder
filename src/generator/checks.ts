@@ -314,8 +314,12 @@ export interface Visit {
     ownId: string | undefined,
     def: ComponentDefinition | undefined
   ) => void;
-  /** Content of the slot named (as in `Scope.slots`) is shown again, by another slot of the same name, in this scope. */
-  again?: (slot: string, scope: Scope) => void;
+  /**
+   * Content of the slot named (as in `Scope.slots`) is shown again, by another slot of the same name, in this scope.
+   * `conditions` (Visit.entryValues): what the content was walked under, through the first slot, and what it shows
+   * under through this one, before anything inside it asks more.
+   */
+  again?: (slot: string, scope: Scope, conditions: { first: readonly EntryCondition[]; now: readonly EntryCondition[] }) => void;
   /** An image node about to render; `inDef` when it is a component definition's node rather than the tree's own. */
   image?: (n: GraphNode & { kind: 'image' }, scope: Scope, reportId: string, inDef: boolean) => void;
   /**
@@ -628,6 +632,8 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
   // A slot a definition renders once per list item shows the same content, in the same frame, each time: it is
   // walked once per frame, which keeps nested placements of such a component from multiplying the walk.
   const slotsWalked = new WeakMap<Frame, Set<string>>();
+  // What each slot's content was first walked under (Visit.again).
+  const slotConditions = new Map<string, readonly EntryCondition[]>();
   // Worked out once per definition per walk, sharing the site's card analysis between definitions.
   const keptIn = new Map<string, ReadonlySet<string>>();
   const keptMemo = {};
@@ -731,10 +737,13 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const walked = slotsWalked.get(supplier) ?? new Set<string>();
         // Named by the supplying frame and the item it renders for: rows of one list copy one frame, each its own slot.
         const slot = JSON.stringify([from.frame.n, from.owner, n.slot, from.frame.scope.path ?? []]);
+        // It shows only where both what supplies it and the design around the slot do.
+        const conditions = [...new Set([...(from.frame.scope.conditions ?? []), ...(frame.scope.conditions ?? [])])];
         if (walked.has(k)) {
-          visit.again?.(slot, frame.scope);
+          visit.again?.(slot, frame.scope, { first: slotConditions.get(slot) ?? [], now: conditions });
           break;
         }
+        slotConditions.set(slot, conditions);
         slotsWalked.set(supplier, walked.add(k));
         // Content a slot inside a list shows once per item, though it is walked once, in the frame that supplied it.
         const multiple = from.frame.scope.multiple || frame.scope.multiple || (frame.scope.repeats ?? 0) > (from.frame.scope.repeats ?? 0);
@@ -751,8 +760,6 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const keptHidden = from.frame.scope.keptHidden || frame.scope.keptHidden;
         // Handed on into code, it is shown as that code likes, however the supplier shows it.
         const codeSlot = from.frame.scope.codeSlot || frame.scope.codeSlot;
-        // It shows only where both what supplies it and the design around the slot do.
-        const conditions = [...new Set([...(from.frame.scope.conditions ?? []), ...(frame.scope.conditions ?? [])])];
         const target = {
           ...from.frame,
           origin: supplier,
