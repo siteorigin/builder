@@ -13,7 +13,7 @@ import { designKey } from '@catalogue/design-priority';
 import { packRevocation, type CatalogueCounts, type CataloguePictures, type RevokedRelease } from '@catalogue/catalogue-index';
 import { SITE_TYPES, type SiteType } from '@catalogue/content';
 import { installedChoice, installedCounts, type ProjectThemeChoice } from '@catalogue/theme-choices';
-import type { ThemePack } from '@catalogue/pack';
+import { comparePackVersions, type ThemePack } from '@catalogue/pack';
 import { variationFonts, variationSwatches, type StyleFont } from '@catalogue/site-look';
 import { startersFor } from '@catalogue/starter-options';
 import { fold, type DesignMatches } from '@catalogue/theme-catalogue';
@@ -293,6 +293,9 @@ export function chosenDesignTheme(
     } else {
       const release = choice.theme.releases.find((r) => r.version === design.release && sameCopy(r, design.digest));
       if (!release) return null;
+      // An install never replaces a release with an older one, or with another copy of its version: the site would be made
+      // from the one installed, which is not the one named.
+      if (choice.installed && comparePackVersions(release.version, choice.installed.version) <= 0) return null;
       shown = { ...choice, release };
     }
   }

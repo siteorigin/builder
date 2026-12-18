@@ -773,6 +773,49 @@
     box-shadow: var(--shadow-sm);
     pointer-events: none;
   }
+  /* Save design (#6987), on the corner New leaves free: a face of its own over any cover. It shows with the pointer or
+     the focus on its card, and stays on one that is saved, its mark filled in. */
+  .design-grid > li {
+    position: relative;
+  }
+  .design-save {
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-end: 8px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    color: var(--text);
+    opacity: 0;
+  }
+  .design-save > svg {
+    width: 15px;
+    height: 15px;
+  }
+  .design-save:hover {
+    background: var(--panel-2);
+  }
+  .design-grid > li:is(:hover, :focus-within) > .design-save,
+  .design-save[aria-pressed='true'] {
+    opacity: 1;
+  }
+  .design-save[aria-pressed='true'] {
+    color: var(--accent-text);
+  }
+  .design-save[aria-pressed='true'] > svg,
+  .np-save[data-saved] > svg {
+    fill: currentColor;
+  }
+  @media (hover: none) {
+    .design-save {
+      opacity: 1;
+    }
+  }
   .design-name-row {
     display: flex;
     align-items: flex-start;
@@ -1022,6 +1065,48 @@
   .starter-art.design-none > svg {
     width: 28px;
     height: 28px;
+  }
+  /* The designs saved in New project (#6987): the gallery's cards, each with what can be done with it under it. */
+  .np-saved {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .np-saved-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+  }
+  .np-saved-head > p {
+    margin: 0;
+  }
+  .np-saved-list > li {
+    flex-direction: column;
+  }
+  .np-saved-list > li > .design-card,
+  .np-saved-missing {
+    flex: 1 0 auto;
+  }
+  .np-saved-missing > .starter-art {
+    aspect-ratio: 16 / 10;
+    height: auto;
+    border-radius: var(--r-md);
+    box-shadow: var(--picture-ring);
+  }
+  .np-saved-why {
+    margin: 0;
+    padding-inline: 2px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .np-saved-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 2px 0;
   }
   /* A design pictured alone in a style it has no cover in (a recommendation, the naming summary): a compact sheet in the
      style's own background, ink and type, which says it is a style preview rather than standing in for a page. */

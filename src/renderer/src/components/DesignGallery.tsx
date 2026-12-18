@@ -28,6 +28,7 @@ import {
 } from 'react';
 import {
   ArrowRight,
+  Bookmark,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -88,6 +89,7 @@ import { StarterPicture } from './StarterPicture';
 import { Tooltip } from './Tooltip';
 import { findTheme } from '@catalogue/index';
 import { openingSections } from '@catalogue/opening-sections';
+import { Tooltip } from './Tooltip';
 import { Facts, Segmented, Spinner, type SegmentedOption } from './ui';
 import './DesignGallery.css';
 
@@ -415,6 +417,30 @@ export function CoverNew({ id }: { id: string }) {
 }
 
 /**
+ * Saves a design from its card, or takes it off the saved ones (#6987): a button beside the card's own, on the corner of
+ * its picture that New leaves free. Shown on the card under the pointer or keyboard, and always on one saved.
+ */
+function SaveToggle({ design, saved, onToggle }: { design: Design; saved: boolean; onToggle: () => void }) {
+  return (
+    <Tooltip label={saved ? 'Remove from saved designs' : 'Save design'}>
+      <button
+        type="button"
+        className="design-save"
+        aria-pressed={saved}
+        aria-label={`Save ${design.kit.name} from ${design.theme.name}`}
+        onClick={onToggle}
+        // A key held down presses once, rather than saving and removing in turn.
+        onKeyDown={(e) => {
+          if (e.repeat && e.key === 'Enter') e.preventDefault();
+        }}
+      >
+        <Bookmark aria-hidden="true" />
+      </button>
+    </Tooltip>
+  );
+}
+
+/**
  * Where keyboard focus starts in a gallery inside `within`: its search when it offers one, else its first design, else
  * (no design to show, the catalogue out of reach) the first way on its notice offers, Try again or a theme file, else
  * (its designs still loading) the gallery itself, which hands focus on as soon as it has somewhere to start, else
@@ -653,7 +679,7 @@ function GalleryNotice({
  * pressed on it keeps its place while the answer comes.
  */
 /** Try again, for a catalogue out of reach; `large` where it is the gallery's one way on (no design to show). */
-function RetryButton({ notice, onRetry, large }: { notice: ProjectThemeNotice; onRetry: () => void; large?: boolean }) {
+export function RetryButton({ notice, onRetry, large }: { notice: ProjectThemeNotice; onRetry: () => void; large?: boolean }) {
   const offline = useOffline();
   if (offline || notice.kind === 'online' || !notice.canRetry) return null;
   const checking = notice.checking;
@@ -783,7 +809,8 @@ export function DesignGallery({
   shorter = [],
   recovery,
   onAskForDesigns,
-  fileElsewhere = false
+  fileElsewhere = false,
+  shortlist
 }: {
   grid: ReturnType<typeof useDesignGrid>;
   searching: boolean;
@@ -828,6 +855,8 @@ export function DesignGallery({
   onAskForDesigns?: (query: string) => void;
   /** The host offers a theme file itself (the Themes view's Manage themes menu): the gallery doesn't. */
   fileElsewhere?: boolean;
+  /** Where designs can be saved to come back to (New project, #6987): those saved, by key, and a card's Save pressed. */
+  shortlist?: { saved: ReadonlySet<string>; toggle: (design: Design) => void };
 }) {
   const { t } = useI18n('welcome');
   const localLabel = useI18n('settings').t('downloads.localOnly');
@@ -1108,47 +1137,50 @@ export function DesignGallery({
           id={`${uid}-designs`}
         >
           {(d, i) => (
-            <DesignCard
-              theme={d.theme}
-              starter={d.kit.id}
-              variation={d.kit.variation}
-              className="design-card"
-              data-design={d.key}
-              aria-labelledby={`${uid}-${i}-name`}
-              aria-describedby={[
-                marks.fresh && fresh?.has(d.key) ? `${uid}-${i}-new` : '',
-                `${uid}-${i}-theme`,
-                showcase ? `${uid}-${i}-about ${uid}-${i}-styles` : '',
-                // The visible Preview cue is hidden from a screen reader, so what a card does is said as Home's cards say it.
-                `${uid}-opens-preview`
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              onClick={() => onOpen(d)}
-              // A key held down on what focus came from (Show all designs) doesn't open the card focus moved to.
-              onKeyDown={(e) => {
-                if (e.repeat && e.key === 'Enter') e.preventDefault();
-              }}
-            >
-              {marks.fresh && fresh?.has(d.key) && <CoverNew id={`${uid}-${i}-new`} />}
-              <span className="design-copy">
-                {/* What a click does, beside the name, as Home's cards say it: a card opens a preview, it makes nothing. */}
-                <span className="design-name-row">
-                  <DesignName name={d.kit.name} id={`${uid}-${i}-name`} newId={`${uid}-${i}-new`} />
-                  <span className="design-go" aria-hidden="true">
-                    <span className="design-go-label">{t('designs.preview')}</span>
-                    <ArrowRight />
+            <>
+              <DesignCard
+                theme={d.theme}
+                starter={d.kit.id}
+                variation={d.kit.variation}
+                className="design-card"
+                data-design={d.key}
+                aria-labelledby={`${uid}-${i}-name`}
+                aria-describedby={[
+                  marks.fresh && fresh?.has(d.key) ? `${uid}-${i}-new` : '',
+                  `${uid}-${i}-theme`,
+                  showcase ? `${uid}-${i}-about ${uid}-${i}-styles` : '',
+                  // The visible Preview cue is hidden from a screen reader, so what a card does is said as Home's cards say it.
+                  `${uid}-opens-preview`
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                onClick={() => onOpen(d)}
+                // A key held down on what focus came from (Show all designs) doesn't open the card focus moved to.
+                onKeyDown={(e) => {
+                  if (e.repeat && e.key === 'Enter') e.preventDefault();
+                }}
+              >
+                {marks.fresh && fresh?.has(d.key) && <CoverNew id={`${uid}-${i}-new`} />}
+                <span className="design-copy">
+                  {/* What a click does, beside the name, as Home's cards say it: a card opens a preview, it makes nothing. */}
+                  <span className="design-name-row">
+                    <DesignName name={d.kit.name} id={`${uid}-${i}-name`} newId={`${uid}-${i}-new`} />
+                    <span className="design-go" aria-hidden="true">
+                      <span className="design-go-label">{t('designs.preview')}</span>
+                      <ArrowRight />
+                    </span>
                   </span>
+                  <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} mark={marks.installed} pages={d.kit.pages.length} />
+                  {showcase && d.kit.description && (
+                    <span className="design-about" id={`${uid}-${i}-about`}>
+                      {d.kit.description}
+                    </span>
+                  )}
+                  {showcase && <DesignStyles design={d} id={`${uid}-${i}-styles`} />}
                 </span>
-                <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} mark={marks.installed} pages={d.kit.pages.length} />
-                {showcase && d.kit.description && (
-                  <span className="design-about" id={`${uid}-${i}-about`}>
-                    {d.kit.description}
-                  </span>
-                )}
-                {showcase && <DesignStyles design={d} id={`${uid}-${i}-styles`} />}
-              </span>
-            </DesignCard>
+              </DesignCard>
+              {shortlist && <SaveToggle design={d} saved={shortlist.saved.has(d.key)} onToggle={() => shortlist.toggle(d)} />}
+            </>
           )}
         </DesignGrid>
       ) : searching ? (

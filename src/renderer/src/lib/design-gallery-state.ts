@@ -36,6 +36,7 @@ import {
   type DesignTheme
 } from './design-gallery';
 import { designDiscovery } from './design-order';
+import { savedDesignNow, type SavedDesign } from './design-shortlist';
 import { useI18n, type NamespaceText } from './i18n';
 import { useProjectThemes } from './project-themes';
 
@@ -393,6 +394,13 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     });
   };
 
+  // What a design saved earlier can be opened as (#6987), from every theme on offer whatever the filters and search leave.
+  const listed = view?.state === 'fresh' || view?.state === 'stale';
+  const savedNow = useCallback(
+    (saved: SavedDesign) => savedDesignNow(saved, { choices: offered?.choices ?? null, refused, revoked, checking, listed }),
+    [offered, refused, revoked, checking, listed]
+  );
+
   // The starting points that are no design: a blank site, and in development the showcase of an installed theme. Each
   // is made from the theme the designs are narrowed to while it can be; where it can't, its button names the other.
   const blankFrom = blankTheme(themes, last, offered?.canDownload, theme);
@@ -461,6 +469,8 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     pickStarter,
     /** Opens a design given from elsewhere, at its own release and style (`opened`, once the gallery is up). */
     open,
+    /** What a saved design can be opened as now (design-shortlist.ts): its own release, or what there is instead. */
+    savedNow,
     pickedNow,
     /** A design chosen before the dialog opened is still the one on show, not one picked in the gallery. */
     arrival,

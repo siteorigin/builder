@@ -12,10 +12,10 @@
   }
   /* Choosing a design, the dialog keeps the height it has in the window, so narrowing the designs to a few rows never
      re-centres it and moves the finder out from under the pointer: the designs scroll inside it, short lists at its top. */
-  .modal:has(> .modal-body > .new-project-form[data-step='gallery']) {
+  .modal:has(> .modal-body > .new-project-form:is([data-step='gallery'], [data-step='shortlist'])) {
     height: max(240px, calc(100vh - 32px - max(32px, var(--toast-band, 0px))));
   }
-  .modal-body:has(> .new-project-form[data-step='gallery']) {
+  .modal-body:has(> .new-project-form:is([data-step='gallery'], [data-step='shortlist'])) {
     flex: 1;
   }
   /* The other ways to start, at the footer's start: a long theme name (#6175) wraps inside its button. */
