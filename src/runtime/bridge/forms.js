@@ -250,6 +250,72 @@ export function installForms() {
   }
 }
 
+/** The form on the page the editor names by `id`, or null once it has gone or its settings have changed. */
+export const formWithId = (id) => (id ? (formsOnPage().find((f) => formIdOf(f) === id) ?? null) : null);
+
+/**
+ * Whether a form shows on the page now: it takes room, and nothing hides it (display, or visibility: an inactive tab's
+ * panel kept in the layout). Not its opacity: a section that fades in as it is scrolled to is there all along, and
+ * bringing it into view is what shows it.
+ */
+export function formShows(form) {
+  const r = Element.prototype.getBoundingClientRect.call(form);
+  if (!r.width && !r.height) return false;
+  const check = Element.prototype.checkVisibility;
+  return !check || check.call(form, { visibilityProperty: true, checkVisibilityCSS: true });
+}
+
+/** Kinds of input that hold no answer of the visitor's. */
+const NO_ANSWER = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
+/** A field's name as the visitor reads it: its label's words, without the marks beside them (a required star). */
+function fieldName(el, own = false) {
+  const group = !own && (el.type === 'radio' || el.type === 'checkbox') ? Element.prototype.closest.call(el, 'fieldset') : null;
+  const legend = group && group.querySelector(':scope > legend');
+  const label = legend || (el.labels && el.labels[0]);
+  let words = '';
+  if (label) {
+    const copy = label.cloneNode(true);
+    for (const hidden of copy.querySelectorAll('[aria-hidden="true"], input, select, textarea')) hidden.remove();
+    words = copy.textContent;
+  }
+  words = (words || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name || '').replace(/\s+/g, ' ').trim();
+  return words.slice(0, 60);
+}
+/**
+ * What a form holds now, said before a real test from it (#6852): how many of the visitor's fields have an answer, and
+ * the required ones still empty, by name. Never the answers themselves. A field the visitor never sees or reaches (a
+ * spam trap) is not one of theirs; a group of radio buttons or checkboxes is one field.
+ */
+export function formFill(form) {
+  const fields = new Map();
+  for (const el of Element.prototype.querySelectorAll.call(form, 'input, textarea, select')) {
+    if ((el instanceof HTMLInputElement && NO_ANSWER.has(el.type)) || el.disabled || el.tabIndex < 0) continue;
+    if (Element.prototype.closest.call(el, '[aria-hidden="true"]') || !el.getClientRects().length) continue;
+    const choice = el.type === 'radio' || el.type === 'checkbox';
+    // A choice of several is one field. A required radio wants one of its group; a required checkbox wants itself
+    // ticked ("I agree"), whatever others share its name, so it is missing on its own.
+    const key = choice && el.name ? `choice:${el.name}` : el;
+    const was = fields.get(key);
+    const answered = choice ? el.checked : String(el.value ?? '').trim() !== '';
+    const field = was ?? { name: fieldName(el), answered: false, required: false, unticked: [] };
+    field.answered ||= answered;
+    if (el.type === 'checkbox') {
+      if (el.required && !el.checked) field.unticked.push(el.labels?.[0] ? fieldName(el, true) : field.name);
+    } else field.required ||= el.required;
+    fields.set(key, field);
+  }
+  const all = [...fields.values()];
+  return {
+    fields: all.length,
+    answered: all.filter((f) => f.answered).length,
+    missing: all
+      .flatMap((f) => (f.required && !f.answered ? [f.name] : f.unticked))
+      // Every one is counted, a field with no name to give it too, so none reads as answered.
+      .map((name) => name || 'a field with no label')
+      .slice(0, 8)
+  };
+}
+
 /** What the visitor typed into a form: its text answers and dates and times, long enough to recognise in a request. */
 export function answersOf(form) {
   const answers = [];
@@ -397,7 +463,8 @@ export function liveTestForm(id, target, requestId) {
   const form = bridge.mode === 'preview' && !window.__siteoriginPreview ? formsOnPage().find((f) => formIdOf(f) === id) : null;
   // The form must still be there with the settings the author confirmed (its id changes with them), sending where
   // the author was told it would.
-  if (!form || !target || liveTarget(form) !== target) return reply('unavailable');
+  // Nor hidden since it was confirmed: what it sends would be answers the author could not see.
+  if (!form || !target || liveTarget(form) !== target || !formShows(form)) return reply('unavailable');
   const test = { form, id, target, requestId, submitted: false, sent: false };
   bridge.liveTest = test;
   try {

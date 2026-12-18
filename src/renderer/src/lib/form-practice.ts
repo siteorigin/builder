@@ -72,6 +72,72 @@ export function formsOf(value: unknown): PreviewForm[] {
   });
 }
 
+/**
+ * What the page says about the form it has ringed for a real test (#6852): whether it shows at all and is in view now,
+ * how many of its fields have an answer, and the required ones still empty, by name. Never the answers themselves.
+ * `gone`: the form has left the page, or the ring was taken off.
+ */
+export interface FormMarked {
+  id: string;
+  gone?: boolean;
+  shown: boolean;
+  inView: boolean;
+  fields: number;
+  answered: number;
+  /** Its required fields still empty, by name: the page would not send it until they are answered. */
+  missing: string[];
+}
+
+/** The bridge's report on a ringed form, or null when it is not one. */
+export function formMarkedOf(p: Record<string, unknown>): FormMarked | null {
+  const id = str(p.id, 100);
+  if (!id) return null;
+  const count = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1000 ? v : 0);
+  const fields = count(p.fields);
+  return {
+    id,
+    ...(p.gone === true ? { gone: true } : {}),
+    shown: p.shown === true,
+    inView: p.inView === true,
+    fields,
+    answered: Math.min(count(p.answered), fields),
+    missing: Array.isArray(p.missing) ? p.missing.flatMap((m) => (typeof m === 'string' && m.trim() ? [str(m, 60)] : [])).slice(0, 8) : []
+  };
+}
+
+/** Names in a run, as a sentence says them: "Name, Email and Message". */
+export function nameRun(names: string[]): string {
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
+}
+
+/**
+ * What a form holds before a real test is sent from it, in the editor's words: how many fields have an answer, and
+ * which required ones are empty, which the page would not send without (`short`: true when that is so).
+ */
+export function fillNote(marked: FormMarked): { text: string; short: boolean } {
+  const { fields, answered, missing } = marked;
+  const who = nameRun(missing);
+  // A sentence starts with a capital, unless the name is written with one of its own inside it ("iPhone model").
+  const lead = /^[a-z](?![A-Z])/.test(who) ? `${who.charAt(0).toUpperCase()}${who.slice(1)}` : who;
+  const needed = missing.length ? ` ${lead} ${missing.length > 1 ? 'are' : 'is'} required.` : '';
+  if (!fields) return { text: 'This form has no fields to fill in.', short: false };
+  if (!answered) return { text: `None filled in yet.${needed}`, short: !!missing.length };
+  // Every field has an answer, yet a required box among a group is unticked ("I agree"): that is what to say.
+  if (answered === fields && missing.length) return { text: needed.trim(), short: true };
+  if (answered === fields) return { text: fields === 1 ? 'Filled in.' : `All ${fields} filled in.`, short: false };
+  // Some left empty: whether the page would send it is the question, so it is said either way.
+  if (!missing.length) return { text: `${answered} of ${fields} filled in. Only optional fields are blank.`, short: false };
+  return { text: `${answered} of ${fields} filled in.${needed}`, short: true };
+}
+
+/**
+ * An address broken for a narrow line only after its separators (/ . ? & =), never inside a word or at a hyphen, so
+ * "harbour-lane" never splits across two lines. The pieces, each to be kept whole, in order.
+ */
+export function addressPieces(address: string): string[] {
+  return address.split(/(?<=[/.?&=])/).filter(Boolean);
+}
+
 /** The bridge's report of a send, or null when it is not one. */
 export function formSendOf(p: Record<string, unknown>): FormSend | null {
   const kind = p.kind === 'practice' || p.kind === 'live' ? p.kind : null;
@@ -177,28 +243,47 @@ export function formDestinationNote(form: PreviewForm, site?: SiteAddress): stri
   return `${name} is not connected to a form service yet. Choose one in its settings.`;
 }
 
+/**
+ * Where a form sends once published, for a row of the forms list that already names it: its address, or why it has
+ * none. `address` is set for a form with an address of its own, which the list shows in its own type.
+ */
+export function formRoute(form: PreviewForm, site?: SiteAddress): { address?: string; text: string } {
+  if (form.service === 'endpoint') return { address: publishedDestination(form.destination, site), text: '' };
+  if (form.service === 'netlify') return { text: 'Netlify Forms, once the site is deployed on Netlify. Test delivery there.' };
+  return { text: 'Not connected to a form service yet. Choose one in its settings.' };
+}
+
+/** Why a real test is not offered for a form, said beside its name where the forms a real test can use are chosen. */
+export function untestedWhy(form: PreviewForm): string {
+  if (form.service === 'none') return 'not connected';
+  if (form.service === 'netlify') return 'test on Netlify';
+  return 'not testable from the editor';
+}
+
 const lower = (name: string) => (name.startsWith('The form') ? 'the form' + name.slice('The form'.length) : name);
 
 /**
  * What happened to a send, in the editor's words. `named` says which form it was, for a page with several, where
  * nothing else in a report would.
  */
-export function formSendNote(send: FormSend, form?: PreviewForm, named?: string, site?: SiteAddress): string {
+export function formSendNote(send: FormSend, form?: PreviewForm, named?: string, site?: SiteAddress, beside = false): string {
   const to = send.destination || form?.destination;
   const where = to ? testDestination(to, site) : 'the form service';
   const it = named ? lower(named) : 'the form';
   const from = named ? ` from ${lower(named)}` : '';
   if (send.kind === 'practice') {
-    if (send.result === 'sending') return 'The form is answering in the page. Nothing is being sent.';
-    return `${named ?? 'The form'} showed its ${send.result === 'error' ? 'error' : 'success'} message. Nothing was sent.`;
+    // Beside a real test (`beside`), what sent nothing is said to be the practice send, not the test.
+    const it = named ?? 'The form';
+    if (send.result === 'sending') return `${it} is answering in the page. ${beside ? 'This practice send sends nothing.' : 'Nothing is being sent.'}`;
+    return `${it} showed its ${send.result === 'error' ? 'error' : 'success'} message. ${beside ? 'This practice send sent nothing.' : 'Nothing was sent.'}`;
   }
   switch (send.result) {
     case 'sending':
-      return `Sending one real test message${from} to ${where}…`;
+      return `One message${from}, on its way to ${where}…`;
     case 'sent':
-      return `Real test${from} sent to ${where}${passedOn(send, site)}. Check the service to see the message arrived.`;
+      return `Sent${from} to ${where}${passedOn(send, site)}. Check the service to see the message arrived.`;
     case 'refused':
-      return `Real test${from} sent to ${where}${passedOn(send, site)}, but the service refused it (status ${send.status}). Check the form’s settings with the service.`;
+      return `Sent${from} to ${where}${passedOn(send, site)}, but the service refused it (status ${send.status}). Check the form’s settings with the service.`;
     case 'unreadable':
       return `The real test${from} to ${where} got no reply the editor could read. The message may still have arrived: check the service before you test again.`;
     case 'invalid':

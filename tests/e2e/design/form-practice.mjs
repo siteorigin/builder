@@ -183,7 +183,7 @@ await shot('form-on-page', shows(panel), { themes: LIGHT, area: 'all' });
   await shot(
     'form-practice-page',
     async () => {
-      await text(panel.locator('[role="status"]'), /success message/);
+      await text(panel.locator('.form-practice-said'), /success message/);
       await text((await page()).locator('.so-form__status[role="status"]'), /Thank you/);
     },
     { themes: LIGHT, area: 'all' }
@@ -192,10 +192,10 @@ await shot('form-on-page', shows(panel), { themes: LIGHT, area: 'all' });
 
 // Practice sends, reported as the page reports them.
 await bridge('formResult', { id: 'capture', kind: 'practice', result: 'success' });
-await shot('form-practice-sent', () => text(panel.locator('[role="status"]'), /success message/));
+await shot('form-practice-sent', () => text(panel.locator('.form-practice-said'), /success message/));
 await option('Error').click();
 await bridge('formResult', { id: 'capture', kind: 'practice', result: 'error' });
-await shot('form-practice-error', () => text(panel.locator('[role="status"]'), /error message/), { themes: LIGHT });
+await shot('form-practice-error', () => text(panel.locator('.form-practice-said'), /error message/), { themes: LIGHT });
 await option('Success').click();
 await pause(200);
 
@@ -208,9 +208,10 @@ await shot(
 );
 await win.evaluate(() => document.activeElement?.blur());
 
-// The confirmation, before anything is sent.
+// The confirmation, before anything is sent: the panel, and the page it is about.
 await liveButton().click();
 await shot('form-live-confirm', () => text(panel, /Send one real test message\?/));
+await shot('form-live-confirm-page', () => text(panel, /Send one real test message\?/), { themes: LIGHT, area: 'all' });
 await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
 await pause(200);
 
@@ -233,22 +234,42 @@ async function liveResult(result, extra = {}) {
 // Sending: the live test button is unavailable until it settles.
 await liveResult('sending');
 await shot('form-live-sending', async () => {
-  await text(panel.locator('[role="status"]'), /Sending one real test message/);
+  await text(panel.locator('.form-practice-said'), /on its way to/);
   assert.equal(await liveButton().getAttribute('aria-disabled'), 'true');
 });
 const settle = await (await page()).evaluate(() => window.__captureLive.at(-1));
+// A practice send made on the page while the real test is on its way: said beside its status, never in its place.
+await bridge('formResult', { id: settle.id, kind: 'practice', result: 'sending' });
+await shot(
+  'form-live-sending-practice',
+  async () => {
+    await text(panel.locator('.form-practice-said'), /on its way to/);
+    await text(panel.locator('.form-practice-aside'), /This practice send sends nothing/);
+  },
+  { themes: LIGHT }
+);
+// The real test answers first and the practice reply after it: the test's verdict stays, the reply beside it.
 await bridge('formResult', { id: settle.id, requestId: settle.requestId, kind: 'live', result: 'not-sent' });
+await bridge('formResult', { id: settle.id, kind: 'practice', result: 'success' });
+await shot(
+  'form-live-practice-late',
+  async () => {
+    await text(panel.locator('.form-practice-said'), /Real test not sent/);
+    await text(panel.locator('.form-practice-aside'), /showed its success message\. This practice send sent nothing/);
+  },
+  { themes: LIGHT }
+);
 await pause(300);
 await liveResult('sent', { status: 200 });
-await shot('form-live-sent', () => text(panel.locator('[role="status"]'), /Check the service to see the message arrived/));
+await shot('form-live-sent', () => text(panel.locator('.form-practice-said'), /Check the service to see the message arrived/));
 await liveResult('refused', { status: 422 });
-await shot('form-live-refused', () => text(panel.locator('[role="status"]'), /status 422/), { themes: LIGHT });
+await shot('form-live-refused', () => text(panel.locator('.form-practice-said'), /status 422/), { themes: LIGHT });
 await liveResult('unreadable');
-await shot('form-live-unreadable', () => text(panel.locator('[role="status"]'), /no reply the editor could read/), { themes: LIGHT });
+await shot('form-live-unreadable', () => text(panel.locator('.form-practice-said'), /no reply the editor could read/), { themes: LIGHT });
 
 // A real test the page refused to send: required answers missing.
 await liveResult('invalid');
-await shot('form-live-invalid', () => text(panel.locator('[role="status"]'), /answers missing/), { themes: LIGHT });
+await shot('form-live-invalid', () => text(panel.locator('.form-practice-said'), /answers missing/), { themes: LIGHT });
 
 // Folded to its title line, with the last result's lead still showing; then a practice send while folded.
 await foldButton().click();
@@ -277,7 +298,7 @@ await pause(300);
 
 // A page problem and the panel together: the bars stacked. Arriving on the page clears the last send's note.
 await bridge('navigated', { path: await (await page()).evaluate(() => location.pathname) });
-await eventually(async () => assert.equal((await panel.locator('[role="status"]').innerText()).trim(), ''), 8000);
+await eventually(async () => assert.equal((await panel.locator('.form-practice-said').innerText()).trim(), ''), 8000);
 await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")' });
 await shot(
   'form-with-problem',
@@ -314,11 +335,13 @@ const MANY = [
 await bridge('forms', { forms: MANY });
 await shot('form-many', () => text(panel, /4 forms/), { area: 'all' });
 await bridge('formResult', { id: 'capture-a', kind: 'practice', result: 'error' });
-await shot('form-many-practice', () => text(panel.locator('[role="status"]'), /joinery project” showed its error message/), {
+await shot('form-many-practice', () => text(panel.locator('.form-practice-said'), /joinery project” showed its error message/), {
   themes: LIGHT
 });
 const summary = panel.locator('summary');
+// Past the result's Show on page, to the forms list.
 await tabFromFold(1);
+for (let i = 0; i < 3 && (await win.evaluate(() => document.activeElement?.tagName)) !== 'SUMMARY'; i++) await win.keyboard.press('Tab');
 await shot('form-many-focus', async () => assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'SUMMARY'), {
   themes: LIGHT,
   keepFocus: true
@@ -330,13 +353,19 @@ await liveButton().click();
 await shot(
   'form-many-choose',
   async () => {
-    await text(panel, /Choose the form to send from/);
+    assert.equal(await panel.locator('select').inputValue(), '');
     assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'SELECT');
   },
   { themes: LIGHT, keepFocus: true }
 );
 await panel.locator('select').selectOption('capture-a');
-await shot('form-many-confirm', () => text(panel, /go to forms\.harbour-lane\.test/), { themes: LIGHT });
+// These forms are only reported, not on the page: the page says so, and the confirmation sends nothing from it.
+await shot('form-many-gone', () => text(panel, /Not on the page now/), { themes: LIGHT });
+// What the page says of a form that is there, partly filled in.
+await bridge('formMarked', { id: 'capture-a', shown: false, inView: false, fields: 0, answered: 0, missing: [] });
+await shot('form-many-hidden', () => text(panel, /Hidden on the page now/), { themes: LIGHT });
+await bridge('formMarked', { id: 'capture-a', shown: true, inView: true, fields: 5, answered: 2, missing: ['Project details'] });
+await shot('form-many-confirm', () => text(panel, /2 of 5 filled in\. Project details is required/), { themes: LIGHT });
 await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
 
 // ---- Narrow: a small window, and a phone-width preview ----
@@ -362,6 +391,156 @@ await pause(500);
 // A form that is not connected to anything: no live test to offer.
 await bridge('forms', { forms: [{ id: 'capture-e', label: 'Contact us', place: 'page', service: 'none', destination: '', live: false }] });
 await shot('form-unconnected', () => text(panel, /not connected to a form service/), { themes: LIGHT });
+
+// ---- Three real forms on one page (#6852): two that look alike with different addresses, and one not connected ----
+// The contact section is copied twice on the page itself, so the bridge lists every form as it would any other: the
+// second sits below the first, out of view, and the third has no address. A practice send fills and answers the first;
+// then a real test is confirmed for the second, whose answers are empty.
+await openPage('Contact');
+await eventually(async () => assert.match(await (await page()).evaluate(() => location.pathname), /contact/), 30000);
+await (
+  await page()
+).evaluate(
+  ([visits, consultations]) => {
+    const form = document.querySelector('form.so-form__form');
+    const section = form.closest('section') ?? form.parentElement;
+    const name = (f, text, root = document) => {
+      const by = f.getAttribute('aria-labelledby');
+      const heading = by ? root.querySelector(`#${CSS.escape(by.split(/\s+/)[0])}`) : null;
+      if (heading) heading.textContent = text;
+      else f.setAttribute('aria-label', text);
+    };
+    const copy = (suffix, text, action) => {
+      const c = section.cloneNode(true);
+      const ids = new Map();
+      for (const el of c.querySelectorAll('[id]')) {
+        ids.set(el.id, `${el.id}-${suffix}`);
+        el.id = `${el.id}-${suffix}`;
+      }
+      for (const attr of ['for', 'aria-labelledby', 'aria-describedby', 'aria-controls'])
+        for (const el of c.querySelectorAll(`[${attr}]`))
+          el.setAttribute(
+            attr,
+            el
+              .getAttribute(attr)
+              .split(/\s+/)
+              .map((id) => ids.get(id) ?? id)
+              .join(' ')
+          );
+      const f = c.querySelector('form');
+      if (action) f.setAttribute('action', action);
+      else f.removeAttribute('action');
+      f.reset();
+      name(f, text, c);
+      return c;
+    };
+    name(form, 'Plan a studio visit');
+    form.setAttribute('action', visits);
+    const second = copy('consult', 'Book a design consultation', consultations);
+    const third = copy('reno', 'Ask about a renovation', '');
+    section.after(second, third);
+    window.scrollTo(0, 0);
+  },
+  [ENDPOINT, 'https://forms.harbour-lane.test/f/design-consultations']
+);
+await eventually(async () => assert.equal((await panel.innerText()).match(/3 forms/) !== null, true), 8000);
+await option('Error').click();
+{
+  const content = await page();
+  const first = content.locator('form.so-form__form').first();
+  await first.locator('[name="name"]').fill('Abby Porter');
+  await first.locator('[name="email"]').fill('abby@example.org');
+  await first.locator('[name="message"]').fill('Are there places left on Saturday morning?');
+  await first.locator('[name="email"]').press('Enter');
+}
+await shot('issue-practised', () => text(panel.locator('.form-practice-said'), /Plan a studio visit” showed its error message/), {
+  area: 'all'
+});
+await panel.locator('summary').click();
+await shot('issue-practised-list', () => text(panel, /Ask about a renovation/), { themes: LIGHT });
+await panel.locator('summary').click();
+/** Whether the page rings a form for the editor (bridge/form-mark.js), and which: the index of the form it surrounds. */
+const ringed = async (kind = 'test') =>
+  (await page()).evaluate((kind) => {
+    const host = document.getElementById(`so-form-mark-${kind}`);
+    const ring = host?.shadowRoot?.querySelector('.ring');
+    if (!ring || ring.hidden) return -1;
+    const r = ring.getBoundingClientRect();
+    return [...document.querySelectorAll('form.so-form__form')].findIndex((f) => {
+      const b = f.getBoundingClientRect();
+      return b.top > r.top && b.bottom < r.bottom && b.left > r.left && b.right < r.right;
+    });
+  }, kind);
+await liveButton().click();
+await panel.locator('select').selectOption({ label: '“Book a design consultation”' });
+await shot(
+  'issue-confirm',
+  async () => {
+    await text(panel, /design-consultations/);
+    assert.equal(await ringed(), 1, 'the chosen form is ringed on the page');
+  },
+  { area: 'all' }
+);
+// Scrolled away from the ringed form, the confirmation offers to show it again.
+await (await page()).evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+await shot('issue-confirm-away', () => text(panel, /Show on page/), { themes: LIGHT });
+await panel.getByRole('button', { name: /^Show on page/ }).click();
+await pause(800);
+await panel.locator('select').selectOption({ index: 1 });
+await shot(
+  'issue-confirm-practised',
+  async () => {
+    await text(panel, /studio-enquiries/);
+    assert.equal(await ringed(), 0, 'the practised form is ringed on the page');
+  },
+  { themes: LIGHT, area: 'all' }
+);
+await panel.locator('select').selectOption({ label: '“Book a design consultation”' });
+await win.setViewportSize({ width: 980, height: 720 });
+await pause(600);
+await shot(
+  'issue-confirm-narrow',
+  async () => {
+    await text(panel, /design-consultations/);
+    assert.equal(await ringed(), 1, 'the chosen form is ringed on the page');
+  },
+  { themes: LIGHT, area: 'all' }
+);
+// Scrolled on down the form, past its tag: the confirmation offers the way back to it.
+await (await page()).evaluate(() => window.scrollBy({ top: 220, behavior: 'instant' }));
+await shot('issue-confirm-narrow-down', () => shows(panel.getByRole('button', { name: /^Show on page/ }))(), {
+  themes: LIGHT,
+  area: 'all'
+});
+await win.setViewportSize({ width: 1440, height: 900 });
+await pause(300);
+// A practice send made on the page while the confirmation is open: what the page just did shows above it.
+await (await page()).locator('form.so-form__form').nth(0).locator('input[type="text"], input:not([type])').first().press('Enter');
+await shot(
+  'issue-confirm-practice',
+  async () => {
+    await text(panel.locator('.form-practice-outcome:not(.sr-only)'), /Plan a studio visit” showed its error message/);
+    assert.equal(await ringed(), 1, 'the chosen form stays ringed');
+  },
+  { themes: LIGHT, area: 'all' }
+);
+await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+await eventually(async () => assert.equal(await ringed(), -1, 'the ring goes with the confirmation'), 4000);
+
+// Shown on the page from the forms list: brought into view and ringed for a moment with its name.
+await (await page()).evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+await panel.locator('summary').click();
+await panel.getByRole('button', { name: 'Show on page, “Ask about a renovation”' }).click();
+await pause(900);
+{
+  assert.equal(await ringed('locate'), 2, 'the form asked for is ringed on the page');
+  const box = await win.locator('.canvas').boundingBox();
+  const path = join(OUT, 'issue-list-show--light.png');
+  await win.screenshot({ path, clip: box });
+  written.push(path);
+  console.log('wrote', path);
+}
+await panel.locator('summary').click();
 
 assert.deepEqual(attempts, [], 'nothing may reach the form address');
 await app.close();
