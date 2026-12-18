@@ -1136,6 +1136,12 @@ describe('buttons with a destination waiting for a label', () => {
     const primary = def.tree!.nodes.primary as { label: unknown; when: unknown };
     primary.label = primary.when = { $prop: 'secondaryLabel' };
     expect(waiting(s, hero)).toEqual([{ prop: 'secondaryLabel' }]);
+    // Nor does one drawn without words, on the same label and going to the same place.
+    const both = def.tree!.nodes.primary as { link: unknown; when?: unknown };
+    both.link = { $prop: 'secondaryLink' };
+    delete both.when;
+    expect(waiting(s, hero)).toEqual([{ prop: 'secondaryLabel' }]);
+    both.link = { $prop: 'primaryLink' };
     primary.label = primary.when = { $prop: 'primaryLabel' };
     actions.when = { $prop: 'primaryLabel' };
     expect(waiting(s, hero)).toEqual([]);

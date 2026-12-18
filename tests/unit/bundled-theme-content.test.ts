@@ -213,6 +213,46 @@ describe('another bundled theme’s sections (#3808)', () => {
     });
   });
 
+  it('asks for the label a design waits on around a bundled theme’s section, its markup naming the link first', async () => {
+    const pack = secondTheme(['hero.split']);
+    const [hero] = pack.components;
+    const guarded = hero.source!.replace('{#if has(secondaryLabel)}', '{#if has(secondaryLink) && has(secondaryLabel)}');
+    expect(guarded).not.toBe(hero.source);
+    hero.source = guarded;
+    await withSecondTheme(pack, () => {
+      const { state } = placedOn(pack);
+      const design = projectDesign(state, {
+        componentId: 'project.offer',
+        name: 'Offer',
+        properties: {
+          words: { type: 'string', label: 'Words', default: '' },
+          to: { type: 'link', label: 'Destination', default: { type: 'none', target: '' } }
+        },
+        parts: { root: { nodeId: 'root', label: 'Offer' } },
+        build: (b) => b.el('root', 'section', { name: 'Offer' }, [])
+      });
+      design.tree!.nodes.hero = {
+        id: 'hero',
+        kind: 'instance',
+        definitionId: 'acme.hero.split',
+        when: { $prop: 'words' },
+        props: { secondaryLabel: { $prop: 'words' }, secondaryLink: { $prop: 'to' } }
+      } as unknown as InstanceNode;
+      (design.tree!.nodes.root as { children: string[] }).children.push('hero');
+      const r = applyOperations(state, [
+        {
+          type: 'node.insert',
+          owner: { kind: 'page', id: state.site.homePageId },
+          parentId: null,
+          definitionId: design.id,
+          props: { to: { type: 'url', target: 'https://example.org' } }
+        }
+      ]);
+      const id = r.results[0].nodeId as string;
+      expect(unlabelledButtonsAt(r.state, home(r.state), id)).toEqual([{ nodeId: id, label: { prop: 'words' } }]);
+    });
+  });
+
   it('asks for no label where a bundled theme’s markup draws the button for its link alone', async () => {
     const pack = secondTheme(['hero.split']);
     const [hero] = pack.components;

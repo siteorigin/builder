@@ -1613,12 +1613,12 @@ function bundledButtons(
   ) => {
     const words = valueOf(schemas, values, label);
     const goes = !!resolveLink(valueOf(schemas, values, link) as LinkValue | undefined, { state });
-    // Unlinked: words with nowhere to go. Unlabelled: somewhere to go with no words.
-    if (typeof words !== 'string' || (unlabelled ? !!words.trim() || !goes : !words.trim() || goes)) return;
+    // Unlinked: words with nowhere to go. Unlabelled: somewhere to go, the words standing in for the empty label.
+    if (typeof words !== 'string' || (unlabelled ? words !== SOME_WORDS || !goes : !words.trim() || goes)) return;
     if (!marked.gate(path, { state, props, item: values, variant, hidden, handed })) return;
     if (unlabelled) {
       // Only where the source shows it asks for the label first: other markup may draw a button with no words.
-      const asks = new RegExp(`\\{#if\\s+has\\(\\s*(?:[\\w$]+\\??\\.)?${label}\\s*\\)\\s*(?:&&[^}|]*)?\\}`);
+      const asks = new RegExp(`\\{#if(?:\\s|[^}|]*&&)\\s*has\\(\\s*(?:[\\w$]+\\??\\.)?${label}\\s*\\)\\s*(?:&&[^}|]*)?\\}`);
       if (named && field && asks.test(marked.shipped.source ?? '')) unlabelled(named, field, valueOf(schemas, values, link));
       return;
     }
@@ -1832,27 +1832,34 @@ export function unlabelledButtonsAt(state: ProjectState, tree: NodeTree, nodeId:
     if (fieldSchema(state, tree, nodeId, label)?.type !== 'string' || fieldSchema(state, tree, nodeId, to)?.type !== 'link') return;
     if (!out.some((b) => sameValue(b.label, label))) out.push({ nodeId, label });
   };
-  /** The buttons the node shows with these values: the label field of each, and where its destination is set. */
+  /**
+   * The buttons the node shows with these values: each by the node that draws it, the label field, and where its
+   * destination is set. Another bundled theme's section is code the walk does not read: its source says which buttons
+   * ask for words, and those are found only where the words stand in for an empty label.
+   */
   const shownWith = (props: Record<string, unknown>) => {
-    const found: Array<{ words: boolean; label: PlacementField; to: PlacementField | undefined; link: LinkValue | undefined }> = [];
+    const found: Array<{ by: GraphNode; words: boolean; label: PlacementField; to?: PlacementField; link?: LinkValue }> = [];
     const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
-    walkRendered(
-      state,
-      { ...tree, rootIds: [nodeId], nodes: { ...tree.nodes, [nodeId]: { ...node, props: props as InstanceNode['props'] } } },
-      {
-        everyState: true,
-        outline: (d) => shippedButtonsOutline(state, d),
-        node: (n, scope, _reportId, _inDef, d) => void path.push({ n, scope, def: d }),
-        done: () => void path.pop(),
-        link: (n, scope, reportId) => {
-          const label = placementField(n.label, scope);
-          if (reportId !== nodeId || !label || !BUTTONS.has(String(evaluate(n.appearance, scope) ?? ''))) return;
-          if (hiddenOnPath(path)) return;
-          const link = evaluate(n.link, scope) as LinkValue | undefined;
-          found.push({ words: evaluate(n.label, scope) === SOME_WORDS, label, to: placementField(n.link, scope), link });
-        }
+    const filled = { ...tree, rootIds: [nodeId], nodes: { ...tree.nodes, [nodeId]: { ...node, props: props as InstanceNode['props'] } } };
+    walkRendered(state, filled, {
+      everyState: true,
+      outline: (d) => shippedButtonsOutline(state, d),
+      node: (n, scope, _reportId, _inDef, d) => void path.push({ n, scope, def: d }),
+      done: () => void path.pop(),
+      link: (n, scope, reportId) => {
+        const label = placementField(n.label, scope);
+        if (reportId !== nodeId || !label || !BUTTONS.has(String(evaluate(n.appearance, scope) ?? ''))) return;
+        if (hiddenOnPath(path)) return;
+        const link = evaluate(n.link, scope) as LinkValue | undefined;
+        found.push({ by: n, words: evaluate(n.label, scope) === SOME_WORDS, label, to: placementField(n.link, scope), link });
+      },
+      code: (d, values, reportId, _placement, n, scope, inDef) => {
+        if (reportId !== nodeId || hiddenOnPath(path)) return;
+        bundledButtons(state, filled, d, values, reportId, n, scope, inDef, (label, to, link) =>
+          found.push({ by: n, words: true, label, to, link: link as LinkValue })
+        );
       }
-    );
+    });
     return found;
   };
   // The buttons the placement shows as it is: whatever their words, a label is not what they wait for.
@@ -1867,24 +1874,8 @@ export function unlabelledButtonsAt(state: ProjectState, tree: NodeTree, nodeId:
   for (const fields of names.values())
     for (const b of shownWith(withWords(def, node.props, fields))) {
       if (!b.words || !b.to || !fields.some((f) => sameValue(f, b.label)) || !resolveLink(b.link, { state })) continue;
-      if (!now.some((n) => sameValue(n.label, b.label) && sameValue(n.to, b.to))) add(b.label, b.to, b.link);
+      if (!now.some((n) => n.by === b.by && sameValue(n.label, b.label))) add(b.label, b.to, b.link);
     }
-  // Another bundled theme's section is code the walk does not read: its source says which buttons ask for words.
-  const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
-  walkRendered(
-    state,
-    { ...tree, rootIds: [nodeId] },
-    {
-      everyState: true,
-      outline: (d) => shippedButtonsOutline(state, d),
-      node: (n, scope, _reportId, _inDef, d) => void path.push({ n, scope, def: d }),
-      done: () => void path.pop(),
-      code: (d, props, reportId, _placement, n, scope, inDef) => {
-        if (reportId !== nodeId || hiddenOnPath(path)) return;
-        bundledButtons(state, tree, d, props, reportId, n, scope, inDef, add);
-      }
-    }
-  );
   return out;
 }
 
