@@ -70,6 +70,7 @@ import { withArticle } from '@shared/collections';
 import { sampleEntries } from '@shared/template-view';
 import { nodeLabel } from '@shared/insert-at';
 import { Disclosure, Field, Section, SwitchRow, type DraftProblem } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { comparisonInput, shownLiteral, startValue, type ConditionSource } from '../lib/conditions';
 import { entryRead, entryRuleOps, readEntryRule, type EntryRule, type EntryTest } from '../lib/entry-conditions';
 import { ConditionValueInput } from './ConditionControls';
@@ -1336,15 +1337,17 @@ function RuleBox({
             </button>
           )}
           {outer && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              data-testid="entry-rule-select-outer"
-              title={`Select “${outer.label}”`}
-              onClick={() => showLayer({ owner: { kind: 'template', id: collectionId }, instancePath: [], nodeId: outer.id })}
-            >
-              Select “{outer.label}”
-            </button>
+            // A long name is cut to the box: said whole in a tooltip while it is cut.
+            <Tooltip label={`Select “${outer.label}”`} clipped>
+              <button
+                type="button"
+                className="btn btn-sm"
+                data-testid="entry-rule-select-outer"
+                onClick={() => showLayer({ owner: { kind: 'template', id: collectionId }, instancePath: [], nodeId: outer.id })}
+              >
+                Select “{outer.label}”
+              </button>
+            </Tooltip>
           )}
         </div>
       )}

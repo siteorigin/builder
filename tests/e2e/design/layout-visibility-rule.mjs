@@ -367,7 +367,7 @@ await pause(1200);
 await selectText(ONLINE, 'Online note');
 await shot('row-many', names('Online note', says('3 more workshops')), { themes: LIGHT });
 
-// 8. A condition set by hand (a "when" and an "unless" together): the rule's own controls leave it alone.
+// 8. A condition set by hand (a "when" and an "unless" together): said in the post's values, the controls leave it alone.
 await apply(
   [
     { type: 'node.setBinding', owner, nodeId: booking, field: 'when', binding: { $entry: 'title' } },
@@ -376,7 +376,7 @@ await apply(
   'Hand-written condition'
 );
 await selectText(BOOKING, 'Booking note');
-await shot('hand-written', names('Booking note', says('set by hand')), { themes: LIGHT });
+await shot('hand-written', names('Booking note', says('no venue')), { themes: LIGHT });
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });

@@ -1231,7 +1231,7 @@
     gap: 6px;
     padding-inline-start: 19px;
   }
-  /* A part with a long name shortens its button to the box rather than pushing past it (the whole name is its title). */
+  /* A part with a long name shortens its button to the box rather than pushing past it (its tooltip says it whole). */
   .insp-rule-actions > .btn {
     max-width: 100%;
     min-width: 0;

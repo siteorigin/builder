@@ -87,7 +87,8 @@ describe('Entry content Show control', () => {
     expect(node.when).toEqual({ ref: { $entry: 'field.availability' }, eq: 'lead-time' });
     expect(readEntryRule(node, '$entry')).toEqual({ field: 'field.availability', test: 'eq', value: 'lead-time' });
     const markup = html(compared, node);
-    expect(selected(markup, 'entry-field-when')).toBe('cmp:field.availability');
+    // The field is chosen on its own (#6854), the comparison beside it.
+    expect(selected(markup, 'entry-field-when')).toBe('field.availability');
     expect(selected(markup, 'entry-field-when-test')).toBe('eq');
     expect(selected(markup, 'entry-field-when-value')).toBe('lead-time');
     const other = run(s, {
@@ -242,9 +243,11 @@ describe('Entry content Show control', () => {
     const id = named(s, 'Links').id;
     const without = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'unless', binding: { $entry: 'field.featured' } });
     let markup = html(without, nodes(without)[id]);
-    // Has or has no value is said in the one choice, with no Is or Is not beside it.
-    expect(selected(markup, 'entry-field-when')).toBe('unset:field.featured');
-    expect(markup).not.toContain('entry-field-when-test');
+    // Has or has no value is the field's test, with no value beside it; a yes/no field's says on or off (off is no value).
+    expect(selected(markup, 'entry-field-when')).toBe('field.featured');
+    expect(selected(markup, 'entry-field-when-test')).toBe('unset');
+    expect(markup).toContain('<option value="unset" selected="">is off</option>');
+    expect(markup).not.toContain('entry-field-when-value');
     // Off is a value: "is not off" or "is off" never reads as "has a value", which off fails.
     const notOff = run(s, {
       type: 'node.setBinding',
@@ -255,7 +258,7 @@ describe('Entry content Show control', () => {
       ne: false
     });
     markup = html(notOff, nodes(notOff)[id]);
-    expect(selected(markup, 'entry-field-when')).toBe('cmp:field.featured');
+    expect(selected(markup, 'entry-field-when')).toBe('field.featured');
     expect(selected(markup, 'entry-field-when-test')).toBe('ne');
     expect(selected(markup, 'entry-field-when-value')).toBe('off');
     const on = run(s, {
@@ -280,10 +283,10 @@ describe('Entry content Show control', () => {
     // Rich text, a link or a picture is only ever tested for having a value.
     const image = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'featuredImage' } });
     markup = html(image, nodes(image)[id]);
-    expect(selected(markup, 'entry-field-when')).toBe('set:featuredImage');
-    const choices = markup.match(/<select[^>]*data-testid="entry-field-when"[^>]*>([\s\S]*?)<\/select>/)![1];
-    const forImage = [...choices.matchAll(/value="([^"]*featuredImage)"/g)].map((m) => m[1]);
-    expect(forImage).toEqual(['set:featuredImage', 'unset:featuredImage']);
+    expect(selected(markup, 'entry-field-when')).toBe('featuredImage');
+    expect(selected(markup, 'entry-field-when-test')).toBe('set');
+    const tests = markup.match(/<select[^>]*data-testid="entry-field-when-test"[^>]*>([\s\S]*?)<\/select>/)![1];
+    expect([...tests.matchAll(/value="([^"]*)"/g)].map((m) => m[1])).toEqual(['set', 'unset']);
   });
 
   it('offers the visibility switch for an archive row and the page group holding a list', () => {
@@ -320,7 +323,7 @@ describe('Entry content Show control', () => {
     const id = box.results[0].nodeId as string;
     s = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $item: 'field.featured' }, eq: false });
     const markup = html(s, nodes(s)[id]);
-    expect(selected(markup, 'entry-field-when')).toBe('cmp:field.featured');
+    expect(selected(markup, 'entry-field-when')).toBe('field.featured');
     expect(selected(markup, 'entry-field-when-test')).toBe('eq');
     expect(selected(markup, 'entry-field-when-value')).toBe('off');
     // A row is settled as the page renders, after the layout's containers: one repeated for each entry never collapses.
