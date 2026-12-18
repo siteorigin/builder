@@ -15,6 +15,15 @@ export function useOfferFocus(visible: boolean, busy: boolean) {
     focusedCard.current = null;
     if (!document.activeElement || document.activeElement === document.body) handOffNoticeFocus(el);
   }, [visible]);
+  // A card answered by being taken away whole, never drawn again without its answer.
+  useEffect(
+    () => () => {
+      const el = focusedCard.current;
+      focusedCard.current = null;
+      if (el && (!document.activeElement || document.activeElement === document.body)) handOffNoticeFocus(el);
+    },
+    []
+  );
   // An update that did not go through keeps the card: focus that dropped as its buttons were disabled goes back to its
   // answer, never staying on the page.
   useEffect(() => {

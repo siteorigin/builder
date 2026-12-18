@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext, ProjectSnapshot, RunStatus } from '@shared/api';
-import type { DetailDeparture, EditOperation } from '@shared/ops';
-import type { ProjectState } from '@shared/types';
+import type { ApplyResult, DetailDeparture, EditOperation } from '@shared/ops';
+import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { Orchestrator } from '@agent/orchestrator';
@@ -875,7 +875,9 @@ describe('a contact detail changed in one place on a page (#6839)', () => {
   let answer: {
     applyDetailEverywhere(departure: StoreState['detailDepartures'][number], to: string): Promise<boolean>;
   };
+  let sending: { noteDepartures(opening: string | undefined, saved: ApplyResult): void };
   beforeAll(async () => {
+    sending = await import(/* @vite-ignore */ join(process.cwd(), 'src/renderer/src/store/sending.ts'));
     answer = await import(/* @vite-ignore */ join(process.cwd(), 'src/renderer/src/lib/detail-offer.ts'));
   });
 
@@ -891,6 +893,20 @@ describe('a contact detail changed in one place on a page (#6839)', () => {
     return { ...made, says };
   }
   /** The Contact page's email row given another text, as typing on the page saves it. */
+  const footerRow = (state: ProjectState, value: string): EditOperation => {
+    const { nodes, rootIds } = state.site.shell.footer;
+    const node = nodes[rootIds[0]] as InstanceNode;
+    const item = (node.props.contact as Array<{ id: string; label?: unknown }>).find((i) => String(i.label).includes('@'))!;
+    return {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'footer' },
+      nodeId: node.id,
+      prop: 'contact',
+      itemId: item.id,
+      field: 'label',
+      value
+    };
+  };
   function emailRow(state: ProjectState, value: string): EditOperation {
     const page = Object.values(state.pages).find((p) => p.route === '/contact/')!;
     for (const node of Object.values(page.nodes)) {
@@ -962,6 +978,86 @@ describe('a contact detail changed in one place on a page (#6839)', () => {
     expect(departure()).toMatchObject({ from: NEW });
   });
 
+  it('takes in the places of each edit made while it is offered, the latest save first', async () => {
+    const { session, says } = await withEmail();
+    await typeAndCommit(emailRow(session.state, 'first@spoke.example'), 'Edit email');
+    store.setState({ snapshot: snapshot() });
+    await typeAndCommit(footerRow(session.state, NEW), 'Edit footer');
+    store.setState({ snapshot: snapshot() });
+    const kinds = () => departure().spots.map((s) => s.owner.kind);
+    expect(store.getState().detailDepartures).toHaveLength(1);
+    expect([kinds()[0], kinds().at(-1)]).toEqual(['shell', 'page']);
+    // The footer's address is the latest, so it is the one offered: the row keeps the other.
+    expect(await answer.applyDetailEverywhere(departure(), 'first@spoke.example')).toBe(false);
+    expect(await answer.applyDetailEverywhere(departure(), NEW)).toBe(true);
+    expect(says(OLD)).toBe(0);
+    expect(says('first@spoke.example')).toBeGreaterThan(0);
+  });
+
+  it('keeps the latest save’s places first when an earlier one is answered after it, and drops another value’s', async () => {
+    const { session } = await withEmail();
+    const opening = `${current!.dir}#1`;
+    const spot = (key: string) => ({ owner: { kind: 'shell' as const, id: 'footer' as const }, nodeId: 'n', key });
+    const answered = (revision: number, from: string, key: string) =>
+      sending.noteDepartures(opening, { ok: true, revision, departed: [{ detail: 'email', from, spots: [spot(key)] }] });
+    answered(session.revision + 2, OLD, 'late');
+    answered(session.revision + 1, OLD, 'early');
+    expect(departure()).toMatchObject({ revision: session.revision + 2, spots: [spot('late'), spot('early')] });
+    answered(session.revision, 'older@spoke.example', 'other');
+    expect(departure()).toMatchObject({ from: OLD, spots: [spot('late'), spot('early')] });
+    answered(session.revision + 3, NEW, 'next');
+    expect(departure()).toMatchObject({ from: NEW, spots: [spot('next')] });
+    // Another opening's answer is never this one's.
+    sending.noteDepartures('elsewhere', { ok: true, revision: 99, departed: [{ detail: 'telephone', from: '1', spots: [spot('x')] }] });
+    expect(store.getState().detailDepartures).toHaveLength(1);
+  });
+
+  it('takes in an edit saved as the button was pressed, and says when the project kept changing', async () => {
+    const { session, about, says } = await withEmail();
+    await typeAndCommit(emailRow(session.state, NEW), 'Edit email');
+    store.setState({ snapshot: snapshot() });
+    const pressed = departure();
+    beforeApply = async () => {
+      const r = await session.apply({ operations: [footerRow(session.state, NEW)] }, { label: 'Edit footer', source: 'user' });
+      sending.noteDepartures(`${current!.dir}#1`, r);
+    };
+    expect(await answer.applyDetailEverywhere(pressed, NEW)).toBe(true);
+    // Both places follow Site details: its next change reaches them.
+    await session.apply(
+      { operations: [{ type: 'site.update', identity: { email: 'later@spoke.example' } }] },
+      { label: 'L', source: 'user' }
+    );
+    expect(says(NEW)).toBe(0);
+
+    store.setState({ snapshot: snapshot() });
+    await typeAndCommit(emailRow(session.state, NEW), 'Edit email');
+    store.setState({ snapshot: snapshot() });
+    let n = 0;
+    const again = async () => {
+      await session.apply({ operations: [{ type: 'page.update', pageId: about, title: `T${++n}` }] }, { label: 'T', source: 'user' });
+      beforeApply = again;
+    };
+    beforeApply = again;
+    expect(await answer.applyDetailEverywhere(departure(), NEW)).toBe(false);
+    beforeApply = null;
+    expect(store.getState().toasts.at(-1)).toMatchObject({ kind: 'error', text: expect.stringContaining('was not changed') });
+    expect(departure()).toMatchObject({ from: 'later@spoke.example' });
+  });
+
+  it('is offered for an edit saved while the AI waits for an answer', async () => {
+    const { session, orch, send } = await withEmail([
+      () => call('q', 'request_clarification', { question: 'Formal?', choices: ['Formal', 'Casual'] })
+    ]);
+    await send('Rewrite it');
+    await until(() => store.getState().runSaveable, 'the question');
+    store.setState({ snapshot: snapshot() });
+    await typeAndCommit(emailRow(session.state, NEW), 'Edit email');
+    await store.saveHeldNow(store.getState().heldEdits.at(-1)!.id);
+    expect(store.getState().heldEdits).toEqual([]);
+    expect(departure()).toMatchObject({ detail: 'email', from: OLD });
+    orch.stop();
+  });
+
   it('keeps the first edit’s places while the address is typed on', async () => {
     const { session, says } = await withEmail();
     await typeAndCommit(emailRow(session.state, 'repairs@'), 'Edit email');
@@ -984,10 +1080,10 @@ describe('a contact detail changed in one place on a page (#6839)', () => {
     g.release();
     await applying;
     expect(departure()).toMatchObject({ detail: 'email', from: OLD, revision: session.revision });
-    expect(
-      (await session.apply({ operations: [emailRow(session.state, OLD)] }, { label: 'Back', source: 'user' })).departed
-    ).toBeUndefined();
-    expect((await session.apply({ operations: [emailRow(session.state, NEW)] }, { label: 'AI', source: 'ai' })).departed).toBeUndefined();
+    const back = await session.apply({ operations: [emailRow(session.state, OLD)] }, { label: 'Back', source: 'user' });
+    expect([back.ok, back.departed]).toEqual([true, undefined]);
+    const ai = await session.apply({ operations: [emailRow(session.state, NEW)] }, { label: 'AI', source: 'ai' });
+    expect([ai.ok, ai.departed]).toEqual([true, undefined]);
   });
 });
 

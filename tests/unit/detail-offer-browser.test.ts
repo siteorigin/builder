@@ -34,6 +34,8 @@ const ENTRY = [
   '  save: (state) => flushSync(() => useStore.setState({ snapshot: { ...useStore.getState().snapshot, state, revision: ++revision } })),',
   // Where the editor is: the page editor, a workspace over its canvas, or a post's preview.
   '  view: (patch) => flushSync(() => useStore.setState(patch)),',
+  '  readOnly: (readOnly) => flushSync(() => useStore.setState({ snapshot: { ...useStore.getState().snapshot, readOnly } })),',
+  "  contentMode: () => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, state: { ...s.state, manifest: { ...s.state.manifest, editingMode: 'content' } } } }); }),",
   '  offer: () => useStore.getState().detailDepartures,',
   '  revision: () => useStore.getState().snapshot.revision,',
   '  applied: () => window.applied,',
@@ -134,7 +136,7 @@ describe.skipIf(!browserInstalled)('the offer to use a changed contact detail ac
 
   const card = (value: string) => page.getByRole('group', { name: `Use ${value} across the site?` });
   /** Calls the page's hooks (ENTRY's window.so). */
-  const so = (name: 'reset' | 'save' | 'view' | 'offer' | 'revision' | 'applied', ...args: unknown[]) =>
+  const so = (name: 'reset' | 'save' | 'readOnly' | 'contentMode' | 'view' | 'offer' | 'revision' | 'applied', ...args: unknown[]) =>
     page.evaluate(([name, args]) => (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[name](...args), [
       name,
       args
@@ -150,6 +152,8 @@ describe.skipIf(!browserInstalled)('the offer to use a changed contact detail ac
     expect(await card(NEW).count()).toBe(0);
     expect(await card('+27 21 555 0111').count()).toBe(1);
     expect(await so('applied')).toEqual([]);
+    // Answered, the card hands focus on to the next answer, never to the page.
+    await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Update Site details');
   });
 
   it('updates Site details against the project shown, and goes', async () => {
@@ -176,11 +180,21 @@ describe.skipIf(!browserInstalled)('the offer to use a changed contact detail ac
     }
   });
 
+  it('is not shown where Site details cannot be changed: a project open read only, or in Content mode', async () => {
+    await card(NEW).waitFor();
+    await so('readOnly', true);
+    expect(await card(NEW).count()).toBe(0);
+    await so('readOnly', false);
+    await card(NEW).waitFor();
+    await so('contentMode');
+    expect(await card(NEW).count()).toBe(0);
+  });
+
   it('offers what the place shows now, and goes for good once the edit is undone', async () => {
     await so('save', edit(changed, [row(0, 'workshop@spoke.example')]));
     await card('workshop@spoke.example').waitFor();
-    await so('save', edit(changed, [row(0, 'workshop@')]));
-    expect(await card('workshop@spoke.example').count()).toBe(0);
+    await so('save', edit(edit(changed, [row(0, 'workshop@spoke.example')]), [row(0, 'workshop@')]));
+    expect(await page.getByRole('group').count()).toBe(1);
     expect(await so('offer')).toHaveLength(2);
     await so('save', starter);
     await expect.poll(() => so('offer')).toEqual([]);

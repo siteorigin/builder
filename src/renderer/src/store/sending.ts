@@ -38,21 +38,22 @@ export function sendEdit(
 
 /**
  * Keeps the contact details a save of the author's stopped a place from showing (#6839), for DetailOffers. One already
- * waiting takes the new places in, the latest first: it is their value that is offered.
+ * waiting takes the new places in, those of the latest save first: it is their value that is offered. Saves can be
+ * answered out of order, so which is the latest is their revision's to say.
  */
 export function noteDepartures(opening: string | undefined, saved: ApplyResult): void {
   const { snapshot, detailDepartures } = getState();
   if (!saved.ok || !saved.departed?.length || !opening || snapshot?.workspaceKey !== opening) return;
   let next = detailDepartures;
   for (const d of saved.departed) {
-    const open = next.find((x) => x.detail === d.detail && x.from === d.from && x.opening === opening);
+    const fresh = { ...d, opening, revision: saved.revision };
+    const open = next.find((x) => x.detail === d.detail && x.opening === opening);
+    const [latest, earlier] = open && open.revision > saved.revision ? [open, fresh] : [fresh, open];
     const at = (s: DetailDeparture['spots'][number]) => JSON.stringify([s.owner.kind, s.owner.id, s.nodeId, s.key]);
-    const fresh = new Set(d.spots.map(at));
-    const spots = [...d.spots, ...(open?.spots.filter((s) => !fresh.has(at(s))) ?? [])];
-    next = [
-      ...next.filter((x) => x.detail !== d.detail),
-      { ...d, spots, opening, revision: Math.max(saved.revision, open?.revision ?? 0) }
-    ];
+    const named = new Set(latest.spots.map(at));
+    // Places that followed another value (the site's has changed since) have nothing to do with the latest's.
+    const older = earlier?.from === latest.from ? earlier.spots.filter((s) => !named.has(at(s))) : [];
+    next = [...next.filter((x) => x.detail !== d.detail), { ...latest, spots: [...latest.spots, ...older] }];
   }
   setState({ detailDepartures: next });
 }

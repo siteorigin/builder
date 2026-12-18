@@ -2993,6 +2993,15 @@ export const OPERATION_SCHEMAS = operationSchemas({
         .optional()
         .describe(
           'Clearing one of these identity details leaves it on the pages, and a later value does not replace it there. Naming the detail gives the places still showing the cleared one the value identity has now (or is given in this operation), and they follow it again. Text and links of their own stay.'
+        ),
+      adoptDetail: z
+        .object({
+          detail: z.enum(['email', 'telephone']),
+          places: z.array(z.object({ owner, nodeId: z.string().max(200), key: z.string().max(400) })).max(1000)
+        })
+        .optional()
+        .describe(
+          'Internal: the places that already show the new email address or number and follow Site details from now on, rather than being kept as the author’s own. Editor-only, not offered to the model.'
         )
     }),
   'redirect.add': () =>

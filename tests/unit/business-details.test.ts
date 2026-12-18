@@ -1630,6 +1630,62 @@ describe('a contact detail the author changes in one place on a page (#6839)', (
     const s = apply(after, ...offer.operations);
     expect(contactSection(s).props.actionLink).toEqual(mail(target));
     expect(details(s)[0]).toEqual(['repairs@fernfield.co.za', mail('repairs@fernfield.co.za')]);
+    // The button follows Site details again too.
+    expect(contactSection(apply(s, identity({ email: 'later@fernfield.co.za' }))).props.actionLink).toEqual(
+      mail('later@fernfield.co.za?subject=Repairs')
+    );
+  });
+
+  it('changes nothing of the place edited but that it follows Site details: its words, its link, its length', () => {
+    const start = apply(business(), identity({ telephone: '020 7946 0018' }));
+    const link = (target: string): EditOperation =>
+      ({ ...row(start, 1, ''), field: 'link', value: { type: 'tel', target } }) as EditOperation;
+    // A link of its own, which dials the number typed with its country code, is left as it is.
+    let before = apply(start, link('+442079460020'));
+    let edit = edited(before, row(before, 1, '020 7946 0020'));
+    let s = apply(edit.after, ...detailOffer(edit.after, edit.departed[0])!.operations);
+    expect(details(s)[1]).toEqual(['020 7946 0020', { type: 'tel', target: '+442079460020' }]);
+    expect(footerRows(s)[1][0]).toBe('020 7946 0020');
+
+    // Words given to a button that already dialled the new number stay.
+    const florist = site();
+    before = apply(florist, ...callAction(florist, '+27 21 555 0199', '+27215550111'));
+    edit = edited(before, callAction(before, 'Call +27 21 555 0111', '')[0]);
+    s = apply(edit.after, ...detailOffer(edit.after, edit.departed[0])!.operations);
+    expect(action(s)).toEqual(['Call +27 21 555 0111', { type: 'tel', target: '+27215550111' }]);
+    expect(action(apply(s, identity({ telephone: '+27 21 555 0122' })))[0]).toBe('Call +27 21 555 0122');
+  });
+
+  it('never needs room for the old value where the new one fits', () => {
+    let before = site();
+    before = structuredClone(apply(before, ...callAction(before, '+27215550199', '+27215550199')));
+    (before.components[contactSection(before).definitionId].properties.actionLabel as { maxLength?: number }).maxLength = 12;
+    const { after, departed } = edited(before, ...callAction(before, '+27215550111', '+27215550111'));
+    const s = apply(after, ...detailOffer(after, departed[0])!.operations);
+    expect(action(s)).toEqual(['+27215550111', { type: 'tel', target: '+27215550111' }]);
+    expect(s.site.identity?.telephone).toBe('+27215550111');
+  });
+
+  it('takes a short number from a button’s words as they write it', () => {
+    const start = apply(business(), identity({ telephone: '116 000' }));
+    const before = apply(start, ...callAction(start, 'Call 116 000', '116000'));
+    const { after, departed } = edited(before, ...callAction(before, 'Call 116 117', '116117'));
+    expect(detailOffer(after, departed[0])!.to).toBe('116 117');
+  });
+
+  it('reads a number among a button’s words as a change of Site details would', () => {
+    // Words kept with a link of the author's own never followed the site's number.
+    let kept = apply(business(), identity({ telephone: '+27 21 555 0199' }));
+    kept = apply(kept, ...callAction(kept, 'Call +44 20 7946 0018', '+442079460018'));
+    kept = apply(kept, identity({ telephone: '+44 20 7946 0018' }));
+    kept = apply(kept, callAction(kept, 'Ring +44 20 7946 0018', '+442079460018')[0]);
+    expect(edited(kept, callAction(kept, 'Ring +44 20 7946 0099', '')[0]).departed).toEqual([]);
+    // Nor did the words of an hours note that mentions it.
+    const note = 'By appointment, call +27 21 555 0199';
+    let hours = apply(business(), identity({ kind: 'LocalBusiness', telephone: '+27 21 555 0199', hoursNote: note }));
+    hours = apply(hours, ...callAction(hours, note, '+27215550199'));
+    const { departed } = edited(hours, ...callAction(hours, 'Call +27 21 555 0111', '+27215550111'));
+    expect(departed.flatMap((d) => d.spots.map((p) => p.key))).toEqual(['actionLink']);
   });
 
   it('leaves the places with a value of their own alone', () => {
@@ -1654,6 +1710,11 @@ describe('a contact detail the author changes in one place on a page (#6839)', (
     const before = site();
     const { after: half, departed } = edited(before, row(before, 0, 'repairs@'));
     expect(detailOffer(half, departed[0])).toMatchObject({ to: null, operations: [] });
+    // Nor the address typed before it, which the link beside it still opens.
+    const whole = edited(before, row(before, 0, 'first@fernfield.co.za'));
+    const again = apply(whole.after, row(whole.after, 0, 'second@'));
+    expect(details(again)[0][1]).toEqual(mail('first@fernfield.co.za'));
+    expect(detailOffer(again, whole.departed[0])).toMatchObject({ to: null, operations: [] });
     const next = edited(half, row(half, 0, 'repairs@fernfield.co.za'));
     // The row had stopped following already: the first edit's departure still tells what to offer.
     expect(next.departed).toEqual([]);

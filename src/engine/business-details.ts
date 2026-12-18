@@ -718,6 +718,23 @@ function showsAnother(detail: BusinessDetail, spot: Spot): boolean {
   return contact?.kind === (detail === 'telephone' ? 'tel' : detail) && !shows(detail, spot.kind, spot.value, SAMPLES[detail]);
 }
 
+/** The places a change of a detail makes follow Site details, which already show its new value. */
+type DetailAdoption = NonNullable<Extract<EditOperation, { type: 'site.update' }>['adoptDetail']>;
+const placeId = ({ owner, nodeId, key }: DetailDeparture['spots'][number]) => JSON.stringify([owner.kind, owner.id, nodeId, key]);
+
+/**
+ * A spot as a change of the site's details reads it: its text is read on its own, never for a number among its words,
+ * where it is one of the site's details whole (an hours note that mentions the number) or the link beside it is kept as
+ * the author's (see planSwaps).
+ */
+function asFollowed(spot: Spot, kept: ReadonlySet<string>, site: Texts): Spot {
+  if (spot.link === undefined) return spot;
+  const whole =
+    BUSINESS_DETAILS.some((d) => site[d] && shows(d, spot.kind, spot.value, site[d]!)) ||
+    (!!site.hoursNote && shows('openingHours', spot.kind, spot.value, site.hoursNote));
+  return whole || (spot.linkAt && kept.has(keepKey('telephone', spot.linkAt.key))) ? { ...spot, link: undefined } : spot;
+}
+
 /** A planned change: the writes, and the detail values each placement keeps after it. */
 interface Plan {
   writes: Write[];
@@ -749,8 +766,10 @@ function planSwaps(
   state: ProjectState,
   swaps: readonly DetailSwap[],
   only?: { owner: OwnerRef; node: GraphNode },
-  place?: { before: Texts; after: Texts }
+  place?: { before: Texts; after: Texts },
+  adopt?: DetailAdoption
 ): Plan | { problem: string } {
+  const adopted = new Set(adopt?.places.map(placeId));
   const plan: Plan = { writes: [], keeps: [] };
   // The site's details as they now are: a text that shows one whole (an hours note that mentions the number) is that
   // detail's, even when the change leaves it as it was.
@@ -873,6 +892,10 @@ function planSwaps(
           const follows = s.from.some((f) => shows(s.detail, at.kind, at.value, f, at.link));
           const already = shows(s.detail, at.kind, at.value, s.to, at.link);
           if (!follows && !already) continue;
+          if (already && s.detail === adopt?.detail && adopted.has(placeId({ owner, nodeId: node.id, key: spot.key }))) {
+            if (kept.delete(k)) keepsChanged = true;
+            return undefined;
+          }
           if (kept.delete(k)) {
             // Kept until now: it keeps its value, which differs from the site's from here on unless it still matches.
             keepsChanged = true;
@@ -948,11 +971,18 @@ export function detailSwaps(before: Texts, after: Texts, samples: Iterable<Busin
 /**
  * Carries a change of the site's details from `before` into every place that showed the old value or the sample. The
  * details in `samples` (those an edit names) also replace any sample still shown when their value stays as it was.
+ * The places in `adopt` already show the new value because the author gave it there first (#6839): they follow Site
+ * details from now on, where any other place that shows it keeps it as the author's own.
  * Returns why it cannot be carried, changing nothing, when a text would grow past what its field holds.
  */
-export function carryBusinessDetails(state: ProjectState, before: Texts, samples: Iterable<BusinessDetail> = []): string | null {
+export function carryBusinessDetails(
+  state: ProjectState,
+  before: Texts,
+  samples: Iterable<BusinessDetail> = [],
+  adopt?: DetailAdoption
+): string | null {
   const after = detailTexts(state.site);
-  const plan = planSwaps(state, detailSwaps(before, after, samples), undefined, { before, after });
+  const plan = planSwaps(state, detailSwaps(before, after, samples), undefined, { before, after }, adopt);
   if ('problem' in plan) return plan.problem;
   commit(plan);
   return null;
@@ -1119,7 +1149,8 @@ export function detailPlaces(
       state,
       owner,
       node,
-      (spot) => {
+      (found) => {
+        const spot = asFollowed(found, kept, site);
         for (const detail of BUSINESS_DETAILS) {
           if (spot.kind === 'link' && !linkable(detail)) continue;
           const as =
@@ -1413,19 +1444,35 @@ export function clearedDetailNotes(state: ProjectState): Partial<Record<Business
   return out;
 }
 
-/** The placement `nodeId` of `owner`, when its tree is one that shows the site's details. */
-function placement(state: ProjectState, owner: OwnerRef, nodeId: string): { owner: OwnerRef; node: InstanceNode } | null {
-  const found = trees(state).find((t) => t.owner.kind === owner.kind && t.owner.id === owner.id);
-  const node = found && Object.hasOwn(found.tree.nodes, nodeId) ? found.tree.nodes[nodeId] : undefined;
-  return found && node?.kind === 'instance' ? { owner: found.owner, node } : null;
+/** Reads the placements of one project: each text and link one shows, by its name there. */
+function spotReader(state: ProjectState) {
+  const read = new Map<string, { owner: OwnerRef; node: InstanceNode; spots: Map<string, Spot> } | null>();
+  const all = trees(state);
+  // Each read once, however many placements are: where forms send, and each design's pairing.
+  let routing: FormDestinationLookup | undefined;
+  const pairs = new Map<string, Pairing>();
+  return (owner: OwnerRef, nodeId: string) => {
+    const id = JSON.stringify([owner.kind, owner.id, nodeId]);
+    const known = read.get(id);
+    if (known !== undefined) return known;
+    const tree = all.find((t) => t.owner.kind === owner.kind && t.owner.id === owner.id)?.tree;
+    const node = tree && Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
+    if (node?.kind !== 'instance') {
+      read.set(id, null);
+      return null;
+    }
+    const spots = new Map<string, Spot>();
+    visitNode(state, owner, node, (spot) => void spots.set(spot.key, spot), (routing ??= formDestinationLookup(state)), pairs);
+    const found = { owner, node, spots };
+    read.set(id, found);
+    return found;
+  };
 }
 
-/** Each text and link a placement shows, by its name there. */
-function spotsOf(state: ProjectState, at: { owner: OwnerRef; node: InstanceNode } | null): Map<string, Spot> {
-  const out = new Map<string, Spot>();
-  if (at) visitNode(state, at.owner, at.node, (spot) => void out.set(spot.key, spot));
-  return out;
-}
+const OFFERED: ReadonlyArray<DetailDeparture['detail']> = ['email', 'telephone'];
+
+const showsIn = (detail: BusinessDetail, spot: Spot, as: string) =>
+  (spot.kind === 'text' || linkable(detail)) && shows(detail, spot.kind, spot.value, as, spot.link);
 
 /**
  * The site's email address and telephone number that an author's edit stopped a place from showing (#6839), from the
@@ -1434,45 +1481,42 @@ function spotsOf(state: ProjectState, at: { owner: OwnerRef; node: InstanceNode 
  * schedule and a note) that words typed on a page don't give.
  */
 export function departedDetails(before: ProjectState, after: ProjectState, ops: readonly EditOperation[]): DetailDeparture[] {
+  const writes = ops.filter((op) => op.type === 'instance.setProp' || op.type === 'instance.resetProp');
+  if (!writes.length) return [];
   const was = detailTexts(before.site);
   const now = detailTexts(after.site);
   const details = OFFERED.filter((d) => was[d] && was[d] === now[d]);
+  if (!details.length) return [];
   const out = new Map<BusinessDetail, DetailDeparture>();
-  const seen = new Set<string>();
-  for (const op of details.length ? ops : []) {
-    if (op.type !== 'instance.setProp') continue;
-    const id = JSON.stringify([op.owner.kind, op.owner.id, op.nodeId]);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const old = placement(before, op.owner, op.nodeId);
-    if (!old) continue;
+  const seen = new Set<unknown>();
+  const [readBefore, readAfter] = [spotReader(before), spotReader(after)];
+  for (const { owner, nodeId } of writes) {
+    const old = readBefore(owner, nodeId);
+    if (!old || seen.has(old)) continue;
+    seen.add(old);
+    const spots = readAfter(owner, nodeId)?.spots;
     const kept = keptOf(old.node);
-    const spots = spotsOf(after, placement(after, op.owner, op.nodeId));
-    for (const [key, spot] of spotsOf(before, old))
-      for (const detail of details) {
-        const next = spots.get(key);
+    for (const [key, found] of old.spots) {
+      const spot = asFollowed(found, kept, was);
+      const next = spots?.get(key);
+      for (const detail of next ? details : []) {
         const site = was[detail]!;
-        if (!next || kept.has(keepKey(detail, key)) || !showsIn(detail, spot, site) || showsIn(detail, next, site)) continue;
+        if (kept.has(keepKey(detail, key)) || !showsIn(detail, spot, site) || showsIn(detail, next!, site)) continue;
         const departure = out.get(detail) ?? { detail, from: site, spots: [] };
-        const ref = { owner: old.owner, nodeId: old.node.id, key };
+        const ref = { owner, nodeId, key };
         if (spot.kind === 'text') departure.spots.unshift(ref);
         else departure.spots.push(ref);
         out.set(detail, departure);
       }
+    }
   }
   return [...out.values()];
 }
 
-const OFFERED: ReadonlyArray<DetailDeparture['detail']> = ['email', 'telephone'];
-
-const showsIn = (detail: BusinessDetail, spot: Spot, as: string) =>
-  (spot.kind === 'text' || linkable(detail)) && shows(detail, spot.kind, spot.value, as, spot.link);
-
 /** The email address or number a text or link gives, as Site details would keep it; null for one that gives none, or part of one. */
 function detailGiven(detail: DetailDeparture['detail'], spot: Spot): string | null {
-  const check = detail === 'email' ? checkEmail : checkTelephone;
   const usable = (text: string) => {
-    const checked = check(text);
+    const checked = (detail === 'email' ? checkEmail : checkTelephone)(text);
     return checked.ok && checked.value ? checked.value : null;
   };
   if (spot.kind === 'link') {
@@ -1481,12 +1525,15 @@ function detailGiven(detail: DetailDeparture['detail'], spot: Spot): string | nu
   }
   if (typeof spot.value !== 'string') return null;
   const whole = usable(spot.value);
-  if (whole || detail === 'email') return whole;
-  // The one number among a call button's words, which its link dials.
-  const numbers = numbersInText(spot.value);
-  const at = numbers.length === 1 ? numberIn(spot.value, spot.link, spot.value.slice(numbers[0].start, numbers[0].end)) : null;
+  if (whole || detail === 'email' || !isLink(spot.link)) return whole;
+  // The number among a call button's words that its link dials, as the author wrote it.
+  const at = numberIn(spot.value, spot.link, spot.link.target);
   return at && usable(spot.value.slice(at.start, at.end));
 }
+
+/** Whether a text reads as an address or number not finished yet ("repairs@", "+27 21"), rather than as a label. */
+const halfTyped = (detail: DetailDeparture['detail'], { value }: Spot) =>
+  typeof value === 'string' && (detail === 'email' ? !/\s/.test(value.trim()) : !value.trim() || PHONE_TEXT.test(value.trim()));
 
 /** What an author who gave a place a contact detail of its own is offered (detailOffer). */
 export interface DetailOffer {
@@ -1501,51 +1548,46 @@ export interface DetailOffer {
 /**
  * What is left to offer of a contact detail a place stopped showing (#6839), in the project as it is: null once nothing
  * is, the site's value having changed, the places edited showing it again (or gone), or nothing else showing it.
- *
- * The places edited are first put back to the site's value, in the same change, so they follow it to the new one as every
- * other place does. Left showing the new value, they would be taken for the author's own (see planSwaps) and stay behind
- * the next time Site details changes.
  */
 export function detailOffer(state: ProjectState, { detail, from, spots }: DetailDeparture): DetailOffer | null {
   if (detailTexts(state.site)[detail] !== from) return null;
-  const read = new Map<string, Map<string, Spot>>();
-  const left = spots.flatMap(({ owner, nodeId, key }) => {
-    const id = JSON.stringify([owner.kind, owner.id, nodeId]);
-    if (!read.has(id)) read.set(id, spotsOf(state, placement(state, owner, nodeId)));
-    const spot = read.get(id)!.get(key);
-    return spot && !showsIn(detail, spot, from) ? [{ owner, nodeId, spot }] : [];
+  const read = spotReader(state);
+  const left = spots.flatMap((place) => {
+    const spot = read(place.owner, place.nodeId)?.spots.get(place.key);
+    return spot && !showsIn(detail, spot, from) ? [{ place, spot }] : [];
   });
-  const places = left.length ? detailPlaces(state).filter((p) => p.detail === detail && p.shows === 'site' && !p.kept) : [];
-  if (!places.length) return null;
-  const source = left.find(({ spot }) => detailGiven(detail, spot));
+  const others = left.length ? detailPlaces(state).filter((p) => p.detail === detail && p.shows === 'site' && !p.kept) : [];
+  if (!others.length) return null;
+  // A link beside words still being typed opens what they said before, which is no longer what the author means.
+  const behind = new Set(
+    left.flatMap(({ place, spot }) =>
+      spot.linkAt && !detailGiven(detail, spot) && halfTyped(detail, spot) ? [placeId({ ...place, key: spot.linkAt.key })] : []
+    )
+  );
+  const source = left.find(({ place, spot }) => !behind.has(placeId(place)) && detailGiven(detail, spot));
   const to = source ? detailGiven(detail, source.spot) : null;
-  const { owner } = source ?? left[0];
-  const here = places.filter((p) => p.owner.kind === owner.kind && p.owner.id === owner.id);
+  const { owner } = (source ?? left[0]).place;
+  const here = others.filter((p) => p.owner.kind === owner.kind && p.owner.id === owner.id);
   const parts = whereParts(
-    places.filter((p) => !here.includes(p)),
+    others.filter((p) => !here.includes(p)),
     3
   );
   const where = listed([...(here.length ? [`other parts of ${whereList(here)}`] : []), ...parts]);
-  const still = `${capitalized(where)} still ${!here.length && onePlace(places) ? 'uses' : 'use'} ${from}.`;
+  const still = `${capitalized(where)} still ${!here.length && onePlace(others) ? 'uses' : 'use'} ${from}.`;
   if (!to) return { to, still, operations: [] };
-  const back = left.flatMap(({ owner, nodeId, spot }): EditOperation[] => {
-    if (!showsIn(detail, spot, to)) return [];
-    const value = nextValue({ detail, from: [to], to: from, keepOwn: false }, spot);
-    if (value === undefined) return [];
-    const { prop, itemId, field } = spot;
-    return [
-      {
-        type: 'instance.setProp',
-        owner,
-        nodeId,
-        prop,
-        ...(itemId !== undefined ? { itemId } : {}),
-        ...(field !== undefined ? { field } : {}),
-        value
-      } as EditOperation
-    ];
-  });
-  return { to, still, operations: [...back, { type: 'site.update', identity: { [detail]: to } } as EditOperation] };
+  // The places edited show it already. Named, they go back to following Site details, so its next change reaches them;
+  // so does a link that opened it before the words beside it were changed, or the two would part then.
+  const places = new Map<string, DetailDeparture['spots'][number]>();
+  for (const { place, spot } of left) {
+    if (!showsIn(detail, spot, to)) continue;
+    const beside = spot.linkAt && isLink(spot.link) && opens(detail, spot.link, to) ? [{ ...place, key: spot.linkAt.key }] : [];
+    for (const at of [place, ...beside]) places.set(placeId(at), at);
+  }
+  return {
+    to,
+    still,
+    operations: [{ type: 'site.update', identity: { [detail]: to }, adoptDetail: { detail, places: [...places.values()] } }]
+  };
 }
 
 /** Whether the site's publisher is a local business, the only kind whose Site details has an Opening hours field. */
