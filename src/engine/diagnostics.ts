@@ -78,6 +78,8 @@ export interface DesignSectionLink {
 export interface SampleNaming {
   what: string;
   words?: string;
+  /** What else of the same sample a list item still shows (#6851), each by its field: kept, or replaced, with `words`. */
+  also?: Array<{ label: string; words: string }>;
   /** For a sample photo: its ID in the project's library, so Project health can show the picture itself. */
   photo?: string;
 }

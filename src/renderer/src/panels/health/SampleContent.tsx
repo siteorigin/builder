@@ -7,6 +7,7 @@ import type { ProjectState } from '@shared/types';
 import { aiHandoffOffered, viewRole } from '../../lib/remote-session';
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../../lib/destinations';
 import { openEditorDestination } from '../../lib/open-destination';
+import { listOf } from '../../lib/list-of';
 import { sampleInventory, splitQuotedName, type SampleArea, type SampleItem } from '../../lib/sample-review';
 import { inSentence } from '@shared/collections';
 import { diagnosticHandoff } from '@shared/seoHandoff';
@@ -95,8 +96,11 @@ const placeName = (a: SampleArea) => (a.where ? `${a.name}, ${a.where}` : a.name
 /** A place's Keep all, as it reads: "Keep all 31 on this page", "Keep all 2". */
 const keepAllLabel = (a: SampleArea) => `Keep all ${a.count}${a.kind === 'page' ? ' on this page' : ''}`;
 
+/** What an item's actions take with its words: " and 3 other details", or nothing. */
+const others = (item: SampleItem) => (item.also.length ? ` and ${plural(item.also.length, 'other detail')}` : '');
+
 /** An item named for its actions: what holds it and its words ("Supporting text “Four steps…”"). */
-const itemName = (item: SampleItem) => (item.words ? `${item.what} ${quote(item.words)}` : item.what);
+const itemName = (item: SampleItem) => (item.words ? `${item.what} ${quote(item.words)}${others(item)}` : item.what);
 
 /** Words quoted in a sentence, cut short at a word. */
 const quote = (words: string) =>
@@ -404,8 +408,13 @@ export function SampleContent({
     else refocus.current = { area: place.key, index };
     const key = keptSampleKey(item.d);
     const top = offset(listRef.current?.querySelector(`[data-area="${CSS.escape(place.key)}"] [data-sample="${CSS.escape(key)}"]`));
-    const said = item.words ? quote(item.words) : item.what;
-    keepSampleContent([key], `Kept ${said} as it is.${left(1)}`, { area: place.key, key, index, top }, `Listed ${said} again.`);
+    const said = `${item.words ? quote(item.words) : item.what}${others(item)}`;
+    keepSampleContent(
+      [key],
+      `Kept ${said} as ${item.also.length ? 'they are' : 'it is'}.${left(1)}`,
+      { area: place.key, key, index, top },
+      `Listed ${said} again.`
+    );
   };
   const row = (item: SampleItem, place: SampleArea, placeIndex: number, index: number) => {
     const area = place.key;
@@ -480,6 +489,12 @@ export function SampleContent({
             <span className="sample-words">
               {item.what}
               {item.photo && <span className="sr-only">, a sample photo</span>}
+            </span>
+          )}
+          {item.also.length > 0 && (
+            <span className="sample-what sample-also">
+              <span className="sr-only">. </span>
+              Also from the same sample: {listOf(item.also.map((a) => `${a.label} “${a.words}”`))}
             </span>
           )}
         </span>

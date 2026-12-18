@@ -230,6 +230,28 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(entries.find((d) => d.sample!.words === title)!)]);
   });
 
+  it('shows every detail left of a sample row written over in part, and keeps them together (#6851)', async () => {
+    const blank = createStarterState('blank', 'Spokes', false);
+    const owner = { kind: 'page' as const, id: blank.site.homePageId };
+    const menu = applyOperations(blank, [{ type: 'node.insert', owner, parentId: null, componentId: 'pricing.menu' }]).state;
+    const node = Object.values(menu.pages[owner.id].nodes).find((n) => n.kind === 'instance')!;
+    const [first] = (node as { props: { items: object[] } }).props.items;
+    const project = applyOperations(menu, [
+      { type: 'instance.setProp', owner, nodeId: node.id, prop: 'items', value: [{ ...first, name: 'Puncture repair' }] }
+    ]).state;
+    const left = validateState(project).filter((d) => d.sample?.also);
+    expect(left).toHaveLength(1);
+    await open(false, { project, diagnostics: [...contacts, ...left] });
+    const words = row('Two hours in your home');
+    expect(await words.locator('.sample-also').textContent()).toBe(
+      '. Also from the same sample: Price “$350”, Course or category “Consultations” and Badges “2 hours”'
+    );
+    if (process.env.SHOT) await panel().screenshot({ path: process.env.SHOT });
+    await words.getByRole('button', { name: /^Keep as is, Item 1 → Description “.*” and 3 other details$/ }).click();
+    expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(left[0])]);
+    await expect.poll(() => receipt().textContent()).toMatch(/^Kept “Two hours in your home.*” and 3 other details as they are\./);
+  });
+
   it('offers Site details for each contact detail the publisher has none of, and not once it has its own (#4114)', async () => {
     await open();
     const buttons = async () => Promise.all((await review().all()).map((r) => actions(r).allTextContents()));

@@ -11,13 +11,14 @@
  */
 import type { ComponentDefinition, InstanceNode, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { hiddenInTree, renderedContentKnown, treeParents, type RenderedContent } from '@generator/checks';
+import { codePartsHidden, hiddenInTree, renderedContentKnown, treeParents, type RenderedContent } from '@generator/checks';
 import { tableOccurrencesIn } from '@generator/table-content';
 import { teaserFields } from '@shared/page-teasers';
 import { resolveLink } from '@generator/index';
 import { kitStarterCopy, type StarterAsset } from '@catalogue/starters';
 import { findTheme, listThemes } from '@catalogue/index';
 import { sampleAssetId } from '@engine/theme-content';
+import { rendersAsShipped } from '@engine/shipped-copy';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { holdsSampleContact } from '@shared/sample-contact';
 import { richTextToPlain, toRichText } from '@shared/richtext';
@@ -406,6 +407,64 @@ interface ShownRow {
   prop: string;
   itemId: string;
   fields: Array<{ field: string; value: unknown; words: string }>;
+  /** Other fields of it the page shows, which its section's markup does not mark (MENU_UNMARKED). */
+  unmarked: Array<{ field: string; words: string }>;
+}
+
+/**
+ * The words a price list's item shows that Foundation's release does not mark for typing over, each with the part that
+ * holds it: its category, as the heading over its group, and its badges. SiteOrigin Studio vouches for its own release,
+ * only while the section renders exactly as the app ships it.
+ */
+const MENU_UNMARKED: Readonly<Record<string, string>> = { category: 'category', tags: 'item' };
+
+/** How many words make a sample item's text its own: fewer ("Full service", "Monday to Friday, 9am – 5pm") is anyone's. */
+const DISTINCTIVE_WORDS = 6;
+
+/** Whether words are long enough that a site would not have the same by chance: figures and dashes are no words. */
+const distinctive = (words: string) => words.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length >= DISTINCTIVE_WORDS;
+
+/** A list's item as its design compares it: each field it has, or that field's default, and never its ID. */
+const itemShape = (schema: Extract<PropSchema, { type: 'list' }>, it: unknown): string =>
+  it && typeof it === 'object'
+    ? stableJson(
+        Object.fromEntries(
+          Object.entries(schema.fields).map(([k, f]) => [k, Object.hasOwn(it, k) ? (it as Record<string, unknown>)[k] : f.default])
+        )
+      )
+    : '';
+
+/**
+ * What an item written over in part still shows of the sample items its list starts with (#6851): the text of one long
+ * enough to be that sample's own, and with it whatever else the item has the same as that sample, such as its price. An
+ * item with no such text left is the author's, whatever short values it shares (#3153), and so is one that keeps only a
+ * question (an FAQ's "Do you work outside the local area?"), which any answer can follow. The telling text comes first.
+ */
+function sampleLeft(
+  schema: Extract<PropSchema, { type: 'list' }>,
+  row: ShownRow,
+  named: ReadonlySet<string>
+): Array<{ field: string; words: string }> {
+  const marked = row.fields.filter((f) => !named.has(f.field));
+  const shown = [...marked, ...row.unmarked].map(({ field, words }) => ({ field, words: shortWords(words) }));
+  const telling = new Set(
+    marked.filter((f) => distinctive(f.words) && !(f.field === schema.titleField && /[?？؟]$/.test(f.words.trim()))).map((f) => f.field)
+  );
+  if (!telling.size) return [];
+  const left = new Set<string>();
+  const evidence = new Set<string>();
+  for (const it of Array.isArray(schema.default) ? schema.default : []) {
+    const starts = (field: string) => {
+      const v = own(it as Record<string, unknown>, field);
+      return shortWords(wordsOf(v === undefined ? own(schema.fields, field)?.default : v));
+    };
+    const same = shown.filter((f) => f.words === starts(f.field)).map((f) => f.field);
+    const told = same.filter((f) => telling.has(f));
+    if (!told.length) continue;
+    for (const f of told) evidence.add(f);
+    for (const f of same) left.add(f);
+  }
+  return [...shown.filter((f) => evidence.has(f.field)), ...shown.filter((f) => left.has(f.field) && !evidence.has(f.field))];
 }
 
 const HEADING_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -457,10 +516,13 @@ function treeFindings(
       stub(c);
       continue;
     }
-    if (c.source?.kind !== 'prop' || !known.has(c)) continue;
+    if (c.source?.kind !== 'prop') continue;
     const { prop, itemId, field } = c.source;
     const p = placed(c.nodeId);
     const schema = own(p?.def.properties, prop);
+    const part =
+      p?.contract === 'pricing.menu' && prop === 'items' && itemId !== undefined && !known.has(c) ? own(MENU_UNMARKED, field) : undefined;
+    if (!known.has(c) && !(p && part && rendersAsShipped(p.def) && !codePartsHidden(p.def, p.n, [part], itemId))) continue;
     if (!p || !schema || isBinding(stored(p.n, schema, prop))) continue;
     const words = wordsOf(c.value);
     if (!words.trim() || (reviewed && holdsSampleContact(words))) continue;
@@ -476,8 +538,9 @@ function treeFindings(
           : (own(schema.fields, field) as { default?: unknown } | undefined)?.default;
       if (schema.pageTeaser && teaserFields(schema.pageTeaser).some(([f]) => f === field) && !wordsOf(ownValue).trim()) continue;
       const key = JSON.stringify([c.nodeId, prop, itemId]);
-      const row = rows.get(key) ?? { nodeId: c.nodeId, prop, itemId, fields: [] };
-      row.fields.push({ field, value: c.value, words });
+      const row = rows.get(key) ?? { nodeId: c.nodeId, prop, itemId, fields: [], unmarked: [] };
+      if (part) row.unmarked.push({ field, words });
+      else row.fields.push({ field, value: c.value, words });
       rows.set(key, row);
       continue;
     }
@@ -527,7 +590,8 @@ function treeFindings(
   }
 
   // Each list item shown: one of the items a sample list starts with (one finding for the item), or else each field
-  // of it that is the starter's copy, or a new item's sample text.
+  // of it that is the starter's copy, or a new item's sample text, and then what is left of a sample item written over
+  // in part (one finding for all of it).
   const seeded = new Map<string, Set<string>>();
   const seededRows = (nodeId: string, prop: string, schema: Extract<PropSchema, { type: 'list' }>, list: unknown[]): Set<string> => {
     const key = JSON.stringify([nodeId, prop]);
@@ -536,14 +600,7 @@ function treeFindings(
     // The items a placement's copy starts with get IDs of their own, so an item is one of them by what it holds. Each
     // default item is taken by one item alone, the same one however the list is ordered: two copies of it, where it
     // starts with one, are one sample and one copy.
-    const shape = (it: unknown) =>
-      it && typeof it === 'object'
-        ? stableJson(
-            Object.fromEntries(
-              Object.entries(schema.fields).map(([k, f]) => [k, Object.hasOwn(it, k) ? (it as Record<string, unknown>)[k] : f.default])
-            )
-          )
-        : '';
+    const shape = (it: unknown) => itemShape(schema, it);
     const left = new Map<string, number>();
     for (const it of Array.isArray(schema.default) ? schema.default : []) left.set(shape(it), (left.get(shape(it)) ?? 0) + 1);
     const ids = new Set<string>();
@@ -564,7 +621,8 @@ function treeFindings(
     const list = stored(p.n, schema, row.prop);
     if (!Array.isArray(list)) continue;
     const index = list.findIndex((it) => !!it && typeof it === 'object' && (it as { id?: unknown }).id === row.itemId);
-    if (index < 0) continue;
+    // An item showing only words its markup does not mark has no field of its own to lead to.
+    if (index < 0 || !row.fields.length) continue;
     const item = `${schema.itemLabel?.trim() || 'Item'} ${index + 1} of ${whose(p.def.name)} ${schema.label}`;
     // Within its section: "Card 2", or "Logos item 2" for a list whose items have no name of their own.
     const itemShort = schema.itemLabel?.trim() ? `${schema.itemLabel.trim()} ${index + 1}` : `${schema.label} item ${index + 1}`;
@@ -614,7 +672,9 @@ function treeFindings(
     const stillNew =
       !Object.keys(schema.fields).some(sampleWords) ||
       row.fields.some((f) => sampleWords(f.field) && same(f.value, own(schema.fields, f.field)!.default));
+    const named = new Set<string>();
     for (const f of row.fields) {
+      const before = out.length;
       const fs = own(schema.fields, f.field);
       const name = `${item} → ${fs?.label ?? f.field}`;
       const short = naming(`${itemShort} → ${fs?.label ?? f.field}`, f.words);
@@ -638,7 +698,27 @@ function treeFindings(
           f.value,
           short
         );
+      if (out.length > before) named.add(f.field);
     }
+    // A second copy of a whole sample item is the author's (seededRows).
+    const shape = itemShape(schema, list[index]);
+    if (!schema.sampleDefault || (schema.default ?? []).some((it) => itemShape(schema, it) === shape)) continue;
+    const [first, ...also] = sampleLeft(schema, row, named).map((f) => ({ ...f, label: own(schema.fields, f.field)?.label ?? f.field }));
+    if (!first) continue;
+    const said = [first, ...also].map((f) => `${f.label} ${quoted(f.words)}`);
+    found(
+      'SAMPLE_DEFAULT',
+      `${item} still shows ${also.length ? 'details' : 'text'} of a sample item its design starts with: ${
+        said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : said[0]
+      }. Write your own, remove it, or keep it as it is.`,
+      row.nodeId,
+      at(first.field),
+      Object.fromEntries([first, ...also].map((f) => [f.field, f.words])),
+      {
+        ...naming(`${itemShort} → ${first.label}`, first.words),
+        ...(also.length ? { also: also.map((f) => ({ label: f.label, words: f.words })) } : {})
+      }
+    );
   }
 
   // A table its design starts with, every cell and column as it was: each table the tree shows in full (the table

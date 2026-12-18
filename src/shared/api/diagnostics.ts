@@ -13,7 +13,7 @@ export interface Diagnostic {
   /** For a finding about what a code component renders: where in its source (see the engine's Diagnostic). */
   codeLocation?: { definitionId: string; line: number; column: number };
   /** For sample content: what holds it within its section or setting, and the words or photo it still shows (see the engine's Diagnostic). */
-  sample?: { what: string; words?: string; photo?: string };
+  sample?: { what: string; words?: string; also?: Array<{ label: string; words: string }>; photo?: string };
   /** For text a placement's design makes hard to read: the placement's property its colour comes from (see the engine's Diagnostic). */
   prop?: string;
   /** The content field holding what it is about (an image, a button's link, a link to a draft): see the engine's Diagnostic. */
