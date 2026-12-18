@@ -10,6 +10,7 @@ import {
 } from '@engine/tokens';
 import type { ProjectState, TokenDef } from '@shared/types';
 import { projectQuery } from '../protocol';
+import { textStyleReachSteps, type TextStyleReach } from './text-style-reach';
 
 /** How the project uses each site style, as Site styles names and counts it. */
 export interface TokenUsage {
@@ -29,6 +30,8 @@ export interface TokenUsage {
    * where the dark palette gives them another value (darkBlocksKeep).
    */
   darkBlocked: string[];
+  /** Which sections can read each text style, and where they show (#6934), by style. */
+  textReach: Record<string, TextStyleReach>;
 }
 
 /**
@@ -60,12 +63,14 @@ export function* tokenUsageSteps(state: ProjectState): Generator<void, TokenUsag
     yield;
     written[c.id] = literalTokenUses(state, c.id, texts);
   }
+  const textReach = yield* textStyleReachSteps(state);
   return {
     places,
     counts,
     props,
     written,
-    darkBlocked: state.tokens.custom.filter((c) => counts[c.id] && darkBlocksKeep(state, c, direct)).map((c) => c.id)
+    darkBlocked: state.tokens.custom.filter((c) => counts[c.id] && darkBlocksKeep(state, c, direct)).map((c) => c.id),
+    textReach
   };
 }
 

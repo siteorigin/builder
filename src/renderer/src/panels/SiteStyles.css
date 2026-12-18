@@ -3113,6 +3113,16 @@
     font-size: 12px;
     color: var(--text-2);
   }
+  .ss-reach-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding-inline-start: 16px;
+    font-size: 12px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
   .ss-border {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
