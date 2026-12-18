@@ -239,7 +239,9 @@ import {
   pasteClipboard,
   placeCaret,
   readArticle,
+  readyHeading,
   renderArticle,
+  replaceInput,
   settleListStarts,
   wrapLooseLines,
   revealWords,
@@ -1386,6 +1388,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         commandRef.current(() => void shortcut());
         return;
       }
+      // Everything deleted leaves an empty paragraph, and words over a whole heading and more start one.
+      const clear = draft.isComposing || !el.isContentEditable ? null : replaceInput(el, e);
+      if (clear) {
+        e.preventDefault();
+        clear();
+        onTypedRef.current(e);
+        return;
+      }
       if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return;
       e.preventDefault();
       // It cannot say whether a key held down sent it: taken as a repeat may be, dropped while a step is on its way.
@@ -1915,7 +1925,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         if (!text || !same || root.current !== el || !el.contains(document.activeElement)) return;
         if (!pasteCells(el, text, getState().snapshot?.state ?? state, command, (message) => toast(message, 'info'))) {
           const into = retypeWords(el, text);
-          command(into ?? (() => document.execCommand('insertText', false, text)));
+          command(into ?? (() => (readyHeading(el), document.execCommand('insertText', false, text))));
         }
       },
       () => undefined
@@ -4656,6 +4666,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                       else onTyped(input);
                     }}
                     onCompositionStart={(e) => {
+                      // The browser deletes what is selected once this has run, and puts the composed words there.
+                      if (e.currentTarget.isContentEditable) readyHeading(e.currentTarget);
                       composed.current = composingAfter(e.currentTarget) ?? composingInLink(e.currentTarget);
                       draft.compositionStart();
                     }}
