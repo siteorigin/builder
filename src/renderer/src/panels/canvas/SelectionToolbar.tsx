@@ -25,6 +25,7 @@ import type { ChromeBasis } from './chromeBasis';
 import type { OverlayOutlines } from './overlayOutlines';
 import type { OverlayControls } from './overlayControls';
 import type { StripLayout } from './stripLayout';
+import type { HoverMarks } from './useHoverMarks';
 
 /** The selection's toolbar, in the strip above the page. */
 export function SelectionToolbar(canvas: {
@@ -44,6 +45,7 @@ export function SelectionToolbar(canvas: {
   outlines: OverlayOutlines;
   controls: OverlayControls;
   strip: StripLayout;
+  hovers: HoverMarks;
 }) {
   const { rects, pageHeight } = canvas.overlay;
   const { selection, state, definitionMode, templateMode } = canvas.site;
@@ -57,7 +59,8 @@ export function SelectionToolbar(canvas: {
   const { openContextMenu } = canvas.menus;
   const { onGrip, onStep } = canvas.moves;
   const { resizing } = canvas.resize;
-  const { defRoot, selLabel, isPart, canMoveSelection, toBox, z, frameW } = canvas.basis;
+  const { defRoot, selLabel, isPart, canMoveSelection, toBox, z, frameW, measuredFor } = canvas.basis;
+  const { rectsFor } = canvas.hovers;
   const { firstSel, selBoxes, selRtl } = canvas.outlines;
   const { chipShown, boxSmall, selUseful, sideView, selHeaders } = canvas.controls;
   const { toolbarWidth, toolbarView, toolbarFrom } = canvas.strip;
@@ -67,27 +70,29 @@ export function SelectionToolbar(canvas: {
   // shows it whole, as Show does (the page brings it into view down the page). Used once, moving or not, and dropped as
   // another is selected, as the author scrolls the canvas, or after a moment, so no later scroll of theirs is undone.
   // A zoom the author chooses in Edit (the Zoom menu, its keys, #6978) draws the page at another scale in the same
-  // canvas: a selection that showed before it is kept in sight the same way, sideways the least that shows it whole,
-  // and down the page the least that shows it again where the frame, shorter in the page's pixels, cut it off at its
-  // foot. One that still shows leaves the view alone, and one already out of sight stays where the author left it.
+  // canvas: a selection that showed before it is kept in sight the same way, once the page has measured it in its frame
+  // at the new height, sideways the least that shows it whole, and down the page the least that shows it again where the
+  // frame, shorter in the page's pixels, cut it off at its foot. One that still shows leaves the view alone, one already
+  // out of sight stays where the author left it, and the author's own scrolling of the page meanwhile ends it there.
   const roomOn = useStore(pageRoomShown);
   const zoomSetting = useStore((s) => s.zoom);
   const roomWas = useRef(roomOn);
   const zoomWas = useRef({ setting: zoomSetting, z });
   const usefulWas = useRef(false);
-  const sidewaysOwed = useRef<{ until: number; viewWidth: number | null; key: string | null; across: boolean } | null>(null);
+  const sidewaysOwed = useRef<{ until: number; viewWidth: number | null; key: string | null; asked: number } | null>(null);
   const selKey = selection ? refKey(selection) : null;
   const zoomed = zoomWas.current.setting !== zoomSetting && Math.abs(zoomWas.current.z - z) > 1e-6;
   if (zoomWas.current.setting !== zoomSetting || zoomWas.current.z !== z) zoomWas.current = { setting: zoomSetting, z };
   if (roomWas.current !== roomOn) {
     roomWas.current = roomOn;
-    sidewaysOwed.current = { until: Date.now() + 1500, viewWidth: sideView.right - sideView.left, key: selKey, across: true };
+    sidewaysOwed.current = { until: Date.now() + 1500, viewWidth: sideView.right - sideView.left, key: selKey, asked: Date.now() };
   } else if (zoomed && selKey && getState().mode === 'edit') {
     // Zoom stepped again before the last step's was used (a key held down): kept for the selection it was owed to,
     // which the step between may have drawn partly out of sight.
     const owed = sidewaysOwed.current;
     const stillOwed = !!owed && owed.viewWidth === null && owed.key === selKey && Date.now() <= owed.until;
-    if (usefulWas.current || stillOwed) sidewaysOwed.current = { until: Date.now() + 1500, viewWidth: null, key: selKey, across: true };
+    if (usefulWas.current || stillOwed)
+      sidewaysOwed.current = { until: Date.now() + 1500, viewWidth: null, key: selKey, asked: stillOwed ? owed.asked : Date.now() };
   }
   useEffect(() => {
     const el = scrollRef.current;
@@ -121,24 +126,23 @@ export function SelectionToolbar(canvas: {
       if (el && dx) el.scrollLeft += dx;
       return;
     }
+    // The page laid out at the new height (a rule for a short window can move things across it too) and measured for
+    // this selection: a report from before, or for the last one picked while a zoom key is held, is not where it is.
     const el = scrollRef.current;
     const wrap = wrapRef.current;
-    if (!r || !el || !wrap) return;
-    if (owed.across) {
-      // The canvas is laid out at the new scale already, but its view is measured after this: read as it is now.
-      owed.across = false;
-      const left = el.scrollLeft - wrap.offsetLeft;
-      const view = { left: Math.max(0, left), right: Math.min(frameW, left + el.clientWidth) };
-      const dx = view.right > view.left ? sidewaysReveal(toBox(r), view, selRtl) : 0;
-      if (dx) el.scrollLeft += dx;
-    }
-    // Down the page, once the page has measured it in its frame at the new height.
-    if (pageHeight === null || Math.abs(pageHeight - frameH) > 1) return;
+    if (!r || !el || !wrap || pageHeight === null || Math.abs(pageHeight - frameH) > 1) return;
+    if (!measuredFor(rectsFor.current.selected, descFor(selection))) return;
     sidewaysOwed.current = null;
     const b = toBox(r);
+    // The canvas is laid out at the new scale, but its view may not be measured since: read as it is now.
+    const left = el.scrollLeft - wrap.offsetLeft;
+    const view = { left: Math.max(0, left), right: Math.min(frameW, left + el.clientWidth) };
+    const dx = view.right > view.left ? sidewaysReveal(b, view, selRtl) : 0;
+    if (dx) el.scrollLeft += dx;
     const roomTop = shownTop({ left: b.left, top: 0, width: b.width, height: 0 }, selHeaders);
     const dy = b.height ? downReveal(b, { top: roomTop, bottom: frameH * z }) : 0;
-    if (dy > 0) post('scrollBy', { y: dy / z });
+    // Not where the author has scrolled or clicked in the page since the zoom: the page stays where they have it.
+    if (dy > 0) post('scrollBy', { y: dy / z, after: owed.asked });
   });
 
   return (

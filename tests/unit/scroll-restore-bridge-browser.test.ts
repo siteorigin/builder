@@ -379,4 +379,20 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
     await page.waitForTimeout(200);
     expect(await scrollY()).toBe(400);
   });
+
+  it('scrolls by what the editor asks after a zoom, unless the author has scrolled the page since (#6978)', async () => {
+    const asked = Date.now();
+    await post('scrollBy', { y: 200, after: asked });
+    await expect.poll(scrollY).toBe(200);
+    await page.mouse.move(450, 300);
+    await page.mouse.wheel(0, 100);
+    await expect.poll(scrollY).toBe(300);
+    // Asked for before that wheel: the page stays where the author put it.
+    await post('scrollBy', { y: 200, after: asked });
+    await page.waitForTimeout(200);
+    expect(await scrollY()).toBe(300);
+    // Asked for since, it scrolls.
+    await post('scrollBy', { y: 200, after: Date.now() + 1 });
+    await expect.poll(scrollY).toBe(500);
+  });
 });

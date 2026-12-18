@@ -522,8 +522,12 @@ export function installCommands() {
             // A drag from the editor's Insert panel turns the wheel over the page into a scroll of the page, which counts as
             // the author's own scrolling (see the wheel listener): nothing waiting scrolls the page back afterwards.
             const y = Number(m.payload.y);
-            // A wheel turned over a page this frame has since left scrolls nothing here.
+            // A wheel turned over a page this frame has since left scrolls nothing here. One the editor asked for to keep
+            // the selection in sight after a zoom (#6978, `after`: when the zoom was made) gives way to the author's own
+            // scrolling or clicking in the page since.
             if (!Number.isFinite(y) || !y || leftBehind(m)) break;
+            const after = Number(m.payload.after);
+            if (Number.isFinite(after) && after > 0 && tookOverSince(after)) break;
             stopKeeping();
             stopShowing();
             giveWay();

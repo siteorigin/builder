@@ -86,7 +86,8 @@ describe('a selection a zoom cut off at the foot of the frame (#6978)', () => {
   it('never takes its top under the header: one taller than the room shows from its top, one filling it stays', () => {
     expect(downReveal({ top: 200, height: 900 }, room)).toBe(200 - 60);
     expect(downReveal({ top: 40, height: 900 }, room)).toBe(0);
-    // Just shorter than the room: no gap to spare, its top lands right below the header.
+    // Just shorter than the room: what gap it has to spare, half of it below (5px here); none at all, its top lands
+    // right below the header.
     expect(downReveal({ top: 300, height: 530 }, room)).toBe(830 + 5 - 600);
     expect(downReveal({ top: 300, height: 540 }, room)).toBe(240);
   });

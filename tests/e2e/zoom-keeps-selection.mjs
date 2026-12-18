@@ -61,6 +61,13 @@ async function zoomKey(key, to) {
   // Long enough for a reveal to land, and for one that should not happen to show itself.
   await win.waitForTimeout(800);
 }
+/** Zoom from the toolbar's Zoom menu, and wait for the page to be drawn at `to`. */
+async function zoomMenu(name, to) {
+  await zoomLabel.click();
+  await win.getByRole('menuitemradio', { name, exact: true }).click();
+  await eventually(async () => assert.ok(Math.abs((await scale()) - to) < 0.01, `drawn at ${to} (${await scale()})`));
+  await win.waitForTimeout(800);
+}
 const toFit = async () => {
   await zoomLabel.focus();
   await win.keyboard.press(`${MOD}+Shift+Digit1`);
@@ -92,9 +99,9 @@ assert.ok((await scale()) < 0.95, `the page is fitted below 100% (${await scale(
 await pick(rightTitle, 'the card', true);
 assert.ok(acrossShown(await selectionBox()), 'the card shows at Fit');
 
-step('Zoom to 100% scrolls the canvas sideways only as far as shows it whole');
+step('100% from the Zoom menu scrolls the canvas sideways only as far as shows it whole');
 const yBefore = await pageY();
-await zoomKey('Digit0', 1);
+await zoomMenu('100%', 1);
 assert.equal((await canvasAcross()).scrolls, true, 'at 100% the page is wider than the canvas');
 await eventually(async () => {
   const b = await selectionBox();
@@ -131,8 +138,13 @@ await eventually(async () => {
 step('one that still shows at the new scale leaves the canvas where it was');
 await toFit();
 await pick(leftTitle, 'the first card', true);
+assert.ok(acrossShown(await selectionBox()) && downShown(await selectionBox()), 'the first card shows at Fit');
 const leftY = await pageY();
 await zoomKey('Digit0', 1);
+{
+  const b = await selectionBox();
+  assert.ok(acrossShown(b) && downShown(b), `the first card still shows at 100% (${JSON.stringify(b)})`);
+}
 assert.equal((await canvasAcross()).scrollLeft, 0, 'the canvas stays at the page’s start');
 assert.equal(await pageY(), leftY, 'the page stays where it was');
 
@@ -142,8 +154,11 @@ await scroller.evaluate((el) => (el.scrollLeft = Math.round((el.scrollWidth - el
 await win.waitForTimeout(400);
 const middle = (await canvasAcross()).scrollLeft;
 assert.ok(middle > 0, 'the canvas is scrolled into the page');
+const spans = (b) => b.left <= b.view.left && b.right >= b.view.right;
+assert.ok(spans(await selectionBox()), 'the header spans the canvas');
 await zoomKey('Digit9', 1.25);
 assert.equal((await canvasAcross()).scrollLeft, middle, 'a selection that fills the canvas does not move it');
+assert.ok(spans(await selectionBox()), 'and still spans it');
 
 step('one the author scrolled out of sight stays out of sight');
 await zoomKey('Digit0', 1);
@@ -151,6 +166,8 @@ await pick(rightTitle, 'the card', true);
 await scroller.evaluate((el) => (el.scrollLeft = 0));
 await win.waitForTimeout(400);
 assert.ok(!acrossShown(await selectionBox()), 'the card is scrolled out of sight');
+// Showing too little of itself to work on, its toolbar offers to show it again.
+await eventually(async () => assert.ok(await win.getByRole('button', { name: 'Show on the page' }).isVisible(), 'Show is offered'));
 await zoomKey('Digit9', 1.25);
 assert.equal((await canvasAcross()).scrollLeft, 0, 'the canvas stays where the author scrolled it');
 
@@ -160,8 +177,11 @@ await pick(rightTitle, 'the card', true);
 const preview = win.locator('button[role="radio"][aria-label="Preview"]');
 await preview.click();
 await eventually(async () => assert.equal(await preview.getAttribute('aria-checked'), 'true'));
+await win.waitForTimeout(400);
+const previewY = await pageY();
 await zoomKey('Digit0', 1);
-assert.equal((await canvasAcross()).scrollLeft, 0, 'Preview does not scroll to the selection');
+assert.equal((await canvasAcross()).scrollLeft, 0, 'Preview does not scroll the canvas to the selection');
+assert.equal(await pageY(), previewY, 'nor the page');
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();
