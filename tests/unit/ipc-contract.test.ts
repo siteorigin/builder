@@ -700,7 +700,7 @@ describe('the preload’s bridge, through to the main process (src/preload/bridg
     b.handle('project:stagePastedImages', staged as never);
     const setKey = vi.fn(async (_p: string, key: string | null) => [{ id: 'anthropic' as const, hasKey: key !== null }]);
     b.handle('ai:setKey', setKey as never);
-    const stop = vi.fn(async (runId: string) => ({ stopped: runId === 'run-1' }));
+    const stop = vi.fn(async (runId: string, _how?: 'undo' | 'keep') => ({ stopped: runId === 'run-1' }));
     b.handle('ai:stop', stop);
 
     const bridge = createBridge(b.invoke);

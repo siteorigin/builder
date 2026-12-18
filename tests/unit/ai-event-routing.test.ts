@@ -1364,6 +1364,32 @@ describe('the editor tracks each request by its own ID (#5167)', () => {
     expect(store.getState()).toMatchObject({ activeRunId: 'r_reg_b', runStatus: 'awaiting-input' });
   });
 
+  it('shows a request being stopped and kept as such until it ends or is undone, and holds what was queued behind it (#6943)', () => {
+    reset();
+    const keeping = (s: RunStatus) =>
+      store.applyAiEvent({ runId: 'r_keep', conversationId: 'c_here', kind: 'status', status: s, mode: 'edit', keeping: true });
+    const queue = { afterRunId: 'r_keep', asked: 0, items: [{ id: 'q1', text: 'Next', context: {}, recipient: null }] };
+    store.setState({ chatQueue: { c_here: queue } } as unknown as Partial<ChatState>);
+    status('r_keep', 'c_here', 'running');
+    expect(store.getState()).toMatchObject({ runKeeping: false, chatQueue: { c_here: queue } });
+    keeping('running');
+    expect(store.getState()).toMatchObject({ runKeeping: true, runStatus: 'running' });
+    expect(store.shownRun(store.getState())).toMatchObject({ runId: 'r_keep', keeping: true });
+    expect((store.getState() as unknown as { chatQueue: Record<string, { paused?: string }> }).chatQueue.c_here.paused).toBe(
+      'You stopped the request before it.'
+    );
+    keeping('validating');
+    expect(store.getState().aiRuns).toEqual({
+      r_keep: { runId: 'r_keep', status: 'validating', mode: 'edit', conversationId: 'c_here', keeping: true }
+    });
+    // Stop and undo after it: undoing, no longer keeping.
+    status('r_keep', 'c_here', 'stopping');
+    expect(store.getState()).toMatchObject({ runKeeping: false, runStatus: 'stopping' });
+    status('r_keep', 'c_here', 'cancelled');
+    expect(store.getState()).toMatchObject({ runKeeping: false, runStatus: null });
+    store.setState({ chatQueue: {} } as unknown as Partial<ChatState>);
+  });
+
   it('lets go of a request main no longer has once a read says so, unless its status came while it was read', async () => {
     reset();
     // One whose project closed while it ended, its end heard by no window (one joined to another computer's session).

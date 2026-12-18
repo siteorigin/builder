@@ -14,6 +14,8 @@ export function useAiAtWork() {
   const reading = useStore((s) => s.runMode === 'ask');
   /** Capturing the client review edition the request asked for, its changes kept (#1984): Stop undoes nothing. */
   const capturing = useStore((s) => s.runCapturing);
+  /** Stopped, what it finished being checked and kept (#6943). */
+  const keeping = useStore((s) => s.runKeeping);
   const activeRunId = useStore((s) => s.activeRunId);
   // The question waits in the thread that asked it: Answer in chat goes back to that thread, whichever the chat shows
   // (#1125). A request whose project closed mid-run belongs to no thread here.
@@ -24,7 +26,7 @@ export function useAiAtWork() {
   // own prompt to answer in chat steps back, and comes back if the dialog is taken away with the question still open.
   const reviewing = useRoutingReviewShown();
 
-  return { runStatus, writesWithAi, turnOpen, reading, capturing, activeRunId, asked, askedInView, reviewing };
+  return { runStatus, writesWithAi, turnOpen, reading, capturing, keeping, activeRunId, asked, askedInView, reviewing };
 }
 
 export type AiAtWork = ReturnType<typeof useAiAtWork>;

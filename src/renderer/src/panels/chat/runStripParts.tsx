@@ -1,5 +1,6 @@
 import { CircleHelp, Clock, Component, Cpu, Globe, PanelBottom, PanelTop, Square } from 'lucide-react';
 import { turnQuestions, grantsWider } from '@shared/api';
+import type { StopMode } from '@shared/api';
 import { stopAiRun } from '../../store';
 import { sameRecipient } from '../../lib/chatRecipient';
 import { fullModelId, turnModelText } from '@shared/turn-model';
@@ -10,6 +11,7 @@ import { queuedLabel } from '../../lib/conversations';
 import { PHASE, currentStep, StripParts } from './turn';
 import { RunWorkingFor } from '../../components/WorkingFor';
 import { scopeOf, openFrom, readOnlyAbout } from './scope';
+import { StopAndKeep } from './StopAndKeep';
 import type { ChatState } from './useChatState';
 import type { ChatModelState } from './useChatModel';
 import type { ChatRun } from './useChatRun';
@@ -24,7 +26,7 @@ export function runStripParts(chat: {
   recipient: ChatRecipient;
   target: MessageTarget;
 }) {
-  const { runStatus, activeRunId, draft, images, textFiles, shots, runMode, frozenScope, focusComposer } = chat.state;
+  const { runStatus, activeRunId, keeping, draft, images, textFiles, shots, runMode, frozenScope, focusComposer } = chat.state;
   const { routed } = chat.model;
   const { runHere, queuedHere, queuedAt, waiting, asking, reviewing } = chat.run;
   const { working, capturing, workingUser, inFlight, next, answerElsewhere } = chat.recipient;
@@ -44,11 +46,13 @@ export function runStripParts(chat: {
           : capturing
             ? 'Stopping the capture'
             : 'Stopping and undoing changes'
-        : runStatus === 'awaiting-input'
-          ? PHASE['awaiting-input']
-          : askRun
-            ? (stepNow ?? 'Reading the site')
-            : (stepNow ?? PHASE[runStatus ?? ''] ?? 'Thinking');
+        : keeping
+          ? 'Stopping and keeping changes'
+          : runStatus === 'awaiting-input'
+            ? PHASE['awaiting-input']
+            : askRun
+              ? (stepNow ?? 'Reading the site')
+              : (stepNow ?? PHASE[runStatus ?? ''] ?? 'Thinking');
   // What the run may change, as it stands: once the author allows a wider change, that is the whole site.
   const widened = !!working && turnQuestions(working).some((q) => grantsWider(q, q?.answered));
   // The run's scope is named as it stood when it was sent, so a rename or a removal meanwhile cannot rewrite it.
@@ -147,7 +151,10 @@ export function runStripParts(chat: {
       <span className="sr-only">Sent to {turnModelText(inFlight)}</span>
     )
   ) : null;
-  const stopRun = (runId: string) => void stopAiRun(runId);
+  const stopRun = (runId: string, how?: StopMode) => void stopAiRun(runId, how);
+  // An edit at work can be stopped two ways (#6943), whose names need a row of their own; the strip keeps that row to
+  // the end of the request, so it never changes height as one of them leaves.
+  const twoStops = !askRun && !queuedHere;
 
   const runStrip = runHere ? (
     // Two rows: what the AI is doing now has the whole first row, and what it may change sits under it with Stop at
@@ -156,7 +163,7 @@ export function runStripParts(chat: {
     // card: the pause and Stop on one row, what it may change and the model it went to on the next, so the card's
     // question is the first thing read and only the card is a box.
     <div
-      className={`run-strip${waiting ? ' waiting' : ''}${stripAsking ? ' asking' : ''}${runStatus === 'stopping' ? ' stopping' : ''}${runModelShown ? ' with-model' : ''}`}
+      className={`run-strip${waiting ? ' waiting' : ''}${stripAsking ? ' asking' : ''}${runStatus === 'stopping' ? ' stopping' : ''}${runModelShown ? ' with-model' : ''}${twoStops ? ' two-stops' : ''}`}
       data-run-id={activeRunId ?? undefined}
     >
       {/* The one live indicator: it turns while the AI works and stops when it waits on you. Stopping starts it
@@ -190,6 +197,14 @@ export function runStripParts(chat: {
         </span>
       ) : (
         <span className="run-actions">
+          {twoStops && !capturing && !keeping && (
+            <StopAndKeep
+              onStop={() => {
+                if (activeRunId) stopRun(activeRunId, 'keep');
+                focusComposer();
+              }}
+            />
+          )}
           <Tooltip
             state={
               queuedHere

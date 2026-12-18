@@ -11,10 +11,13 @@ const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(
  * read apart), Yesterday, the date this year, and the date with its year before that.
  */
 /** What a conversation's list row says when it owns the active background request, else null. */
-export function runLabel(id: string, run: { status: string | null; conversationId: string | null; position?: number }): string | null {
+export function runLabel(
+  id: string,
+  run: { status: string | null; conversationId: string | null; position?: number; keeping?: boolean }
+): string | null {
   if (!run.status || run.conversationId !== id) return null;
   if (run.status === 'queued') return queuedLabel(run.position);
-  return run.status === 'awaiting-input' ? 'Needs your answer' : run.status === 'stopping' ? 'Stopping' : 'Working';
+  return run.status === 'awaiting-input' ? 'Needs your answer' : run.status === 'stopping' || run.keeping ? 'Stopping' : 'Working';
 }
 
 /** “1st”, “2nd”, “3rd”, “11th”, “22nd”: a place in line. */

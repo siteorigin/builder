@@ -250,10 +250,9 @@ function readModel(attempt: RunAttempt) {
 
 /** The run's first tools, and what an unfinished request before this one still owes. */
 function startTools(attempt: RunAttempt) {
-  const { userMsg, earlier, start, request, signal, ask, steps, gateText, requestGate, masked, macros, delegation, capabilities, deps } =
-    attempt;
+  const { userMsg, earlier, start, request, ask, steps, gateText, requestGate, masked, macros, delegation, capabilities, deps } = attempt;
 
-  attempt.webPages = delegation ? null : (deps.webPages?.(signal) ?? null);
+  attempt.webPages = delegation ? null : (deps.webPages?.(attempt.work) ?? null);
   attempt.webRoom = newWebRoom(capabilities.contextWindowTokens);
   if (attempt.webPages) {
     const typed = (m: ChatMessage) => [

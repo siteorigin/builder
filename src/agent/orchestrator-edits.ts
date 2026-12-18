@@ -90,6 +90,12 @@ export async function applyChange(
   // Nothing in this run can get past these: no corrected call would be applied.
   if (ask) return refused(attempt, 'SCOPE_MISMATCH', READ_ONLY_REFUSAL, false);
   if (signal.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
+  // Asked to stop and keep what is finished (#6943): nothing new is begun. A call whose first change has landed makes the
+  // rest of it, so nothing is kept half made.
+  const heldBack = () => attempt.keepAsked && session.revision === attempt.callRevision;
+  if (heldBack()) return refused(attempt, 'CANCELLED', 'Canceled', false);
+  // From here the run may have something to keep, the links the app connects itself included.
+  attempt.run.acted = true;
   // A request that restored a saved version has let go of the project: that restore was its change (#1947).
   if (attempt.restored) return refused(attempt, 'CONFLICT', restoredNothingMore(attempt.restored), false);
   // A different tool must not turn a failed link change into a label change either.
@@ -299,7 +305,7 @@ export async function applyChange(
   );
   endBaselines();
   // Stopped while the preview measured: the batch never lands.
-  if (signal.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
+  if (signal.aborted || heldBack()) return refused(attempt, 'CANCELLED', 'Canceled', false);
   const before = session.state;
   const revision = session.revision;
   // Asked as the batch's turn comes and as it is saved: a guest whose access has gone since lands nothing, and no

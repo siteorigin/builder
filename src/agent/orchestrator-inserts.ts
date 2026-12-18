@@ -209,7 +209,7 @@ async function landImage(attempt: RunAttempt, image: RemoteImageRequest): Promis
       undefined,
       { detail: url }
     );
-    if (signal.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
+    if (attempt.work.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
     if (answer !== IMAGE_YES && !TYPED_YES.test(answer)) {
       refusedHosts.add(host);
       return declined();

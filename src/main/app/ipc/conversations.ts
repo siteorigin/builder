@@ -343,8 +343,8 @@ export function registerConversations(handle: ReturnType<typeof whenPrepared>) {
       giveBack(Math.max(0, admitted - started.length));
     }
   });
-  // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
-  handle('ai:stop', (runId) => projectAssistant.ready.stopRun(runId));
+  // Stop exactly that request, and answer once it has ended and its changes are rolled back, or kept (#6943).
+  handle('ai:stop', (runId, how) => projectAssistant.ready.stopRun(runId, how));
   handle('ai:answer', (runId: string, questionId: string, answer: string | { assetId: string }) =>
     projectAssistant.ready.answer(runId, questionId, answer)
   );

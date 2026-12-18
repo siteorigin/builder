@@ -114,7 +114,7 @@ export async function approvePageRemoval(attempt: RunAttempt, operations: EditOp
     undefined,
     { detail: lines.join('\n') }
   );
-  if (signal.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
+  if (attempt.work.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
   if (answer !== allow) {
     for (const id of ids) retainedPages.add(id);
     attempt.declinedWrite = true;

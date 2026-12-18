@@ -417,7 +417,7 @@ export const hostAi = liveHostAi({
   state: () => controller.session?.state ?? null,
   opening: () => controller.openingKey,
   send: (text, context, delegation) => projectAssistant.run(() => sendAi(text, context, undefined, undefined, delegation)),
-  stop: (runId) => projectAssistant.current?.stopRun(runId) ?? Promise.resolve(),
+  stop: (runId, how) => projectAssistant.current?.stopRun(runId, how) ?? Promise.resolve(),
   answer: (runId, questionId, answer) => projectAssistant.current?.answer(runId, questionId, answer) ?? false
 });
 // Not while AI features are off (#3385): collaborators are told the host's AI isn't open to them, and their grants wait.

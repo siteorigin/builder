@@ -3674,13 +3674,41 @@
   .run-actions .btn {
     padding-inline: 7px;
   }
+  /* An edit at work is stopped two ways, Stop and keep and Stop and undo, and one in another conversation is gone to
+     from here as well: their names need the last row to themselves, and wrap to the row's end where they do not fit. What
+     the request may change then has the whole row above, over the model where one is shown. */
+  :is(.run-strip.two-stops, .run-strip.elsewhere) .run-actions {
+    grid-column: 1 / 4;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .run-strip.two-stops:not(.asking) {
+    grid-template-rows: auto auto minmax(26px, auto);
+  }
+  .run-strip.two-stops:not(.asking) .run-target {
+    grid-column: 1 / 4;
+    padding-block: 3px 0;
+    padding-inline: 0 6px;
+  }
+  .run-strip.two-stops:not(.asking) .run-actions {
+    grid-row: 3;
+  }
+  .run-strip.two-stops.with-model:not(.asking) {
+    grid-template-rows: auto auto auto minmax(26px, auto);
+  }
+  .run-strip.two-stops.with-model:not(.asking) .run-model {
+    grid-column: 1 / 4;
+  }
+  .run-strip.two-stops.with-model:not(.asking) .run-actions {
+    grid-row: 4;
+  }
   /* Once stopping, Stop's room is held by an unseen copy of it, so the scope beside it does not rewrap. */
   .run-actions.held {
     visibility: hidden;
   }
   /* Stop's square, at the size the canvas notice draws it. The waiting question below carries the accent ring; the
      strip only names the pause, so one box draws the eye. */
-  .run-stop svg {
+  :is(.run-stop, .run-keep) svg {
     width: 10px;
     height: 10px;
   }
@@ -3718,10 +3746,10 @@
     align-self: center;
   }
   /* Stop stays one click away in the quiet ink of the lines around it, and takes the full ink when pointed at. */
-  .run-strip.asking .run-stop:not(:disabled, [aria-disabled='true']) {
+  .run-strip.asking :is(.run-stop, .run-keep):not(:disabled, [aria-disabled='true']) {
     color: var(--text-2);
   }
-  .run-strip.asking .run-stop:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
+  .run-strip.asking :is(.run-stop, .run-keep):is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
     color: var(--text);
   }
   .run-strip.asking .run-meta {

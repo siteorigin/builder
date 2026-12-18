@@ -559,6 +559,39 @@ describe('a collaborator’s turn as it is sent', () => {
       question: { id: 'q1', text: 'Which one?', choices: ['A', 'B'] },
       result: null
     });
+    // Stopped, what it finished being kept (#6943): said while it goes on, read back as sent, and gone once it ends.
+    const keeping = liveAiTurn('Make it bigger', assistant, 'validating', scrub, 'edit', undefined, true);
+    expect(keeping).toMatchObject({ status: 'validating', keeping: true });
+    expect(readAiTurnEvent({ kind: 'turn', turn: keeping })).toEqual({ kind: 'turn', turn: keeping });
+    expect(readAiTurnEvent({ kind: 'turn', turn: { ...keeping, keeping: 'yes' } })).toBeNull();
+    const kept = liveAiTurn(
+      'Make it bigger',
+      {
+        ...assistant,
+        result: {
+          status: 'partial',
+          summary:
+            'This request was stopped before it finished. The changes so far are checked and kept, and you can undo them in one step. Reply "continue" to carry on.',
+          changes: [{ label: 'Heading' }],
+          validation: [],
+          canUndo: true,
+          incomplete: true
+        }
+      },
+      'validating',
+      scrub,
+      'edit',
+      undefined,
+      true
+    );
+    expect(kept).not.toHaveProperty('keeping');
+    // The host is the one who undoes it.
+    expect(kept.result).toMatchObject({
+      status: 'partial',
+      incomplete: true,
+      summary:
+        'This request was stopped before it finished. The changes so far are checked and kept, and the host can undo them in one step. Reply "continue" to carry on.'
+    });
     const ended = liveAiTurn(
       'Make it bigger',
       {

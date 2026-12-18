@@ -12,7 +12,8 @@ import {
   type ChatMode,
   type ChatSteer,
   type RunStatus,
-  type SteerResult
+  type SteerResult,
+  type StopMode
 } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { autoTitle } from '@shared/conversations';
@@ -341,6 +342,7 @@ export class Orchestrator extends ConversationStore {
       ...(run.workingSince !== undefined ? { workingSince: run.workingSince } : {}),
       ...(this.saveable(run) ? { saveable: true } : {}),
       ...(run.capturing ? { capturing: true } : {}),
+      ...(run.keeping && !run.message.result ? { keeping: true } : {}),
       ...(status === 'queued' && run.position !== undefined ? { position: run.position } : {}),
       ...(run.target ? { target: run.target } : {})
     });
@@ -832,6 +834,8 @@ export class Orchestrator extends ConversationStore {
       delegation: delegation ?? null,
       mode,
       abort: new AbortController(),
+      keep: new AbortController(),
+      acted: false,
       // Until it starts, which is at once when nothing it needs is held (see pump).
       status: 'queued',
       pendingQuestion: null,
@@ -1012,6 +1016,7 @@ export class Orchestrator extends ConversationStore {
   private halt(run: ActiveRun) {
     if (!run.dispatched) return this.cancelWaiting(run, 'Canceled before it started.');
     if (run.status !== 'stopping') run.learn?.({ type: 'stop' });
+    run.keeping = false;
     this.setStatus(run, 'stopping');
     run.steerable = false;
     run.abort.abort();
@@ -1021,14 +1026,48 @@ export class Orchestrator extends ConversationStore {
   }
 
   /**
-   * Stop request `runId` and resolve once it has ended: its changes rolled back (or kept, when a file
-   * changed outside the app) and the app told. A request that already ended, or one unknown here, is
-   * left alone: `stopped` is false and nothing was stopped. Every other request goes on.
+   * Stop `run` and keep what it has finished (#6943): its model and its reads end at once, a change in hand lands, and the
+   * run checks and keeps its work as at a limit (stopAsAsked). halt can still follow, and undoes it. One whose Stop undoes
+   * nothing (it waits its turn, only answers a question, or kept its changes already) is stopped as ever, and so is one
+   * that has not yet begun anything to keep.
    */
-  async stopRun(runId: string): Promise<{ stopped: boolean; status?: RunStatus }> {
+  private haltKeeping(run: ActiveRun) {
+    if (run.abort.signal.aborted || run.keep.signal.aborted) return;
+    if (!run.dispatched || run.mode === 'ask' || run.capturing) return this.halt(run);
+    run.learn?.({ type: 'stop', keep: true });
+    run.keeping = true;
+    run.steerable = false;
+    const pending = run.pendingQuestion;
+    run.pendingQuestion = null;
+    // It waits for no answer now, and is never shown as being undone.
+    this.setStatus(run, run.status === 'awaiting-input' ? 'running' : run.status);
+    if (!run.acted) {
+      run.abort.abort();
+      return pending?.resolve(STOPPED_ANSWER);
+    }
+    run.keep.abort();
+    if (!pending) return;
+    // What the author is saving beside the question reaches the project before it is checked (see answer).
+    const settle = () => {
+      run.authorEdits = pending.edits;
+      pending.resolve(STOPPED_ANSWER);
+    };
+    if (!pending.saving.size) return settle();
+    const undone = new Promise<void>((r) => run.abort.signal.addEventListener('abort', () => r(), { once: true }));
+    void Promise.race([Promise.all(pending.saving), undone]).then(settle);
+  }
+
+  /**
+   * Stop request `runId` and resolve once it has ended and the app was told. `undo`: its changes are rolled back (or
+   * kept, when a file changed outside the app). `keep` (#6943): what it finished is checked and kept, or rolled back when
+   * it has errors or breaks the preview. A request that already ended, or one unknown here, is left alone: `stopped` is
+   * false and nothing was stopped. Every other request goes on.
+   */
+  async stopRun(runId: string, how: StopMode = 'undo'): Promise<{ stopped: boolean; status?: RunStatus }> {
     const run = this.runs.get(runId);
     if (!run) return { stopped: false };
-    this.halt(run);
+    if (how === 'keep') this.haltKeeping(run);
+    else this.halt(run);
     await run.ended;
     return { stopped: true, status: run.message.result?.status ?? 'failed' };
   }
@@ -1104,7 +1143,7 @@ export class Orchestrator extends ConversationStore {
     // A teacher launch's run (#4919) takes nothing more: the message carries no model, so it could be one the composer
     // said would stay on this computer. The editor sends it after the run, through send() and its checks.
     if (run?.teacher || this.deps.teacher?.()) return { ok: false, message: TEACHER_NO_STEER };
-    if (!run || !run.conversationId || !run.steerable || run.abort.signal.aborted || run.status === 'stopping')
+    if (!run || !run.conversationId || !run.steerable || run.abort.signal.aborted || run.keep.signal.aborted || run.status === 'stopping')
       return { ok: false, message: 'The request is finishing, so your message can’t be added to it.' };
     if (run.delegation) return { ok: false, message: 'Only the collaborator who sent this request can add to it.' };
     // One still waiting its turn (#5169) is sent as it was written: the editor queues the message to go after it.

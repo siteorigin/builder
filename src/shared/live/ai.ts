@@ -157,6 +157,8 @@ export interface LiveAiTurn {
    * guest's need not agree with.
    */
   workingMs?: number;
+  /** Stopped, what it finished being checked and kept (RunState.keeping, #6943). */
+  keeping?: true;
   activities: LiveAiActivity[];
   question: LiveAiQuestion | null;
   result: LiveAiResult | null;
@@ -213,7 +215,13 @@ const NOT_UNDONE = /\bcould not all be undone\b/;
 const PRESS_CONTINUE = /Press Continue, or reply "continue",/g;
 // A guest has no Steps list, so a summary never sends them to one.
 const POINTS_TO_STEPS = /\s*The details are in the steps\./;
-const guestContinue = (text: string) => text.replace(POINTS_TO_STEPS, '').replace(PRESS_CONTINUE, 'Press Continue and send “continue”');
+/** The kept work of a request that ended early is the host's to undo, as a guest's finished changes are. */
+const AUTHOR_UNDOES = /\byou can undo (them|it) in one step\b/;
+const guestContinue = (text: string) =>
+  text
+    .replace(POINTS_TO_STEPS, '')
+    .replace(AUTHOR_UNDOES, 'the host can undo $1 in one step')
+    .replace(PRESS_CONTINUE, 'Press Continue and send “continue”');
 
 /** What a request was about, as a guest is sent it: its words cut to size. */
 export function liveAiAbout(about: LiveAiAbout, cutTo: (text: string, max: number) => string = cut): LiveAiAbout {
@@ -334,7 +342,8 @@ export function liveAiTurn(
   status: RunStatus | null,
   scrub: (text: string) => string,
   mode: ChatMode = 'edit',
-  about?: LiveAiAbout
+  about?: LiveAiAbout,
+  keeping = false
 ): LiveAiTurn {
   const scrubAll = (text: string) => scrubPrivateAddresses(scrub(text));
   const s = (text: unknown, max: number) => cut(scrubAll(typeof text === 'string' ? text : ''), max);
@@ -357,6 +366,7 @@ export function liveAiTurn(
     request: s(request, LIVE_AI_TEXT_MAX),
     reply: s(message.text, LIVE_AI_REPLY_MAX),
     status: r ? r.status : status,
+    ...(keeping && !r ? { keeping: true as const } : {}),
     activities: (message.activities ?? [])
       .slice(-ACTIVITIES_MAX)
       .map((a) => ({ label: a.tool === 'provider' ? PROVIDER_STEP : s(a.label, SHORT_MAX), status: a.status })),
@@ -470,7 +480,7 @@ export function readAiTurnEvent(value: unknown): LiveAiTurnEvent | null {
     !(t.status === null || isStatus(t.status))
   )
     return null;
-  if ((t.ask !== undefined && t.ask !== true) || (t.widened !== undefined && t.widened !== true)) return null;
+  if ([t.ask, t.widened, t.keeping].some((v) => v !== undefined && v !== true)) return null;
   if (t.workingMs !== undefined && !(Number.isSafeInteger(t.workingMs) && (t.workingMs as number) >= 0)) return null;
   let about: LiveAiAbout | undefined;
   if (t.about !== undefined) {
@@ -602,6 +612,7 @@ export function readAiTurnEvent(value: unknown): LiveAiTurnEvent | null {
       reply: t.reply,
       status: t.status as RunStatus | null,
       ...(typeof t.workingMs === 'number' ? { workingMs: t.workingMs } : {}),
+      ...(t.keeping ? { keeping: true as const } : {}),
       activities,
       question,
       result

@@ -92,7 +92,8 @@ async function sideCall<A extends { ok: boolean }>(
     limitMs?: number;
   }
 ): Promise<A | SideFailure> {
-  const { run, signal, limitMs } = attempt;
+  // A side call changes nothing, so either Stop ends it (#6943).
+  const { run, work: signal, limitMs } = attempt;
   const cancelled = { ok: false as const, reason: 'cancelled' as const, message: 'Canceled' };
   const timedOut = (message = 'The request ran out of time.') => ({ ok: false as const, reason: 'failed' as const, message });
   const withdrawn = (message: string) => ({ ok: false as const, reason: 'unavailable' as const, message });
@@ -195,7 +196,7 @@ export async function writeCode(
 
 /** Advice for a local editor request. Every send is reviewed, never replayed on denial, failure or a new message. */
 async function consultDevice(attempt: RunAttempt, question: string, files: readonly ConsultFile[], callId: string): Promise<ConsultAnswer> {
-  const { run, deps, signal } = attempt;
+  const { run, deps, work: signal } = attempt;
   const grant = run.deviceAdvice;
   const unavailable = 'Design advice is closed for this request. Continue locally.';
   const closed = { ok: false as const, reason: 'unavailable' as const, message: unavailable };
@@ -684,6 +685,7 @@ function readingHost(attempt: RunAttempt) {
   const {
     runId,
     signal,
+    work,
     runHost,
     session,
     ad,
@@ -703,7 +705,7 @@ function readingHost(attempt: RunAttempt) {
 
     ...(runHost.inspectComponent
       ? {
-          inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => runHost.inspectComponent!(steps, signal, scheme)
+          inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => runHost.inspectComponent!(steps, work, scheme)
         }
       : {}),
     // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
@@ -753,7 +755,7 @@ function readingHost(attempt: RunAttempt) {
             const compact = attempt.onlyFocused || now.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
             const seesPictures = !!capabilities.vision && (!compact || ad.provider === 'local');
             // Stop never waits for the window to be set up or cleared: the inspector, told by the signal, ends on its own.
-            const result = await untilStopped(deps.inspectWebsite!(named, { signal, picture: seesPictures }), signal);
+            const result = await untilStopped(deps.inspectWebsite!(named, { signal: work, picture: seesPictures }), work);
             return { result, seesPictures, compact };
           }
         }
@@ -763,7 +765,7 @@ function readingHost(attempt: RunAttempt) {
       ? {
           describeImage: async (args: { assetId: string; pageId?: string; collectionId?: string; entryId?: string }) => {
             // Stop never waits for the describer: it is told by the signal, and sends nothing after.
-            const r = await untilStopped(runHost.describeImage!(session, args, signal, describer), signal);
+            const r = await untilStopped(runHost.describeImage!(session, args, work, describer), work);
             if (r.ok) noteDescription(described, args.assetId, r.description, describedBy(r.by));
             return r;
           }
@@ -779,7 +781,7 @@ function readingHost(attempt: RunAttempt) {
 export function toolHost(attempt: RunAttempt): ToolHost {
   const {
     run,
-    signal,
+    work,
     runHost,
     session,
     briefAllowance,
@@ -846,7 +848,7 @@ export function toolHost(attempt: RunAttempt): ToolHost {
     ...(groupPossible(attempt, 'import_images') ? { importImage: (image, key) => importImage(attempt, image, key) } : {}),
 
     ...scopeHost(attempt),
-    ...(editor.preview ? { controlPreview: (settings: PreviewControlSettings) => runHost.controlPreview!(settings, signal) } : {}),
+    ...(editor.preview ? { controlPreview: (settings: PreviewControlSettings) => runHost.controlPreview!(settings, work) } : {}),
 
     requestTools: (asked) => requestTools(attempt, asked),
     ...versionsHost(attempt),
@@ -863,11 +865,12 @@ export function toolHost(attempt: RunAttempt): ToolHost {
     compileAll: () => runHost.compileAll(),
     // Stop never waits for a page the preview is still measuring: its answer, when it comes, goes unused.
     inspectLayout: (pageId, width, opts) =>
-      untilStopped(opts ? runHost.inspectLayout(pageId, width, opts) : runHost.inspectLayout(pageId, width), signal),
+      untilStopped(opts ? runHost.inspectLayout(pageId, width, opts) : runHost.inspectLayout(pageId, width), work),
     // The pages the preview check would measure before the run finishes: those it changed, and a few that show a shared change.
     changedPageIds: () => [...new Set(attempt.preview.plan(session.state).targets.map((t) => t.pageId))],
 
-    signal,
+    // Read by a tool before it changes anything, after a question or a lookup: either Stop (#6943) ends it there.
+    signal: work,
 
     ...readingHost(attempt),
     attachedFile: (id) => attachedFiles.get(id) ?? null,
@@ -879,7 +882,7 @@ export function toolHost(attempt: RunAttempt): ToolHost {
             (attempt.helpLookup ??= createHelpLookup({
               help: deps.help!.library,
               locale: deps.help!.locale(),
-              signal,
+              signal: work,
               topics: builderHelpTopics(() => readState(attempt))
             })).run(name, rawArgs)
         }
@@ -919,7 +922,7 @@ export function toolHost(attempt: RunAttempt): ToolHost {
               undefined,
               { detail }
             );
-            if (answer === allow && !signal.aborted) return true;
+            if (answer === allow && !work.aborted) return true;
             attempt.declinedLocalChange = true;
             return false;
           }

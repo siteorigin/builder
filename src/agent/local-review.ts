@@ -417,7 +417,7 @@ function reviewQuestion({ moves = [], orders = [], replacements = [], splits = [
 
 export async function approveLocalChanges(attempt: RunAttempt, operations: EditOperation[], revision: number) {
   if (!attempt.ad.onDevice && !isLocalStudent(attempt.teacher)) return null;
-  const { session, signal, run } = attempt;
+  const { session, run } = attempt;
   const stale = () => refused(attempt, 'STALE_REVISION', 'The site changed. Read it again. Nothing was changed.', true);
   if (session.revision !== revision) return stale();
   let review;
@@ -475,7 +475,7 @@ export async function approveLocalChanges(attempt: RunAttempt, operations: EditO
     undefined,
     { detail: lines.join('\n') }
   );
-  if (signal.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
+  if (attempt.work.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
   if (answer !== allow) {
     attempt.declinedLocalChange = true;
     return refused(attempt, 'SCOPE_MISMATCH', 'The author did not confirm the change. Make no more changes in this request.', false);

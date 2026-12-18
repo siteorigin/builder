@@ -325,7 +325,13 @@ async function checkChanges(attempt: RunAttempt): Promise<Round> {
   if (canChoose) unfinished.push(...unchosen.map((e) => emptyShopifyIssue(e)));
   // The application checks the pages the run changed in the preview itself (#742). What the run broke goes back
   // to the model on the validation errors' repair budget.
-  const { broke, unresolved } = await previewCheck(attempt);
+  // One asked to stop meanwhile (#6943) has the time a run stopped at a limit has for it, however little is left.
+  const { broke, unresolved } = await previewCheck(
+    attempt,
+    attempt.keepAsked
+      ? Date.now() + Math.max(attempt.limitMs - (attempt.activeMs + Date.now() - attempt.lastResume), LIMITS.finalCheckMs)
+      : undefined
+  );
   if (broke.length) {
     if (attempt.repairs >= LIMITS.repairPasses) {
       // What the run brought in is shown with the rollback: the changes it describes are gone.

@@ -10,7 +10,7 @@ import { roomToFix } from './orchestrator-checks';
 import type { AdapterNote, CanonicalModelRequest, ModelEvent } from './types';
 import type { RunAttempt } from './orchestrator-attempt';
 import { diagnostics, heardSteers, requestMessage } from './orchestrator-context';
-import { type Leave, type Round, failForContext, revertAndFinish, stopAtLimit } from './orchestrator-ending';
+import { type Leave, type Round, failForContext, revertAndFinish, stopAsAsked, stopAtLimit } from './orchestrator-ending';
 import { dropRouted, runTools } from './orchestrator-groups';
 import { addActivity, changedHere, readRevision, readState } from './orchestrator-project';
 import { UNCHANGED, hasPrivateContext } from './orchestrator-prompts';
@@ -46,7 +46,7 @@ export async function streamStep(
   follow: (reply: StepReply) => Round | Promise<Round>
 ): Promise<Round> {
   const { budget, stableTools, stableSystem, tools, sentTools, sentSystem, taught } = step;
-  const { run, msg, ctl, signal, ad, label, teacher, limitMs, timeLimit, items, owner, deps } = attempt;
+  const { run, msg, ctl, signal, work, ad, label, teacher, limitMs, timeLimit, items, owner, deps } = attempt;
   // The frontier is asked once more as its first request goes out (#3866), whether routing chose it or handed the
   // request to it: one turned off, given another model or left without a key since is never sent the request.
   if (!attempt.frontierCleared && ctl.target?.tier === 'frontier') {
@@ -66,6 +66,11 @@ export async function streamStep(
     if (signal.aborted) throw new Error('Canceled');
     attempt.frontierCleared = true;
   }
+  // Nor is a Stop and keep (#6943) pressed since the step began: the model is asked nothing more.
+  if (attempt.keepAsked) {
+    await stopAsAsked(attempt);
+    return 'ended';
+  }
   // Stream one model turn with bounded retries for temporary provider errors. The time limit also ends a
   // reply in progress, so a server that keeps streaming cannot outlast it; Stop still means Stop.
   let done: Extract<ModelEvent, { type: 'done' }> | null = null;
@@ -79,7 +84,7 @@ export async function streamStep(
   let expired = false;
   const turn = new AbortController();
   const forwardStop = () => turn.abort();
-  signal.addEventListener('abort', forwardStop, { once: true });
+  work.addEventListener('abort', forwardStop, { once: true });
   const deadline = setTimeout(() => {
     expired = true;
     turn.abort();
@@ -131,7 +136,7 @@ export async function streamStep(
           heardSteers(attempt);
         }
         if (signal.aborted) throw new Error('Canceled');
-        if (expired) break;
+        if (expired || attempt.keepAsked) break;
         if (ev.type === 'text') {
           // Within an attempt, the text before this piece is the one last sent (the same string), so the piece
           // goes as it is; the attempt's first piece is checked against what was sent.
@@ -154,7 +159,7 @@ export async function streamStep(
         }
         break;
       }
-      if (expired) break;
+      if (expired || attempt.keepAsked) break;
       if (!err || err.code === 'cancelled') throw new Error('Canceled');
       // The free SiteOrigin tier's wait is the service's own (#3865): asking again sooner only meets another refusal,
       // so it is waited out in full when the run has the time, and the run ends when it hasn't.
@@ -176,6 +181,10 @@ export async function streamStep(
         retrying = { step: a, code: err.code as ProviderRetryCode, message: err.message };
         await sleep(wait, turn.signal);
         if (signal.aborted) throw new Error('Canceled');
+        if (attempt.keepAsked) {
+          a.status = 'done';
+          break;
+        }
         if (expired || remaining() <= 0) {
           expired = true;
           break;
@@ -187,7 +196,7 @@ export async function streamStep(
     }
   } finally {
     clearTimeout(deadline);
-    signal.removeEventListener('abort', forwardStop);
+    work.removeEventListener('abort', forwardStop);
     // A retry the provider never answered did not work, whatever the run keeps or however it ends: its step says what
     // went wrong, no longer that it is retrying.
     if (retrying) {
@@ -195,6 +204,13 @@ export async function streamStep(
       retrying.step.label = retrying.message;
       owner.emitMessage(run, msg);
     }
+  }
+  // Asked to stop and keep what is finished (#6943): a reply cut short, or one that asks for more, is let go. One that
+  // was the model's last word, whole, is judged as ever: the request may be finished.
+  if (attempt.keepAsked && (!done || done.toolCalls.length || done.stopReason === 'max_tokens' || done.stopReason === 'refusal')) {
+    if (done) attempt.usage = addUsage(attempt.usage, done.usage);
+    await stopAsAsked(attempt);
+    return 'ended';
   }
   if (expired && !done) {
     // Valid work so far is kept, as at any other limit.

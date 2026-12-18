@@ -64,6 +64,7 @@ export function useChatQueue(chat: {
   const {
     conversation,
     runStatus,
+    keeping,
     activeRunId,
     draft,
     runMode,
@@ -163,7 +164,7 @@ export function useChatQueue(chat: {
    */
   const addToQueue = (conversationId: string, text: string, ctx: ChatContext, afterRunId: string, asked: number): string => {
     const s = getState();
-    const stopping = stoppedRun(afterRunId) || runTracked(s, afterRunId)?.status === 'stopping';
+    const stopping = stoppedRun(afterRunId) || runTracked(s, afterRunId)?.status === 'stopping' || !!runTracked(s, afterRunId)?.keeping;
     const left = s.conversation?.id !== conversationId;
     const item: QueuedMessage = {
       id: newId('queued'),
@@ -373,7 +374,7 @@ export function useChatQueue(chat: {
       if (waiting) return 'Answer the question first';
       // One waiting its turn takes nothing into it (#5169): the message goes after it.
       if (queuedHere) return 'Goes once this request finishes';
-      if (runStatus === 'stopping') return 'Available when the current request finishes';
+      if (runStatus === 'stopping' || keeping) return 'Available when the current request finishes';
       const why = steerRefusal(item.context, runMode ?? 'edit', workingUser?.context);
       return why ? `Goes once this request finishes. ${why}` : undefined;
     }

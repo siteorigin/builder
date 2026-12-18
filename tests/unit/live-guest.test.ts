@@ -1038,6 +1038,17 @@ describe('the host’s AI (#769)', () => {
     expect(stop).toMatchObject({ method: 'ai.stop', args: ['run-1'] });
     g.socket().receive({ type: 'rpc:response', requestId: stop.requestId, method: 'ai.stop', ok: true, result: { stopped: true } });
     expect(await stopping).toBe(true);
+    // Stop and keep (#6943) says so; anything else is the ordinary stop.
+    for (const [how, args] of [
+      ['keep', ['run-1', 'keep']],
+      ['whatever', ['run-1']]
+    ] as const) {
+      const asked = g.manager.aiStop(joinId, 'run-1', how);
+      const sent = g.socket().last('rpc:request')!;
+      expect(sent).toMatchObject({ method: 'ai.stop', args });
+      g.socket().receive({ type: 'rpc:response', requestId: sent.requestId, method: 'ai.stop', ok: true, result: { stopped: true } });
+      expect(await asked).toBe(true);
+    }
     // Its end: nothing of it running any more.
     g.socket().receive(
       aiEvent('ai:turn', {

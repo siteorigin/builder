@@ -831,7 +831,20 @@ export interface ActiveRun {
   delegation: RunDelegation | null;
   /** ask: a read-only question, which never holds the project; edit: a request that may change it. */
   mode: ChatMode;
+  /** Stop and undo: everything the run does ends, and its changes are rolled back. */
   abort: AbortController;
+  /**
+   * Stop and keep (#6943): what changes nothing (the model, reads, questions) ends at once, a change in hand lands, and
+   * the run then ends as it would at a limit, what it finished checked and kept. `abort` can still follow it.
+   */
+  keep: AbortController;
+  /**
+   * A step that may change something has begun, so a Stop and keep may have something to keep. Before that, it ends the
+   * run as any other Stop does.
+   */
+  acted: boolean;
+  /** The author asked to stop it and keep what it finished, as its status says until it ends (RunState.keeping). */
+  keeping?: boolean;
   status: RunStatus;
   /**
    * How long it had worked when it last paused (#6942), and, while it works, the time that work counts from: waiting its

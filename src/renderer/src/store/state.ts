@@ -685,6 +685,8 @@ export interface State {
   runSaveable: boolean;
   /** The request running is capturing the client review edition it asked for, its changes kept (#1984): Stop undoes nothing. */
   runCapturing: boolean;
+  /** The request running was stopped, and what it finished is being checked and kept (#6943): only Stop and undo is left to press. */
+  runKeeping: boolean;
   /** Unsent messages per conversation of the open project (see lib/chatDrafts). */
   chatDrafts: ChatDrafts;
   /** A question left unsent stays read-only even after another chat has edited the site. */

@@ -159,6 +159,15 @@ export class RunAttempt {
   readonly attachedCopy: ChatCopiedComponent | null;
   readonly runId: string;
   readonly signal: AbortSignal;
+  /**
+   * Stopped either way (#6943): what changes nothing (the model, side calls, reads, questions) listens to this one, and
+   * ends at once. A change, and the checks of what is kept, listen to `signal`: only Stop and undo cuts those short.
+   */
+  readonly work: AbortSignal;
+  /** The project's revision as the call in hand began (applyChange); null for a change of the app's own. */
+  callRevision: number | null = null;
+  /** Ending as the author asked, what it finished being checked and kept (stopAsAsked). */
+  endingAsAsked = false;
   /** Where the run's steps reach the project and its preview, bound when it was admitted (#5167). */
   readonly runHost: RunHost;
   readonly session: RunSession;
@@ -682,6 +691,7 @@ export class RunAttempt {
     this.attachedCopy = readCopiedComponent(userMsg.context?.copiedComponent) ?? null;
     this.runId = run.id;
     this.signal = run.abort.signal;
+    this.work = AbortSignal.any([run.abort.signal, run.keep.signal]);
     this.runHost = run.host;
     this.session = run.host.session;
     this.activities = msg.activities!;
@@ -697,5 +707,10 @@ export class RunAttempt {
     this.applyKey = ctl.carried ? `${run.id}:${ctl.carried.to.tier}` : run.id;
     this.perf = deps.perf?.on ? deps.perf : null;
     this.endRun = this.perf ? this.perf.span('ai.run', { mode: run.mode }) : NO_SPAN;
+  }
+
+  /** The author stopped the run and keeps what it finished (#6943), and has not asked to undo it since. */
+  get keepAsked(): boolean {
+    return this.run.keep.signal.aborted && !this.run.abort.signal.aborted;
   }
 }

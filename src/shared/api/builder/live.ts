@@ -17,6 +17,7 @@ import type {
   RemoteJoinResult,
   RemoteState
 } from '../live';
+import type { StopMode } from '../conversations';
 import type { KeptDraft } from '../project';
 
 /** `window.builder.notes`. */
@@ -111,8 +112,8 @@ export type BuilderRemoteApi = {
   ai(joinId: string): Promise<RemoteAi | null>;
   /** Ask the host's AI to edit the page or selection named, when the host allows it. Runs on the host's computer. */
   aiSend(joinId: string, text: string, context: LiveAiContext): Promise<RemoteAiSendResult>;
-  /** Stop this app's own request; false when it is no longer running. */
-  aiStop(joinId: string, runId: string): Promise<boolean>;
+  /** Stop this app's own request, undoing its changes or keeping what it finished (#6943); false when it is no longer running. */
+  aiStop(joinId: string, runId: string, how?: StopMode): Promise<boolean>;
   /** Answer the question this app's request is waiting on, in words or with an image it offered; false when it is no longer waiting. */
   aiAnswer(joinId: string, runId: string, questionId: string, answer: string | { assetId: string }): Promise<boolean>;
   /**

@@ -1,6 +1,6 @@
 import { HOST_AUTHOR_CREDITS, isProfileCredit } from '../authors';
 import { z } from 'zod';
-import type { BuilderApi } from '../api';
+import type { BuilderApi, StopMode } from '../api';
 import type { ElementRef } from '../types';
 import { validateOperation, type EditOperation, type OperationType, type ToolErrorCode } from '../ops';
 import { HOST_ONLY_PROPS, LIVE_BATCH_LABEL_MAX, MAX_ID_LENGTH, MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH, type GuestRole } from './limits';
@@ -322,7 +322,7 @@ export type LiveCall =
   | { method: 'project.apply'; args: [LiveEditBatch] }
   | { method: 'project.undo' | 'project.redo'; args: [LiveHistoryStep] }
   | { method: 'ai.send'; args: [string, LiveAiContext] }
-  | { method: 'ai.stop'; args: [string] }
+  | { method: 'ai.stop'; args: [string] | [string, StopMode] }
   | { method: 'ai.answer'; args: [string, string, LiveAiAnswerValue] }
   | { method: 'notes.list'; args: [] }
   | { method: 'notes.add'; args: [NoteDraft] }
@@ -400,7 +400,8 @@ const AI_CONTEXT = z
   );
 
 const AI_SEND = z.tuple([words(LIVE_AI_TEXT_MAX), AI_CONTEXT]);
-const AI_STOP = z.tuple([runRef]);
+/** The request, and what becomes of its changes: undone, unless it says they are kept (#6943). */
+const AI_STOP = z.union([z.tuple([runRef]), z.tuple([runRef, z.enum(['undo', 'keep'])])]);
 /** An answer in words, or one of the images the question offered, by its asset ID (the host checks it was offered). */
 const AI_ANSWER = z.tuple([
   runRef,

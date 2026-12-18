@@ -1,4 +1,4 @@
-import type { ChatContext } from '@shared/api';
+import type { ChatContext, StopMode } from '@shared/api';
 import type { LiveAiAnswerValue } from '@shared/live/ai';
 import type { ProjectState } from '@shared/types';
 import type { RunDelegation } from '@agent/orchestrator';
@@ -12,7 +12,7 @@ export interface LiveHostAiDeps {
   opening(): string | null;
   /** Send a request to the assistant, with the same checks and limits as the author's own (index.ts sendAi). */
   send(text: string, context: ChatContext, delegation: RunDelegation): Promise<{ ok: boolean; runId?: string; message?: string }>;
-  stop(runId: string): Promise<unknown>;
+  stop(runId: string, how?: StopMode): Promise<unknown>;
   answer(runId: string, questionId: string, answer: LiveAiAnswerValue): boolean;
 }
 
@@ -45,7 +45,7 @@ export function liveHostAi(deps: LiveHostAiDeps): LiveHostAi {
       };
       return deps.send(text, chat, delegation);
     },
-    stop: (runId) => deps.stop(runId),
+    stop: (runId, how) => deps.stop(runId, how),
     answer: (runId, questionId, answer) => deps.answer(runId, questionId, answer)
   };
 }

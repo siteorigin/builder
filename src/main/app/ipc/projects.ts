@@ -150,7 +150,7 @@ export function registerLiveRequests() {
         ? { ok: false, message: AI_OFF }
         : controller.remote.aiSend(joinId, text, context)
   );
-  handle('remote:aiStop', (joinId: unknown, runId: unknown) => controller.remote.aiStop(joinId, runId));
+  handle('remote:aiStop', (joinId: unknown, runId: unknown, how: unknown) => controller.remote.aiStop(joinId, runId, how));
   handle(
     'remote:aiAnswer',
     async (joinId: unknown, runId: unknown, questionId: unknown, answer: unknown) =>

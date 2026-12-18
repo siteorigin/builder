@@ -132,6 +132,9 @@ const ENTRY = [
   '    useStore.setState({ snapshot: { ...snap, state: { ...snap.state, assets: { ...snap.state.assets, assets: { ...snap.state.assets.assets, a_photo1: photo, a_new1: added } } } } });',
   '  }),',
   '  chatImages: () => useStore.getState().chatImages,',
+  // The live turn as an edit at work, in its own thread or seen from another (#6943): stopped and kept so far with `keeping`.
+  "  editing: (status, more) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status, mode: 'edit', ...more })),",
+  "  otherThread: () => flushSync(() => useStore.setState({ conversation: { id: 'c_other', title: 'Other', createdAt: time, messages: [] } })),",
   // The live turn, an edit, captures the client review edition it queued (#1984), then ends with it captured.
   '  capturing: () => flushSync(() => {',
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), activities: [{ id: 'a1', label: 'Capturing the client review edition', status: 'running', tool: 'review_capture' }] } });",
@@ -595,6 +598,49 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate('so.calls("project.exportReviewSheet")')).toEqual([['2026-11-29T10-00-00Z-0a1b2c3d']]);
   });
 
+  it('stops an edit and keeps its changes, or undoes them, each button saying which, and can still undo while it keeps (#6943)', async () => {
+    await page.evaluate("so.editing('running')");
+    const strip = page.locator('.run-strip[data-run-id="run_live"]');
+    const keep = strip.getByRole('button', { name: 'Stop and keep' });
+    const undo = strip.getByRole('button', { name: 'Stop and undo' });
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('And the footer');
+    const steer = page.getByRole('button', { name: 'Steer', exact: true });
+    expect(await steer.isDisabled()).toBe(false);
+    for (const [button, says] of [
+      [keep, 'Stops this request and keeps its changes so far. If they have errors or break the preview, they are undone.'],
+      [undo, 'Stops this request and undoes its changes']
+    ] as const) {
+      await button.hover();
+      await expect.poll(() => page.locator('[role="tooltip"]').last().textContent()).toBe(says);
+    }
+    await keep.click();
+    expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live', 'keep']]);
+    // Checking what it keeps: Stop and keep leaves, Stop and undo stays, and nothing more is added to the request.
+    await page.evaluate("so.editing('validating', { keeping: true })");
+    await keep.waitFor({ state: 'detached' });
+    expect(await strip.locator('.run-phase').innerText()).toBe('Stopping and keeping changes');
+    expect(await steer.isDisabled()).toBe(true);
+    await undo.click();
+    expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live', 'keep'], ['run_live']]);
+    await page.evaluate("so.editing('stopping')");
+    expect(await strip.locator('.run-phase').innerText()).toBe('Stopping and undoing changes');
+    expect(await strip.getByRole('button').count()).toBe(0);
+  });
+
+  it('stops an edit in another conversation and keeps its changes, going back to it (#6943)', async () => {
+    await page.evaluate("so.editing('running')");
+    await page.evaluate('so.otherThread()');
+    const strip = page.locator('.run-strip.elsewhere');
+    expect(await strip.getByRole('button').allInnerTexts()).toEqual(['Go to conversation', 'Stop and keep', 'Stop and undo']);
+    await page.evaluate("so.editing('running', { keeping: true })");
+    expect(await strip.locator('.run-phase').innerText()).toBe('Stopping in another conversation');
+    expect(await strip.getByRole('button').allInnerTexts()).toEqual(['Go to conversation', 'Stop and undo']);
+    await page.evaluate("so.editing('running')");
+    await strip.getByRole('button', { name: 'Stop and keep' }).click();
+    expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live', 'keep']]);
+    await expect.poll(() => page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r']]);
+  });
+
   it('offers each file a turn made with its name, format, size and Save…, as an answer and on a card (#1926)', async () => {
     await page.evaluate('so.madeFile(false)');
     const live = page.locator('[data-message-id="m_live"]');
@@ -859,7 +905,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   it('shows another thread’s request as running elsewhere, stopped and answered by going back to its thread (#1124, #1125)', async () => {
     expect(await page.locator('.run-strip').getAttribute('data-run-id')).toBe('run_live');
     // In its own thread it is stopped by its ID: a request that ended meanwhile is not followed by another being stopped.
-    await page.getByRole('button', { name: /Stop/ }).click();
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
     expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live']]);
     await page.evaluate('so.elsewhere()');
     // The note says where the request is and that it waits for an answer; this thread has no answer box of its own.

@@ -398,6 +398,28 @@ try {
   assert.equal(await applied(), historyBeforeStop, 'a stopped run leaves nothing to undo');
   await ok('assistant.release', { gate: 'stop-held' });
 
+  step('Stop and keep: the run ends partial, and its change is one step to undo');
+  await script({
+    steps: [
+      { tool: 'update_selected_props', args: { props: { heading: 'Talk to the studio' } }, status: 'Changing the heading' },
+      { tool: 'finish', args: { message: 'Changed the heading.' }, gate: 'keep-held' }
+    ]
+  });
+  const kept = await send('Make the call to action warmer');
+  await eventually(async () => assert.equal(await gateState('keep-held'), 'reached'), 60000);
+  const offered = (await shown()).run;
+  assert.deepEqual([offered?.keep, offered?.stop], ['Stop and keep', 'Stop and undo'], 'an edit at work is stopped either way');
+  at = await mark();
+  await click('button', 'Stop and keep', { region: 'AI' });
+  const partial = await wait(kept.runId, at);
+  assert.deepEqual([partial.reason, partial.run.status], ['terminal', 'partial']);
+  await previewHas('heading', 'Talk to the studio');
+  assert.equal(await applied(), historyBeforeStop + 1, 'what was kept is one step');
+  await ok('assistant.release', { gate: 'keep-held' });
+  await click('button', 'Undo all', { region: 'AI' });
+  await previewHas('heading', CTA);
+  await previewLacks('heading', 'Talk to the studio');
+
   step('a provider failure shows on its turn; Edit and try again sends the request again as a new run');
   await script({ scenario: 'fail', params: { message: 'The scripted model is unavailable.' } });
   const failing = await send('Suggest a tagline for the studio');

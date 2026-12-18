@@ -1464,11 +1464,11 @@ export class LiveGuestManager {
     if (join && runId) void this.aiStop(join.joinId, runId);
   }
 
-  /** Stop this guest's own request, as the host would; false when it was not running. */
-  async aiStop(joinId: unknown, runId: unknown): Promise<boolean> {
+  /** Stop this guest's own request, as the host would: undone, or with `keep` (#6943) kept so far. False when it was not running. */
+  async aiStop(joinId: unknown, runId: unknown, how?: unknown): Promise<boolean> {
     const join = this.current;
     if (!join || join.joinId !== joinId || join.phase !== 'admitted' || typeof runId !== 'string') return false;
-    const answer = await this.call(join, 'ai.stop', [runId]);
+    const answer = await this.call(join, 'ai.stop', how === 'keep' ? [runId, how] : [runId]);
     return answer.ok;
   }
 

@@ -13,6 +13,7 @@ export function useChatAnnouncements(chat: { state: ChatState; model: ChatModelS
   const {
     conversation,
     runStatus,
+    keeping,
     activeRunId,
     asksElsewhereAll,
     runMode,
@@ -67,6 +68,7 @@ export function useChatAnnouncements(chat: { state: ChatState; model: ChatModelS
               ? 'Stopping the review edition capture. The changes are kept.'
               : 'Stopping the AI. Its changes are being undone.'
         );
+      else if (keeping) sayOnce(`${activeRunId}:keeping`, 'Stopping the AI. Its changes so far are being checked, then kept.');
       else {
         // The step the strip names, if one is under way: said once each, in the strip's words.
         const step = [...(working?.activities ?? [])].reverse().find((a) => a.status === 'running');
@@ -113,5 +115,5 @@ export function useChatAnnouncements(chat: { state: ChatState; model: ChatModelS
         `${[outcome(done.result).label, ...checkCounts(done.result)].join(', ')}. ${spokenText(summaryOf(done.result))}`
       );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runStatus, activeRunId, conversation, capturing]);
+  }, [runStatus, activeRunId, conversation, capturing, keeping]);
 }
