@@ -7,7 +7,16 @@ import { ownVisibility } from '@shared/layers';
 import type { ComponentDefinition, ConditionalDefault, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import { codeTakesBlocks } from '@shared/component-props';
-import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isContainerScope, isEntryBinding, isStateRef } from '@shared/types';
+import {
+  TEXT_TAGS,
+  conditionRef,
+  isBinding,
+  isBindingRef,
+  isContainerScope,
+  isEntryBinding,
+  isEntryListLoop,
+  isStateRef
+} from '@shared/types';
 import { isTextBlock, toRichText, type RichText } from '@shared/richtext';
 import { entryFieldLabel, entryFieldSchema } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
@@ -324,8 +333,9 @@ function headingsIn(
   const breaks: HeadingBreak[] = [];
   // `own`: the entry's field a break shows. A condition on that field leaves it a break for every entry: one without
   // the text has no headings of its own there, and was never judged across it.
-  const brk = (scope: Scope | undefined, own?: string) => {
-    const conditions = scope?.conditions?.filter((c) => !own || c.key.slice(c.key.indexOf(':') + 1) !== own);
+  // `asks`: what the break itself asks of the entry besides its conditions (a list of the entry's rows, that it has some).
+  const brk = (scope: Scope | undefined, own?: string, asks: EntryCondition[] = []) => {
+    const conditions = [...(scope?.conditions ?? []), ...asks].filter((c) => !own || c.key.slice(c.key.indexOf(':') + 1) !== own);
     const b: HeadingBreak = { at: out.length, ...(conditions?.length ? { conditions } : {}) };
     breaks.push(b);
     for (const slot of scope?.slots ?? []) breaksBySlot.set(slot, [...(breaksBySlot.get(slot) ?? []), b]);
@@ -414,7 +424,9 @@ function headingsIn(
       },
       enter: (n, scope) => {
         // A collection loop the walk does not list (an index's cards): its headings are each entry's, so before them is not known.
-        if (n.kind === 'repeat' && mayShowHeadings(tree, n)) brk(scope);
+        // A list of the entry's own rows shows nothing for an entry without any.
+        if (n.kind === 'repeat' && mayShowHeadings(tree, n))
+          brk(scope, undefined, isEntryListLoop(n) ? [{ key: `stored:${(n.list as { $entry: string }).$entry}`, test: 'present' }] : []);
         const off = ownVisibility(state, n).hiddenAt;
         const outer = showing[showing.length - 1];
         const sizes = outer.filter((z) => !off.includes(z));

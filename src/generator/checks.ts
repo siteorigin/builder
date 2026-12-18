@@ -517,10 +517,13 @@ export function effectiveProps(
  */
 
 /**
- * Whether a property holds words, plain or rich, which an entry's field fills in. Any other (a picture, a list, a
- * yes/no choice) may have nothing in some entries, and what shows only with one is not known to show.
+ * Whether a property placed in a collection's layout is read through the entry's field it is given: words, plain or
+ * rich, which the entry fills in, and a yes/no choice, which what the design shows may turn on (read as a condition on
+ * the entry, Scope.conditions). Any other (a picture, a list) may have nothing in some entries, and what shows only
+ * with one is not known to show.
  */
-const holdsWords = (schema: PropSchema | undefined) => schema?.type === 'string' || schema?.type === 'richtext';
+const readFromEntry = (schema: PropSchema | undefined) =>
+  schema?.type === 'string' || schema?.type === 'richtext' || schema?.type === 'boolean';
 
 /** Whether a property is a computed list (a list of posts). */
 const isFeed = (schema: PropSchema | undefined) => schema?.type === 'list' && !!schema.feed;
@@ -774,7 +777,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const props = effectiveProps(state, def, n, frame.scope, entry, visit.listed, archive, frame.def ? undefined : frame.tree);
         if (visit.entryValues && !frame.def)
           for (const [k, v] of Object.entries(n.props))
-            if (isEntryBinding(v) && Object.hasOwn(props, k) && props[k] === undefined && holdsWords(def.properties[k])) props[k] = v;
+            if (isEntryBinding(v) && Object.hasOwn(props, k) && props[k] === undefined && readFromEntry(def.properties[k])) props[k] = v;
         if (def.kind === 'managed' && def.tree) {
           const trail = `${frame.scope.trail ?? ''}/${n.id}${frame.scope.item ? `[${String(frame.scope.item.id ?? '')}]` : ''}`;
           // A component inside a design reads the placement's own fields only through the bindings it is given.

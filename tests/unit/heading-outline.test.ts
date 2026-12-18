@@ -2863,6 +2863,58 @@ describe('collection layouts (#2305)', () => {
     expect(headingWarnings(s)).toEqual([]);
   });
 
+  it('judges a level across a list of the entry’s rows for the entries without any (#6969)', () => {
+    const { s, layout, reading } = team();
+    const body = Object.values(layout.nodes).find((n) => n.kind === 'text' && n.rich)!;
+    const column = layout.nodes[reading] as { children: string[] };
+    // The rows in place of the entry's text: a list of the entry's own sessions, each with its notes.
+    column.children.splice(column.children.indexOf(body.id), 1, 'n_rows');
+    layout.nodes.n_rows = { id: 'n_rows', kind: 'repeat', list: { $entry: 'field.sessions' }, children: ['n_notes'] } as GraphNode;
+    layout.nodes.n_notes = { id: 'n_notes', kind: 'text', rich: true, text: { $item: 'notes' } } as unknown as GraphNode;
+    addTo(layout, reading, heading('n_more', 'h3', 'More from the team'));
+    // An entry with no sessions goes from the title straight to the Heading 3.
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_more']]);
+    (layout.nodes.n_more as TextNode).when = { $entry: 'field.sessions' };
+    expect(headingWarnings(s)).toEqual([]);
+  });
+
+  it('judges a level across the entry’s text a design shows only for some yes/no values (#6969)', () => {
+    const { s, layout } = team();
+    const properties = { lead: { type: 'boolean', label: 'Lead', default: false } } as ComponentDefinition['properties'];
+    const slots = { body: { label: 'Body' } } as never;
+    const design = (on: object) =>
+      projectDef(
+        s,
+        'lead-aside',
+        properties,
+        [
+          { id: 'root', kind: 'element', tag: 'div', children: ['b'], ...on } as GraphNode,
+          { id: 'b', kind: 'slot', slot: 'body' } as GraphNode
+        ],
+        { slots }
+      );
+    layout.rootIds = ['n_top', 'n_placed', 'n_after'];
+    layout.nodes = {
+      n_top: heading('n_top', 'h1', 'Top'),
+      n_placed: {
+        id: 'n_placed',
+        kind: 'instance',
+        definitionId: 'lead-aside',
+        props: { lead: { $entry: 'field.lead' } },
+        variants: {},
+        overrides: {},
+        slots: { body: ['n_text'] }
+      } as unknown as GraphNode,
+      n_text: { id: 'n_text', kind: 'text', rich: true, text: { $entry: 'body' } } as unknown as GraphNode,
+      n_after: heading('n_after', 'h3', 'After')
+    };
+    design({});
+    expect(headingWarnings(s)).toEqual([]);
+    // A lead's page leaves the text out, and goes from the Heading 1 to the Heading 3.
+    design({ unless: { $prop: 'lead' } });
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
+  });
+
   it('judges no level across an index’s list of entries, whose cards each entry fills', () => {
     const { s } = team();
     s.collections.team.settings.archiveTemplate = {
