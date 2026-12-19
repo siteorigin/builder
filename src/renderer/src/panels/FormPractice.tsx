@@ -78,7 +78,12 @@ function ShowOnPage({
   onMark: (id: string | null, how?: { show?: boolean; locate?: string }) => void;
 }) {
   return (
-    <button type="button" className="link-btn form-practice-show" aria-label={`Show on page, ${name}`} onClick={() => onMark(form.id, { show: true, locate: name })}>
+    <button
+      type="button"
+      className="link-btn form-practice-show"
+      aria-label={`Show on page, ${name}`}
+      onClick={() => onMark(form.id, { show: true, locate: name })}
+    >
       Show on page
     </button>
   );

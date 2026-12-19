@@ -34,7 +34,7 @@ import type {
 } from '@shared/types';
 import { isBinding } from '@shared/types';
 import type { DetailDeparture, EditOperation } from '@shared/ops';
-import { checkEmail, checkTelephone, openingHoursText, patchIdentity, sitePublisher, type IdentityPatch } from '@shared/site-identity';
+import { checkEmail, checkTelephone, openingHoursText, patchIdentity, sitePublisher } from '@shared/site-identity';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
 import { contactInLink, contactInText, dialString, numberAt, numbersInText, sameContact } from '@shared/contact-links';
 import { siteLanguage } from '@shared/languages';
@@ -887,7 +887,8 @@ function planSwaps(
           return opened !== undefined && shown !== undefined && sameDetail(d, shown, opened);
         };
         for (const swap of swaps) {
-          const spot = read.linkAt && adopted.has(placeId({ owner, nodeId: node.id, key: read.linkAt.key })) ? besideMoved(swap, read) : read;
+          const spot =
+            read.linkAt && adopted.has(placeId({ owner, nodeId: node.id, key: read.linkAt.key })) ? besideMoved(swap, read) : read;
           if (spot.kind === 'link' && !linkable(swap.detail)) continue;
           const k = keepKey(swap.detail, spot.key);
           const left = leftKey(swap.detail, spot.key);

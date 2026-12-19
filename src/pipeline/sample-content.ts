@@ -10,7 +10,17 @@
  * state), and fields only code reads, whose markup decides, are left out. The sample contact details and images not
  * chosen yet are reviewed elsewhere, so none of these names them.
  */
-import type { Collection, ComponentDefinition, EntryDoc, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import type {
+  Collection,
+  ComponentDefinition,
+  EntryDoc,
+  GraphNode,
+  InstanceNode,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  PropSchema
+} from '@shared/types';
 import { isBinding } from '@shared/types';
 import {
   archiveLayout,
@@ -39,15 +49,7 @@ import { stableHash } from '@shared/ids';
 import { allTrees } from '@engine/tree';
 import { entryKeptFiles } from '@engine/published-files';
 import { archivePages } from '@shared/archives';
-import {
-  collectionHasBody,
-  entryNoun,
-  hasDetailPages,
-  inSentence,
-  isDraftEntry,
-  orderedEntries,
-  siteEntries
-} from '@shared/collections';
+import { collectionHasBody, entryNoun, hasDetailPages, inSentence, isDraftEntry, orderedEntries, siteEntries } from '@shared/collections';
 import {
   customField,
   type EntryPiece,

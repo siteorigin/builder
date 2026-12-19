@@ -5,7 +5,7 @@
  * entries whose field has a value (a featured image, an author), has none, or is (or is not) one value (a choice, a
  * yes/no field, a number). A layout's container can also hide when everything inside it is hidden.
  */
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import type {
   Collection,

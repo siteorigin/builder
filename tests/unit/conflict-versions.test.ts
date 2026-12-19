@@ -276,8 +276,28 @@ describe('showing a merge in the editor’s terms (#6862)', () => {
 
   it('names each difference by the field it sets, shows its words, and takes off the indentation both sides share', () => {
     const d = merge(
-      doc('{', '  "title": "About",', '  "seo": {', '    "description": "Meet the team"', '  },', '  "props": {', '    "heading": "Fifteen years"', '  }', '}'),
-      doc('{', '  "title": "About the studio",', '  "seo": {', '    "description": "London architects"', '  },', '  "props": {', '    "heading": "Your first meeting"', '  }', '}')
+      doc(
+        '{',
+        '  "title": "About",',
+        '  "seo": {',
+        '    "description": "Meet the team"',
+        '  },',
+        '  "props": {',
+        '    "heading": "Fifteen years"',
+        '  }',
+        '}'
+      ),
+      doc(
+        '{',
+        '  "title": "About the studio",',
+        '  "seo": {',
+        '    "description": "London architects"',
+        '  },',
+        '  "props": {',
+        '    "heading": "Your first meeting"',
+        '  }',
+        '}'
+      )
     );
     const hunks = mergeHunks(d);
     expect(hunks.map((h) => h.name)).toEqual(['Title', 'Search description', 'Heading']);
@@ -292,10 +312,15 @@ describe('showing a merge in the editor’s terms (#6862)', () => {
 
   it('offers Both only where each side sets something the other does not', () => {
     // One title on each side: both lines would leave the page one title, the last, so Both is not offered.
-    expect(mergeHunks(merge(doc('{', '  "title": "A",', '  "x": 1', '}'), doc('{', '  "title": "B",', '  "x": 1', '}')))[0].both).toBe(false);
+    expect(mergeHunks(merge(doc('{', '  "title": "A",', '  "x": 1', '}'), doc('{', '  "title": "B",', '  "x": 1', '}')))[0].both).toBe(
+      false
+    );
     // Different fields: both can be kept, and each side's are named with their words.
     const fields = mergeHunks(
-      merge(doc('{', '  "heading": "H",', '  "secondaryLabel": "",', '  "x": 1', '}'), doc('{', '  "heading": "H",', '  "lead": "We reply",', '  "x": 1', '}'))
+      merge(
+        doc('{', '  "heading": "H",', '  "secondaryLabel": "",', '  "x": 1', '}'),
+        doc('{', '  "heading": "H",', '  "lead": "We reply",', '  "x": 1', '}')
+      )
     )[0];
     expect(fields.both).toBe(true);
     expect(fields.name).toBe('Secondary label and lead');
@@ -348,10 +373,14 @@ describe('showing a merge in the editor’s terms (#6862)', () => {
     ]);
     // Where the object is, by keys and item numbers, so the same one is found in another text; a key may end its line
     // before its colon, and keeps its own line.
-    expect(duplicateMembers('{\n  "sections": [\n    {},\n    { "props": {\n      "lead": "A",\n      "lead"\n        : "B"\n    } }\n  ]\n}')).toEqual([
-      { key: 'lead', name: 'Lead', path: '/sections/1/props', lines: [4, 5] }
-    ]);
+    expect(
+      duplicateMembers('{\n  "sections": [\n    {},\n    { "props": {\n      "lead": "A",\n      "lead"\n        : "B"\n    } }\n  ]\n}')
+    ).toEqual([{ key: 'lead', name: 'Lead', path: '/sections/1/props', lines: [4, 5] }]);
     // The same key in two objects, or in an array's items, or inside a string, is not set twice.
-    expect(duplicateMembers('{\n  "a": { "title": "x" },\n  "b": { "title": "y" },\n  "c": [{ "k": 1 }, { "k": 2 }],\n  "d": "\\"title\\": 1"\n}')).toEqual([]);
+    expect(
+      duplicateMembers(
+        '{\n  "a": { "title": "x" },\n  "b": { "title": "y" },\n  "c": [{ "k": 1 }, { "k": 2 }],\n  "d": "\\"title\\": 1"\n}'
+      )
+    ).toEqual([]);
   });
 });

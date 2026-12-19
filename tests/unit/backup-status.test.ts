@@ -18,14 +18,7 @@ import {
   syncedProvider,
   type Machine
 } from '../../src/main/project/backup-status';
-import {
-  backupsOffMachine,
-  backupSummary,
-  FIRST_MAKING,
-  lackingNote,
-  type AutomaticBackup,
-  type BackupStatus
-} from '@shared/backup';
+import { backupsOffMachine, backupSummary, FIRST_MAKING, lackingNote, type AutomaticBackup, type BackupStatus } from '@shared/backup';
 import { dayAndTime, lowerDay } from '@shared/when';
 
 const dirs: string[] = [];

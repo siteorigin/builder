@@ -254,9 +254,7 @@ export async function applyOperations(
     const failed = applyFailure(res, hint);
     // The fonts it chose were added first, in a write of their own, and stay (#6941).
     return leaving(
-      fonts.ops.length
-        ? { ...failed, content: { ...failed.content, error: { ...failed.content.error, author: FONTS_ADDED } } }
-        : failed,
+      fonts.ops.length ? { ...failed, content: { ...failed.content, error: { ...failed.content.error, author: FONTS_ADDED } } } : failed,
       fonts.ops
     );
   }
