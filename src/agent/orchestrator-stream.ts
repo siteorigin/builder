@@ -1,5 +1,6 @@
 /** One step's request to the model, its reply as it streams, and what follows a refusal or a failure. */
 import type { EscalationReason } from '@shared/ai-routing';
+import { isLocalStudent } from '@shared/ai-students';
 import { turnModelText } from '@shared/turn-model';
 import { attachedFileChars } from './attached-files';
 import { PICTURE_REFUSED, collapseOldestPart, dropPictures } from './budget';
@@ -302,7 +303,7 @@ export function judgeFailure(attempt: RunAttempt, step: SentStep, failed: ModelF
     return 'again';
   }
   // Then an older part of a post, page or file, one per refusal, which the model can read again (#1925).
-  if (tooLong && collapseOldestPart(items, readRevision(attempt))) {
+  if (tooLong && collapseOldestPart(items, readRevision(attempt), !!ad.onDevice || isLocalStudent(attempt.teacher))) {
     attempt.turns--;
     msg.text = attempt.finalText;
     owner.emitText(run, msg);

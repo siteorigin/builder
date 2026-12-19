@@ -607,6 +607,23 @@ describe('the consult_frontier tool', () => {
     };
   };
 
+  it('keeps placeholder questions local before reading files or charging for advice', async () => {
+    const h = host({
+      consultFiles: () => {
+        throw new Error('unexpected lookup');
+      }
+    });
+    for (const question of ['Placeholder', ' <placeholder> ', '...', 'TODO', '[question]']) {
+      expect(await runConsultFrontier({ question, files: ['siteorigin/site.json'] }, h, 'c')).toMatchObject({
+        ok: false,
+        content: { error: { code: 'INVALID_ARGUMENT', recoverable: true } }
+      });
+    }
+    expect(h.sent).toEqual([]);
+    expect(await runConsultFrontier({ question: 'Placeholder text or a persistent label?' }, h, 'c')).toMatchObject({ ok: true });
+    expect(h.sent).toHaveLength(1);
+  });
+
   it('sends the question with the files it names, and returns the answer', async () => {
     const h = host();
     expect(

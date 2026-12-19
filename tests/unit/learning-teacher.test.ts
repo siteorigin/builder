@@ -203,6 +203,8 @@ const REQUEST = 'Add a list of our workshops to the site.';
 const MINIMAL_START = "You are SiteOrigin Studio's assistant. <editor_context> shows";
 
 describe('teacher mode on an open model (#4919)', () => {
+  const localTargets = ['local-0.8b', 'local-2b', 'local-4b'] as const;
+
   it.each(['local-2b', 'siteorigin'] as const)('every %s menu choice opens something in the current view on its own', async (target) => {
     const base = createStarterState('business', 'Studio', false);
     placeSplitHero(base);
@@ -251,8 +253,8 @@ describe('teacher mode on an open model (#4919)', () => {
     }
   });
 
-  it.each(['local-0.8b', 'local-2b'] as const)(
-    'exports the exact %s transcript and tools used for an edit and its follow-up',
+  it.each(localTargets)(
+    'exports the exact transcript and tools available to %s for a selected heading edit and its follow-up',
     async (target) => {
       const dir = join(scratch('so-local-student'), 'learning');
       const state = createStarterState('business', 'Test', false);
@@ -282,7 +284,7 @@ describe('teacher mode on an open model (#4919)', () => {
       const opened = runtime.forChat(target, model);
       if ('error' in opened) throw new Error(opened.error);
       const { adapter } = opened;
-      expect(model).toBe(target === 'local-2b' ? 'siteorigin-qwen3.5-2b' : 'siteorigin-qwen3.5-0.8b');
+      expect(model).toBe('siteorigin-qwen3.5-' + target.slice('local-'.length));
       expect(adapter.capabilities()).toEqual(teacherCapabilities(target));
       expect(teacherCapabilities(target)).toMatchObject({
         contextWindowTokens: 262_144,
@@ -392,7 +394,7 @@ describe('teacher mode on an open model (#4919)', () => {
     expect(routerExamples[0].input.groups.find((g) => g.name === 'structure')?.tools).toEqual(['apply_operations']);
   });
 
-  it.each(['local-0.8b', 'local-2b'] as const)('labels a %s follow-up with the group needed for its selection fields', async (target) => {
+  it.each(localTargets)('labels a %s follow-up with the group needed for its selection fields', async (target) => {
     const dir = join(scratch('so-local-router'), 'learning');
     const state = createStarterState('business', 'Test', false);
     const home = state.pages[state.site.homePageId];
@@ -1596,6 +1598,7 @@ describe("teacher mode's destination (#4919)", () => {
   it('sends nothing the composer said would stay on this computer, as the teacher is a hosted model', async () => {
     const { wanted, send } = await setup(() => TEACHER_RECIPIENT);
     for (const [device, model] of [
+      ['local-4b', 'siteorigin-qwen3.5-4b'],
       ['local-2b', 'siteorigin-qwen3.5-2b'],
       ['local-0.8b', 'siteorigin-qwen3.5-0.8b']
     ] as const) {

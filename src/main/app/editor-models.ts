@@ -55,7 +55,7 @@ async function create() {
 export async function editorModels(ai: AppSettings['ai']) {
   // A status read or a Cancel must not queue the previous preference while a new size starts.
   return (service ??= create().then(async (device) => {
-    await device.sync(ai.enabled, ai.editorModel ?? null, 'restore');
+    await device.sync(ai.enabled, ai.editorModel ?? null, 'restore', ai.editorPrecision, ai.editorPerformance, ai.editorMemoryTarget);
     return device;
   }));
 }
@@ -63,7 +63,7 @@ export async function editorModels(ai: AppSettings['ai']) {
 export async function followEditorModel(ai: AppSettings['ai']) {
   if (!service && !ai.editorModel) return;
   const device = await editorModels(ai);
-  await device.sync(ai.enabled, ai.editorModel ?? null);
+  await device.sync(ai.enabled, ai.editorModel ?? null, 'activate', ai.editorPrecision, ai.editorPerformance, ai.editorMemoryTarget);
 }
 
 export function stopEditorModels() {

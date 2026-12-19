@@ -73,7 +73,7 @@ import {
   repeatedFailureSummary
 } from './orchestrator-shared';
 import { isLocalStudent } from '@shared/ai-students';
-import { projectReadWindow, repeatedProjectReads, repeatsProjectReadCycle } from './read-guard';
+import { finishNavigation, projectReadWindow, repeatedProjectReads, repeatsProjectReadCycle, repeatsValidationTail } from './read-guard';
 import type { ModelReply } from './orchestrator-stream';
 import type { FittedStep } from './orchestrator-window';
 
@@ -556,6 +556,8 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
       mutating &&
       offered &&
       !attempt.restored &&
+      // The author kept the original. Counting that choice as a second failure can undo earlier work.
+      !attempt.declinedLocalChange &&
       !designLocked &&
       !(attempt.stepped && call.name === 'step_history') &&
       !NOTE_WRITES.has(call.name) &&
@@ -635,6 +637,10 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
 export async function runCalls(attempt: RunAttempt, step: FittedStep, done: ModelReply): Promise<Round> {
   const { tools } = step;
   const { signal, session, ask, perf, startDefinition, items, host } = attempt;
+  if (attempt.answerOnly && !tools.length) {
+    await stopAtLimit(attempt, 'repeating the same checks', 'The offline model repeated its checks instead of answering.');
+    return 'ended';
+  }
   attempt.declinedWrite = false;
   const endTurn = perf
     ? perf.span('ai.turnTools', {
@@ -795,6 +801,20 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
   if (reads && repeatsProjectReadCycle(reads)) {
     await stopAtLimit(attempt, 'repeating the same sequence of project checks', 'repeated project read');
     return 'ended';
+  }
+  if (
+    ask &&
+    attempt.ad.onDevice &&
+    !attempt.teacher &&
+    !attempt.delegation &&
+    (finishNavigation(items, attempt.helpSources.length > 0) || repeatsValidationTail(items))
+  ) {
+    attempt.answerOnly = {
+      kind: 'user',
+      text: 'Answer the question now in the author’s language, using the results above. Say what you could not verify. Do not call another tool.'
+    };
+    items.push(attempt.answerOnly);
+    return nextStep(attempt);
   }
   attempt.repeatedReads += batch.repeatedNow;
   if (attempt.repeatedReads >= LIMITS.repeatedReads && !attempt.repeatNudged) {

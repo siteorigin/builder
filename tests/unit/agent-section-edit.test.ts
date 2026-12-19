@@ -60,6 +60,13 @@ describe('list positions in the local editing menu', () => {
     expect(hint(named, [...items].reverse())).toBe('');
     expect(hint('Copperline Cafés')).toBe('');
     expect(hint('Daniel Okafor and Amelia Hart')).toBe('');
+    expect(hint('Check both Daniel Okafor and Sofia Brennan.')).toBe('');
+    expect(hint('Compare “Ruth Avery” with “Daniel Okafor”.')).toBe('');
+    expect(hint('Place “Ruth Avery” just after “Daniel Okafor”.')).toContain('item 4 before item 2, use to 2');
+    expect(hint('Mettez Ruth Avery avant Daniel Okafor.')).toContain('after it, use to 3');
+    expect(hint('Move Ruth Avery before Daniel Okafor.', items.slice(0, 4))).toBe('');
+    expect(hint('Put Daniel Okafor after Sofia Brennan.')).not.toMatch(/Daniel|Sofia/);
+    expect(hint('Move Daniel Okafor before `Amelia Hart`.')).not.toContain('before item');
     expect(hint('Fernhill Yoga and Priya Raman')).toContain('item 3 of 5');
     expect(hint('Copy the ID ' + items[2].id)).toBe('');
     expect(hint('Look at `Fernhill Yoga`')).toBe('');
@@ -317,6 +324,27 @@ describe('a link in a shared section', () => {
 });
 
 describe('a single section from a page the local model has read', () => {
+  it('explains why a project component with no exposed fields cannot receive a per-page copy change', async () => {
+    const { host, history, apply, node } = await example();
+    const state = host.state();
+    const owner = { kind: 'page', id: state.site.homePageId } as const;
+    const page = state.pages[owner.id];
+    const at = page.rootIds.indexOf(node.id);
+    const created = applyOperations(state, [{ type: 'component.createFromNode', owner, nodeId: node.id, name: 'Reusable feature' }]);
+    const project = created.state;
+    const nodeId = project.pages[owner.id].rootIds[at];
+    const newHost = { ...host, state: () => project };
+    const read = await executeTool('read_page', JSON.stringify({ pageId: owner.id, nodeId }), newHost, 'nested');
+    expect(read.ok).toBe(true);
+    history.push({ kind: 'tool_result', name: 'read_page', callId: 'nested', content: JSON.stringify(read.content) });
+    const answer = await editSection(EDIT_SECTION_ARGS.parse({ nodeId, action: 'set', field: 'heading', text: 'About' }), newHost, 'edit');
+    expect(answer).toMatchObject({
+      ok: false,
+      content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/no editable fields.+every placement.+ask/i) } }
+    });
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it('offers insertion at 1 for empty lists and bounds whole-page positions by the longest visible list', () => {
     const props = new Map<string, Record<string, unknown>>([['first', { items: [] }]]);
     const read = { pageId: 'home', wholePage: true, revision: 1, props };

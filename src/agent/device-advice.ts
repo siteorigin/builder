@@ -263,7 +263,7 @@ export function designStep(attempt: RunAttempt, actual: RunTools): RunTools | un
   // The reference work is complete. Repeating the general discovery steps
   // here would point the model back to tools that are no longer offered.
   const description =
-    'Ask for one difficult design decision in at most 120 words. The author reviews the question and files. Implement the result locally.';
+    'Send one call, then wait for the answer. Ask for one difficult design decision in at most 120 words. The author reviews the question and files. Implement the result locally.';
   const hint = refs.length
     ? ' Include the relevant design from ' + JSON.stringify(refs) + ' in files.'
     : ' Use siteorigin/tokens.json for style if needed.';
@@ -271,7 +271,7 @@ export function designStep(attempt: RunAttempt, actual: RunTools): RunTools | un
     ...actual,
     tools: [{ ...consult, description, brief: description, parameters }],
     adviceStep:
-      'Call consult_frontier now. Ask one short question about the hardest layout decision. Leave out personal details and page position. Keep the requested content and fields when implementing.' +
+      'Call consult_frontier now. Send just one call this turn. Ask one short question about the hardest layout decision. Leave out personal details and page position. Keep the requested content and fields when implementing.' +
       hint
   };
 }

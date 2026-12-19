@@ -114,6 +114,8 @@ interface ReadInfo {
   entryId?: string;
   /** A catalogue slice or a repeatable page of project warnings. Keep the initial review. */
   pagedEvidence?: boolean;
+  /** A standalone list of components or tokens, or a sample outside the project. */
+  deviceLookup?: boolean;
   /** One chunk of a long post's body. Whole posts and custom fields stay together. */
   postChunk?: boolean;
   /** inspect_layout: the elements it was narrowed to (see layoutScope), absent for a check of the whole page. */
@@ -193,7 +195,20 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const design = args.structure
       ? `:structure:${typeof args.section === 'string' ? `${args.section}:` : ''}${Number(args.offset ?? 0)}${placement}`
       : '';
-    return id ? { ...base, target: `component:${id}${design}` } : null;
+    // A catalogue preview without any project file or placement can be opened again by ID.
+    // Keep the actual project references used to compare designs or review a consultation.
+    const deviceLookup =
+      body?.ok === true &&
+      body.catalogueOnly === true &&
+      body.owner === 'theme' &&
+      args.structure === true &&
+      typeof args.componentId === 'string' &&
+      args.componentId === body.componentId &&
+      !!body.structure &&
+      !body.referenceFiles &&
+      !args.placement &&
+      !body.structure.placement;
+    return id ? { ...base, target: `component:${id}${design}`, deviceLookup } : null;
   }
   if (item.name === 'read_project') {
     // A read of the site's own code holds that alone (tools.ts): it stands in only for another such read, never a summary.
@@ -209,9 +224,16 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
         };
       return { ...base, target: 'project:theme-index', extras: [] };
     }
-    if (Array.isArray(body?.installedComponents) && !Array.isArray(body.pages)) return { ...base, target: 'project:installed', extras: [] };
+    const only = body?.ok === true && Array.isArray(args.sections) && args.sections.length === 1 ? args.sections[0] : undefined;
+    if (Array.isArray(body?.installedComponents) && !Array.isArray(body.pages))
+      return { ...base, target: 'project:installed', extras: [], deviceLookup: only === 'components' };
     if (Array.isArray(body?.tokens) && !Array.isArray(body.pages))
-      return { ...base, target: `project:tokens:${Number(args.offset ?? 0)}:${body.nextOffset ?? 'end'}`, extras: [] };
+      return {
+        ...base,
+        target: `project:tokens:${Number(args.offset ?? 0)}:${body.nextOffset ?? 'end'}`,
+        extras: [],
+        deviceLookup: only === 'tokens'
+      };
     // The icon names are read alone as well: they stand in only for another read of them.
     if (Array.isArray(args.sections) && args.sections.includes('icons')) return { ...base, target: 'project:icons', extras: [] };
     // The site's visitor wording is read alone too, by language: a read of one language never stands in for another's.
@@ -541,6 +563,8 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
       Number(args.offset) +
       '. Read that list again before reporting individual findings.'
     );
+  if (read.name === 'read_project' && Array.isArray(body?.tokens) && !body.pages && Number.isSafeInteger(body.offset))
+    return 'read_project' + rev + ' (tokens). Read this part again with offset ' + Number(body.offset) + '.';
   if (read.name === 'read_project' && Array.isArray(body?.catalogue) && Number.isSafeInteger(body.offset))
     return 'read_project' + rev + ' (theme catalog). Read this part again with offset ' + Number(body.offset) + '.';
   if (read.name === 'read_project' && body?.tasks && typeof body.tasks === 'object') {
@@ -601,14 +625,15 @@ export function dropPictures(items: CanonicalItem[], why = PICTURE_TOO_LARGE): b
   return dropped;
 }
 
-/** Only parts the model can fetch again by offset are candidates for last-resort compaction. */
-function canRereadPart(read: ReadInfo): boolean {
+/** Older, repeatable lookups can make room for one more step in a small window. */
+function canRereadPart(read: ReadInfo, device = false): boolean {
   return (
     read.name === 'read_attached_file' ||
     read.name === 'fetch_web_page' ||
     read.name === 'map_website' ||
     !!read.postChunk ||
-    !!read.pagedEvidence
+    !!read.pagedEvidence ||
+    (device && !!read.deviceLookup)
   );
 }
 
@@ -630,6 +655,8 @@ export function applyContextBudget(
      * its earlier conversation, which can be summarised, and only then the parts, which the model has to read again.
      */
     evictParts?: boolean;
+    /** A local editor and a teacher using the same window can also reread standalone design lists. */
+    device?: boolean;
     /** Whether the model's earlier turns are counted with the provider data they are replayed with (default true): estimateRequestTokens. */
     replay?: boolean;
   }
@@ -768,7 +795,7 @@ export function applyContextBudget(
           window - estimate >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)
         )
           continue;
-        if (canRereadPart(r)) {
+        if (canRereadPart(r, opts.device)) {
           collapse(r);
           collapsed.add(r);
         }
@@ -794,7 +821,7 @@ export function applyContextBudget(
  * latest turns, collapsed as the budget collapses one, so the request can be asked again smaller (#1925). False when
  * there is none left to give up.
  */
-export function collapseOldestPart(items: CanonicalItem[], revision?: number): boolean {
+export function collapseOldestPart(items: CanonicalItem[], revision?: number, device = false): boolean {
   const argsByCall = new Map<string, ParsedJson>();
   const assistants: number[] = [];
   items.forEach((it, i) => {
@@ -808,7 +835,7 @@ export function collapseOldestPart(items: CanonicalItem[], revision?: number): b
     if (it.kind !== 'tool_result') continue;
     const args = argsByCall.get(it.callId) ?? {};
     const read = describeRead(it, i, args);
-    if (!read || !canRereadPart(read)) continue;
+    if (!read || !canRereadPart(read, device)) continue;
     const text = tombstoneFor(read, it.content, args).replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ');
     const line = JSON.stringify({ ok: true, revision: read.revision ?? revision ?? 0, [SUPERSEDED]: text });
     if (line.length >= it.content.length) continue;

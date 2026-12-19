@@ -693,7 +693,15 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
   describe('a chat whose offline model is missing (#6980)', () => {
     const DRAFT = 'Which pages need images?';
     const PINNED = { provider: 'local', id: 'siteorigin-qwen3.5-2b', onDevice: 'local-2b' };
-    const row = (target: string, phase: string) => ({ target, phase, version: 'test', bytes: 1000, received: 0 });
+    const row = (target: string, phase: string) => ({
+      target,
+      phase,
+      precision: 'q6',
+      memoryBytes: 3 * 1024 ** 3,
+      version: 'test',
+      bytes: 1000,
+      received: 0
+    });
     let sequence = 0;
     const status = (phase: string, active: string | null = null, small = 'available') => ({
       sequence: ++sequence,
@@ -702,6 +710,11 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       memory: { total: 1, available: 1 },
       recommended: null,
       active,
+      performance: 'auto',
+      resolvedPerformance: 'balanced',
+      memoryTarget: 0,
+      recommendedPrecision: 'q6',
+      activePrecision: active ? 'q6' : null,
       models: [row('local-2b', phase), row('local-0.8b', small)]
     });
     const tell = (s: object) =>

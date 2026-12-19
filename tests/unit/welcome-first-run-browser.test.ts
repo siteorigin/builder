@@ -251,6 +251,8 @@ describe.skipIf(!browserInstalled)('First-run Welcome keyboard', { timeout: 30_0
     phase,
     received,
     bytes: 1000,
+    precision: 'q6',
+    memoryBytes: 3 * 1024 ** 3,
     version: 'test'
   });
   const models = (sequence: number, active: LocalStudent | null, ...rows: EditorModelInfo[]): EditorModelStatus => ({
@@ -259,6 +261,11 @@ describe.skipIf(!browserInstalled)('First-run Welcome keyboard', { timeout: 30_0
     downloads: true,
     memory: { total: 16 * 1024 ** 3, available: 8 * 1024 ** 3 },
     recommended: 'local-2b',
+    memoryTarget: 0,
+    performance: 'auto',
+    resolvedPerformance: 'balanced',
+    recommendedPrecision: 'q6',
+    activePrecision: active ? 'q6' : null,
     active,
     models: rows
   });

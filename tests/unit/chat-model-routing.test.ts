@@ -58,7 +58,7 @@ describe('a chat that routes automatically', () => {
     storePick('two', ROUTED_CHAT);
     expect(storedPick('one')).toStrictEqual(deviceChat('local-2b'));
     expect(storedPick('two')).toStrictEqual(ROUTED_CHAT);
-    for (const size of ['local-2b', 'local-0.8b'] as const) {
+    for (const size of ['local-2b', 'local-0.8b', 'local-4b'] as const) {
       for (const model of [deviceChat(size), ROUTED_CHAT]) {
         expect(deviceThinkingFor(model, size)).toBe(true);
         expect(deviceThinkingFor(model, size, false)).toBe(false);

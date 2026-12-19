@@ -13,28 +13,55 @@ const words = (s: string) =>
     .replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
     .trim();
 
-export function mentionedItem(request: string, list: ListProp, items: readonly unknown[]) {
-  if (list.feed || items.length < 2) return;
+interface Entry {
+  item: number;
+  label: string;
+  start: number;
+  end: number;
+}
+
+/** Only two different, non-overlapping phrases can locate a pair. The order
+ * of the words need not be the order the author wants on the page. */
+export function mentionedItems(request: string, list: ListProp, items: readonly unknown[]): Entry[] {
+  if (list.feed || items.length < 2) return [];
   const phrase = ' ' + words(request) + ' ';
-  let match: { item: number; label: string } | undefined;
+  const matches: Entry[] = [];
   for (const [index, row] of items.entries()) {
     if (!row || typeof row !== 'object') continue;
     for (const [field, cell] of Object.entries(list.fields)) {
       if (cell.type !== 'string' || !Object.hasOwn(row, field)) continue;
       const value = (row as Record<string, unknown>)[field];
       if (typeof value !== 'string' || value.length > 160) continue;
-      const found = [value, ...value.split(/[,，]/u).slice(1)].find((part) => {
+      for (const part of [value, ...value.split(/[,，]/u).slice(1)]) {
         const label = words(part);
-        return label.length >= 4 && /\p{L}/u.test(label) && phrase.includes(' ' + label + ' ');
-      });
-      if (!found) continue;
-      if (match) return;
-      match = { item: index + 1, label: found.trim() };
-      break;
+        if (label.length < 4 || !/\p{L}/u.test(label)) continue;
+        const start = phrase.indexOf(' ' + label + ' ');
+        if (start < 0) continue;
+        if (matches.length === 2) return [];
+        matches.push({ item: index + 1, label: part.trim(), start, end: start + label.length });
+        break;
+      }
+      if (matches.at(-1)?.item === index + 1) break;
     }
   }
-  return match;
+  if (matches.length === 2) {
+    matches.sort((a, b) => a.start - b.start);
+    if (matches[0].end > matches[1].start) return [];
+  }
+  return matches;
 }
+
+/** Use final positions even if removing the moving item shifts the other
+ * entry up by one. Offer both directions. */
+function pairHint(first: number, second: number) {
+  const before = first < second ? second - 1 : second;
+  return `to place item ${first} before item ${second}, use to ${before}. For the position after it, use to ${before + 1}`;
+}
+
+// Give the optional arithmetic hint only for relative placement. Simply
+// naming two entries (for example in a comparison) is not a direction.
+const placement =
+  /(?:^| )(?:before|after|ahead of|behind|in front of|above|below|vor|nach|hinter|antes de|después de|delante de|detrás de|avant|après|devant|derrière|prima di|dopo|depois de|voor|na|vóór|قبل|بعد)$/u;
 
 /** Put only validated field coordinates in the tool menu, never text from
  * the question or site. A truncated list gives no position hint. */
@@ -54,9 +81,11 @@ export function itemPositionHint(state: ProjectState, read: SectionRead, request
       if (!Array.isArray(shown) || shown.length < 2 || shown.length > 40) continue;
       const rows = placementItems(def, node, key);
       if (rows.length !== shown.length || rows.some((row, i) => row.id !== shown[i]?.id)) continue;
-      const match = mentionedItem(query, list, shown);
+      const [match, other] = mentionedItems(query, list, shown);
       if (!match) continue;
-      hints.push(nodeId + ', field ' + key + ', item ' + match.item + ' of ' + rows.length);
+      if (other && !placement.test(words(query).slice(match.end, other.start).trim())) continue;
+      const detail = other ? pairHint(match.item, other.item) : 'item ' + match.item + ' of ' + rows.length;
+      hints.push(nodeId + ', field ' + key + ', ' + detail);
       if (hints.length > 2) return '';
     }
   }

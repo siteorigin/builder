@@ -193,13 +193,15 @@ function readCatalogue(state: ProjectState, revision: number) {
   };
 }
 
-/** Keep all schema details reachable in local Ask even without read_component.
- * A single full catalogue can displace the page evidence needed to answer the question. */
-function deviceCatalogue(state: ProjectState, offset = 0) {
+/** Ask needs every schema here. The local editor can open individual designs with read_component,
+ * so show it more names at a time and leave room for the reference it chooses. */
+function deviceCatalogue(state: ProjectState, offset = 0, indexOnly = false) {
   const entries = catalogueIndex(state);
   const catalogue = [];
-  let room = 4000;
-  for (const entry of entries.slice(offset)) {
+  let room = indexOnly ? 6000 : 4000;
+  for (const full of entries.slice(offset)) {
+    const { props: _props, variants: _variants, parts: _parts, ...brief } = full;
+    const entry = indexOnly ? brief : full;
     room -= JSON.stringify(entry).length + 1;
     if (room < 0 && catalogue.length) break;
     catalogue.push(entry);
@@ -209,8 +211,9 @@ function deviceCatalogue(state: ProjectState, offset = 0) {
     total: entries.length,
     offset,
     catalogue,
-    catalogueNote:
-      'These are available theme designs. For the actual site and navigation use read_project with no sections. For more designs use offset with nextOffset.',
+    catalogueNote: indexOnly
+      ? 'Use read_component for the properties, variants and parts of a theme design. For more designs use offset with nextOffset.'
+      : 'These are available theme designs. For the actual site and navigation use read_project with no sections. For more designs use offset with nextOffset.',
     ...(next < entries.length ? { nextOffset: next } : {})
   };
 }
@@ -272,10 +275,11 @@ export function readProject(
     return { ok: true, content: { revision: host.revision(), pageIndex: pageIndex(state, a.offset, a.pageQuery) } };
   }
   if (a.pageQuery !== undefined) return toolError('INVALID_ARGUMENT', 'To find pages send pageQuery with sections ["pageIndex"].');
-  if (host.pageEvidence && a.sections?.includes('catalogue')) {
+  const device = host.pageEvidence || host.deviceSections;
+  if (device && a.sections?.includes('catalogue')) {
     if (a.sections.length !== 1 || a.language !== undefined || a.keys !== undefined)
       return toolError('INVALID_ARGUMENT', 'Read the theme catalog on its own with only an optional offset.');
-    return { ok: true, content: { revision: host.revision(), ...deviceCatalogue(state, a.offset) } };
+    return { ok: true, content: { revision: host.revision(), ...deviceCatalogue(state, a.offset, !host.pageEvidence) } };
   }
   if (a.sections?.length === 1 && a.sections[0] === 'tokens') {
     if (a.language !== undefined || a.keys !== undefined) return toolError('INVALID_ARGUMENT', 'Read tokens with only an optional offset.');
@@ -353,8 +357,8 @@ export function readProject(
       owner: d.owner,
       kind: d.kind
     }));
-  // Local Ask can read the whole project summary separately. Its full style reference can be longer than all installed components combined.
-  if (host.pageEvidence && a.sections?.length === 1 && a.sections[0] === 'components')
+  // The full style reference can be longer than all installed components combined.
+  if (device && a.sections?.length === 1 && a.sections[0] === 'components')
     return {
       ok: true,
       content: {

@@ -2,7 +2,8 @@
  * is also loaded directly by Node when launching a teacher session, before the editor starts. */
 export const LOCAL_STUDENTS = {
   'local-0.8b': 'siteorigin-qwen3.5-0.8b',
-  'local-2b': 'siteorigin-qwen3.5-2b'
+  'local-2b': 'siteorigin-qwen3.5-2b',
+  'local-4b': 'siteorigin-qwen3.5-4b'
 } as const;
 
 export const STUDENT_MODELS = { siteorigin: 'siteorigin-qwen4-35b-a3b', ...LOCAL_STUDENTS } as const;
@@ -21,6 +22,6 @@ export const STUDENT_PROFILE = { toolCalling: 'native', prompt: 'minimal', toolS
 
 /** Product names follow the base generation. Keep the IDs above stable for saved chats and provider requests. */
 export const STUDIO_ONE = 'Studio One';
-const LOCAL_SIZE = { 'local-0.8b': '0.8B', 'local-2b': '2B' } as const satisfies Record<LocalStudent, string>;
+const LOCAL_SIZE = { 'local-0.8b': '0.8B', 'local-2b': '2B', 'local-4b': '4B' } as const satisfies Record<LocalStudent, string>;
 export const localStudentName = (target: LocalStudent) => STUDIO_ONE + ' ' + LOCAL_SIZE[target];
 export const localStudentBase = (target: LocalStudent) => 'Qwen3.5 ' + LOCAL_SIZE[target];

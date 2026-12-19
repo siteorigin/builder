@@ -178,6 +178,9 @@ export interface AppSettings {
     routing: AiRouting;
     /** A fixed editor chat starts on this device even while the model is temporarily unavailable. */
     editorModel?: import('../ai-students').LocalStudent | null;
+    editorPrecision?: import('../editor-models').EditorPrecision;
+    editorPerformance?: import('../editor-models').EditorPerformance;
+    editorMemoryTarget?: import('../editor-models').EditorMemoryTarget;
     /** Allow private thinking for downloaded editor models, including when Automatic chooses them. */
     editorThinking?: boolean;
     /**

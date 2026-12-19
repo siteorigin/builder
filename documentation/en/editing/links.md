@@ -25,6 +25,8 @@ Select the button. Open **Link** in the **Inspector**, choose **Web address** an
 
 If visitors see a 404 after a move, check which address they used. When you move a page that was published, Studio can automatically keep its previously exported address working if the old address is still free. Check **Site settings** under **Redirects** before adding one yourself. A page you have never exported may have no redirect.
 
+If you paste a full web address, Studio keeps only the path. For example, `https://example.com/about` becomes `/about`. If you changed domains, point the old domain at this site or set up forwarding on the old host. Test the full old address after publishing.
+
 1. Choose **Add redirect** and enter the old path under **Old address**.
 2. Under **Sends visitors to**, choose **A page** and pick the **Page**. You can also select an entry, a document or another address.
 3. Use **Permanent (301)** for a move or **Temporary (302)** for a temporary destination. A temporary redirect has no automatic end date. A document always uses a temporary redirect.

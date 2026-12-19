@@ -6,9 +6,9 @@ import { applyOperations } from '@pipeline/apply';
 import { maskCode } from '@shared/chat-mentions';
 import { describeLink } from '@shared/find-content';
 import { named } from './completeness';
-import { mentionedItem } from './local-items';
-import { quotedLabels } from './local-buttons';
-import { sectionDefinition } from './macros';
+import { mentionedItems } from './local-items';
+import { quotedLabels, quotedPassages, similarHeadingElsewhere } from './local-buttons';
+import { paragraphHint } from './section-edit';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { isLocalStudent } from '@shared/ai-students';
 import { placementItems } from '@shared/item-styles';
@@ -107,28 +107,49 @@ interface Review {
   replacements?: string[];
   splits?: string[];
   destinations?: string[];
+  headings?: string[];
 }
 
-// A model can put a paragraph in a list instead of adding it after that
-// section. Catch the same supplied text in both parts before either is saved.
-function repeatedQuestion(operations: EditOperation[], request: string) {
-  const words = (s: string) => s.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase();
-  let source: string | undefined;
-  function repeated(item: unknown) {
-    if (!item || typeof item !== 'object' || !('question' in item) || !('answer' in item) || typeof item.question !== 'string')
-      return false;
-    const question = words(item.question);
-    if (!question || question !== words(richTextToPlain(toRichText(item.answer)))) return false;
-    source ??= words(request);
-    const start = source.indexOf(question);
-    // Two explicit copies can be intentional.
-    return start >= 0 && source.lastIndexOf(question) === start;
+function* insertedItems(operations: EditOperation[]): Generator<unknown> {
+  for (const op of operations) {
+    if (op.type === 'instance.listInsert') yield op.item;
+    if (op.type !== 'node.insert' || !op.props) continue;
+    yield op.props;
+    for (const value of Object.values(op.props)) if (Array.isArray(value)) yield* value;
   }
-  return operations.some((op) => {
-    if (op.type === 'instance.listInsert') return repeated(op.item);
-    if (op.type !== 'node.insert' || !op.props) return false;
-    return repeated(op.props) || Object.values(op.props).some((value) => Array.isArray(value) && value.some(repeated));
-  });
+}
+
+// A paragraph intended for the page can end up inside an FAQ. Look for
+// a single copy repeated in both fields or one quoted sentence cut in two.
+function misplacedQuestion(operations: EditOperation[], request: string) {
+  const words = (s: string) => s.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase();
+  const sentence = (s: string) =>
+    words(s)
+      .replace(/ ?[,،、] ?/gu, ' ')
+      .replace(/[.!。]+$/u, '')
+      .trim();
+  let source: string | undefined;
+  let quotes: Set<string> | undefined;
+  for (const item of insertedItems(operations)) {
+    if (!item || typeof item !== 'object' || !('question' in item) || !('answer' in item) || typeof item.question !== 'string') continue;
+    const question = words(item.question);
+    const answer = words(richTextToPlain(toRichText(item.answer)));
+    if (!question || !answer) continue;
+    if (question === answer) {
+      source ??= words(request);
+      const start = source.indexOf(question);
+      // Two explicit copies can be intentional.
+      if (start < 0 || source.lastIndexOf(question) !== start) continue;
+      return 'That would repeat the same text as both the question and the answer.';
+    }
+
+    // Do not remove a question mark the author actually supplied between the
+    // two parts. A model can invent one at a comma or word boundary.
+    quotes ??= new Set(quotedPassages(request).map(sentence));
+    const first = question.replace(/[?,؟،、]$/u, '').trimEnd();
+    if (!first || !quotes.has(sentence(first + ' ' + answer))) continue;
+    return 'That would split one quoted sentence into a question and answer inside the FAQ. Keep the sentence together.';
+  }
 }
 
 // A new row of cards can have the right titles and descriptions but lose
@@ -161,17 +182,11 @@ function incompletePrices(operations: EditOperation[], request: string) {
   return operations.some((op) => op.type === 'node.insert' && op.props && Object.values(op.props).some(incomplete));
 }
 
-function paragraphHint(attempt: RunAttempt, operations: EditOperation[]) {
+function paragraphRecovery(attempt: RunAttempt, operations: EditOperation[]) {
   if (!attempt.toolCaps.sectionInserts || attempt.rebuild) return '';
-  const design = sectionDefinition(attempt.session.state, 'content.text');
-  if (!design || !('componentId' in design.ref) || !Object.hasOwn(design.def.properties, 'body'))
-    return ' For a paragraph after a section, read the whole page and use add_section with a text component from search_components.';
   const [op] = operations;
-  const after =
-    operations.length === 1 && op.type === 'instance.listInsert' && op.owner.kind === 'page' && /^[\w-]{1,64}$/u.test(op.nodeId)
-      ? `after "${op.nodeId}"`
-      : 'after set to the section ID';
-  return ` For a paragraph after that section, read the whole page and use add_section with componentId "content.text", ${after} and just props.body.`;
+  const single = operations.length === 1 && op.type === 'instance.listInsert' && op.owner.kind === 'page';
+  return paragraphHint(attempt.session.state, single ? op.nodeId : undefined);
 }
 
 // A section can use its heading and paragraph as separate display fields.
@@ -249,17 +264,16 @@ export function localReviewDetails(before: ProjectState, operations: EditOperati
       for (const [key, list] of Object.entries(def.properties)) {
         if (list.type !== 'list' || list.feed || Object.hasOwn(node.listSources ?? {}, key)) continue;
         const rows = placementItems(def, node, key);
-        const match = mentionedItem(request, list, rows);
-        if (!match) continue;
+        const matches = mentionedItems(request, list, rows);
+        if (!matches.length) continue;
+        const namedRows = matches.map((m) => 'item ' + m.item + ' (“' + clean(m.label) + '”)').join(' and ');
         (review.moves ??= []).push(
           label +
             ' would move to position ' +
             (to + 1) +
-            '. Your request mentions item ' +
-            match.item +
-            ' (“' +
-            clean(match.label) +
-            '”). All ' +
+            '. Your request mentions ' +
+            namedRows +
+            '. All ' +
             rows.length +
             ' items would move together.'
         );
@@ -293,8 +307,34 @@ export function localReviewDetails(before: ProjectState, operations: EditOperati
       rows.every((row) => kept.has(row.id)) &&
       !Object.hasOwn(node.listSources ?? {}, op.prop)
     ) {
-      const match = mentionedItem(request, field, rows);
-      if (match) {
+      const [match, other] = mentionedItems(request, field, rows);
+      if (match && other) {
+        // Two named rows may be a move relative to a neighbour. Show the
+        // proposed positions if they would still be apart, or if unrelated
+        // rows would change order. Never infer a direction from the wording.
+        const first = rows[match.item - 1].id;
+        const second = rows[other.item - 1].id;
+        const a = ordered.findIndex((row) => row.id === first) + 1;
+        const b = ordered.findIndex((row) => row.id === second) + 1;
+        const unrelated = (row: { id: string }) => row.id !== first && row.id !== second;
+        const rest = ordered.filter(unrelated);
+        if (Math.abs(a - b) !== 1 || rows.filter(unrelated).some((row, i) => row.id !== rest[i].id)) {
+          (review.orders ??= []).push(
+            label +
+              ', ' +
+              clean(field.label || op.prop) +
+              '. “' +
+              clean(match.label) +
+              '” would be in position ' +
+              a +
+              ' and “' +
+              clean(other.label) +
+              '” in position ' +
+              b +
+              '.'
+          );
+        }
+      } else if (match) {
         const namedId = rows[match.item - 1].id;
         const others = ordered.filter((row) => row.id !== namedId);
         if (rows.filter((row) => row.id !== namedId).some((row, i) => row.id !== others[i].id)) {
@@ -388,11 +428,21 @@ function checkInsertionPage(state: ProjectState, operations: EditOperation[], re
   );
 }
 
-function reviewQuestion({ moves = [], orders = [], replacements = [], splits = [], destinations = [], removals, links }: Review) {
-  const extra = [moves, orders, replacements, splits, destinations].filter((list) => list.length);
+function reviewQuestion({
+  moves = [],
+  orders = [],
+  replacements = [],
+  splits = [],
+  destinations = [],
+  headings = [],
+  removals,
+  links
+}: Review) {
+  const extra = [moves, orders, replacements, splits, destinations, headings].filter((list) => list.length);
   if (extra.length) {
     if (links.length || removals.length || extra.length > 1)
       return ['Apply these changes to the site?', 'Keep the site as it is', 'Apply changes'] as const;
+    if (headings.length) return ['Replace this heading?', 'Keep the heading', 'Replace heading'] as const;
     if (destinations.length) return ['Add this section on the proposed page?', 'Cancel', 'Add section'] as const;
     if (splits.length) return ['Use part of your quoted text as a heading?', 'Cancel', 'Use heading'] as const;
     if (orders.length) return ['Change the order of these items?', 'Keep the order', 'Reorder items'] as const;
@@ -430,16 +480,51 @@ export async function approveLocalChanges(attempt: RunAttempt, operations: EditO
         'The list does not include the quoted prices in the matching rows. Nothing was saved. Check the fields with read_component. Keep each price with its label and description.',
         true
       );
-    if (repeatedQuestion(operations, request))
+    const problem = misplacedQuestion(operations, request);
+    if (problem)
       return refused(
         attempt,
         'INVALID_ARGUMENT',
-        'That would repeat the same text as both the question and the answer. Nothing was saved.' +
-          paragraphHint(attempt, operations) +
+        problem +
+          ' Nothing was saved.' +
+          paragraphRecovery(attempt, operations) +
           ' For a new question use a separate answer supplied by the author.',
         true
       );
     review = localReviewDetails(session.state, operations, request);
+    if (
+      attempt.toolCaps.sectionEdits &&
+      !attempt.selected &&
+      !attempt.delegation &&
+      (attempt.authority.kind === 'site' || attempt.authority.kind === 'page')
+    ) {
+      const match = similarHeadingElsewhere(session.state, request, operations);
+      if (match) {
+        if (!attempt.checkedSimilarHeading) {
+          attempt.checkedSimilarHeading = true;
+          return refused(
+            attempt,
+            'INVALID_ARGUMENT',
+            'Nothing changed. The proposed heading differs by one word from another section. Read nodeId ' +
+              match.other.id +
+              ' with read_page. Compare both sections against the request before editing.',
+            true
+          );
+        }
+        review.headings = [
+          clean(match.page) +
+            ', section ' +
+            match.section +
+            ' would change from “' +
+            clean(match.previous) +
+            '” to “' +
+            clean(match.proposed) +
+            '”. Another section on this page already says “' +
+            clean(match.other.value) +
+            '”.'
+        ];
+      }
+    }
     if (attempt.authority.kind === 'site' && !attempt.delegation) {
       const warning = checkInsertionPage(session.state, operations, request);
       if (warning) review.destinations = [warning];
@@ -447,16 +532,19 @@ export async function approveLocalChanges(attempt: RunAttempt, operations: EditO
   } catch (err) {
     return refused(attempt, 'VALIDATION_FAILED', err instanceof Error ? err.message : 'Check the proposed changes.', true);
   }
-  const { removals, links, moves = [], orders = [], replacements = [], splits = [], destinations = [] } = review;
+  const { removals, links, moves = [], orders = [], replacements = [], splits = [], destinations = [], headings = [] } = review;
   const lines = [
     ...moves,
     ...orders,
     ...replacements,
     ...splits,
     ...destinations,
+    ...headings,
     ...links,
     ...removals.map((text) =>
-      moves.length || orders.length || replacements.length || splits.length || destinations.length ? 'Remove ' + text : text
+      moves.length || orders.length || replacements.length || splits.length || destinations.length || headings.length
+        ? 'Remove ' + text
+        : text
     )
   ];
   if (!lines.length) return null;
@@ -478,7 +566,13 @@ export async function approveLocalChanges(attempt: RunAttempt, operations: EditO
   if (attempt.work.aborted) return refused(attempt, 'CANCELLED', 'Canceled', false);
   if (answer !== allow) {
     attempt.declinedLocalChange = true;
-    return refused(attempt, 'SCOPE_MISMATCH', 'The author did not confirm the change. Make no more changes in this request.', false);
+    return refused(
+      attempt,
+      'SCOPE_MISMATCH',
+      'The author did not confirm the change. Make no more changes in this request.',
+      false,
+      'You chose to keep the original.'
+    );
   }
   return session.revision === revision ? null : stale();
 }

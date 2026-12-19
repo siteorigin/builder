@@ -221,8 +221,22 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
       downloads: true,
       memory: { total: 16 * 1024 ** 3, available: 8 * 1024 ** 3 },
       recommended: 'local-2b',
+      memoryTarget: 0,
+      performance: 'auto',
+      resolvedPerformance: 'balanced',
+      recommendedPrecision: 'q6',
+      activePrecision: null,
       active: null,
-      models: models.map((m) => ({ target: 'local-2b', version: '1', bytes: 100, received: 0, phase: 'available', ...m })),
+      models: models.map((m) => ({
+        target: 'local-2b',
+        version: '1',
+        precision: 'q6',
+        memoryBytes: 3 * 1024 ** 3,
+        bytes: 100,
+        received: 0,
+        phase: 'available',
+        ...m
+      })),
       ...over
     });
     const readyNow = () => status([{ phase: 'ready', inMemory: false }], { active: 'local-2b' });

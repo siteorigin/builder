@@ -339,13 +339,13 @@ export function managedComponentTool(focused: boolean, details?: boolean): ToolD
   const name = 'upsert_managed_component';
   if (details === false) {
     const brief =
-      'Create a component from editable properties and flat nodes with one root. Bind $prop or $item. For rebuilds, slots, nested components, variants, interactions or layered styles request component_details.';
+      'Create a component with flat nodes and one root. Give editable fields defaults and bind $prop or $item. Use layout (stack, row, grid), gap and marginBlockStart. Use repair only for a rejected component call. For rebuilds, slots, nested components, variants, interactions or layered styles request component_details.';
     return {
       name,
       brief,
       description:
         brief +
-        ' Use children to name node IDs. Prefer theme tokens. Repeated children read list fields. After an error set repair to true and send the corrected nodes or properties.',
+        ' Use children to name node IDs. Prefer theme tokens. Repeated children read list fields. For a repair, send only the corrected nodes or properties.',
       parameters: compactComponentSchema(false)
     };
   }

@@ -6,11 +6,11 @@ import { checkModelNotices } from '../../scripts/models/notices.mjs';
 
 describe('the published Studio One model bundle', () => {
   const licence = readFileSync(join(__dirname, '../../build/licences/qwen3.5.LICENSE'), 'utf8');
-  const origins = 'Based on Qwen/Qwen3.5-0.8B and Qwen/Qwen3.5-2B.';
+  const origins = 'Based on Qwen/Qwen3.5-0.8B, Qwen/Qwen3.5-2B and Qwen/Qwen3.5-4B.';
   const changes = 'SiteOrigin adapted the language weights for Studio and quantized the result.';
   const text = [origins, changes, licence, 'Engine notices'].join('\n\n');
 
-  it('accepts the upstream licence, both bases and the notice of changes on either platform', () => {
+  it('accepts the upstream licence, all three bases and the notice of changes on either platform', () => {
     expect(licence).toContain('Copyright 2026 Alibaba Cloud');
     expect(() => checkModelNotices(text)).not.toThrow();
     expect(() => checkModelNotices(text.replaceAll('\n', '\r\n'))).not.toThrow();
@@ -20,6 +20,7 @@ describe('the published Studio One model bundle', () => {
     for (const missing of [
       'Qwen/Qwen3.5-0.8B',
       'Qwen/Qwen3.5-2B',
+      'Qwen/Qwen3.5-4B',
       changes,
       'quantized',
       'Copyright 2026 Alibaba Cloud',

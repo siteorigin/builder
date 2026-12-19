@@ -19,6 +19,7 @@ import type { DarkColorValue } from './types';
 import { parseHelpRef } from './help-docs/ref';
 import { HELP_QUERY_MAX, HELP_SEARCH_LIMIT } from './help-docs/types';
 import { localContextWindow } from './local';
+import { EDITOR_MEMORY_TARGETS, EDITOR_PERFORMANCE, EDITOR_PRECISIONS } from './editor-models';
 import { EDITOR_LANGUAGES, EDITOR_LOCALES, type EditorLocale } from './i18n/locales';
 import { STOCK_ORIENTATIONS } from './stock-photos';
 import { VIEW_AS_ROLES } from './view-as';
@@ -453,7 +454,8 @@ const helpSearch = shape({
     )
   )
 });
-const editorTarget = oneOf('local-0.8b', 'local-2b');
+const editorTarget = oneOf('local-0.8b', 'local-2b', 'local-4b');
+const editorPrecision = oneOf(...EDITOR_PRECISIONS);
 /** A dictation model's quality tier (DictationTier). */
 const dictationTier = oneOf('fast', 'balanced', 'best');
 /** A Shopify store as the Shopify settings name it (ShopifyDraft). */
@@ -492,7 +494,7 @@ const webServerBinding = shape({
 const recipient = shape({
   provider: oneOf('siteorigin', 'openai', 'anthropic', 'local'),
   model: nullable(str),
-  onDevice: opt(oneOf('local-0.8b', 'local-2b')),
+  onDevice: opt(editorTarget),
   deviceAdvice: opt(oneOf('low', 'high')),
   deviceThinking: opt(oneOf(true)),
   localServer: opt(nullable(str)),
@@ -517,6 +519,9 @@ const settingsPatch = shape({
       provider: opt(oneOf('siteorigin', 'openai', 'anthropic', 'local')),
       routing: opt(oneOf('automatic', 'fixed')),
       editorModel: opt(nullable(editorTarget)),
+      editorPrecision: opt(editorPrecision),
+      editorPerformance: opt(oneOf(...EDITOR_PERFORMANCE)),
+      editorMemoryTarget: opt(oneOf(...EDITOR_MEMORY_TARGETS)),
       editorThinking: opt(bool),
       frontier: opt(nullable(oneOf('openai', 'anthropic'))),
       sendOnEnter: opt(bool),
@@ -570,7 +575,12 @@ export const IPC = {
   'packs:reloadDev': ch('app.reloadDevThemes'),
   'app:getSettings': ch('app.getSettings'),
   'app:editorModels': ch('app.editorModels'),
-  'app:changeEditorModel': ch('app.changeEditorModel', editorTarget, oneOf('download', 'pause', 'reload', 'unload', 'remove')),
+  'app:changeEditorModel': ch(
+    'app.changeEditorModel',
+    editorTarget,
+    oneOf('download', 'pause', 'reload', 'unload', 'remove'),
+    editorPrecision
+  ),
   'app:editorLocale': ch('app.editorLocale'),
   'app:gitRuntime': ch('app.gitRuntime'),
   'app:credentialProtection': ch('app.credentialProtection'),

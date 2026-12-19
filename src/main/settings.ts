@@ -25,6 +25,7 @@ import {
 import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-session';
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { isLocalStudent } from '@shared/ai-students';
+import { isEditorPrecision, isEditorPerformance, isEditorMemoryTarget } from '@shared/editor-models';
 import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
 import { isAutoCompactSetting, type AutoCompactSetting } from '@shared/context-usage';
 import { autoAltRoute, sameRoute } from '@shared/auto-alt';
@@ -98,6 +99,9 @@ const DEFAULTS: SettingsFile = {
       // own until they choose one for it (#3866).
       routing: 'fixed',
       editorModel: null,
+      editorPrecision: 'q6',
+      editorPerformance: 'auto',
+      editorMemoryTarget: 0,
       editorThinking: true,
       frontier: null,
       sendOnEnter: true,
@@ -260,6 +264,9 @@ export async function loadSettings(): Promise<SettingsFile> {
     cache.settings.ai.local.contextWindow = localContextWindow(cache.settings.ai.local.contextWindow);
     // Routing that is not one of its values is the default; a frontier that is not a frontier provider is none (#3866).
     if (!isLocalStudent(cache.settings.ai.editorModel)) cache.settings.ai.editorModel = null;
+    if (!isEditorPrecision(cache.settings.ai.editorPrecision)) cache.settings.ai.editorPrecision = 'q6';
+    if (!isEditorPerformance(cache.settings.ai.editorPerformance)) cache.settings.ai.editorPerformance = 'auto';
+    if (!isEditorMemoryTarget(cache.settings.ai.editorMemoryTarget)) cache.settings.ai.editorMemoryTarget = 0;
     cache.settings.ai.editorThinking = cache.settings.ai.editorThinking !== false;
     if (!isRouting(cache.settings.ai.routing)) cache.settings.ai.routing = DEFAULTS.settings.ai.routing;
     if (!isFrontierProvider(cache.settings.ai.frontier)) cache.settings.ai.frontier = null;
@@ -392,6 +399,9 @@ export function settingsPatch(raw: unknown): SettingsPatch {
     take(raw.ai, ai, 'provider', isProviderId);
     take(raw.ai, ai, 'routing', isRouting);
     take(raw.ai, ai, 'editorModel', (v) => v === null || isLocalStudent(v));
+    take(raw.ai, ai, 'editorPrecision', isEditorPrecision);
+    take(raw.ai, ai, 'editorPerformance', isEditorPerformance);
+    take(raw.ai, ai, 'editorMemoryTarget', isEditorMemoryTarget);
     take(raw.ai, ai, 'editorThinking', bool);
     take(raw.ai, ai, 'frontier', (v) => v === null || isFrontierProvider(v));
     take(raw.ai, ai, 'sendOnEnter', bool);

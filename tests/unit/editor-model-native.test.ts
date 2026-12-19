@@ -64,6 +64,41 @@ describe('preparing the native editor engine', () => {
     await expect(loading).rejects.toThrow('engine stopped');
     expect(child.kill).toHaveBeenCalledOnce();
   });
+  it.each(['cpu', 'mlx'] as const)('only permits verified CPU tool follow-ups on %s', async (backend) => {
+    const { frames, answer } = pipe(backend);
+    const signal = new AbortController().signal;
+    const device = await openNative('.tmp/device', editorPlan(backend === 'mlx' ? 'darwin-arm64' : 'linux-x64', 'local-2b'), false, signal);
+    try {
+      for (const mode of ['start', 'continue', undefined] as const) {
+        const response = device.generate([1, 2], 4, signal, mode);
+        const id = frames.length;
+        const context = backend === 'cpu' && mode ? { toolContext: mode } : {};
+        answer(id);
+        await response;
+        expect(frames.at(-1)).toStrictEqual({ id, prompt: [1, 2], limit: 4, ...context });
+      }
+    } finally {
+      await device.close();
+    }
+  });
+
+  it.each(['compact', 'balanced', 'fast'] as const)('passes the %s memory option separately from CPU fallback', async (buffers) => {
+    for (const backend of ['mlx', 'cpu'] as const) {
+      const apple = backend === 'mlx';
+      pipe(backend);
+      const device = await openNative(
+        '.tmp/device',
+        editorPlan(apple ? 'darwin-arm64' : 'win32-x64', 'local-2b', 'q6', buffers),
+        !apple,
+        new AbortController().signal
+      );
+      const [, args, options] = launch.mock.calls.at(-1)!;
+      expect(args.slice(1)).toEqual([...(apple ? [] : ['--cpu']), ...(buffers === 'balanced' ? [] : ['--' + buffers])]);
+      expect(options.windowsHide).toBe(true);
+      await device.close();
+    }
+  });
+
   it.each(['cpu', 'mlx'] as const)('skips GPU preparation for %s', async (backend) => {
     const { frames } = pipe(backend);
     const device = await openNative(

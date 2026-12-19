@@ -293,7 +293,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const editorModels = useEditorModels(aiOn);
   const offline = useOffline();
   const editorNote =
-    editorModels && settings ? offlineEditorNote(editorModels, settings.ai.editorModel ?? null, editorModels.downloads && !offline) : null;
+    editorModels && settings
+      ? offlineEditorNote(editorModels, settings.ai.editorModel ?? null, editorModels.downloads && !offline, settings.ai.editorPrecision)
+      : null;
   // A project an answer of the finder was asked to open (#6720), opened as its card is: set beside `open` below.
   // `current`: whether what asked for it still stands (its conversation not cleared), checked once main has answered.
   // `chosen`: the author's own click on a project the finder found, which no answer's open arriving after it overrides.

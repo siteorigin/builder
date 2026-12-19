@@ -105,7 +105,7 @@ describe('a local model whose profile is native and compact (#5501)', () => {
   const COMPACT: RouteOptions = { ...ALL, localCompact: true };
 
   it('is declared for each of SiteOrigin Studio’s own students, and never without one', () => {
-    for (const student of ['local-2b', 'local-0.8b'] as const)
+    for (const student of ['local-2b', 'local-0.8b', 'local-4b'] as const)
       expect(offeredTiers({ on: true, local: student, frontier: { provider: null, model: null, key: false } }).localCompact).toBe(true);
     expect(offeredTiers({ on: true, local: null, frontier: { provider: null, model: null, key: false } })).not.toHaveProperty(
       'localCompact'
@@ -227,7 +227,7 @@ describe('a request that names design branches (#5178)', () => {
 
 describe('offeredTiers', () => {
   const on = (
-    local: 'local-0.8b' | 'local-2b' | null,
+    local: 'local-0.8b' | 'local-2b' | 'local-4b' | null,
     frontier: { provider: 'openai' | 'anthropic' | null; model: unknown; key: boolean }
   ) => offeredTiers({ on: true, local, frontier });
   const none = { provider: null, model: null, key: false };

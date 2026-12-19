@@ -7,6 +7,8 @@ const model = (target: EditorModelInfo['target'], phase: EditorModelPhase, canRe
   target,
   phase,
   version: '1',
+  precision: 'q6',
+  memoryBytes: 3 * 1024 ** 3,
   bytes: 10,
   received: 0,
   ...(canReload ? { canReload } : {})
@@ -21,6 +23,11 @@ const status = (
   downloads: true,
   memory: { total: 1, available: 1 },
   recommended: null,
+  memoryTarget: 0,
+  performance: 'auto',
+  resolvedPerformance: 'balanced',
+  recommendedPrecision: 'q6',
+  activePrecision: null,
   active: null,
   models: [two, model('local-0.8b', small)],
   ...patch
@@ -35,6 +42,20 @@ const about = (phase: EditorModelPhase, opts: { selected?: boolean; offline?: bo
   );
 
 describe('a chat’s missing offline model', () => {
+  it('recognises a selected precision beside another copy of the same size', () => {
+    const basic = model(at, 'available');
+    const lite = { ...model(at, 'loading'), precision: 'q4' as const };
+    const waiting = deviceRecovery(at, status(basic, { models: [basic, lite] }), at, false, 'q4');
+    expect(waiting.busy).toBe(true);
+    expect(waiting.text).toContain('Starting');
+    const loaded = { ...lite, phase: 'installed' as const };
+    const available = status(basic, { models: [basic, loaded] });
+    expect(deviceRecovery(at, available, at, true, 'q4').text).toContain('Start it');
+    expect(deviceRecovery(at, available, at, true, 'q6').text).toContain('Use for new chats');
+    const paused = { ...lite, phase: 'paused' as const };
+    expect(deviceRecovery(at, status(basic, { models: [basic, paused] }), at, false, 'q4').text).toContain('Resume');
+  });
+
   it.each([
     ['available', 'Download Studio One 2B'],
     ['paused', 'Resume Studio One 2B'],

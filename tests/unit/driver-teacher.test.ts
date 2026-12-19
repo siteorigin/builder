@@ -165,7 +165,7 @@ describe("a teacher session's open model (#4919)", () => {
     expect(sessionLaunch(paths, { teacher: parseTeacher(teacher), base: shell }).env.SITEORIGIN_TEACHER_FRONTIER).toBeUndefined();
     expect(sessionLaunch(paths, { teacher: parseTeacher({ ...teacher }), base: shell }).env.SITEORIGIN_TEACHER_FRONTIER).toBeUndefined();
     // Only the hosted model has it.
-    for (const target of ['local-2b', 'local-0.8b'] as const)
+    for (const target of ['local-2b', 'local-0.8b', 'local-4b'] as const)
       expect(() => parseTeacher({ ...teacher, target, frontier: 'low' }), target).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
     expect(() => parseTeacher({ ...teacher, frontier: true as never })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
   });
@@ -189,13 +189,16 @@ describe("a teacher session's open model (#4919)", () => {
 });
 
 describe('a teacher capture', () => {
-  it.each(['local-0.8b', 'local-2b'] as const)('passes the %s student through to the app in the launch arguments alone', (target) => {
-    const teacher = parseTeacher({ target, dir: '/data/t' });
-    const { args, env } = sessionLaunch(paths, { teacher, base: ambient });
-    expect(args).toEqual(['--user-data-dir=/r/profile', '--learning-teacher=' + target]);
-    expect(Object.values(env)).not.toContain(target);
-    expect(() => parseTeacher({ target: 'unknown' as never, dir: '/data/t' })).toThrow(/teacher.target/);
-  });
+  it.each(['local-0.8b', 'local-2b', 'local-4b'] as const)(
+    'passes the %s student through to the app in the launch arguments alone',
+    (target) => {
+      const teacher = parseTeacher({ target, dir: '/data/t' });
+      const { args, env } = sessionLaunch(paths, { teacher, base: ambient });
+      expect(args).toEqual(['--user-data-dir=/r/profile', '--learning-teacher=' + target]);
+      expect(Object.values(env)).not.toContain(target);
+      expect(() => parseTeacher({ target: 'unknown' as never, dir: '/data/t' })).toThrow(/teacher.target/);
+    }
+  );
   it('takes an absolute folder and labels the app reads back whole', () => {
     expect(parseTeacher({ dir: '/data/t/../teacher', labels: { experiment: ' v1 ' } })).toEqual({
       dir: resolve('/data/teacher'),

@@ -3,6 +3,96 @@ import type { CanonicalItem } from './types';
 
 const projectReads = new Set(['read_component', 'read_layout', 'read_project', 'read_page', 'inspect_element']);
 
+/** A small local model can keep reopening the same panel or looking up controls long after
+ * reading Help. Count entire replies, so several locations requested together count once.
+ * A new instruction, an error, an intervening lookup or a new revision breaks the sequence. */
+export function finishNavigation(items: readonly CanonicalItem[], readHelp: boolean): boolean {
+  let revision: number | undefined;
+  let repeatedView = true;
+  let opened: string | undefined;
+  let i = items.length;
+  for (let round = 1; round <= 5; round++) {
+    const end = i;
+    while (i && items[i - 1].kind === 'tool_result') i--;
+    if (!i || end === i) return false;
+    const previous = i - 1;
+    const turn = items[previous];
+    if (turn.kind !== 'assistant' || turn.toolCalls.length !== end - i) return false;
+    for (const call of turn.toolCalls) {
+      const result = items[i++];
+      if (
+        result.kind !== 'tool_result' ||
+        result.isError ||
+        result.name !== call.name ||
+        result.callId !== call.id ||
+        (call.name !== 'open_in_editor' && call.name !== 'locate_field')
+      )
+        return false;
+      try {
+        const receipt = JSON.parse(result.content);
+        if (receipt?.ok !== true || !Number.isSafeInteger(receipt.revision) || (revision !== undefined && receipt.revision !== revision))
+          return false;
+        revision = receipt.revision;
+        if (turn.toolCalls.length !== 1 || call.name !== 'open_in_editor' || !receipt.opened?.view) repeatedView = false;
+        else {
+          const key = canonicalJson(receipt.opened);
+          if (opened !== undefined && opened !== key) repeatedView = false;
+          opened = key;
+        }
+      } catch {
+        return false;
+      }
+    }
+    if (round === 3 && repeatedView) return true;
+    if (!readHelp && !repeatedView) return false;
+    i = previous;
+  }
+  return readHelp;
+}
+
+/** The device sometimes keeps incrementing an offset after the last finding.
+ * Wait for two redundant reads of the same tail. Keep real pagination,
+ * a different scope, a changed finding or a new revision available. */
+export function repeatsValidationTail(items: readonly CanonicalItem[]): boolean {
+  if (items.length < 6) return false;
+  let last: { key: string; offset: number; rows: unknown[] } | undefined;
+  for (let i = items.length - 6; i < items.length; i += 2) {
+    const turn = items[i];
+    const result = items[i + 1];
+    if (turn.kind !== 'assistant' || turn.toolCalls.length !== 1 || result.kind !== 'tool_result' || result.isError) return false;
+    const call = turn.toolCalls[0];
+    if (call.name !== 'validate_project' || call.name !== result.name || call.id !== result.callId) return false;
+    try {
+      const { offset, ...args } = JSON.parse(call.arguments);
+      const report = JSON.parse(result.content);
+      const { list } = args;
+      if (
+        args.profile !== 'project' ||
+        report.profile !== 'project' ||
+        report.ok !== true ||
+        !Number.isSafeInteger(report.revision) ||
+        (list !== 'warnings' && list !== 'errors') ||
+        !Number.isSafeInteger(offset) ||
+        offset < 0
+      )
+        return false;
+      const total = report.projectTotals?.[list];
+      const rows = report[list];
+      if (!Array.isArray(rows) || !Number.isSafeInteger(total) || total < 0 || rows.length !== Math.max(0, total - offset)) return false;
+      const key = canonicalJson({ args, revision: report.revision, total });
+      if (
+        last &&
+        (last.key !== key || last.offset > offset || canonicalJson(last.rows.slice(offset - last.offset)) !== canonicalJson(rows))
+      )
+        return false;
+      last = { key, offset, rows };
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Context budgeting replaces older results in place with a short summary.
  * The loop guard needs the original receipts for at most three passes of
  * three single reads. Match by object identity, never a model's call ID.

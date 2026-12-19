@@ -51,6 +51,9 @@ export async function saveSettings(patch: SettingsPatch): Promise<AppSettings> {
             models: held.ai.models,
             routing: held.ai.routing,
             editorModel: held.ai.editorModel,
+            editorPrecision: held.ai.editorPrecision,
+            editorPerformance: held.ai.editorPerformance,
+            editorMemoryTarget: held.ai.editorMemoryTarget,
             editorThinking: held.ai.editorThinking,
             frontier: held.ai.frontier,
             // Whether new images go to a model for their alt text (#4269) shows as main holds it too.

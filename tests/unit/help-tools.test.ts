@@ -429,6 +429,7 @@ describe('the Help tools’ arguments', () => {
     expect(answer).toContain('Contributor links…');
     expect(answer).toContain('What they can write');
     expect(answer).toMatch(/drafts for review/);
+    expect(answer).toMatch(/cannot restrict a page assignment to one section or field/i);
     expect(answer).toMatch(/live roles apply to the whole project/i);
     expect(answer).toMatch(/only the host can edit published entries/i);
   });
