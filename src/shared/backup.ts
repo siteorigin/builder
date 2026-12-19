@@ -152,7 +152,11 @@ export function backupPlace(auto: AutomaticBackup): { label: string; tone: 'gree
 }
 
 /** The folder's own name, the last part of its path, which is how an owner knows it. */
-export const folderName = (path: string): string => path.split(/[\\/]+/).filter(Boolean).at(-1) ?? path;
+export const folderName = (path: string): string =>
+  path
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .at(-1) ?? path;
 
 const SAME_DISK = 'The backup folder is on the same drive as the project, so losing this computer loses both.';
 const MOVE = 'Choose a folder on another drive or in a cloud drive.';
@@ -205,8 +209,7 @@ export function backupSummary(status: BackupStatus, { card = false }: { card?: b
     detail
   });
   // Missing files said where they aren't the verdict: whole, with what to do.
-  const alsoLacking = () =>
-    !auto?.lacking ? null : auto.newerMissing ? lackingLine(auto) : lackingAdvice(auto, true).join(' ');
+  const alsoLacking = () => (!auto?.lacking ? null : auto.newerMissing ? lackingLine(auto) : lackingAdvice(auto, true).join(' '));
   const fix = held ? null : MOVE;
   // On the project's own disk with nothing else elsewhere: said whatever else is, so a wait or a lack never hides it.
   // A Git remote or a synced project folder holds what it holds (pushed commits, what has synced), not these backups.
@@ -241,18 +244,19 @@ export function backupSummary(status: BackupStatus, { card = false }: { card?: b
     );
   // Owed, but not on record (#6453): a quit before the next backup would leave the changes saved since out of it.
   if (auto?.unrecorded && !auto.running)
-    return say('warn', 'A backup is owed, but couldn’t be recorded.', auto.unrecorded, auto.waiting, alsoLacking(), risk, ...more, ...places);
-  // Held until the owner acts (#6419): the backups in the folder are as they were, and no newer one protects the project.
-  if (auto?.waiting && !auto.running)
     return say(
       'warn',
-      'A backup is due, but it is on hold.',
+      'A backup is owed, but couldn’t be recorded.',
+      auto.unrecorded,
       auto.waiting,
       alsoLacking(),
       risk,
       ...more,
       ...places
     );
+  // Held until the owner acts (#6419): the backups in the folder are as they were, and no newer one protects the project.
+  if (auto?.waiting && !auto.running)
+    return say('warn', 'A backup is due, but it is on hold.', auto.waiting, alsoLacking(), risk, ...more, ...places);
   // Said while another is being made too: only a backup made with the files puts it right.
   if (auto?.lacking) {
     if (auto.newerMissing)
@@ -359,7 +363,10 @@ function factsOf(auto: AutomaticBackup): BackupFact[] {
             value: auto.lastWith.join(', '),
             file: true as const,
             ...(unsure.length
-              ? { note: `${unsure.length === auto.lastWith.length ? (unsure.length === 1 ? 'it' : 'they') : list(unsure)} couldn’t be checked`, noteWarn: true as const }
+              ? {
+                  note: `${unsure.length === auto.lastWith.length ? (unsure.length === 1 ? 'it' : 'they') : list(unsure)} couldn’t be checked`,
+                  noteWarn: true as const
+                }
               : {})
           }
         ]
@@ -382,7 +389,9 @@ function lackingAdvice(auto: AutomaticBackup, lead = false): string[] {
     auto.lastWith.length
       ? `${auto.lastWith.length > 1 ? 'The last backups' : 'The last backup'} made with ${auto.unheld ? 'some of them' : them} ${auto.lastWith.length > 1 ? 'are' : 'is'} kept as well until a backup has ${them} again.`
       : `No backup this computer made in the folder has ${them}.`,
-    auto.unheld && auto.lastWith.length ? `No backup this computer made in the folder has the ${auto.unheld === 1 ? 'other one' : `other ${auto.unheld}`}.` : ''
+    auto.unheld && auto.lastWith.length
+      ? `No backup this computer made in the folder has the ${auto.unheld === 1 ? 'other one' : `other ${auto.unheld}`}.`
+      : ''
   ].filter(Boolean);
 }
 

@@ -436,7 +436,8 @@ export function mergeHunks(d: MergeDiff): MergeHunk[] {
     const disk = d.disk.slice(h.b, h.b + h.bLines);
     const members = [...builder, ...disk].filter((l) => l.text.trim()).map((l) => MEMBER.exec(l.text));
     const key = members.length && members.every((m) => m && m[1] === members[0]![1]) ? members[0]![1] : null;
-    const fieldName = (path: string | null, k: string) => (path !== null && Object.hasOwn(FIELD_NAMES, path) ? FIELD_NAMES[path] : spokenKey(k));
+    const fieldName = (path: string | null, k: string) =>
+      path !== null && Object.hasOwn(FIELD_NAMES, path) ? FIELD_NAMES[path] : spokenKey(k);
     // Where each side's members sit in the document, by their keys' path: a path on both sides is set twice by Both.
     // A member of an object the difference itself opens belongs to a new item (a section added on each side), which
     // can't set what the other side's new item sets, so it is not counted.

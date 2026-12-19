@@ -276,7 +276,15 @@ describe('the form a real test sends from, as the panel and the page say it (#68
       answered: 2,
       missing: ['Email']
     });
-    expect(formMarkedOf({ id: FORM.id, gone: true })).toEqual({ id: FORM.id, gone: true, shown: false, inView: false, fields: 0, answered: 0, missing: [] });
+    expect(formMarkedOf({ id: FORM.id, gone: true })).toEqual({
+      id: FORM.id,
+      gone: true,
+      shown: false,
+      inView: false,
+      fields: 0,
+      answered: 0,
+      missing: []
+    });
     expect(formMarkedOf({ shown: true })).toBeNull();
     // More answers than fields, or counts that are not counts, never say more than the form holds.
     expect(formMarkedOf({ id: 'x', fields: 2, answered: 9 })?.answered).toBe(2);
@@ -301,7 +309,10 @@ describe('the form a real test sends from, as the panel and the page say it (#68
       short: true
     });
     // Every field answered, yet a required box in a group is unticked: that is what it says, not that all is filled in.
-    expect(fillNote({ ...MARKED, answered: 4, missing: ['I agree to the terms'] })).toEqual({ text: 'I agree to the terms is required.', short: true });
+    expect(fillNote({ ...MARKED, answered: 4, missing: ['I agree to the terms'] })).toEqual({
+      text: 'I agree to the terms is required.',
+      short: true
+    });
     // A sentence starts with a capital, unless the name has one of its own inside it.
     expect(fillNote({ ...MARKED, answered: 1, missing: ['email'] }).text).toBe('1 of 4 filled in. Email is required.');
     expect(fillNote({ ...MARKED, answered: 1, missing: ['iPhone model'] }).text).toBe('1 of 4 filled in. iPhone model is required.');
@@ -338,7 +349,9 @@ describe('the form a real test sends from, as the panel and the page say it (#68
 
   it('says a practice send beside a real test sent nothing, not the test', () => {
     const send: FormSend = { id: FORM.id, kind: 'practice', result: 'success' };
-    expect(formSendNote(send, FORM, undefined, undefined, true)).toBe('The form showed its success message. This practice send sent nothing.');
+    expect(formSendNote(send, FORM, undefined, undefined, true)).toBe(
+      'The form showed its success message. This practice send sent nothing.'
+    );
     expect(formSendNote({ ...send, result: 'sending' }, FORM, '“Send us a message”', undefined, true)).toBe(
       '“Send us a message” is answering in the page. This practice send sends nothing.'
     );

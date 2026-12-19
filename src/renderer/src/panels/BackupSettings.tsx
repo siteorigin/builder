@@ -497,10 +497,14 @@ function KeepNote({ auto }: { auto: AutomaticBackup }) {
       ? `Choose “${keepLabel(enough)}” or more to keep ${count === 2 ? 'both' : `all ${count}`}, as the new one counts among those kept.`
       : `Even the most that can be kept, ${BACKUP_KEEP_MAX}, removes the oldest of them${spared ? ', apart from those kept for the missing files' : ''}.`;
   } else if (count === keep)
-    note = keep === 1 ? 'Only the newest is kept, so each new backup replaces the one before it.' : `Each new backup removes the oldest, so the newest ${keep} are kept.`;
+    note =
+      keep === 1
+        ? 'Only the newest is kept, so each new backup replaces the one before it.'
+        : `Each new backup removes the oldest, so the newest ${keep} are kept.`;
   else note = `No backup is removed until there are more than ${keep}.`;
   // Kept past the number for the files the newest lacks, which the rule above doesn't say (the warning does, past it).
-  if (spared && count === keep) note += ` ${spared === 1 ? 'The backup' : 'The backups'} kept for the missing files ${spared === 1 ? 'stays' : 'stay'} as well.`;
+  if (spared && count === keep)
+    note += ` ${spared === 1 ? 'The backup' : 'The backups'} kept for the missing files ${spared === 1 ? 'stays' : 'stay'} as well.`;
   return (
     <div className="backup-keep-note" id="project-backup-keep-note" aria-live="polite">
       {warning && (

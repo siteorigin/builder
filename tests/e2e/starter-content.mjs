@@ -154,11 +154,11 @@ try {
   assert.equal(await started.getAttribute('aria-expanded'), 'true', 'the list is open while a detail is left');
   await win.getByRole('button', { name: 'Add your contact details' }).click();
   const health = win.getByRole('dialog', { name: 'Project health' });
-  const left = health.locator('[data-item^="contact:"]');
-  await left.waitFor();
-  assert.match(await left.innerText(), /\+1 555 0134/);
-  assert.equal(await left.evaluate((el) => el.contains(document.activeElement)), true, 'focus is on the detail');
-  await left.getByRole('button', { name: 'Replace everywhere…' }).click();
+  const remaining = health.locator('[data-item^="contact:"]');
+  await remaining.waitFor();
+  assert.match(await remaining.innerText(), /\+1 555 0134/);
+  assert.equal(await remaining.evaluate((el) => el.contains(document.activeElement)), true, 'focus is on the detail');
+  await remaining.getByRole('button', { name: 'Replace everywhere…' }).click();
   await replaceAll('+27 21 555 0199', 4);
   await eventually(async () => assert.match(await started.innerText(), /2 of\s*\/?5/, 'the step is ticked'));
 

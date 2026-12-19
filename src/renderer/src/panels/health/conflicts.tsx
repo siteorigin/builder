@@ -513,7 +513,8 @@ const MARKED: Record<MergePick | 'none', string> = {
 };
 
 /** A run of phrases joined as a sentence says them: "a", "a and b", "a, b and c". */
-const sayList = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : (items[0] ?? ''));
+const sayList = (items: string[]) =>
+  items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : (items[0] ?? '');
 
 /**
  * How many differences were chosen from each side, and those chosen said as a sentence's run: "2 from the file on
@@ -547,12 +548,16 @@ function mergeTally(picks: readonly (MergePick | undefined)[], count: number): s
   if (count === 1) {
     const pick = picks[0];
     if (!pick) return 'Choose which version to keep. If you leave the choice open, SiteOrigin Studio’s version is used.';
-    return pick === 'both' ? 'Chosen: both, SiteOrigin Studio’s first.' : `Chosen: ${pick === 'disk' ? 'the file on disk' : 'SiteOrigin Studio’s version'}.`;
+    return pick === 'both'
+      ? 'Chosen: both, SiteOrigin Studio’s first.'
+      : `Chosen: ${pick === 'disk' ? 'the file on disk' : 'SiteOrigin Studio’s version'}.`;
   }
-  if (!chosen) return 'Choose which version to keep for each difference. Where you leave the choice open, SiteOrigin Studio’s version is used.';
+  if (!chosen)
+    return 'Choose which version to keep for each difference. Where you leave the choice open, SiteOrigin Studio’s version is used.';
   // Counted, never read off the list: a difference not chosen yet is a hole in it, which every() would pass over.
   const one = (['disk', 'builder', 'both'] as const).find((p) => n[p] === count);
-  if (one) return `All ${count} chosen, all ${one === 'disk' ? 'from the file on disk' : one === 'builder' ? 'from SiteOrigin Studio’s version' : 'with both'}.`;
+  if (one)
+    return `All ${count} chosen, all ${one === 'disk' ? 'from the file on disk' : one === 'builder' ? 'from SiteOrigin Studio’s version' : 'with both'}.`;
   if (chosen === count) return `All ${count} chosen: ${said}.`;
   const left = count - chosen;
   return `${chosen} of ${count} chosen: ${said}. The other ${left === 1 ? 'one uses' : `${left} use`} SiteOrigin Studio’s version until you choose.`;
@@ -783,7 +788,8 @@ function MergeEditor({
           if (picks[k] === 'both') {
             const one = [...base];
             one[k] = 'both';
-            if (!parses(mergedText(merge, one))) culprits.set(k, 'Both together don’t make a file SiteOrigin Studio can read. Choose one version.');
+            if (!parses(mergedText(merge, one)))
+              culprits.set(k, 'Both together don’t make a file SiteOrigin Studio can read. Choose one version.');
           }
       const named = sayList([...culprits.keys()].map((k) => `difference ${k + 1}`));
       return {
@@ -832,7 +838,9 @@ function MergeEditor({
   const differences = (m: number) => `${m} ${m === 1 ? 'difference' : 'differences'}`;
   const written = [
     n.disk ? `${differences(n.disk)} from the file on disk` : '',
-    n.builder + count - chosen ? `${n.disk ? n.builder + count - chosen : differences(n.builder + count - chosen)} from SiteOrigin Studio’s version` : '',
+    n.builder + count - chosen
+      ? `${n.disk ? n.builder + count - chosen : differences(n.builder + count - chosen)} from SiteOrigin Studio’s version`
+      : '',
     n.both ? `${n.disk || n.builder + count - chosen ? n.both : differences(n.both)} with both versions` : ''
   ].filter(Boolean);
   const sameAs =
@@ -931,11 +939,7 @@ function MergeEditor({
         <dl className="merge-outcome">
           {hunks.map((h, k) => {
             const pick = pickOf(k) ?? 'builder';
-            const words = h.values
-              ? pick === 'both'
-                ? [h.values.builder, h.values.disk]
-                : [h.values[pick]]
-              : null;
+            const words = h.values ? (pick === 'both' ? [h.values.builder, h.values.disk] : [h.values[pick]]) : null;
             const lines = pick === 'both' ? [...h.builder, ...h.disk] : h[pick];
             const fields = h.fields && (pick === 'both' ? [...h.fields.builder, ...h.fields.disk] : h.fields[pick]);
             return (
@@ -953,7 +957,11 @@ function MergeEditor({
                   {words ? (
                     words.map((w, i) => <Words key={i} text={w} />)
                   ) : fields ? (
-                    fields.length ? <Fields fields={fields} /> : <span className="merge-option-none">Left out</span>
+                    fields.length ? (
+                      <Fields fields={fields} />
+                    ) : (
+                      <span className="merge-option-none">Left out</span>
+                    )
                   ) : lines.length ? (
                     <MergeLines lines={lines} id={`${ids}-o${k}`} />
                   ) : (
@@ -969,7 +977,11 @@ function MergeEditor({
         <div className="merge-commit">
           {commit(!!invalid, `${ids}-writes`)}
           {/* Said where it is made when a difference is to blame; when none is, the line under the button says it. */}
-          <span id={`${ids}-writes`} className={invalid ? 'field-error' : undefined} role={invalid && !invalid.culprits.size ? 'alert' : undefined}>
+          <span
+            id={`${ids}-writes`}
+            className={invalid ? 'field-error' : undefined}
+            role={invalid && !invalid.culprits.size ? 'alert' : undefined}
+          >
             {writes}
           </span>
         </div>
@@ -1143,8 +1155,7 @@ export function ConflictRow({
     disk: null,
     picks: []
   });
-  const picks =
-    merge && shown && draft.builder === textOf(shown.builder) && draft.disk === textOf(shown.disk) ? draft.picks : NO_PICKS;
+  const picks = merge && shown && draft.builder === textOf(shown.builder) && draft.disk === textOf(shown.disk) ? draft.picks : NO_PICKS;
   const merged = useMemo(() => (merge ? mergedText(merge, picks as MergePick[]) : null), [merge, picks]);
   const mergeChosen = picks.filter(Boolean).length;
   // SiteOrigin Studio's version and the file on disk, compared once: both panes mark the same differences, and the
@@ -1387,7 +1398,8 @@ export function ConflictRow({
                   <Disclosure
                     label={
                       <span>
-                        Merge the two versions of {Object.hasOwn(DOCUMENT_NAMES, c.path) ? subject : `the ${subject}`}, difference by difference
+                        Merge the two versions of {Object.hasOwn(DOCUMENT_NAMES, c.path) ? subject : `the ${subject}`}, difference by
+                        difference
                         {mergeChosen > 0 && (
                           <span className="health-fold-aside">
                             {' '}

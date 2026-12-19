@@ -209,9 +209,17 @@ await win.waitForSelector('.welcome');
   };
   let edited = about;
   edited = swap(edited, '"title": "About"', '"title": "About the studio"');
-  edited = swap(edited, '"description": "Meet the team behind Harbour Lane Studio."', '"description": "London architects for garden rooms and rear extensions."');
+  edited = swap(
+    edited,
+    '"description": "Meet the team behind Harbour Lane Studio."',
+    '"description": "London architects for garden rooms and rear extensions."'
+  );
   edited = swap(edited, '"heading": "Fifteen years of homes, studios and cafés"', '"heading": "Your first meeting with an architect"');
-  edited = swap(edited, '"text": "A written list of priorities to keep, whoever you hire"', '"text": "Plans and progress photos every other Thursday"');
+  edited = swap(
+    edited,
+    '"text": "A written list of priorities to keep, whoever you hire"',
+    '"text": "Plans and progress photos every other Thursday"'
+  );
   edited = swap(edited, '"heading": "The people you will work with"', '"heading": "Meet the London team"');
   // The banner's empty second label swapped for a note it doesn't have: two different fields, where keeping both applies.
   if (/"note":/.test(about)) throw new Error('the About page already has a note');
@@ -309,7 +317,10 @@ await shot('merge-both-row', `${ROW(ABOUT_DOC)} .merge-hunk-error`, { area: ROW(
 const useMerged = () => row('About page').getByRole('button', { name: 'Use the merged version' });
 {
   const errors = await row('About page').locator('.merge-hunk-error').count();
-  const in6 = await row('About page').getByRole('group', { name: /^Difference 6 of 7/ }).locator('.merge-hunk-error').count();
+  const in6 = await row('About page')
+    .getByRole('group', { name: /^Difference 6 of 7/ })
+    .locator('.merge-hunk-error')
+    .count();
   if (errors !== 1 || in6 !== 1) throw new Error(`expected one error, at difference 6; found ${errors} (${in6} at 6)`);
   if ((await useMerged().getAttribute('aria-disabled')) !== 'true') throw new Error('the merge is not held for an unreadable file');
 }
@@ -361,7 +372,14 @@ await pause(800);
 {
   // What was written is the merge picked: the new title and first heading from disk, the rest as Studio had them.
   const merged = readFileSync(join(dir, ABOUT_DOC), 'utf8');
-  for (const want of ['"title": "About the studio"', 'Your first meeting with an architect', 'Meet the team behind', 'A written list of priorities', 'The people you will work with', '"secondaryLabel": ""'])
+  for (const want of [
+    '"title": "About the studio"',
+    'Your first meeting with an architect',
+    'Meet the team behind',
+    'A written list of priorities',
+    'The people you will work with',
+    '"secondaryLabel": ""'
+  ])
     if (!merged.includes(want)) throw new Error(`the merged About page lacks ${want}`);
 }
 

@@ -203,7 +203,14 @@ describe('the uses of a recording or a video', () => {
     const s = site('audio', 0, 0);
     const page = s.pages[s.site.homePageId];
     const add = (id: string, name: string, plays: boolean) => {
-      page.nodes[id] = { id, kind: 'element', tag: 'div', name, children: [], ...(plays ? { clip: { assetId: 'a_kiln' } } : {}) } as never as GraphNode;
+      page.nodes[id] = {
+        id,
+        kind: 'element',
+        tag: 'div',
+        name,
+        children: [],
+        ...(plays ? { clip: { assetId: 'a_kiln' } } : {})
+      } as never as GraphNode;
       page.rootIds.push(id);
     };
     add('n_first', 'Clip', true);

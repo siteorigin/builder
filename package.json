@@ -9,6 +9,7 @@
   "main": "./out/main/boot.mjs",
   "scripts": {
     "dev": "install-electron && npm run build:packs -- --committed && electron-vite dev",
+    "dev:fresh": "node scripts/dev-fresh.mjs",
     "build": "npm run build:packs -- --committed && electron-vite build && node build/notices.cjs",
     "build:packs": "tsx --tsconfig tsconfig.node.json scripts/build-packs.ts",
     "help:check": "tsx --tsconfig tsconfig.node.json scripts/help-check.ts",

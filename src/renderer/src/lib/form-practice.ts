@@ -292,7 +292,8 @@ export function formSendNote(send: FormSend, form?: PreviewForm, named?: string,
   if (send.kind === 'practice') {
     // Beside a real test (`beside`), what sent nothing is said to be the practice send, not the test.
     const it = named ?? 'The form';
-    if (send.result === 'sending') return `${it} is answering in the page. ${beside ? 'This practice send sends nothing.' : 'Nothing is being sent.'}`;
+    if (send.result === 'sending')
+      return `${it} is answering in the page. ${beside ? 'This practice send sends nothing.' : 'Nothing is being sent.'}`;
     return `${it} showed its ${send.result === 'error' ? 'error' : 'success'} message. ${beside ? 'This practice send sent nothing.' : 'Nothing was sent.'}`;
   }
   switch (send.result) {

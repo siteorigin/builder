@@ -179,7 +179,9 @@ describe.skipIf(!browserInstalled)('what an automatic backup recovers (#5898)', 
     expect(fewer).toContain('Choose “The newest 5” or more to keep all 3, as the new one counts among those kept.');
     await page.context().close();
     await open('settings', { ...automatic, keep: 3 });
-    expect(await page.locator('#project-backup-keep-note').innerText()).toBe('Each new backup removes the oldest, so the newest 3 are kept.');
+    expect(await page.locator('#project-backup-keep-note').innerText()).toBe(
+      'Each new backup removes the oldest, so the newest 3 are kept.'
+    );
   });
 
   it('leads with what can be recovered: the newest backup, how many the folder holds, and where it is', async () => {

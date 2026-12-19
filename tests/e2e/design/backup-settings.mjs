@@ -226,13 +226,31 @@ await until((a) => a.keep === 14, 'keep 14 again');
 await pause(400);
 
 // ---- What can't be made on demand, on top of the real status ----
-const cloud = (b, now) => Object.assign(b.automatic, { folder: ICLOUD, provider: 'iCloud Drive', sameDisk: false, lastAt: now - 2 * HOUR, newestAt: now - 2 * HOUR, count: 6 });
+const cloud = (b, now) =>
+  Object.assign(b.automatic, {
+    folder: ICLOUD,
+    provider: 'iCloud Drive',
+    sameDisk: false,
+    lastAt: now - 2 * HOUR,
+    newestAt: now - 2 * HOUR,
+    count: 6
+  });
 await shot('cloud', { text: 'iCloud Drive', tone: 'ok', prepare: () => seed(cloud) });
 await shot('other-disk', {
   text: 'Backup Drive',
   tone: 'ok',
   themes: LIGHT,
-  prepare: () => seed((b, now) => Object.assign(b.automatic, { folder: DRIVE, provider: null, sameDisk: false, lastAt: now - 5 * HOUR, newestAt: now - 5 * HOUR, count: 9 }))
+  prepare: () =>
+    seed((b, now) =>
+      Object.assign(b.automatic, {
+        folder: DRIVE,
+        provider: null,
+        sameDisk: false,
+        lastAt: now - 5 * HOUR,
+        newestAt: now - 5 * HOUR,
+        count: 9
+      })
+    )
 });
 const failed = (b, now) =>
   Object.assign(b.automatic, {
@@ -293,7 +311,12 @@ await shot('unreadable', {
   text: 'couldn’t be read',
   tone: 'danger',
   themes: LIGHT,
-  prepare: () => seed((b) => (b.unreadable = 'This computer’s backup settings couldn’t be read (the file isn’t whole), so no project’s backups are changed until they can be. They are in /Users/alex/Library/Application Support/SiteOrigin Studio/project-backups.json.'))
+  prepare: () =>
+    seed(
+      (b) =>
+        (b.unreadable =
+          'This computer’s backup settings couldn’t be read (the file isn’t whole), so no project’s backups are changed until they can be. They are in /Users/alex/Library/Application Support/SiteOrigin Studio/project-backups.json.')
+    )
 });
 await shot('read-only', {
   text: 'open read-only',
@@ -313,7 +336,13 @@ await shot('lacking-running', {
   themes: LIGHT,
   prepare: () =>
     seed((b, now) =>
-      Object.assign(b.automatic, { ...cloud(b, now), lacking: 2, lastWith: ['Alder & Finch 2026-12-17 09-00.zip'], unheld: 0, running: true })
+      Object.assign(b.automatic, {
+        ...cloud(b, now),
+        lacking: 2,
+        lastWith: ['Alder & Finch 2026-12-17 09-00.zip'],
+        unheld: 0,
+        running: true
+      })
     )
 });
 await shot('git-none-left', {
@@ -353,7 +382,8 @@ await pause(400);
 for (const theme of LIGHT) {
   await win.emulateMedia({ colorScheme: theme });
   await pause(250);
-  if (!(await healthBackup.innerText()).includes('Backups stay on this computer')) throw new Error('Project health does not show the backup status');
+  if (!(await healthBackup.innerText()).includes('Backups stay on this computer'))
+    throw new Error('Project health does not show the backup status');
   const path = join(OUT, `health-row--${theme}.png`);
   await healthBackup.screenshot({ path });
   written.push(path);

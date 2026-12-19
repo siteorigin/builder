@@ -13,8 +13,7 @@ export interface SketchCell {
  * plain Grid, which goes in with no cells at all, so its cells are places to fill rather than cells it makes.
  */
 export type LayoutShape =
-  | { kind: 'grid'; columns: number; rows: number; cells: SketchCell[]; tracks?: boolean; empty?: boolean }
-  | { kind: 'row' };
+  { kind: 'grid'; columns: number; rows: number; cells: SketchCell[]; tracks?: boolean; empty?: boolean } | { kind: 'row' };
 
 /**
  * How many rows `cells` fill on `columns` tracks, placed as a grid auto-places them: across, wrapping to the next row
@@ -101,6 +100,8 @@ export function layoutWords(spec: InsertSpec): string | null {
       return 'A featured tile spans two columns, a tall tile beside it spans both rows, and two small tiles sit under the featured one.';
     case 'columns-4':
       return 'Four columns of equal width.';
+    case undefined:
+      break;
   }
   if (spec.starter) return null;
   if (spec.columns && EVEN[spec.columns]) return `${EVEN[spec.columns]} columns of equal width.`;

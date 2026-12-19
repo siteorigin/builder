@@ -148,7 +148,12 @@ function place(mark) {
     mark.tag.hidden = !tagged;
     if (box) {
       const width = box.right - box.left;
-      Object.assign(mark.ring.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${width}px`, height: `${box.bottom - box.top}px` });
+      Object.assign(mark.ring.style, {
+        left: `${box.left}px`,
+        top: `${box.top}px`,
+        width: `${width}px`,
+        height: `${box.bottom - box.top}px`
+      });
       if (tagged) Object.assign(mark.tag.style, { left: `${box.left}px`, top: `${tagTop}px`, maxWidth: `${tagRoom}px` });
     }
   }

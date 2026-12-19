@@ -122,7 +122,11 @@ const audioPaths = [
   wav('Canal House interview (social excerpt).wav', 11, 440),
   wav('Opening night welcome.wav', 5, 523)
 ];
-const videoPaths = [clip('Kiln tour full walk-through', 12, 'testsrc2'), clip('Kiln tour short cut', 6, 'smptebars'), clip('Glazing demo', 4, 'rgbtestsrc')];
+const videoPaths = [
+  clip('Kiln tour full walk-through', 12, 'testsrc2'),
+  clip('Kiln tour short cut', 6, 'smptebars'),
+  clip('Glazing demo', 4, 'rgbtestsrc')
+];
 const importKind = async (paths, kind) => {
   const r = await win.evaluate(([p, k]) => window.builder.project.importAssets(p, k), [paths, kind]);
   if (!r.ok || r.assetIds.length !== paths.length) throw new Error(`the ${kind} files did not import: ${r.message ?? JSON.stringify(r)}`);
@@ -191,7 +195,8 @@ const linkSlot = (() => {
   for (const n of Object.values(snapLinks.state.pages[owner.id].nodes)) {
     if (n.kind !== 'instance') continue;
     for (const [prop, v] of Object.entries(n.props ?? {}))
-      if (v && typeof v === 'object' && !Array.isArray(v) && ['page', 'url', 'anchor', 'none'].includes(v.type)) return { nodeId: n.id, prop };
+      if (v && typeof v === 'object' && !Array.isArray(v) && ['page', 'url', 'anchor', 'none'].includes(v.type))
+        return { nodeId: n.id, prop };
   }
   return null;
 })();

@@ -516,8 +516,7 @@ function mediaWords(noun: 'video' | 'recording') {
       u.players
         ? `${capitalize(scope(u))} now ${u.links ? 'use' : u.players === 1 ? 'plays' : 'play'} ${to}.`
         : linksNow(u.links, from, to),
-    noMove: (name: string, u: MediaUses) =>
-      `${name} has a missing file, so it can’t ${u.players ? 'play there' : 'be linked to'} instead.`,
+    noMove: (name: string, u: MediaUses) => `${name} has a missing file, so it can’t ${u.players ? 'play there' : 'be linked to'} instead.`,
     keep: (u: MediaUses, others: boolean, editable: boolean) => {
       // With Switch to another… just above it, the fact alone: that button is the way to free it.
       if (others) return `This ${noun} can be removed once nothing ${uses(u)} it.`;
@@ -657,9 +656,7 @@ function FileList({
   // The open row switching its uses to another file (Switch to another…): which row, the file chosen, the words
   // narrowing a long list of files to choose from, and a chosen file that went missing meanwhile. Closing the row or
   // cancelling drops the choice.
-  const [switching, setSwitching] = useState<{ id: string; to: string; find: string; toName?: string; lost?: string } | null>(
-    null
-  );
+  const [switching, setSwitching] = useState<{ id: string; to: string; find: string; toName?: string; lost?: string } | null>(null);
   // The rows shown. Labels, move targets and everything done to a file go by every file of the kind. A row switching its
   // uses stays while the tab's search changes, so the decision under way never vanishes.
   const terms = searchTerms(view.q);
@@ -672,7 +669,9 @@ function FileList({
   const versionOf = (a: AssetRecord) => `${a.file}\n${a.hash}`;
   const sized = (key: string) => (size: VideoSize) =>
     setSizes((all) =>
-      all[key]?.width === size.width && all[key].height === size.height && all[key].duration === size.duration ? all : { ...all, [key]: size }
+      all[key]?.width === size.width && all[key].height === size.height && all[key].duration === size.duration
+        ? all
+        : { ...all, [key]: size }
     );
   // Each fact whole: a narrow row wraps between "640 × 360" and "1014 KB", never inside one (docs/ui-copy.md).
   const facts = (a: AssetRecord) =>
@@ -1034,7 +1033,12 @@ function FileList({
                     )}
                     {/* A recording can be heard before it is placed, from the preview's own copy of the site's files. */}
                     {kind === 'audio' && !gone && devUrl && typeof a.file === 'string' && (
-                      <AudioPlayer key={assetUrl(devUrl, a.file)} src={assetUrl(devUrl, a.file) ?? ''} name={nameOf(a)} away={busy || adding} />
+                      <AudioPlayer
+                        key={assetUrl(devUrl, a.file)}
+                        src={assetUrl(devUrl, a.file) ?? ''}
+                        name={nameOf(a)}
+                        away={busy || adding}
+                      />
                     )}
                     {/* A missing file is located from its note; a present one gets a new version here, and every use follows. */}
                     {!gone && (
@@ -1120,8 +1124,8 @@ function FileList({
                       />
                       {total > 1 && editable && (
                         <p className="asset-why">
-                          {total === 2 ? 'Both' : `All ${total}`} {kind === 'document' ? 'move' : 'switch'} together. To change only
-                          one, open it from this list.
+                          {total === 2 ? 'Both' : `All ${total}`} {kind === 'document' ? 'move' : 'switch'} together. To change only one,
+                          open it from this list.
                         </p>
                       )}
                     </div>
@@ -1198,8 +1202,8 @@ function FileList({
                       <p className="asset-why doc-switch-sum" id={`doc-switch-sum-${a.id}`} role="status">
                         {chosen ? (
                           <>
-                            {words.willUse(uses, labels.get(chosen.id))} <span className="doc-from">{labels.get(a.id)}</span> stays
-                            in Assets.
+                            {words.willUse(uses, labels.get(chosen.id))} <span className="doc-from">{labels.get(a.id)}</span> stays in
+                            Assets.
                           </>
                         ) : switching.lost ? (
                           `${switching.lost} ${words.choose(uses)}`

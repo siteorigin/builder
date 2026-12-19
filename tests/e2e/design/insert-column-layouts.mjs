@@ -276,10 +276,7 @@ if (Math.abs((await sideWidth()) - restWidth) > 12) throw new Error('the sidebar
     ],
     'Create Note'
   );
-  const [{ nodeId: note }] = await apply(
-    [{ type: 'node.insert', owner, parentId: section, slot: 'content', definitionId }],
-    'Place Note'
-  );
+  const [{ nodeId: note }] = await apply([{ type: 'node.insert', owner, parentId: section, slot: 'content', definitionId }], 'Place Note');
   await showPanel('Layers');
   const tree = win.locator('.layers-tree');
   // Open the new section's row, then the Note's, down to its slot.
@@ -291,7 +288,11 @@ if (Math.abs((await sideWidth()) - restWidth) > 12) throw new Error('the sidebar
   }
   const slotRow = tree.locator(`[data-placement="${note}"][data-slot="body"]`);
   await slotRow.click();
-  await win.waitForFunction((sel) => document.querySelector(sel)?.getAttribute('aria-selected') === 'true', `[data-placement="${note}"][data-slot="body"]`, { timeout: 10000 });
+  await win.waitForFunction(
+    (sel) => document.querySelector(sel)?.getAttribute('aria-selected') === 'true',
+    `[data-placement="${note}"][data-slot="body"]`,
+    { timeout: 10000 }
+  );
   await showPanel('Insert');
   await panel.getByRole('tab', { name: 'Elements' }).click();
   await scrollPanel(0);
